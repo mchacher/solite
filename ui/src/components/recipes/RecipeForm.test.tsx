@@ -1,6 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { light, mockApi, motionLightRecipe, recipeInstance, resetStores } from "../../test-utils";
+import {
+  light,
+  mockApi,
+  motionLightRecipe,
+  recipeInstance,
+  resetStores,
+  zone,
+} from "../../test-utils";
+import { useEquipments } from "../../store/useEquipments";
+import { useZones } from "../../store/useZones";
 import { RecipeForm } from "./RecipeForm";
 
 afterEach(() => {
@@ -234,5 +243,74 @@ describe("RecipeForm, a data-key slot", () => {
       recipeId: "watch",
       params: { zone: "garage", equipment: "l1", dataKey: "state" },
     });
+  });
+});
+
+describe("RecipeForm, groups and equipments of other rooms (spec 060)", () => {
+  const slot = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: id,
+    description: "",
+    type: "equipment" as const,
+    required: false,
+    ...extra,
+  });
+  const info = {
+    id: "grouped",
+    name: "Grouped",
+    description: "",
+    slots: [
+      { id: "zone", name: "Zone", description: "", type: "zone" as const, required: true },
+      slot("anywhere", { constraints: { crossZone: true } }),
+      slot("here"),
+      slot("below", { constraints: { includeDescendants: true } }),
+      { ...slot("a1", { type: "text" }), group: "night" },
+      { ...slot("a2", { type: "text" }), group: "night" },
+      slot("tail", { type: "text" }),
+    ],
+    i18n: { fr: { name: "G", description: "", groups: { night: "Nuit" } } },
+  };
+  const home = [
+    light("g1", "Garage light", "garage", false),
+    light("k1", "Gate light", "yard", false),
+    light("s1", "Shed light", "shed", false),
+  ];
+
+  const open = () => {
+    useEquipments.setState({ equipments: home, loaded: true });
+    useZones.setState({
+      tree: [zone("garage", "Garage", [zone("shed", "Shed", [], "garage")]), zone("yard", "Yard")],
+    });
+    render(
+      <RecipeForm
+        recipe={info}
+        zoneId="garage"
+        equipments={[home[0]]}
+        aggregate={undefined}
+        onClose={vi.fn()}
+      />,
+    );
+  };
+  const optionsOf = (label: string) =>
+    Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.text);
+
+  it("a crossZone slot offers every room's equipments, the others the room's, or its sub-rooms'", () => {
+    open();
+    expect(optionsOf("anywhere")).toEqual([
+      "Select",
+      "Garage light",
+      "Gate light (Yard)",
+      "Shed light (Shed)",
+    ]);
+    expect(optionsOf("here")).toEqual(["Select", "Garage light"]);
+    expect(optionsOf("below")).toEqual(["Select", "Garage light", "Shed light (Shed)"]);
+  });
+
+  it("the slots of one group sit under its title, the others stay outside", () => {
+    open();
+    const group = screen.getByRole("group", { name: "night" });
+    expect(group.textContent).toContain("night");
+    expect(group.querySelectorAll("input").length).toBe(2);
+    expect(screen.getByLabelText("tail").closest('[role="group"]')).toBeNull();
   });
 });

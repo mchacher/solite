@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { equipment, light, motionLightRecipe } from "../test-utils";
 import type { RecipeInfo } from "../types";
 import {
+  groupSlots,
   dataKeyAliases,
   defaultValues,
   durationMinutesText,
@@ -246,5 +247,25 @@ describe("recipe-form data-key", () => {
       equipment: "l1",
       dataKey: "state",
     });
+  });
+});
+
+describe("groupSlots (spec 060)", () => {
+  const s = (id: string, group?: string) => ({
+    id,
+    name: id,
+    description: "",
+    type: "text" as const,
+    required: false,
+    group,
+  });
+  it("joins consecutive slots of one group and leaves the others alone", () => {
+    const chunks = groupSlots([s("a"), s("b", "g"), s("c", "g"), s("d"), s("e", "g")]);
+    expect(chunks.map((c) => [c.group, c.slots.map((x) => x.id)])).toEqual([
+      [null, ["a"]],
+      ["g", ["b", "c"]],
+      [null, ["d"]],
+      ["g", ["e"]],
+    ]);
   });
 });
