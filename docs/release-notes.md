@@ -7,6 +7,19 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.4.0 (2026-11-29)
+
+Twice as many recipes, and the same API as Sowel.
+
+- **Up to 8 recipes at once** (4 before): the recipes share one script engine, each in its own
+  space; a recipe that misbehaves (too much memory, a loop) stops alone, the others keep running.
+- **The same API as Sowel**: the recipes are under Sowel's `/plugins` (list, store, install,
+  update, removal), the backup under `/backup`, with Sowel's answers; a tool made for Sowel works
+  with the box. Removing a recipe keeps its automations, as in Sowel: reinstalling it starts them
+  again.
+- **The Resources card** shows the script engine's memory and when the recipe catalogue was last
+  read.
+
 ## 0.3.2 (2026-11-28)
 
 The schedule recipe no longer squeezes the box's memory.
