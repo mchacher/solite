@@ -8,6 +8,7 @@ import { useAuth } from "./store/useAuth";
 import { useEquipments } from "./store/useEquipments";
 import { useZoneAggregation } from "./store/useZoneAggregation";
 import { useZones } from "./store/useZones";
+import { useModes } from "./store/useModes";
 import { useRecipes } from "./store/useRecipes";
 import { useDevices } from "./store/useDevices";
 import { useDeviceDetail } from "./store/useDeviceDetail";
@@ -274,6 +275,7 @@ export function sensor(
 export function resetStores(): void {
   disconnect();
   useZones.setState({ tree: [], loading: false, error: null });
+  useModes.setState({ modes: [], loading: false, error: null, loaded: false });
   useEquipments.setState({ equipments: [], loading: false, error: null, loaded: false });
   useZoneAggregation.setState({ data: {}, loading: false, error: null });
   useLive.setState({ status: "connecting" });

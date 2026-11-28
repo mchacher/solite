@@ -30,6 +30,7 @@ pub mod equipments;
 pub mod failure;
 pub mod home;
 pub mod live;
+pub mod modes;
 pub mod network;
 pub mod orders;
 pub mod recipes;

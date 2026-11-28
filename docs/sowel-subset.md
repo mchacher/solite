@@ -73,6 +73,11 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 | `zone.updated` | Zone routes |
 | `zone.removed` | Zone routes |
 | `zone.data.changed` | Zone aggregation |
+| `mode.created` | Mode routes |
+| `mode.updated` | Mode routes, a mode moved into a group |
+| `mode.removed` | Mode routes |
+| `mode.activated` | Mode routes |
+| `mode.deactivated` | Mode routes, a mode switched off by its group |
 | `equipment.created` | Equipment routes |
 | `equipment.updated` | Equipment routes, bindings |
 | `equipment.removed` | Equipment routes |
@@ -120,6 +125,13 @@ interface's files).
 | `GET /api/v1/zones/:id` | Zones |
 | `PUT /api/v1/zones/:id` | Zones |
 | `DELETE /api/v1/zones/:id` | Zones |
+| `GET /api/v1/modes` | Modes |
+| `POST /api/v1/modes` | Modes |
+| `GET /api/v1/modes/:id` | Modes |
+| `PUT /api/v1/modes/:id` | Modes |
+| `DELETE /api/v1/modes/:id` | Modes |
+| `POST /api/v1/modes/:id/activate` | Modes |
+| `POST /api/v1/modes/:id/deactivate` | Modes |
 | `GET /api/v1/equipments` | Equipments |
 | `POST /api/v1/equipments` | Equipments |
 | `GET /api/v1/equipments/:id` | Equipments |
@@ -237,6 +249,25 @@ stopped"}`, except the account's routes (`/auth/*`), `POST /api/v1/system/update
 /api/v1/plugins/:id/uninstall` (D78, D89, the way out of a script that breaks the engine). Sowel has no
 such mode.
 
+## Modes
+
+Spec 061 (Sowel's `src/shared/types.ts` `Mode`, `ModeWithDetails`, the `mode.*` events;
+`src/api/routes/modes.ts`; `src/modes/mode-manager.ts`; `docs/technical/data-model/modes.md`; Sowel's
+spec 219, groups). Served as Sowel's, groups and `activatedAt` included: modes of one group exclude
+each other (activating one sends a `mode.deactivated` for each other active mode of its group; a
+mode moved into a group keeps the most recently activated).
+
+Left out, each a 404 on the box: the impacts (`PUT` and `DELETE /modes/:id/impacts/:zoneId`,
+`GET /zones/:zoneId/mode-impacts`, `POST /modes/:id/apply-to-zone/:zoneId`; a mode is served with
+`impacts: []`, and activating it changes its state and sends its events, nothing else), the
+triggers (`GET /modes/:id/triggers`) and the whole calendar (`/calendar/*`, `calendar.*`). The
+admin / standard split of Sowel (issue #912) has no meaning with one account. Differences of
+value: at most 8 modes (400 `Too many modes (8)`), a name of 1 to 64 characters after trimming
+(`Invalid name`; Sowel: non-empty), unknown body fields refused (400 `Unknown field: f`), no audit
+row. `modes.json` is not in the archive of `/backup` yet. The script API's `mode()` stays
+`Not available in Solite`: Sowel's draft defines it as the active mode *of the zone*, and Sowel's
+modes belong to no zone.
+
 ## Script recipes
 
 Script recipes (spec 041, D73 to D76) follow Sowel's script-recipe draft (`roadmap/ai-script-recipes/spec.md`
@@ -260,7 +291,7 @@ test reads), each kept by D75 or D74:
   `onMotionReport` and `validate(params, home)` for the draft.
 - **Added** (spec 054): `now().localTime`, the home's time of day as `HH:MM` in its time zone,
   where a Sowel recipe reads the server's `new Date()`; and a slot's `group`, kept in the info.
-- **Left out**: `mode()` (no modes), the tariff period in `now()`, `energy.claim/release`, history
+- **Left out**: `mode()` (the draft gives the active mode *of the zone*, and Sowel's modes belong to no zone), the tariff period in `now()`, `energy.claim/release`, history
   reads, the observation mode, a per-instance order rate limit, `state.alarm` semantics; a script
   that calls `mode`, `energy` or `history` gets `Not available in Solite: <name>`.
 - **Added** (spec 055): `now().localWeekday`, the home's weekday (0 = Sunday, `null` while the clock is not set), as `localTime`; a slot of type `data-key` (a text of at most 64 bytes naming a data of the equipment of the first single `equipment` slot; the form offers its aliases) and one of type `text` (a text of at most 64 bytes, checked by the recipe's own

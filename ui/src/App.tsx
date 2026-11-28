@@ -12,6 +12,7 @@ import { EquipmentsPage } from "./components/equipments/EquipmentsPage";
 import { PluginsPage } from "./components/plugins/PluginsPage";
 import { SettingsPage } from "./components/settings/SettingsPage";
 import { ZonesPage } from "./components/zones/ZonesPage";
+import { ModesPage } from "./components/modes/ModesPage";
 import { useTranslation } from "react-i18next";
 import { LoginPage } from "./components/auth/LoginPage";
 import { SetupPage } from "./components/auth/SetupPage";
@@ -139,6 +140,8 @@ function Home() {
             )
           ) : page === "zones" ? (
             <ZonesPage />
+          ) : page === "modes" ? (
+            <ModesPage />
           ) : page === "discovery" ? (
             <DiscoveryPage hash={hash} />
           ) : page === "plugins" ? (

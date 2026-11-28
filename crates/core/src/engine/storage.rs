@@ -8,6 +8,7 @@ use crate::auth::Account;
 use crate::devices::{Devices, parse_list};
 use crate::equipments::{self, StoredEquipment};
 use crate::home::Home;
+use crate::modes::{self, Modes};
 use crate::recipes::RecipeInstance;
 use crate::settings::Settings;
 use crate::zones::{self, Zone};
@@ -20,6 +21,8 @@ pub const ZONES_FILE: &str = "zones.json";
 pub const EQUIPMENTS_FILE: &str = "equipments.json";
 /// The recipe instances.
 pub const RECIPES_FILE: &str = "recipes.json";
+/// The modes (spec 061), a JSON array of at most `MAX_MODES`.
+pub const MODES_FILE: &str = "modes.json";
 /// The home's settings (spec 026), a JSON object of at most six strings.
 pub const SETTINGS_FILE: &str = "settings.json";
 /// The home's account and its password hash (spec 029), or `{"version":1}` for none.
@@ -220,6 +223,17 @@ pub fn load_devices(
     parse_list(&text).map_err(|e| cannot_read(storage, "devices", DEVICES_FILE, e))
 }
 
+/// The modes, and true when one was dropped (a duplicate, or past the bound); none when there is
+/// no file. A file that cannot be read or parsed is an error.
+pub fn load_modes(storage: &dyn Storage) -> Result<(Modes, bool), String> {
+    let Some(text) = storage.read(MODES_FILE)? else {
+        return Ok((Modes::new(), false));
+    };
+    let list =
+        modes::parse_list(&text).map_err(|e| cannot_read(storage, "modes", MODES_FILE, e))?;
+    Ok(Modes::from_list(list))
+}
+
 /// The settings, and true when an entry was dropped (spec 026 R1.4); none when there is no file. A
 /// file that is not a JSON object of strings is an error.
 pub fn load_settings(storage: &dyn Storage) -> Result<(Settings, bool), String> {
@@ -249,6 +263,8 @@ pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
         now,
     );
     home.load_recipes(load_recipes(storage)?);
+    let (modes, repaired) = load_modes(storage)?;
+    home.load_modes(modes, repaired);
     let (settings, repaired) = load_settings(storage)?;
     home.load_settings(settings, repaired);
     home.load_auth(load_auth(storage)?);

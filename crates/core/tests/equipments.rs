@@ -1412,7 +1412,7 @@ fn the_other_methods_and_paths_of_equipments_are_refused() {
     for path in [
         format!("/api/v1/equipments/{id}/orders"),
         format!("/api/v1/equipments/{id}/data-bindings/x/y"),
-        "/api/v1/modes".to_string(),
+        "/api/v1/calendar/profiles".to_string(),
     ] {
         assert_eq!(rig.refused("GET", &path, "").0, 404, "{path}");
     }

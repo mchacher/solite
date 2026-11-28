@@ -207,7 +207,7 @@ fn delete_answers_204_without_a_body_and_an_unknown_id_is_404() {
 fn other_paths_wrong_methods_big_bodies_and_foreign_hosts_are_refused() {
     let (mut devices, th, _) = two_devices();
     assert_eq!(
-        error(&local(&mut devices, "GET", "/api/v1/modes", "")),
+        error(&local(&mut devices, "GET", "/api/v1/calendar/profiles", "")),
         (404, "Not found".into())
     );
     assert_eq!(

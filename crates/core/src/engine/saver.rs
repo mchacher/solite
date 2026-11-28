@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::storage::{
-    AUTH_FILE, DEVICES_FILE, EQUIPMENTS_FILE, RECIPES_FILE, SETTINGS_FILE, Storage, ZONES_FILE,
+    AUTH_FILE, DEVICES_FILE, EQUIPMENTS_FILE, MODES_FILE, RECIPES_FILE, SETTINGS_FILE, Storage,
+    ZONES_FILE,
 };
 use crate::backup::{BackupState, WriteMark};
 use crate::devices::{WritePolicy, lock};
@@ -244,6 +245,7 @@ impl<S: Storage> Saver<S> {
                     || equipments
                     || home.recipes_changed()
                     || home.settings_changed()
+                    || home.modes_changed()
                     || home.auth_changed()))
     }
 
@@ -299,7 +301,7 @@ impl<S: Storage> Saver<S> {
         }
         type Take = fn(&mut Home) -> Option<ListCursor>;
         type Mark = fn(&mut Home);
-        let files: [(&str, Take, Mark); 5] = [
+        let files: [(&str, Take, Mark); 6] = [
             (
                 ZONES_FILE,
                 Home::take_zones_cursor,
@@ -314,6 +316,11 @@ impl<S: Storage> Saver<S> {
                 RECIPES_FILE,
                 Home::take_recipes_cursor,
                 Home::mark_recipes_changed,
+            ),
+            (
+                MODES_FILE,
+                Home::take_modes_cursor,
+                Home::mark_modes_changed,
             ),
             (
                 SETTINGS_FILE,

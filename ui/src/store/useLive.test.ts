@@ -53,7 +53,7 @@ describe("live store", () => {
     FakeWebSocket.last.open();
     expect(useLive.getState().status).toBe("open");
     expect(FakeWebSocket.last.sent).toEqual([
-      '{"type":"subscribe","topics":["zones","equipments","devices","recipes"]}',
+      '{"type":"subscribe","topics":["zones","equipments","devices","recipes","modes"]}',
     ]);
     expect(api.count("GET /api/v1/zones")).toBe(1);
     expect(api.count("GET /api/v1/equipments")).toBe(1);

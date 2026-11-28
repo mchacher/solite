@@ -308,6 +308,7 @@ describe("App", () => {
 
   it.each([
     ["#/zones", "Home Topology", "Topology"],
+    ["#/modes", "Modes", "Modes"],
     ["#/equipments", "Equipments", "Equipments"],
     ["#/devices", "Devices", "Devices"],
     ["#/discovery/solite", "Discovery", "Discovery"],
@@ -382,16 +383,16 @@ describe("App", () => {
     },
   );
 
-  it("lists Devices, Equipments, Topology, Discovery, Plugins and Settings in this order in the section", async () => {
+  it("lists Devices, Equipments, Topology, Modes, Discovery, Plugins and Settings in this order in the section", async () => {
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
     await screen.findByRole("heading", { level: 1, name: "House" });
     fireEvent.click(within(nav()).getByRole("button", { name: "Administration" }));
     expect(
       within(nav())
         .getAllByRole("link")
-        .slice(-6)
+        .slice(-7)
         .map((l) => l.textContent),
-    ).toEqual(["Devices", "Equipments", "Topology", "Discovery", "Plugins", "Settings"]);
+    ).toEqual(["Devices", "Equipments", "Topology", "Modes", "Discovery", "Plugins", "Settings"]);
     fireEvent.click(within(nav()).getByText("Topology"));
     expect(window.location.hash).toBe("#/zones");
   });
@@ -399,7 +400,15 @@ describe("App", () => {
   it("has no loose Devices, Equipments or Topology entry under the rooms", async () => {
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
     await screen.findByRole("heading", { level: 1, name: "House" });
-    for (const name of ["Devices", "Equipments", "Topology", "Discovery", "Plugins", "Settings"]) {
+    for (const name of [
+      "Devices",
+      "Equipments",
+      "Topology",
+      "Modes",
+      "Discovery",
+      "Plugins",
+      "Settings",
+    ]) {
       expect(within(nav()).queryByRole("link", { name })).toBeNull();
     }
   });

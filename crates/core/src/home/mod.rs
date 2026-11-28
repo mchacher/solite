@@ -9,6 +9,7 @@ mod cursor;
 mod equipment_ops;
 pub mod events;
 mod install_ops;
+mod modes_ops;
 pub mod pairing;
 mod recipe_ops;
 mod release_ops;
@@ -31,6 +32,7 @@ use crate::devices::{Device, Devices, Id, Random, format_iso};
 use crate::equipments::{Alias, Equipments, MAX_BINDINGS, StatusTracker, StoredEquipment};
 use crate::failure::{Failure, Outcome};
 use crate::live::{EngineEvent, LiveHandle, LiveHub, Topic};
+use crate::modes::Modes;
 use crate::orders::OrderQueue;
 use crate::radio::MeasureEvent;
 use crate::recipes::{RecipeEngine, Settle};
@@ -106,6 +108,9 @@ pub struct Home {
     motion: Vec<Motion>,
     zones_changed: bool,
     equipments_changed: bool,
+    /// The modes (spec 061), at most `MAX_MODES`.
+    modes: Modes,
+    modes_changed: bool,
     /// The orders waiting for the radio (spec 011): at most `MAX_ORDERS` of the API, and
     /// `MAX_UNATTENDED` of the core's own.
     orders: OrderQueue,
@@ -263,6 +268,8 @@ impl Home {
             motion: Vec::new(),
             zones_changed: zones_repaired,
             equipments_changed: repaired,
+            modes: Modes::new(),
+            modes_changed: false,
             orders,
             recipes,
             recipes_changed: false,

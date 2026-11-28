@@ -1,5 +1,5 @@
 {
-  "commit": "ed57e7d4",
+  "commit": "ac08a331",
   "unions": {
     "DataCategory": [
       "action",
@@ -48,6 +48,7 @@
       "motion",
       "noise",
       "operation_mode",
+      "pilot_wire_mode",
       "pool_temperature_setpoint",
       "pool_water_temperature",
       "power",
@@ -159,6 +160,7 @@
       "set_input",
       "set_language",
       "set_operation_mode",
+      "set_pilot_wire_mode",
       "set_pool_temperature_setpoint",
       "set_setpoint",
       "set_shutter_position",
@@ -318,6 +320,29 @@
       "updatedAt",
       "usualVehicleId",
       "zoneId"
+    ],
+    "Mode": [
+      "activatedAt",
+      "active",
+      "createdAt",
+      "description",
+      "group",
+      "icon",
+      "id",
+      "name",
+      "updatedAt"
+    ],
+    "ModeWithDetails": [
+      "activatedAt",
+      "active",
+      "createdAt",
+      "description",
+      "group",
+      "icon",
+      "id",
+      "impacts",
+      "name",
+      "updatedAt"
     ],
     "OrderBinding": [
       "alias",

@@ -17,6 +17,9 @@
 //! - `zones/mod.rs::MAX_NAME_CHARS`: zone names of 64 characters.
 //! - `zones/mod.rs::MAX_ICON_CHARS`: zone icons of 32 characters.
 //! - `zones/mod.rs::MAX_DESCRIPTION_CHARS`: zone descriptions of 500 characters.
+//! - `modes/mod.rs::MAX_MODES`: 8 modes through the API with the longest name, icon, description and
+//!   group (`modes/mod.rs::MAX_GROUP_CHARS`), all active; listed, activated and saved; a 9th is
+//!   refused.
 //! - `equipments/mod.rs::MAX_EQUIPMENTS`: 64 equipments through the API; a 65th is refused.
 //! - `equipments/mod.rs::MAX_BINDINGS`: 8 data and 8 order bindings on 32 equipments, from 4
 //!   devices each (which hold more, 32 data and 16 orders, so the bound is what cuts); the 8 data
@@ -166,6 +169,7 @@ use solite_core::equipments::{
 use solite_core::home::events::{Event, EventQueue, EventValue, MAX_EVENTS, MAX_TEXT_BYTES};
 use solite_core::home::{Home, ListCursor};
 use solite_core::live::{MAX_CLIENTS, MAX_QUEUED_BYTES};
+use solite_core::modes::MAX_MODES;
 use solite_core::orders::{
     DeviceCommand, MAX_ORDERS as MAX_API_ORDERS, MAX_UNATTENDED, OrderRequest, OrderSource,
 };
@@ -268,6 +272,29 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         zone_ids.push(created_id(&created));
     }
     assert_eq!(home.zones().list().len(), MAX_ZONES);
+
+    // Modes: the most, each in a group of its own so that all stay active, with the longest
+    // name, icon, description and group.
+    for i in 0..MAX_MODES {
+        let body = json!({
+            "name": format!("{:m<64}", format!("Mode {i}")),
+            "icon": "i".repeat(32),
+            "description": "d".repeat(500),
+            "group": format!("{:g<50}", format!("Group {i}")),
+        })
+        .to_string();
+        let created = handle(
+            &mut home,
+            &request("POST", "/api/v1/modes", body.as_bytes()),
+            T0,
+            &mut random,
+        );
+        assert_eq!(created.status, 201, "{created:?}");
+        let path = format!("/api/v1/modes/{}/activate", created_id(&created));
+        let on = handle(&mut home, &request("POST", &path, b""), T0, &mut random);
+        assert_eq!(on.status, 200, "{on:?}");
+    }
+    assert_eq!(home.modes().list().len(), MAX_MODES);
 
     // Equipments: 64. 0 to 15 are the lights (one device each, in the first zone), 16 to 31 the
     // buttons (one device each), 32 to 63 bind four devices each, so 16 order candidates, 8 bound.
@@ -593,7 +620,11 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         }
         sizes.push(total);
     }
-    for path in ["/api/v1/zones", "/api/v1/zones/aggregation"] {
+    for path in [
+        "/api/v1/zones",
+        "/api/v1/zones/aggregation",
+        "/api/v1/modes",
+    ] {
         let answer = handle(&mut home, &request("GET", path, b""), T0, &mut random);
         assert_eq!(answer.status, 200, "{path}");
     }
@@ -602,6 +633,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         ListCursor::saved_devices(&home),
         home.take_zones_cursor().expect("zones to write"),
         home.take_equipments_cursor().expect("equipments to write"),
+        home.take_modes_cursor().expect("modes to write"),
     ];
     // The bytes of each file as saved: the archive of spec 035 must hold them (R9).
     let mut file_bytes: Vec<usize> = Vec::new();
@@ -676,6 +708,13 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         &mut random,
     );
     assert_eq!(zone.status, 400, "{zone:?}");
+    let mode = handle(
+        &mut home,
+        &request("POST", "/api/v1/modes", br#"{"name":"One too many"}"#),
+        T0,
+        &mut random,
+    );
+    assert_eq!(mode.status, 400, "{mode:?}");
     let body = json!({"name": "Too many", "type": "sensor", "zoneId": zone_ids[0]}).to_string();
     let equipment = handle(
         &mut home,
@@ -710,6 +749,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert_eq!(home.devices.list().len(), MAX_DEVICES);
     assert_eq!(home.zones().list().len(), MAX_ZONES);
+    assert_eq!(home.modes().list().len(), MAX_MODES);
     assert_eq!(home.equipments().list().len(), MAX_EQUIPMENTS_API);
     assert_eq!(
         ALLOCATOR.peak_usage(),

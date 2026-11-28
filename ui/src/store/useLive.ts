@@ -13,12 +13,13 @@ import { useZones } from "./useZones";
 import { useHomeSettings } from "./useHomeSettings";
 import { useTimezone } from "./useTimezone";
 import { useRecipes } from "./useRecipes";
+import { useModes } from "./useModes";
 import { coalesceCalls } from "../lib/coalesce-calls";
 import { getAccessToken } from "../api/client";
 import { useAuth } from "./useAuth";
 
 /** What the screen is subscribed to. */
-const TOPICS = ["zones", "equipments", "devices", "recipes"];
+const TOPICS = ["zones", "equipments", "devices", "recipes", "modes"];
 /**
  * The subprotocols offered (spec 029, R5): `bearer.none`, the one the box echoes, then
  * `bearer.<access token>`, which the host reads for the token.
@@ -41,6 +42,10 @@ interface LiveState {
 type LiveEvent =
   | { type: "zone.created" | "zone.updated"; zone: Zone }
   | { type: "zone.removed"; zoneId: string }
+  | {
+      type:
+        "mode.created" | "mode.updated" | "mode.removed" | "mode.activated" | "mode.deactivated";
+    }
   | { type: "zone.data.changed"; zoneId: string; aggregatedData: ZoneAggregatedData }
   | { type: "equipment.created" | "equipment.updated" | "equipment.removed" }
   | { type: "equipment.data.changed"; equipmentId: string; alias: string; value: unknown }
@@ -101,6 +106,7 @@ function refetchAll(): void {
   void useZoneAggregation.getState().fetchAggregation();
   void useDevices.getState().fetchDevices();
   void usePairing.getState().refresh();
+  void useModes.getState().fetchModes();
   void useRecipes.getState().fetchRecipes();
   void useRecipes.getState().fetchInstances();
   void useDeviceDetail.getState().reload();
@@ -118,6 +124,13 @@ function apply(event: LiveEvent): void {
       break;
     case "zone.removed":
       useZones.getState().handleZoneRemoved(event.zoneId);
+      break;
+    case "mode.created":
+    case "mode.updated":
+    case "mode.removed":
+    case "mode.activated":
+    case "mode.deactivated":
+      useModes.getState().handleModeEvent();
       break;
     case "zone.data.changed":
       useZoneAggregation.getState().handleZoneDataChanged(event.zoneId, event.aggregatedData);

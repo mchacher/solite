@@ -644,3 +644,25 @@ export interface AuthTokens {
   expiresIn: number;
   user: User;
 }
+
+// ============================================================
+// Mode (spec 061)
+// ============================================================
+
+/** Sowel's `Mode` (src/shared/types.ts). Modes sharing a `group` exclude each other. */
+export interface Mode {
+  id: string;
+  name: string;
+  icon?: string;
+  description?: string;
+  group?: string;
+  active: boolean;
+  activatedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Sowel's `ModeWithDetails`; Solite serves no impacts, so `impacts` is always empty. */
+export interface ModeWithDetails extends Mode {
+  impacts: unknown[];
+}
