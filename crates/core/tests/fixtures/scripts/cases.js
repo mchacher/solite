@@ -98,6 +98,10 @@ var CASES = {
     Promise.resolve().then(function () { throw new Error("handled"); }).catch(function (e) { api.log("caught " + e.message); });
   },
   "then-loop": function (api) { Promise.resolve().then(function () { for (;;) {} }); },
+  "queue-then-loop": function (api) {
+    Promise.resolve().then(function () { for (;;) {} });
+    for (;;) {}
+  },
   "then-recursion": function (api) {
     Promise.resolve().then(function () { function f() { return 1 + f(); } f(); });
   },

@@ -1800,8 +1800,8 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   admitted when the runtime holds at most its limit less 160 KB and the PSRAM keeps its 512 KB
   reserve. An installed script's source is no longer kept in RAM (it was 15 to 32 KB a recipe,
   and eight of them took the worst case over the 1 MiB ceiling, which stays): a rebuild after a
-  failure and an update's rollback read `scripts/<id>.srs` again, the header skipped, the signature
-  not checked again (the file was checked when it was loaded). A script given by `--recipe-script`
+  failure and an update's rollback read `scripts/<id>.srs` again, its signature and version checked
+  again before it is loaded (below). A script given by `--recipe-script`
   keeps its text.
 - **Lost**: a hard bound per recipe. The share is counted, not exact. On the box each block names
   its owner in its header and goes back to that owner when freed, but: a block that grows

@@ -433,7 +433,13 @@ impl ScriptRecipe {
                     let end: String = entry.get::<_, Function>("end")?.call((handle,))?;
                     Ok((status, end))
                 };
-                run().map_err(|e| describe(&ctx, e))
+                let result = run().map_err(|e| describe(&ctx, e));
+                // The runtime has one queue of promise jobs for every context: whatever this call
+                // left in it (a call the gate stopped, or one that threw, never reached its own
+                // drain) runs now, under this recipe's slot and deadline, never in another's call.
+                // A stopped call's deadline is past, so each job is stopped at its first check.
+                while ctx.execute_pending_job() {}
+                result
             })
         });
         // The check after the call (the memory read, the collector) is part of the call's time:
@@ -619,7 +625,13 @@ impl ScriptRecipe {
                     while ctx.execute_pending_job() {}
                     Ok(status)
                 };
-                run().map_err(|e| describe(&ctx, e))
+                let result = run().map_err(|e| describe(&ctx, e));
+                // The runtime has one queue of promise jobs for every context: whatever this call
+                // left in it (a call the gate stopped, or one that threw, never reached its own
+                // drain) runs now, under this recipe's slot and deadline, never in another's call.
+                // A stopped call's deadline is past, so each job is stopped at its first check.
+                while ctx.execute_pending_job() {}
+                result
             })
         });
         self.after_call_check(entered)?;

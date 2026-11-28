@@ -419,6 +419,30 @@ fn a_job_queued_by_a_call_that_never_ends_fails_its_recipe_only() {
     }
 }
 
+/// A call the 200 ms gate stops never reaches its own drain: the job it queued must still run, and be
+/// stopped, under its recipe's slot, not in the next recipe's call.
+#[test]
+fn a_job_left_by_a_call_the_gate_stopped_never_runs_in_another_recipes_call() {
+    let mut rig = Rig::new();
+    let g = rig.garage();
+    load_all(&mut rig, 3);
+    let bad = instance(&mut rig, &g, 1, "on-queue-then-loop");
+    let others: Vec<String> = (2..=3)
+        .map(|n| instance(&mut rig, &g, n, "listen-motion"))
+        .collect();
+    let mut on = false;
+    toggle(&mut rig, &mut on);
+    assert_eq!(
+        failed(&mut rig, &bad).as_deref(),
+        Some("Script recipe failed: took more than 200 ms")
+    );
+    toggle(&mut rig, &mut on);
+    for id in &others {
+        assert_eq!(heard(&mut rig, id), 2, "{id}");
+        assert!(failed(&mut rig, id).is_none(), "{id}");
+    }
+}
+
 #[test]
 fn an_owner_number_is_never_given_twice_and_the_blocks_of_a_released_one_count_for_nobody() {
     use solite_core::recipes::script::Owners;
