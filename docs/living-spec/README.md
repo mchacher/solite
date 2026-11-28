@@ -113,12 +113,17 @@ Each of the three programs starts and says which tool it is, with its version:
   free); engine stack <n> of <n> unused; script thread stack <n> of <n> unused; heap peak <KB> KB`;
   the run fails when that line is missing, the three instances' peak passes 75 % of a script's
   memory limit, the internal RAM minimum is under 64 KB, either stack keeps less than 2 KB unused,
-  or the heap peak passes 574 KB. The two gates measure two things: the `engine:` line's 350 KB is
+  or the heap peak passes 612 KB. The two gates measure two things: the `engine:` line's 350 KB is
   the engine with the home's three instances stopped (the engine runs with no script loaded); the script
-  phase's 574 KB (350 KB for the engine and 224 KB, the ceiling of one script runtime) is the
+  phase's 612 KB (350 KB for the engine, 224 KB, the share of one recipe, and 38 KB for the engine's one runtime: its empty context, 26 KB, and the owner of each block, 11 KB) is the
   whole heap (internal RAM and PSRAM), free before the engine started minus the lowest free seen
   until the home's scenario has played again with the `motion-light` runtime loaded and the three
-  instances running (the depth script comes after it).
+  instances running (the depth script comes after it). At its end the phase loads eight scripts
+  together in the home's runtime (`motion-light`, the other six of the catalogue and the 32 KB
+  `big-recipe` with its 4 instances) and logs `script phase: 8 scripts 8 loaded, runtime <n> B of
+  <n> B, shares ...`, `script phase: 8 scripts internal RAM <KB> KB free at the lowest` and the
+  count of blocks with what their owner costs; the run fails when fewer than eight load, the
+  runtime holds more than 896 KB, or the internal RAM falls under 64 KB.
   The script is the file `recipes/scripts/motion-light.js` read at build time by that
   phase only (the radio image carries no script). The phase also signs that script at boot with a
   throwaway key, installs it through an in-memory fetcher on a `recipe` thread of 20 KB, loads it
@@ -1061,8 +1066,9 @@ same routes and from a room's page, with the same log, state and events.
   `log.error`, `console.log` (at most 20 lines per call). It names equipments only through its
   slots: a call with another name answers `Unknown slot`, and a script has no way to reach an
   equipment the user did not put in its settings. Instances of the same script recipe share its
-  runtime and its handles, so they can reach each other: the isolation is between recipes (each has
-  its own runtime) and from the equipments outside an instance's settings. An `equipment` or `zone`
+  context and its handles, so they can reach each other: the isolation is between recipes (each has
+  its own context, with its own globals, in the engine's one runtime) and from the equipments outside
+  an instance's settings. An `equipment` or `zone`
   slot cannot have a default (`Script recipe invalid: slot <id>: a default is not allowed for type
   <type>`). A function of a script has no source text: `Function.prototype.toString` answers
   `[native code]` (a difference from Sowel). `mode`, `energy` and
@@ -1133,8 +1139,8 @@ same routes and from a room's page, with the same log, state and events.
   of an installed recipe updates it the same way; an upload's id is read from the `id: "..."` text of its `recipe({...})` call without loading it, 400 when there is none, and the load refuses a script that declares another) and `POST /api/v1/plugins/:id/uninstall` answer 200 `{"success": true}`.
   Install is refused, in order: the build's key (503), the one-job rule (409, below), the internal
   RAM (503), a `repo` the catalogue lacks (404 `Plugin not found`), the id of a `--recipe-script`
-  (409 `<id> is built in`), a loaded id (409 `Recipe already installed`), four script recipes
-  loaded (409 `Too many script recipes (at most 4)`), a `minVersion` above the firmware (409 `<id>
+  (409 `<id> is built in`), a loaded id (409 `Recipe already installed`), eight script recipes
+  loaded (409 `Too many script recipes (at most 8)`), a `minVersion` above the firmware (409 `<id>
   <x.y.z> needs Solite <minVersion> or later`), an unreachable catalogue or a failed download
   (502 with the reason; the download is resumed as an update's, at most three times), a size,
   SHA-256 or version that differs from the entry (400), the file's checks (400), the memory (409).
@@ -1168,9 +1174,12 @@ same routes and from a room's page, with the same log, state and events.
   replaces it. In the safe mode no file is loaded (`Safe mode: not loaded`); the uninstall goes
   through, install, update and refresh answer 503. The factory reset removes the installed
   recipes: the runtimes dropped, the files removed by the saver.
-- **Admission by memory**: a recipe is admitted when the PSRAM free now, less a runtime's limit
-  (224 KB), is at least 512 KB (409 `Not enough memory for <id>: <n> KB free, <m> KB needed`;
-  checked at install, update and start); before a recipe job or a refresh starts its thread, the
+- **Admission by memory**: a recipe is admitted when the engine's runtime holds at most its limit
+  less 160 KB (room for a script of 32 KB and its instances; 409 `Not enough room in the script
+  engine for <id>: <n> KB held of <m> KB, <k> KB needed`) and the PSRAM free now, less those 160 KB,
+  is at least 512 KB (409 `Not enough memory for <id>: <n> KB free, <m> KB needed`; checked at
+  install, update and start; on an update the old context is dropped first, its memory counted as
+  freed); before a recipe job or a refresh starts its thread, the
   largest block of internal RAM must hold 16 KB for the TLS session (503 `Not enough internal
   memory: largest free block <n> KB, <m> KB needed`); on the box the `recipe` thread (20 KB) is
   made once at start, so an install, an update or a refresh needs only those 16 KB and an uninstall,
@@ -1183,18 +1192,34 @@ same routes and from a room's page, with the same log, state and events.
   `script` thread, whose stack is in PSRAM (nothing it runs touches the flash). The scripts are not
   in the full backup: a restore on the same box leaves the files (the restored instances start),
   on another box the restored instances stay stopped until the recipe is installed.
-- **Bounds**: 4 scripts of at most 32 KB, at most 4 instances of each (a fifth is refused: 400 `Too
-  many instances of <recipe id> (max 4)`; on restore the fifth and later fail to restore with that
-  text and stay stopped); each runs in its own QuickJS runtime of at most 224 KB on the box (448 KB
-  on the Mac, whose pointers are twice as large), shared by its instances; loading a script stops
+- **Bounds**: 8 scripts of at most 32 KB, at most 4 instances of each and 16 in all (a fifth is
+  refused: 400 `Too many instances of <recipe id> (max 4)`; on restore the fifth and later fail to
+  restore with that text and stay stopped); all run in one QuickJS runtime of at most 896 KB on the
+  box (1792 KB on the Mac, whose pointers are twice as large), each in a context of its own, shared by
+  its instances. Each recipe has a share of at most 224 KB (448 KB on the Mac): the bytes allocated
+  while its code runs (its load, its calls, its timers), less those freed then, are counted to it
+  (on the box the allocator remembers the owner of each block in a 4-byte header, a block that
+  grows keeping its first owner, owner numbers never given twice, and refuses an allocation past the
+  share; on the Mac the core counts what the runtime gained around each call and holds QuickJS's own
+  limit to the share for the call, which makes the count approximate there: a collection inside one
+  recipe's call frees another's garbage and is subtracted from the caller only), and a recipe that goes past its share, or
+  finds the runtime full, fails alone (`Script recipe failed: out of memory (limit 224 KB)`), the
+  others run on. An installed script's source is not kept in RAM: a rebuild after a failure and an
+  update's rollback read its file again (`scripts/<id>.srs`), checked as at the boot load (the
+  recipe key's signature, and the version that was loaded: otherwise the recipe stays failed with
+  `the script's file: <reason>` or `the script's file is version <v>, not <w>`); a recipe's
+  definition is at most 8 KB (`Script recipe invalid: definition too large`); the runtime's job
+  queue is drained under the slot, deadline and share of the recipe that queued each job; a script given by `--recipe-script`
+  keeps its text. Removing or updating a recipe drops its context, its share returns to 0; loading a script stops
   after 1000 ms (`Script recipe invalid: the script took more than 1000 ms when loaded`); a call
   into a script stops after 200 ms, its stack at 16 KB; no event or timer goes to a script once
   300 ms of a turn of the engine's loop are spent on scripts (the one under way finishes: one call
   per instance, or per equipment holding a reporting motion sensor, each of at most 200 ms), the rest
   waiting for the next turn; a failed script's restart, one recipe per turn, counts in those
   300 ms, and its load may take up to its 1000 ms limit (that turn is longer). A call that leaves
-  the runtime over 85 % of its memory limit, or 32 KB more than the last collection left, is
-  followed by a garbage collection. The engine checks the end of each call (the state is a JSON
+  the runtime or the recipe's share over 85 % of its limit, or the runtime 32 KB more than the last
+  collection left, is followed by a garbage collection (one also runs inside a call once the recipe
+  has used three quarters of its room, before it is failed for its share). The engine checks the end of each call (the state is a JSON
   object of at most 512 bytes, at most 16 timers, aliases of at most 64 bytes, at most 21 log lines):
   a script that makes it otherwise fails the recipe. A fifth instance never runs, whichever way it
   is started (a restart after a failure leaves it stopped, `Failed to restart: Too many instances
@@ -1226,9 +1251,11 @@ same routes and from a room's page, with the same log, state and events.
 "minFree", "largestBlock"} | null, "psram": {"free", "minFree", "total", "reserve"} | null,
 "storage": {"used", "total" | null}, "scripts": [{"id", "version" | null, "source": "builtIn" |
 "installed", "state": "ready" | "failed" | "refused", "reason" | null, "held", "limit",
-"instances", "calls", "averageUs", "maxUs"}], "catalogue": {"readAt" (ISO 8601) | null, "error" |
-null}}`, bytes and microseconds as numbers; `catalogue` is when the recipe catalogue was last read
-and why the last read failed (they were in the store's answer before D89). `builtIn` is a
+"instances", "calls", "averageUs", "maxUs"}], "runtime": {"held", "limit"}, "catalogue": {"readAt"
+(ISO 8601) | null, "error" | null}}`, bytes and microseconds as numbers. A script's `held` is its share
+as counted and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
+what the engine's one runtime holds in all and its limit; `catalogue` is when the recipe catalogue
+was last read and why the last read failed (they were in the store's answer before D89). `builtIn` is a
 script given by `--recipe-script`; a refused file has `held` 0. The Mac answers `internal` and
 `psram` `null` and `storage.total` `null` (`used`: the files of its data folder). The storage
 figures are never read by the request (a worker's stack is in PSRAM and must not touch the flash):
@@ -2156,7 +2183,7 @@ In the emulated ESP32 it stays under 350 KB for the realistic home with the fixt
 playing on the simulated radio inside the image (no network, no HTTP client, logs as the scenario
 fills them). The same image pulls a release from an in-memory fetch adapter on a thread of 20 KB
 and must leave 8 KB of that stack unused, the room for the TLS handshake the box runs. Script
-recipes have a ceiling of their own, 896 KB for the 4 of them at their limit (224 KB each), counted beside the
+recipes have a ceiling of their own, 896 KB for the one runtime of the engine (8 recipes of at most 224 KB each), counted beside the
 engine's in both the realistic home and the worst case. It stays
 under 1 MB with every bound of the core at its maximum (64 devices of 8 data, 32 zones, 64
 equipments of 8 bindings and 8192 bytes of Sowel's optional equipment fields, 16 recipe instances of 16 lights and 16 buttons, 4 live clients with

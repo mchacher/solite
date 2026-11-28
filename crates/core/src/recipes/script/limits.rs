@@ -8,24 +8,26 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rquickjs::Runtime;
 
+use super::shared::Owners;
 use crate::recipes::ScriptClock;
 
-/// Source text of one script recipe, at most. Worst case: 4 scripts of 32 KB kept as text (the
-/// source stays, for the runtime to be made again).
+/// Source text of one script recipe, at most. Only a script given by `--recipe-script` (the Mac's)
+/// keeps its source, for its context to be made again; an installed script's file is read again
+/// when needed (spec 058), so the box holds a source only while it loads.
 pub const MAX_SCRIPT_BYTES: usize = 32 * 1024;
-/// The memory limit per runtime on the box: the allocator's (`PsramAllocator` counts the usable
-/// size of each block and refuses past it; QuickJS itself is given no limit there). On the Mac
-/// QuickJS's own limit holds, `SYSTEM_MEMORY_LIMIT` below.
-/// Worst case: 4 runtimes (`MAX_SCRIPT_RECIPES`) of 224 KB, 896 KB, on their own line of the memory
-/// budget (spec 053; a script of 32 KB with 4 instances holds 180,668 bytes in QEMU, and its load
-/// ran out of memory at 208 KB: the limit stays 224 KB, D85). It holds `MAX_INSTANCES_PER_SCRIPT` instances (measured
-/// in QEMU: about 8-10 KB each, on a runtime of about 107 KB).
+pub use crate::recipes::{SCRIPT_ADMISSION_ROOM, SHARED_MEMORY_LIMIT};
+/// What one recipe may hold in the runtime, its share (spec 053: a script of 32 KB with 4
+/// instances holds 180,668 bytes in QEMU, and its load ran out of memory at 208 KB: the share is
+/// 224 KB, D85). It holds `MAX_INSTANCES_PER_SCRIPT` instances (measured in QEMU: about 8-10 KB
+/// each).
 pub const SCRIPT_MEMORY_LIMIT: usize = 224 * 1024;
-/// The same limit on the Mac (`SystemRuntimes`), twice the box's, 448 KB: QuickJS's objects hold
-/// 8-byte pointers there and `malloc_size` rounds each block up, so the same runtime counts about
+/// The same share on the Mac (`SystemRuntimes`), twice the box's, 448 KB: QuickJS's objects hold
+/// 8-byte pointers there and `malloc_size` rounds each block up, so the same recipe counts about
 /// 1.6 times the 32-bit figure (measured: `motion-light` with 8 instances holds about
 /// 206 KB on the Mac, over 2 times under this limit).
 pub const SYSTEM_MEMORY_LIMIT: usize = 2 * SCRIPT_MEMORY_LIMIT;
+/// The runtime's limit on the Mac, twice the box's like the share.
+pub const SYSTEM_SHARED_LIMIT: usize = 2 * SHARED_MEMORY_LIMIT;
 /// One call into a script takes at most this long (the interrupt handler stops it). Measured on
 /// the box: a call of `motion-light` takes about 24 ms on average and up to 83 ms at 160 MHz
 /// (2026-11-26); 200 ms leaves room for the slowest without letting a loop hold the engine long.
@@ -36,6 +38,10 @@ pub const SCRIPT_LOAD_LIMIT_MS: u64 = 1000;
 /// QuickJS's stack limit: a deep recursion stops at this many bytes of stack, on whichever thread
 /// the call is made.
 pub const SCRIPT_STACK_BYTES: usize = 16 * 1024;
+/// A recipe's definition (`RecipeInfo` as JSON text) is at most this many bytes, checked at load.
+/// The largest of the catalogue's seven is 8,005 bytes (`schedule-on-off`, 20 slots, two languages);
+/// the engine keeps one copy of each of 8 recipes' definitions: 64 KB at most (12 KB took the worst case to 1,069,838 bytes, over its 1 MiB ceiling).
+pub const MAX_INFO_BYTES: usize = 8 * 1024;
 /// Timers an instance holds, at most. Worst case: 16 entries of about 100 bytes per instance.
 pub const MAX_TIMERS: usize = 16;
 /// Lines one call logs, at most; one more says `Log lines dropped`.
@@ -46,17 +52,13 @@ pub const MAX_ALIAS_BYTES: usize = 64;
 /// A log line the shim hands the engine is at most this many bytes (400 characters of up to 4
 /// bytes): the engine checks it again at the end of each call.
 pub const MAX_END_LINE_BYTES: usize = 1600;
-/// The garbage collector runs by itself above this part of the memory limit (three quarters)...
-const GC_THRESHOLD_NUM: usize = 3;
-const GC_THRESHOLD_DEN: usize = 4;
-/// ... and after a call that leaves more than 85 % of it held, or more than `GC_GROWTH_BYTES` more
-/// than the last collection left (an instance that leaks is collected well before the limit; a
-/// runtime that merely holds its instances is not collected after every call). A runtime that,
-/// after that, still holds nine tenths of its limit has failed in all but name.
-const GC_AFTER_CALL_PERCENT: usize = 85;
+/// The garbage collector runs by itself inside a call once the recipe has used three quarters of
+/// its room (`shared::Slot::begin`), and after a call that leaves the runtime or the recipe above
+/// 85 % of its limit, or the runtime more than `GC_GROWTH_BYTES` above what the last collection
+/// left (an instance that leaks is collected well before the limit; a runtime that merely holds
+/// its instances is not collected after every call). A recipe that, after that, still holds nine
+/// tenths of its share has failed in all but name.
 pub const GC_GROWTH_BYTES: usize = 32 * 1024;
-const HELD_AFTER_GC_NUM: usize = 9;
-const HELD_AFTER_GC_DEN: usize = 10;
 
 /// Set by a runtime's allocator when it refuses an allocation (one flag per runtime).
 pub type RefusedFlag = Arc<AtomicBool>;
@@ -72,6 +74,10 @@ pub struct NewRuntime {
     /// QuickJS's own accounting, which walks the whole heap (slow on the box, where the heap is in
     /// PSRAM). The system's allocator does not count: `None`.
     pub held: Option<HeldCounter>,
+    /// The book of the recipes' shares, when the allocator charges each block to the recipe that
+    /// was running (the box's does); `None`: the core counts what each recipe gains around its
+    /// calls.
+    pub owners: Option<Arc<Owners>>,
 }
 
 /// Where the engine gets its runtimes. The core never touches the allocator: the host's default
@@ -86,10 +92,14 @@ pub trait ScriptRuntimes: Send + Sync {
     /// holding almost its whole limit.
     fn new_runtime(&self) -> Result<NewRuntime, String>;
 
-    /// The memory limit of a runtime: what the 90 % rule and the collector's thresholds are
-    /// counted against.
+    /// The memory limit of the runtime: what the collector's thresholds are counted against.
     fn memory_limit(&self) -> usize {
-        SCRIPT_MEMORY_LIMIT
+        SHARED_MEMORY_LIMIT
+    }
+
+    /// What one recipe may hold in the runtime (its share): what the 90 % rule is counted against.
+    fn share_limit(&self) -> usize {
+        SCRIPT_MEMORY_LIMIT.min(self.memory_limit())
     }
 
     /// QuickJS's own memory limit (0: none, the allocator holds the limit itself and QuickJS's
@@ -109,10 +119,15 @@ impl ScriptRuntimes for SystemRuntimes {
             runtime: Runtime::new().map_err(|e| e.to_string())?,
             refused: None,
             held: None,
+            owners: None,
         })
     }
 
     fn memory_limit(&self) -> usize {
+        SYSTEM_SHARED_LIMIT
+    }
+
+    fn share_limit(&self) -> usize {
         SYSTEM_MEMORY_LIMIT
     }
 }
@@ -191,7 +206,7 @@ pub fn configure(
 ) {
     runtime.set_memory_limit(quickjs_limit);
     runtime.set_max_stack_size(SCRIPT_STACK_BYTES);
-    runtime.set_gc_threshold(limit / GC_THRESHOLD_DEN * GC_THRESHOLD_NUM);
+    runtime.set_gc_threshold(limit / 4 * 3);
     let (gate, clock) = (Arc::clone(gate), Arc::clone(clock));
     runtime.set_interrupt_handler(Some(Box::new(move || {
         if gate.killed.load(Ordering::SeqCst) {
@@ -204,40 +219,6 @@ pub fn configure(
         }
         false
     })));
-}
-
-/// Before a call: the clock starts, the refusal flag is cleared (a refusal of an earlier load or
-/// stop is not this call's), and the collector's threshold is back at three quarters of the limit
-/// (QuickJS moves it after each collection).
-pub fn before_call(
-    runtime: &Runtime,
-    gate: &Gate,
-    clock: &ScriptClock,
-    limit: usize,
-    refused: &Option<RefusedFlag>,
-) {
-    gate.arm(clock().saturating_add(SCRIPT_CALL_LIMIT_MS));
-    runtime.set_gc_threshold(limit / GC_THRESHOLD_DEN * GC_THRESHOLD_NUM);
-    clear(refused);
-}
-
-/// Before loading a script: the clock starts with `SCRIPT_LOAD_LIMIT_MS`, not the call's.
-pub fn before_load(
-    runtime: &Runtime,
-    gate: &Gate,
-    clock: &ScriptClock,
-    limit: usize,
-    refused: &Option<RefusedFlag>,
-) {
-    gate.arm(clock().saturating_add(SCRIPT_LOAD_LIMIT_MS));
-    runtime.set_gc_threshold(limit / GC_THRESHOLD_DEN * GC_THRESHOLD_NUM);
-    clear(refused);
-}
-
-fn clear(refused: &Option<RefusedFlag>) {
-    if let Some(flag) = refused {
-        flag.store(false, Ordering::SeqCst);
-    }
 }
 
 /// True when the runtime's allocator refused an allocation since `before_call`/`before_load`.
@@ -253,41 +234,5 @@ pub fn held(runtime: &Runtime, counter: &Option<HeldCounter>) -> usize {
     match counter {
         Some(counter) => counter.load(Ordering::Relaxed),
         None => usize::try_from(runtime.memory_usage().malloc_size).unwrap_or(0),
-    }
-}
-
-/// What a call left the runtime holding.
-#[derive(Debug, Clone, Copy)]
-pub struct AfterCall {
-    /// The runtime still holds almost all its limit after the collection (the call as good as ran
-    /// out of memory, caught or not).
-    pub exhausted: bool,
-    /// What it held when the call ended, before any collection (the peak the counters keep).
-    pub at_end: usize,
-    /// What it holds now (after the collection, when there was one).
-    pub now: usize,
-}
-
-/// After a call: `held` is read once (without the allocator's count, it walks the whole heap); the
-/// collector runs when the runtime holds more than 85 % of its limit or `GC_GROWTH_BYTES` more than
-/// the last collection left (`after_gc`, kept by the caller).
-pub fn after_call(
-    runtime: &Runtime,
-    counter: &Option<HeldCounter>,
-    limit: usize,
-    after_gc: &mut usize,
-) -> AfterCall {
-    let at_end = held(runtime, counter);
-    let mut now = at_end;
-    let over = at_end > limit / 100 * GC_AFTER_CALL_PERCENT;
-    if over || at_end > after_gc.saturating_add(GC_GROWTH_BYTES) {
-        runtime.run_gc();
-        now = held(runtime, counter);
-        *after_gc = now;
-    }
-    AfterCall {
-        exhausted: now >= limit / HELD_AFTER_GC_DEN * HELD_AFTER_GC_NUM,
-        at_end,
-        now,
     }
 }

@@ -6,14 +6,15 @@ use super::Home;
 use crate::devices::format_iso;
 use crate::failure::Failure;
 use crate::memory::{
-    CatalogueResources, InternalResources, PsramResources, Resources, ScriptResources,
-    StorageResources,
+    CatalogueResources, InternalResources, PsramResources, Resources, RuntimeResources,
+    ScriptResources, StorageResources,
 };
 use crate::recipes::install::catalogue::{DEFAULT_CATALOGUE_URL, Entry};
 use crate::recipes::install::{
     CatalogueState, FETCH_STACK_BYTES, MAX_REFUSED, RECIPE_INTERNAL_MARGIN, RecipeInstalls,
     Refused, SCRIPT_PSRAM_RESERVE,
 };
+use crate::recipes::{SCRIPT_ADMISSION_ROOM, SHARED_MEMORY_LIMIT};
 use crate::settings;
 
 /// The manifest of a package, Sowel's `PluginManifest` (`src/shared/types.ts`), as a recipe has it.
@@ -110,6 +111,8 @@ impl Home {
     /// The recipe key and the memory probe of the program (spec 042 R1.5, R4.4): until set, no key
     /// (installs refused) and no memory read.
     pub fn set_recipe_installs(&mut self, installs: RecipeInstalls) {
+        #[cfg(feature = "script-recipes")]
+        self.recipes.set_script_key(installs.key().copied());
         self.install.installs = installs;
     }
 
@@ -347,11 +350,26 @@ impl Home {
 
     // ---- The memory rules (R4) ----
 
-    /// R4.1: the PSRAM free now, less a runtime's limit, must leave the reserve. `None` when the
-    /// platform reads no memory.
-    pub(crate) fn memory_refusal(&self, id: &str, limit: usize) -> Option<String> {
+    /// R4.1 (spec 058): a recipe is installed when the engine's runtime holds under its limit less
+    /// `SCRIPT_ADMISSION_ROOM` (room for a script of 32 KB and its instances), and the PSRAM free
+    /// now, less that room, still leaves the reserve. The refusal says which. `runtime_limit` is the
+    /// limit a runtime not yet made will have; the PSRAM rule is `None` when the platform reads no
+    /// memory.
+    pub(crate) fn memory_refusal(&self, id: &str, runtime_limit: usize) -> Option<String> {
+        let (held, limit) = self.script_runtime_figures().unwrap_or((0, runtime_limit));
+        // The room is the box's figure; the Mac's runtime limit is as many times larger.
+        let room =
+            SCRIPT_ADMISSION_ROOM / 1024 * (limit / SHARED_MEMORY_LIMIT.max(1)).max(1) * 1024;
+        if held.saturating_add(room) > limit {
+            return Some(format!(
+                "Not enough room in the script engine for {id}: {} KB held of {} KB, {} KB needed",
+                kib_up(held),
+                kib_down(limit),
+                kib_up(room)
+            ));
+        }
         let psram = self.install.installs.probe().read()?.stats.psram?;
-        let needed = limit + SCRIPT_PSRAM_RESERVE;
+        let needed = SCRIPT_ADMISSION_ROOM + SCRIPT_PSRAM_RESERVE;
         (psram.free < needed).then(|| {
             format!(
                 "Not enough memory for {id}: {} KB free, {} KB needed",
@@ -359,6 +377,16 @@ impl Home {
                 kib_up(needed)
             )
         })
+    }
+
+    #[cfg(feature = "script-recipes")]
+    fn script_runtime_figures(&self) -> Option<(usize, usize)> {
+        self.recipes.script_runtime_figures()
+    }
+
+    #[cfg(not(feature = "script-recipes"))]
+    fn script_runtime_figures(&self) -> Option<(usize, usize)> {
+        None
     }
 
     /// R4.2: the largest block of internal RAM must hold a job's thread and its TLS session; an
@@ -411,6 +439,9 @@ impl Home {
             psram,
             storage: self.install.storage,
             scripts: self.script_resources(),
+            runtime: self
+                .script_runtime_figures()
+                .map(|(held, limit)| RuntimeResources { held, limit }),
             catalogue: {
                 let (read_at, error) = self.catalogue_report();
                 CatalogueResources {

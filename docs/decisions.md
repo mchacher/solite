@@ -1780,6 +1780,50 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Rejected**: the full verdict before every commit (D9's first form): its cost grew with the
   firmware images and QEMU until it set the pace of the work.
 
+## D88: One runtime, a context per recipe, a share per recipe, no installed source kept (replaces D74's runtime per recipe and D85's 4 recipes, spec 058)
+
+- **Date**: 2026-11-28
+- **Context**: spec 057 measured, in QEMU, a QuickJS runtime at about 19 KB, a context with the
+  engine's intrinsics at 34 KB and the shim at 35 KB; four recipes held 474 KB with a runtime each
+  and 354 KB with a context each in one runtime. The user chose "8 to 11, one engine" the same day.
+- **Choice**: the engine holds one QuickJS runtime (`SHARED_MEMORY_LIMIT`, 896 KB on the box, the
+  scripts' line of the memory budget, unchanged; twice that on the Mac) and each of up to 8 script
+  recipes (`MAX_SCRIPT_RECIPES`; 4 instances of each, 16 in all) has a context of its own, made at
+  load, dropped at removal or failure. Each recipe has a share of 224 KB: the bytes allocated while
+  its code runs, less those freed then, are counted to it (a "current recipe" slot set by the core
+  around each load and call); past its share an allocation is refused and the recipe fails alone,
+  as a runtime that ran out of memory did. On the box the allocator writes the owner in a 4-byte
+  header before each block (a side table would cost 8 bytes or more an entry and a lookup for each
+  allocation and free) and gives a freed block back to its owner; on the Mac, where rquickjs's
+  allocator trait is `unsafe` and the core forbids `unsafe`, the core counts what the runtime
+  gained around each call and sets QuickJS's own limit to the share for the call. An install is
+  admitted when the runtime holds at most its limit less 160 KB and the PSRAM keeps its 512 KB
+  reserve. An installed script's source is no longer kept in RAM (it was 15 to 32 KB a recipe,
+  and eight of them took the worst case over the 1 MiB ceiling, which stays): a rebuild after a
+  failure and an update's rollback read `scripts/<id>.srs` again, its signature and version checked
+  again before it is loaded (below). A script given by `--recipe-script`
+  keeps its text.
+- **Lost**: a hard bound per recipe. The share is counted, not exact. On the box each block names
+  its owner in its header and goes back to that owner when freed, but: a block that grows
+  (`realloc`) keeps its first owner, so a table of the runtime grown in another recipe's call stays
+  charged to the first; owner numbers are never given twice, and the blocks that outlive their
+  recipe (atoms it created) count for nobody once it is gone, so a later recipe is not credited
+  with them (the runtime's total still counts them). On the Mac, where rquickjs's allocator trait
+  is `unsafe` and the core forbids `unsafe`, the share is what the runtime gained around each call:
+  a collection run inside one recipe's call frees another's garbage and is subtracted from the
+  caller only, so the other's count stays high until its own next collection; approximate on the
+  Mac only (the box's header is exact for what it counts). rquickjs keeps a prototype cache tied to
+  the first context that needs it, which is never freed: an empty context made first takes its
+  place (QEMU: 26,308 bytes, the `script phase: runtime anchor` line; about 36 KB on the Mac). The QEMU heap gate of the script phase is 350 + 224 + 26 + 11 (the owners' headers at a full share) = 612 KB, against the 596 KB read. The runtime's job
+  queue is shared by all contexts: every entry into a recipe (load, stop, call, validation)
+  drains it under its own slot, deadline and share, so no job outlives the entry that queued it.
+  A definition (`RecipeInfo` text) is bounded (`MAX_INFO_BYTES`, 8 KB: the catalogue's largest is
+  8,005 bytes; 12 KB took the worst case over the ceiling) and kept once. A re-read file is checked
+  again (signature with the recipe key, and the version that was loaded) before a rebuild or an
+  update's rollback.
+- **Alternatives**: several recipes in one context (spec 057's third layout, 213 KB for four, but
+  recipes reach each other's globals and the info of one differed); keeping 4 recipes (D85).
+
 ## D89: The recipes under Sowel's `/plugins`, the backup at `/backup`, the old paths removed (replaces D78's and D56's routes, not their designs, spec 059)
 
 - **Date**: 2026-11-28

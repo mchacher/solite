@@ -86,6 +86,10 @@ pub fn load_installed(home: &mut Home) {
     // The `recipe` thread is made once, here, before the admission is told it is kept (spec 045).
     installs.set_job_thread_kept(crate::http_server::start_recipe_thread());
     home.set_recipe_installs(installs);
+    // An installed script's source is not kept in PSRAM: its file is read again when needed.
+    home.set_script_files(Arc::new(solite_core::recipes::script::StorageFiles(
+        crate::storage::FatStorage::new(),
+    )));
     let clock = clock();
     for line in home.load_installed_scripts(&crate::storage::FatStorage::new(), &runtimes(), &clock)
     {

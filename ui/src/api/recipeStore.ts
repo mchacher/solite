@@ -97,6 +97,8 @@ export interface Resources {
   psram: { free: number; minFree: number; total: number; reserve: number } | null;
   storage: { used: number; total: number | null };
   scripts: ScriptResource[];
+  /** The script engine's one runtime, once a script recipe is loaded. */
+  runtime?: { held: number; limit: number };
   /** The recipe catalogue's last read: when (ISO 8601, `null` before any) and why it failed. */
   catalogue: { readAt: string | null; error: string | null };
 }

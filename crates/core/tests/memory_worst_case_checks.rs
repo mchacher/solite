@@ -80,16 +80,17 @@ fn every_memory_bound_is_listed_in_the_header() {
     );
 }
 
-/// `MAX_SCRIPT_RECIPES` script recipes pushed to their memory limit, `MAX_INSTANCES_PER_SCRIPT`
-/// instances in each (spec 041, R6.5): their memory, QuickJS's own, on its own line.
+/// `MAX_SCRIPT_RECIPES` script recipes in the engine's one runtime, pushed to about 85 % of its
+/// limit by a ballast in each, with the 16 instances the engine holds (2 in each recipe) (spec
+/// 058): their memory, QuickJS's own, on its own line.
 #[cfg(feature = "script-recipes")]
 #[test]
-fn scripts_pushed_to_their_limit_with_four_instances_each() {
+fn scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances() {
     use solite_core::recipes::native::{NativeHost, RecipeName};
     use solite_core::recipes::script::{
         SYSTEM_MEMORY_LIMIT, ScriptRecipe, ScriptRuntimes, SystemRuntimes,
     };
-    use solite_core::recipes::{MAX_SCRIPT_RECIPES, ScriptClock};
+    use solite_core::recipes::{MAX_INSTANCES, MAX_SCRIPT_RECIPES, RecipeEngine, ScriptClock};
     use solite_recipe_sdk::{Clock, Recipe};
     use std::sync::Arc;
 
@@ -142,48 +143,58 @@ fn scripts_pushed_to_their_limit_with_four_instances_each() {
     let clock: ScriptClock = Arc::new(|| 0);
     let params = json!({"zone": zone, "lights": lights, "timeout": "20s", "maxOnDuration": "5m"});
     let script = include_str!("../../../recipes/scripts/motion-light.js");
-    // What a script of this size holds with its instances, with no ballast.
-    let per_recipe = MAX_INSTANCES_PER_SCRIPT;
-    let names = |k: usize| RecipeName {
-        id: format!("motion-light-{k}").into(),
-        name: "Motion Light".into(),
-    };
     let source = |k: usize, ballast: usize| {
         let text = script.replace("id: \"motion-light\"", &format!("id: \"motion-light-{k}\""));
         format!("{text}\nvar ballast = \"x\".repeat({ballast});\n")
     };
-    let started = |k: usize, ballast: usize| -> ScriptRecipe {
-        let (mut recipe, _) = ScriptRecipe::load(&source(k, ballast), &runtimes, &clock).unwrap();
-        let name = names(k);
-        let host = NativeHost::new(&home, Id::ROOT_ZONE, &name, T0, T0);
-        for handle in 0..per_recipe {
-            let clock = Clock { mono: T0, wall: T0 };
-            recipe
-                .start(&host, u32::try_from(handle).unwrap(), &params, clock)
-                .unwrap();
-        }
-        recipe
-    };
-    let bare = started(0, 0).held_bytes();
-    // The ballast takes each runtime to about 85 % of its limit (a runtime that still holds 90 %
-    // after a collection has failed).
-    let target = SYSTEM_MEMORY_LIMIT / 100 * 85;
-    let ballast = target - bare;
-    let recipes: Vec<ScriptRecipe> = (0..MAX_SCRIPT_RECIPES)
-        .map(|k| started(k, ballast))
-        .collect();
-    let instances: usize = recipes.iter().map(ScriptRecipe::instance_count).sum();
-    assert_eq!(instances, MAX_SCRIPT_RECIPES * MAX_INSTANCES_PER_SCRIPT);
-    let held: Vec<usize> = recipes.iter().map(ScriptRecipe::held_bytes).collect();
-    let total: usize = held.iter().sum();
+    // What eight scripts hold with no ballast and no instance.
+    let mut bare = RecipeEngine::new();
+    for k in 0..MAX_SCRIPT_RECIPES {
+        bare.load_script(&source(k, 0), Arc::clone(&runtimes), Arc::clone(&clock))
+            .unwrap();
+    }
+    let (bare_total, limit) = bare.script_runtime_figures().unwrap();
+    drop(bare);
+    // The ballast takes the runtime to about 70 % of its limit; the instances come on top (about 85 % in all).
+    let ballast = (limit / 100 * 70 - bare_total) / MAX_SCRIPT_RECIPES;
+    for k in 0..MAX_SCRIPT_RECIPES {
+        home.load_script_recipe(
+            &source(k, ballast),
+            Arc::clone(&runtimes),
+            Arc::clone(&clock),
+        )
+        .unwrap();
+    }
+    let per_recipe = MAX_INSTANCES / MAX_SCRIPT_RECIPES;
+    for n in 0..MAX_INSTANCES {
+        let body =
+            json!({"recipeId": format!("motion-light-{}", n / per_recipe), "params": params})
+                .to_string();
+        let created = handle(
+            &mut home,
+            &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
+            T0,
+            &mut random,
+        );
+        assert_eq!(created.status, 201, "{created:?}");
+    }
+    let stats = home.script_stats();
+    assert_eq!(stats.len(), MAX_SCRIPT_RECIPES, "a recipe failed");
+    let instances: usize = stats.iter().map(|(_, s)| s.instances).sum();
+    assert_eq!(instances, MAX_INSTANCES);
+    let held: Vec<usize> = stats.iter().map(|(_, s)| s.held).collect();
+    let (total, _) = home.recipes().script_runtime_figures().unwrap();
     println!(
-        "script memory: {MAX_SCRIPT_RECIPES} scripts at their limit, {instances} instances: {held:?}, {total} B in all (the Mac's limit is {SYSTEM_MEMORY_LIMIT} B each, the box's limit 224 KB each)"
+        "script memory: {MAX_SCRIPT_RECIPES} scripts in one runtime, {instances} instances: {held:?}, {total} B of {limit} B (the Mac's limit is twice the box's 896 KB; a recipe's share {SYSTEM_MEMORY_LIMIT} B, the box's 224 KB)"
     );
     for bytes in &held {
-        assert!(*bytes <= SYSTEM_MEMORY_LIMIT / 100 * 90, "{held:?}");
-        assert!(*bytes >= SYSTEM_MEMORY_LIMIT / 100 * 80, "{held:?}");
+        assert!(*bytes < SYSTEM_MEMORY_LIMIT / 100 * 90, "{held:?}");
     }
-    assert!(total < MAX_SCRIPT_RECIPES * SYSTEM_MEMORY_LIMIT, "{total}");
+    assert!(total >= limit / 100 * 80, "{total} of {limit}");
+    assert!(total < limit / 100 * 90, "{total} of {limit}");
+    // The engine runs on in that state: a motion event reaches every instance without a failure.
+    home.run_recipes(T0 + 1000, T0 + 1000);
+    assert_eq!(home.script_stats().len(), MAX_SCRIPT_RECIPES);
 
     // A script of about 32 KB of real code (spec 053), loaded with no ballast and 4 instances: the
     // source, its bytecode and the instances stay under one runtime's limit.
@@ -200,7 +211,7 @@ fn scripts_pushed_to_their_limit_with_four_instances_each() {
         name: "Big Recipe".into(),
     };
     let host = NativeHost::new(&home, Id::ROOT_ZONE, &name, T0, T0);
-    for handle in 0..per_recipe {
+    for handle in 0..MAX_INSTANCES_PER_SCRIPT {
         let clock = Clock { mono: T0, wall: T0 };
         recipe
             .start(&host, u32::try_from(handle).unwrap(), &params, clock)

@@ -6,6 +6,8 @@ var CASES = {
   throws: function (api) { throw new Error("boom"); },
   loop: function (api) { for (;;) {} },
   bomb: function (api) { for (;;) keep.push(new Array(1000).fill(1)); },
+  // Keeps ten arrays of 1000 numbers: 80 KB or more, far from the Mac's limits, over a small share.
+  hold: function (api) { for (var i = 0; i < 10; i++) keep.push(new Array(1000).fill(1)); },
   "bomb-caught": function (api) {
     try { for (;;) keep.push(new Array(1000).fill(1)); } catch (e) { api.log("caught " + e.name); }
   },
@@ -94,6 +96,11 @@ var CASES = {
   "lone-alias": function (api) { api.on("lights", "x" + "\u{1F4A1}".slice(1), function () {}); },
   "then-handled": function (api) {
     Promise.resolve().then(function () { throw new Error("handled"); }).catch(function (e) { api.log("caught " + e.message); });
+  },
+  "then-loop": function (api) { Promise.resolve().then(function () { for (;;) {} }); },
+  "queue-then-loop": function (api) {
+    Promise.resolve().then(function () { for (;;) {} });
+    for (;;) {}
   },
   "then-recursion": function (api) {
     Promise.resolve().then(function () { function f() { return 1 + f(); } f(); });

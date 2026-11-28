@@ -28,32 +28,33 @@
 //!   bytes (8192 in all, a vehicle id of 64 characters and a padded object in each), held beside
 //!   the home since the API cannot set an object; the 1024 bytes of one equipment are far under
 //!   the total's share, the total is the bound that counts.
-//! - `recipes/mod.rs::MAX_INSTANCES`: 16 instances, 4 of the `motion-light` script and 4 of each of
-//!   three copies of it under other ids (a script recipe holds 4, D85); a 17th is refused.
+//! - `recipes/mod.rs::MAX_INSTANCES`: 16 instances, 2 of the `motion-light` script and 2 of each of
+//!   seven copies of it under other ids (8 script recipes, spec 058); a 17th is refused.
 //! - `recipes/mod.rs::MAX_PARAMS_BYTES`: params of 2 KB each (nested padding, as
 //!   `recipe_params_memory.rs`); the API refuses more, so this is the largest accepted size.
 //! - `recipes/mod.rs::MAX_LOG_ENTRIES`: 20 entries in each instance's log, by button presses.
 //! - `recipes/mod.rs::MAX_LOG_MESSAGE_BYTES`: the log is measured as it is, then the worst case
 //!   (every entry at 200 bytes) is added, as `memory_ceiling.rs` does.
 //! - `recipes/mod.rs::MAX_SCRIPT_RECIPES`, `recipes/mod.rs::MAX_INSTANCES_PER_SCRIPT`,
-//!   `recipes/script/limits.rs::MAX_SCRIPT_BYTES`,
+//!   `recipes/script/limits.rs::MAX_SCRIPT_BYTES`, `recipes/script/limits.rs::MAX_INFO_BYTES` (a
+//!   recipe's definition, kept once in each of the 8 recipes: the worst case loads each at the bound),
 //!   `recipes/script/limits.rs::MAX_TIMERS`, `recipes/script/limits.rs::MAX_LOG_LINES_PER_CALL`,
 //!   `recipes/script/limits.rs::MAX_ALIAS_BYTES`, `recipes/script/limits.rs::MAX_END_LINE_BYTES`
 //!   (the end of a script's call, checked by the engine: aliases of 64 bytes, log lines of 1600),
 //!   `recipes/script/slots.rs::MAX_SLOT_EQUIPMENTS`, `recipes/script/slots.rs::MAX_SLOTS`,
 //!   `recipes/script/slots.rs::MAX_TEXT_BYTES` (a `text` slot's value, 64 bytes, kept in the
 //!   instance's params, which `MAX_PARAMS_BYTES` already bounds; `motion-light` has no `text` slot)
-//!   (spec 041, script recipes): the script runtimes (4 of 224 KB on the box, 896 KB) are QuickJS's
-//!   own memory, which the counting allocator below does not see (QuickJS allocates through the
-//!   C library), on their own line of the budget. The engine's worst case runs 16 instances of four
-//!   loaded `motion-light` scripts (spec 046, D81): it counts their Rust side (slots, listen sets,
-//!   states, logs), not their runtimes; the script's own worst case is the third test of this
-//!   file (`scripts_pushed_to_their_limit_with_four_instances_each`), which loads
-//!   `MAX_SCRIPT_RECIPES` scripts, each with a ballast that takes it to about 85 % of its limit, and
-//!   starts `MAX_INSTANCES_PER_SCRIPT` instances in each. The Mac's limit is `SYSTEM_MEMORY_LIMIT`,
-//!   twice the box's (64-bit pointers): the line it prints is the Mac's, bounded by 2 times that
-//!   limit; the box's 4 x 224 KB is checked in QEMU. The bounds are
-//!   tested in `script_recipes.rs`.
+//!   (spec 041, script recipes): the script engine's one runtime (896 KB on the box, 8 recipes of
+//!   at most 224 KB each, spec 058) is QuickJS's own memory, which the counting allocator below
+//!   does not see (QuickJS allocates through the C library), on its own line of the budget. The
+//!   engine's worst case runs 16 instances of eight loaded `motion-light` scripts, 2 in each
+//!   (spec 046, D81): it counts their Rust side (slots, listen sets, states, logs), not the
+//!   runtime; the scripts' own worst case is the third test of this file
+//!   (`scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances`), which loads
+//!   `MAX_SCRIPT_RECIPES` scripts in one runtime, each with a ballast that takes the runtime to
+//!   about 85 % of its limit with the 16 instances. The Mac's limit is twice the box's (64-bit
+//!   pointers): the line it prints is the Mac's; the box's 896 KB is checked in QEMU. The bounds are
+//!   tested in `script_recipes.rs` and `script_engine.rs`.
 //! - `recipes/mod.rs::MAX_CARRIED_EVENTS`: events left for the next turn when scripts ran out of
 //!   time (at most 128, the home's own queue bound); empty while no script is slow, as in this
 //!   state.
@@ -171,7 +172,7 @@ use solite_core::orders::{
 use solite_core::radio::measures::{Measure, Value as MeasureValue};
 use solite_core::radio::zcl::Command;
 use solite_core::radio::{MeasureEvent, Sender};
-use solite_core::recipes::{MAX_INSTANCES, MAX_INSTANCES_PER_SCRIPT, MAX_LOG_ENTRIES};
+use solite_core::recipes::{MAX_INSTANCES, MAX_LOG_ENTRIES};
 use solite_core::settings::MAX_HOME_NAME_CHARS;
 use solite_core::zones::MAX_ZONES;
 use worst_case::{T0, created_id, device, key, request};
@@ -378,8 +379,9 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     assert_eq!(extras_json_bytes, MAX_EXTRAS_TOTAL_BYTES);
     assert!(extras.iter().all(|e| e.json_len() <= MAX_EXTRAS_BYTES));
 
-    // Recipes: 16 instances, each with 16 lights, 16 buttons and params padded to 2 KB. A script
-    // recipe holds 4 instances (D85): the `motion-light` script and three copies of it under other ids.
+    // Recipes: 16 instances, each with 16 lights, 16 buttons and params padded to 2 KB, in the 8
+    // script recipes the engine holds (spec 058), 2 in each: the `motion-light` script and seven
+    // copies of it under other ids.
     // The Rust side of the instances is what this counts; QuickJS's own memory is not seen here.
     let motion_light = include_str!("../../../recipes/scripts/motion-light.js");
     let recipe_ids = [
@@ -387,12 +389,27 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         "motion-light-b",
         "motion-light-c",
         "motion-light-d",
+        "motion-light-e",
+        "motion-light-f",
+        "motion-light-g",
+        "motion-light-h",
     ];
+    assert_eq!(recipe_ids.len(), solite_core::recipes::MAX_SCRIPT_RECIPES);
     for id in recipe_ids {
-        let text = motion_light.replace("id: \"motion-light\"", &format!("id: \"{id}\""));
+        // Every definition at its bound (`MAX_INFO_BYTES`): a description pads it (the later key
+        // wins in the object literal).
+        let pad = "d".repeat(solite_core::recipes::script::MAX_INFO_BYTES - 2_800);
+        let text = motion_light
+            .replace("id: \"motion-light\"", &format!("id: \"{id}\""))
+            .replace(
+                "icon: \"Lightbulb\",",
+                &format!("icon: \"Lightbulb\", description: \"{pad}\","),
+            );
         let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
-        home.load_script_recipe(
+        // Installed, as on the box: the source is not kept (spec 058).
+        home.load_installed_script_recipe(
             &text,
+            solite_core::update::Version::new(1, 1, 2),
             std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
             clock,
         )
@@ -417,7 +434,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
             "{}",
             params.len()
         );
-        let recipe_id = recipe_ids[n / MAX_INSTANCES_PER_SCRIPT];
+        let recipe_id = recipe_ids[n / (MAX_INSTANCES / recipe_ids.len())];
         let body = format!(r#"{{"recipeId":"{recipe_id}","params":{params}}}"#);
         let created = handle(
             &mut home,

@@ -27,6 +27,42 @@ impl Home {
         self.recipes.load_script(source, runtimes, clock)
     }
 
+    /// Loads a script as an installed one, its source not kept (spec 058), for the memory
+    /// measures; the program installs through the recipe jobs and the boot load.
+    #[doc(hidden)]
+    #[cfg(feature = "script-recipes")]
+    pub fn load_installed_script_recipe(
+        &mut self,
+        source: &str,
+        version: crate::update::Version,
+        runtimes: std::sync::Arc<dyn crate::recipes::script::ScriptRuntimes>,
+        clock: crate::recipes::ScriptClock,
+    ) -> Result<crate::recipes::script::ScriptSummary, String> {
+        self.recipes.load_script_as(
+            source,
+            runtimes,
+            clock,
+            crate::recipes::ScriptSource::Installed { version },
+        )
+    }
+
+    /// Unloads a script recipe (the QEMU phase makes room for the eight of spec 058); the program
+    /// removes installed ones through the recipe jobs.
+    #[doc(hidden)]
+    #[cfg(feature = "script-recipes")]
+    pub fn unload_script_recipe(&mut self, id: &str) -> bool {
+        self.recipes.remove_script(id, 0, false)
+    }
+
+    /// Where the installed scripts' files are read again (spec 058): their source is not kept.
+    #[cfg(feature = "script-recipes")]
+    pub fn set_script_files(
+        &mut self,
+        files: std::sync::Arc<dyn crate::recipes::script::ScriptFiles>,
+    ) {
+        self.recipes.set_script_files(files);
+    }
+
     /// The counters of the script recipes loaded, for the box's `scripts:` line.
     pub fn script_stats(&self) -> Vec<(String, solite_recipe_sdk::RunStats)> {
         self.recipes.script_stats()

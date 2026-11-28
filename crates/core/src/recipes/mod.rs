@@ -55,10 +55,20 @@ pub const MAX_PARAMS_BYTES: usize = 2048;
 // measures the params of 16 adversarial instances at about 2.5 KB each. It fits the box's PSRAM
 // (2 MB); a home of a few instances holds a few KB.
 
-/// Script recipes loaded at once (spec 041, R3.3). Worst case: 4 runtimes of at most
-/// `SCRIPT_MEMORY_LIMIT` (224 KB) each, 896 KB, counted on their own line of the memory budget.
-pub const MAX_SCRIPT_RECIPES: usize = 4;
-/// Instances of one script recipe, at most (they share its runtime, which is bounded: about 10 KB
+/// Script recipes loaded at once (spec 041, R3.3, spec 058). Worst case: 8 contexts in one runtime
+/// of at most `SHARED_MEMORY_LIMIT` (896 KB), each held to `SCRIPT_MEMORY_LIMIT` (224 KB) by the
+/// allocator's count of its share: 896 KB, on their own line of the memory budget.
+pub const MAX_SCRIPT_RECIPES: usize = 8;
+/// The memory limit of the engine's one runtime on the box (spec 058, D88): the allocator's
+/// (`PsramAllocator` counts the size of each block and refuses past it; QuickJS itself is given no
+/// limit there). On the Mac QuickJS's own limit holds, `SYSTEM_SHARED_LIMIT` below. Worst case:
+/// 896 KB, the scripts' line of the memory budget (8 recipes of 112 KB on average, or 4 of 224 KB).
+pub const SHARED_MEMORY_LIMIT: usize = 896 * 1024;
+/// The room a new recipe needs in the runtime to be installed: a script of 32 KB and its
+/// instances (spec 053's figures). A recipe is installed when the runtime holds at most its limit
+/// less this.
+pub const SCRIPT_ADMISSION_ROOM: usize = 160 * 1024;
+/// Instances of one script recipe, at most (they share its context, which is bounded: about 10 KB
 /// each on the box). A fifth is refused (400); `MAX_INSTANCES` still bounds all recipes together.
 pub const MAX_INSTANCES_PER_SCRIPT: usize = 4;
 /// A failed script recipe comes back by itself this long after the failure (R3.6).
@@ -144,15 +154,13 @@ pub enum ScriptSource {
 #[cfg_attr(not(feature = "script-recipes"), allow(dead_code))]
 struct ScriptMeta {
     source: ScriptSource,
-    /// The script's text, shared with `rebuild`: an update that does not load puts it back.
-    text: Arc<str>,
     /// The memory limit of its runtime, in bytes (shown by `GET /system/resources`).
     limit: usize,
     /// The `version` the script declares, if any (shown by `GET /system/resources`).
     declared: Option<String>,
     /// The `RecipeInfo` as JSON text, parsed when asked for: one block, not a tree of small ones
     /// (the box's internal RAM, spec 041).
-    info: String,
+    info: Arc<str>,
     rebuild: Rebuild,
     /// `Some` while the recipe failed and its runtime is dropped.
     failed: Option<Failed>,
@@ -173,7 +181,8 @@ struct Failed {
 #[cfg(feature = "script-recipes")]
 pub(crate) struct ScriptOrigin {
     pub source: ScriptSource,
-    pub text: Arc<str>,
+    /// The definition's text, the one copy (the recipe's own is this one).
+    pub info: Arc<str>,
     pub limit: usize,
     pub declared: Option<String>,
 }
@@ -448,6 +457,12 @@ pub struct RecipeEngine {
     carry: VecDeque<Carried>,
     /// The clock of the scripts' time limits, given with the first script loaded.
     script_clock: Option<ScriptClock>,
+    /// The one QuickJS runtime of every script recipe (spec 058), made at the first script.
+    #[cfg(feature = "script-recipes")]
+    script_runtime: Option<Arc<script::SharedRuntime>>,
+    /// Where an installed script's file is read again (spec 058): its source is not kept in RAM.
+    #[cfg(feature = "script-recipes")]
+    script_trust: script::SharedTrust,
     /// What the running instances listen to, each distinct entry once.
     listens: Listens,
     /// The handle the next started instance gets (handles are never reused until they wrap).
@@ -651,6 +666,10 @@ impl RecipeEngine {
             natives: Vec::new(),
             carry: VecDeque::new(),
             script_clock: None,
+            #[cfg(feature = "script-recipes")]
+            script_runtime: None,
+            #[cfg(feature = "script-recipes")]
+            script_trust: Default::default(),
             listens: Listens::default(),
             next_handle: 0,
             interest_stale: false,
@@ -707,7 +726,7 @@ impl RecipeEngine {
             Provider::Native(index) => {
                 let native = &self.natives[index];
                 Some(match &native.script {
-                    Some(script) => script.info.clone(),
+                    Some(script) => script.info.to_string(),
                     None => native.info().to_string(),
                 })
             }
@@ -1248,7 +1267,7 @@ impl RecipeEngine {
         clock: ScriptClock,
         origin: ScriptOrigin,
     ) -> Result<(), String> {
-        let info = recipe.info_text();
+        let info = Arc::clone(&origin.info);
         let names = Native::names_of_text(&info);
         match provider_of(&self.natives, &names.id) {
             Some(Provider::Native(index)) if self.natives[index].is_script() => {
@@ -1268,7 +1287,6 @@ impl RecipeEngine {
             recipe: Some(recipe),
             script: Some(ScriptMeta {
                 source: origin.source,
-                text: origin.text,
                 limit: origin.limit,
                 declared: origin.declared,
                 info,
@@ -2188,10 +2206,10 @@ mod tests {
 
     /// The origin of a script recipe given by the program (`--recipe-script`), for the tests.
     #[cfg(feature = "script-recipes")]
-    fn test_origin() -> ScriptOrigin {
+    fn test_origin(recipe: &dyn Recipe) -> ScriptOrigin {
         ScriptOrigin {
             source: ScriptSource::BuiltIn,
-            text: Arc::from(""),
+            info: Arc::from(recipe.info_text()),
             limit: 0,
             declared: None,
         }
@@ -2296,12 +2314,13 @@ mod tests {
             ms: 400,
             calls: calls.clone(),
         };
+        let origin = test_origin(&recipe);
         engine
             .add_script(
                 Box::new(recipe),
                 Box::new(|| Err("no".to_string())),
                 script_clock,
-                test_origin(),
+                origin,
             )
             .unwrap();
         engine.slots.push(slot(1, "counting", Some(0)));
@@ -2382,6 +2401,7 @@ mod tests {
                 ms: 0,
                 calls: Arc::default(),
             };
+            let origin = test_origin(&recipe);
             engine
                 .add_script(
                     Box::new(recipe),
@@ -2394,7 +2414,7 @@ mod tests {
                         }) as Box<dyn Recipe + Send>)
                     }),
                     clock.clone(),
-                    test_origin(),
+                    origin,
                 )
                 .unwrap();
         }

@@ -152,7 +152,7 @@ while [ "$elapsed" -lt "$TIMEOUT" ]; do
   # A script phase that ended in an error never logs its last line: say so now, not at the timeout.
   [ "$MODE" = sim ] && grep -aqE '^E \([0-9]+\) .*script phase' "$LOG" \
     && show_failure "the script phase failed: $(grep -aE '^E \([0-9]+\) .*script phase' "$LOG" | tail -n 1)"
-  if ok && { [ "$MODE" != sim ] || grep -aq 'script sizes: big-recipe' "$LOG"; }; then
+  if ok && { [ "$MODE" != sim ] || grep -aq 'script phase: owner of a block' "$LOG"; }; then
     # A short grace period: a reboot right after the banner must not pass.
     sleep 3
     broken && show_failure "the firmware panicked or rebooted."
@@ -174,6 +174,7 @@ while [ "$elapsed" -lt "$TIMEOUT" ]; do
     grep -a 'recipes: script ' "$LOG" | tail -n 3
     grep -a 'script phase: ' "$LOG" | tail -n 2
     grep -a 'script sizes: ' "$LOG" | tail -n 2
+    grep -a 'script phase: 8 scripts\|script phase: owner of a block' "$LOG" | tail -n 3
     REASON=$(fw_check_script_phase "$LOG") || show_failure "$REASON"
     grep -a 'script phase: install ' "$LOG" | tail -n 3
     grep -a 'recipe: thread stack ' "$LOG" | tail -n 1

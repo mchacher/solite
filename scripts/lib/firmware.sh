@@ -278,8 +278,11 @@ fw_check_recipe_install() {
 # create on the script thread answered 201), and the three instances' peak (`script sizes:` line, in bytes) is at
 # most 75 % of the script memory limit (SCRIPT_MEMORY_LIMIT in the core). Prints the reason and
 # returns 1 otherwise.
-# D27's 350 KB for the engine plus the 224 KB ceiling of one script runtime (spec 046 R8, D81).
-SCRIPT_PHASE_HEAP_LIMIT_KB=574
+# D27's 350 KB for the engine plus the 224 KB share of one recipe (spec 046 R8, D81) plus what the
+# engine's one runtime adds (spec 058, D88), measured in QEMU: the empty context kept first, 26,308
+# bytes (`script phase: runtime anchor`), and the 4-byte owner of each block, 9,413 blocks in 765 KB
+# (37,652 bytes), so about 11 KB for a share of 224 KB: 574 + 26 + 11 = 611, 612 rounded up (596 KB read).
+SCRIPT_PHASE_HEAP_LIMIT_KB=612
 SCRIPT_STACK_MARGIN=2048
 fw_check_script_phase() {
   line=$(grep -a 'recipes: script motion-light .* KB source; psram' "$1" | tail -n 1)
@@ -315,6 +318,17 @@ fw_check_script_phase() {
   peak_big=$(echo "$big" | sed -n 's/.*instances [0-9]* B (peak \([0-9]*\) B).*/\1/p')
   [ -n "$peak_big" ] || { echo "cannot read the peak of the 32 KB script's instances from its sizes line (script sizes: big-recipe): $big"; return 1; }
   [ "$peak_big" -le $((limit * 1024)) ] || { echo "the 32 KB script with its instances peaks at $peak_big bytes, above the $limit KB script memory limit (spec 053)."; return 1; }
+  # Eight scripts in the engine's one runtime (spec 058): all loaded, the runtime under its limit,
+  # the internal RAM over its floor while they load and run.
+  eight=$(grep -a 'script phase: 8 scripts [0-9]* loaded' "$1" | tail -n 1)
+  [ -n "$eight" ] || { echo "the eight scripts' line (script phase: 8 scripts ... loaded) is missing."; return 1; }
+  [ "$(echo "$eight" | sed -n 's/.*8 scripts \([0-9]*\) loaded.*/\1/p')" = 8 ] || { echo "not all eight scripts are loaded: $eight"; return 1; }
+  shared=$(sed -n 's/^pub const SHARED_MEMORY_LIMIT: usize = \([0-9]*\) \* 1024;/\1/p' "$ROOT/crates/core/src/recipes/mod.rs")
+  [ -n "$shared" ] || { echo "cannot read SHARED_MEMORY_LIMIT from the core."; return 1; }
+  runtime_total=$(echo "$eight" | sed -n 's/.*runtime \([0-9]*\) B of.*/\1/p')
+  [ -n "$runtime_total" ] && [ "$runtime_total" -le $((shared * 1024)) ] || { echo "the eight scripts' runtime holds ${runtime_total:-?} bytes, above the $shared KB limit: $eight"; return 1; }
+  eight_min=$(grep -a 'script phase: 8 scripts internal RAM' "$1" | tail -n 1 | sed -n 's/.*RAM \([0-9]*\) KB free at the lowest.*/\1/p')
+  [ -n "$eight_min" ] && [ "$eight_min" -ge "$INTERNAL_MIN_KB" ] || { echo "the internal RAM falls to ${eight_min:-?} KB with eight scripts, below the $INTERNAL_MIN_KB KB kept for the network."; return 1; }
   [ $((peak3 * 100)) -le $((limit * 1024 * 75)) ] || { echo "three motion-light instances peak at $peak3 bytes, above 75 % of the $limit KB script memory limit."; return 1; }
   return 0
 }
