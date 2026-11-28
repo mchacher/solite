@@ -729,12 +729,15 @@ token:
   recipe file: a restore on the same box leaves the files of `scripts/`, so the restored instances
   start; on another box they stay stopped (`Failed to restore: Recipe not found: <id>`) until the
   recipe is installed.
-- **What it holds**: `devices.json`, `zones.json`, `equipments.json`, `recipes.json` and
+- **What it holds**: `devices.json`, `zones.json`, `equipments.json`, `modes.json`, `recipes.json` and
   `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
   network file and `wifi.json` (the box only), **encrypted**. Never in it: the account
   (`auth.json`: a restore keeps the box's own account, and its sessions end with the restart, so
   the user logs in again) and the network setting (`auto`, `wifi`, `ethernet`: the box's hardware
-  link). A home file the box has never written is absent from the file.
+  link). A home file the box has never written is absent from the file, and a restore of an archive
+  without one removes the box's own (an archive from a release before the modes restores with no mode).
+  A release before spec 062 refuses an archive that holds `modes.json` (`unknown file`): restore it
+  on a release that knows the file.
 - **The format**: the magic `SOLITEBK`, the format number (1), the key derivation's iterations
   (100,000 at export; a restore accepts 10,000 to 400,000), a random salt and nonce, a key check;
   then each file as chunks of at most 4096 bytes; then a manifest (JSON: the version, Solite's
@@ -766,7 +769,7 @@ token:
   newer format (400 `Backup made by a newer version of Solite`), a body that ends early (400
   `Invalid backup: truncated`), a changed byte anywhere or bytes after the end (400 `Invalid
   backup: <reason>`), an unknown or repeated file name, a secret stored plain, a file over 1 MiB,
-  more than 7 files, a chunk over 4096 bytes, iterations out of range, a body over 2 MiB (413
+  more than 8 files, a chunk over 4096 bytes, iterations out of range, a body over 2 MiB (413
   `Backup too large`). The staged copies are then removed. The refusal is answered first, then the box reads and drops
   what is left of the declared body (about 10 s at most, plus one receive wait of 5 s) before it
   closes the connection: the client gets the refusal's answer, not a reset (not on the 413, where
