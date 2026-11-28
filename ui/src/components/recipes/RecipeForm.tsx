@@ -1,6 +1,6 @@
 // Ported from Sowel ui/src/components/recipes/AddRecipeForm.tsx and the form of RecipeSettings.tsx
-// (Sowel commit 5da84dc1, UI 1.87.0), as one form for create and edit (spec 024, R2). Cuts: slot
-// groups, the zone-first equipment pickers and the `time` picker (a text field), the
+// (Sowel commit 5da84dc1, UI 1.87.0), as one form for create and edit (spec 024, R2). Slot groups and the equipments of other rooms are kept (spec 060). Cuts: the optional groups' add
+// buttons, the zone-first equipment pickers and the `time` picker (a text field), the
 // bottom sheet and the "changed" counters. The params logic is in `lib/recipe-form.ts`.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,15 +12,17 @@ import type {
   ZoneAggregatedData,
 } from "../../types";
 import { useEquipments } from "../../store/useEquipments";
+import { useZones } from "../../store/useZones";
 import { useRecipes } from "../../store/useRecipes";
 import { apiErrorText } from "../../lib/api-error";
 import {
   dataKeyAliases,
   defaultValues,
-  equipmentCandidates,
+  groupSlots,
   missingSlots,
   paramsFromValues,
   shownSlots,
+  slotEquipments,
   valuesFromParams,
   type FormContext,
   type FormValue,
@@ -28,6 +30,7 @@ import {
 } from "../../lib/recipe-form";
 import {
   recipeDescription,
+  recipeGroupLabel,
   recipeSlotDescription,
   recipeSlotName,
   recipeSlotOptionLabel,
@@ -61,7 +64,26 @@ export function RecipeForm({
     hasButton,
   };
 
-  const candidates = (slot: RecipeSlotDef) => equipmentCandidates(equipments, slot);
+  const tree = useZones((s) => s.tree);
+  // The room's equipments and the home's: a slot reaches the home's by `crossZone`.
+  const everyEquipment = [
+    ...equipments,
+    ...homeEquipments.filter((eq) => !equipments.some((r) => r.id === eq.id)),
+  ];
+  const zoneNames = new Map<string, string>();
+  const nameZones = (zones: typeof tree) => {
+    for (const z of zones) {
+      zoneNames.set(z.id, z.name);
+      nameZones(z.children ?? []);
+    }
+  };
+  nameZones(tree);
+  const candidates = (slot: RecipeSlotDef) =>
+    slotEquipments(everyEquipment, slot, zoneId, tree).map((eq) => ({
+      id: eq.id,
+      name: eq.name,
+      zoneName: eq.zoneId !== zoneId ? zoneNames.get(eq.zoneId) : undefined,
+    }));
   const [values, setValues] = useState<FormValues>(() =>
     instance
       ? valuesFromParams(
@@ -137,6 +159,7 @@ export function RecipeForm({
           {candidates(slot).map((eq) => (
             <option key={eq.id} value={eq.id}>
               {eq.name}
+              {eq.zoneName ? ` (${eq.zoneName})` : ""}
             </option>
           ))}
         </select>
@@ -151,7 +174,7 @@ export function RecipeForm({
           className={FIELD_INPUT}
         >
           <option value="">{t("recipes.select")}</option>
-          {dataKeyAliases(recipe, values, equipments).map((alias) => (
+          {dataKeyAliases(recipe, values, everyEquipment).map((alias) => (
             <option key={alias} value={alias}>
               {alias}
             </option>
@@ -228,23 +251,39 @@ export function RecipeForm({
   return (
     <form onSubmit={(e) => void submit(e)} noValidate className="space-y-3">
       <p className="text-small text-text-secondary">{recipeDescription(recipe, lang)}</p>
-      {shownSlots(recipe, ctx, values).map((slot) => (
-        <div key={slot.id}>
-          {slot.type !== "boolean" && (
-            <label htmlFor={`recipe-slot-${slot.id}`} className={FIELD_LABEL}>
-              {recipeSlotName(recipe, slot, lang)}
-              {slot.required && <span className="text-error"> *</span>}
-            </label>
-          )}
-          {slot.type === "boolean" && slot.required && <span className="sr-only">*</span>}
-          {field(slot)}
-          {recipeSlotDescription(recipe, slot, lang) && (
-            <p className="mt-1 text-caption text-text-tertiary">
-              {recipeSlotDescription(recipe, slot, lang)}
-            </p>
-          )}
-        </div>
-      ))}
+      {groupSlots(shownSlots(recipe, ctx, values)).map((chunk, n) => {
+        const fields = chunk.slots.map((slot) => (
+          <div key={slot.id}>
+            {slot.type !== "boolean" && (
+              <label htmlFor={`recipe-slot-${slot.id}`} className={FIELD_LABEL}>
+                {recipeSlotName(recipe, slot, lang)}
+                {slot.required && <span className="text-error"> *</span>}
+              </label>
+            )}
+            {slot.type === "boolean" && slot.required && <span className="sr-only">*</span>}
+            {field(slot)}
+            {recipeSlotDescription(recipe, slot, lang) && (
+              <p className="mt-1 text-caption text-text-tertiary">
+                {recipeSlotDescription(recipe, slot, lang)}
+              </p>
+            )}
+          </div>
+        ));
+        if (chunk.group === null) return fields;
+        return (
+          <div
+            key={`${chunk.group}-${n}`}
+            role="group"
+            aria-label={recipeGroupLabel(recipe, chunk.group, lang)}
+            className="space-y-3 pl-2 border-l-2 border-border"
+          >
+            <span className="block text-small font-medium text-text-secondary">
+              {recipeGroupLabel(recipe, chunk.group, lang)}
+            </span>
+            {fields}
+          </div>
+        );
+      })}
       {error && (
         <p role="alert" className="text-small text-error">
           {error}

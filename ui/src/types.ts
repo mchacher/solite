@@ -564,7 +564,13 @@ export interface RecipeSlotDef {
     equipmentType?: EquipmentType | EquipmentType[];
     min?: number;
     max?: number;
+    /** An `equipment` slot offers the equipments of every zone (Sowel's `crossZone`). */
+    crossZone?: boolean;
+    /** An `equipment` slot offers the room's and its sub-rooms' equipments. */
+    includeDescendants?: boolean;
   };
+  /** The slots of one group are shown together, under its title (Sowel's `group`). */
+  group?: string;
 }
 
 export interface RecipeSlotI18n {
@@ -577,6 +583,8 @@ export interface RecipeLangPack {
   name: string;
   description: string;
   slots?: Record<string, RecipeSlotI18n>;
+  /** The titles of the slot groups, by group key. */
+  groups?: Record<string, string>;
 }
 
 export interface RecipeInfo {

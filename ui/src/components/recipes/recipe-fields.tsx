@@ -1,7 +1,7 @@
 // Ported from Sowel ui/src/components/recipes/recipe-form-fields.tsx (Sowel commit 5da84dc1, UI 1.87.0).
 // Cuts: everything but `EquipmentCheckboxList`, `DurationInput` and `CountdownTimer`. The checkbox
-// list holds an array of ids (not a comma-joined text) and shows no zone beside a name (the form
-// offers the room's equipments only); the duration field shows the minutes of the stored text,
+// list holds an array of ids (not a comma-joined text) and shows the zone beside the name of an
+// equipment of another room (spec 060); the duration field shows the minutes of the stored text,
 // rounded to 2 decimals (`lib/recipe-form.ts`).
 import { useEffect, useState } from "react";
 import { Timer } from "lucide-react";
@@ -70,7 +70,7 @@ export function EquipmentCheckboxList({
   value,
   onChange,
 }: {
-  equipments: { id: string; name: string }[];
+  equipments: { id: string; name: string; zoneName?: string }[];
   value: string[];
   onChange: (value: string[]) => void;
 }) {
@@ -91,6 +91,9 @@ export function EquipmentCheckboxList({
               }
             />
             <span className="truncate">{eq.name}</span>
+            {eq.zoneName && (
+              <span className="ml-auto text-caption text-text-tertiary">{eq.zoneName}</span>
+            )}
           </label>
         );
       })}

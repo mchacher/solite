@@ -1319,7 +1319,11 @@ copy embedded in the radio image at build time.
   and warnings in their colours, read again every 5 s while open ("No entries"; "The journal could
   not be read" when the first read fails), with a **Settings** button (none for a recipe the
   host does not know). Settings opens the form in a dialog, filled from the instance, with Save
-  and Delete (confirmed). "No recipe in <room>" and an "Add a recipe" link when the room has none. With no recipe installed on the host the panel
+  and Delete (confirmed). The form follows Sowel's slots: the consecutive slots of one `group` sit
+  together under its title (the recipe's `i18n.<lang>.groups`, else the key; every group is shown,
+  none is added or removed by a button); an `equipment` slot offers the room's equipments, those of
+  the room and its sub-rooms with `includeDescendants`, those of every room with `crossZone`
+  (a name from another room is followed by its room's name), as the box's check accepts them. "No recipe in <room>" and an "Add a recipe" link when the room has none. With no recipe installed on the host the panel
   has no "+" and says "No recipe is installed" with a link to the Plugins page of Administration.
   An instance whose recipe id is absent from the recipe list (a home restored on another box, or
   saved with a recipe since uninstalled) shows itself as it is, in the room whether or not another
