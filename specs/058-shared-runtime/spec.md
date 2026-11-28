@@ -83,3 +83,9 @@ one runtime. QuickJS bounds memory per runtime, not per context, and collects ga
 ## How the user will check it
 Install the 7 recipes of the catalogue; the Resources card shows them all, the internal RAM over its
 floor; each recipe's instance works.
+
+Box (2026-11-29, release 0.4.0 over the air from 0.3.2): the 7 recipes of the catalogue installed
+together (about 5 s each); the shared runtime holds 564 KB of 896 KB (355 KB with 4 recipes, where
+4 runtimes held about 449 KB at 0.3.2); the internal RAM's lowest point 82 KB (floor 64 KB);
+PSRAM's lowest 1,102 KB free (reserve 512 KB); the relay's data arrive. One instance ran (the
+garage's `motion-light`): the box has no equipments for the other recipes' slots. Spec 058 is done.

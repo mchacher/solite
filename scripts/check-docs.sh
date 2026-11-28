@@ -143,6 +143,26 @@ if [ -f docs/specs-index.md ]; then
     echo "check-docs: spec $num is in no row of docs/roadmap.html (its Specs cell)." >&2
     status=1
   done
+  # A row's status follows its specs' (the index's last column): every spec built or done (a check
+  # on the box may be pending), the row done; a spec in progress, the row in progress; a planned or
+  # later row cites no spec yet.
+  grep -E '<tr data-status="[a-z]+">.*<td>[0-9][0-9, –-]*</td></tr>' docs/roadmap.html 2>/dev/null \
+    | while IFS= read -r row; do
+      shown=$(printf '%s' "$row" | sed -nE 's/<tr data-status="([a-z]+)">.*/\1/p')
+      name=$(printf '%s' "$row" | sed -nE 's/^<tr[^>]*><td>([^<]*)<.*/\1/p')
+      nums=$(printf '%s' "$row" | grep -oE '<td>[0-9][0-9, –-]*</td></tr>' | sed -e 's/<[^>]*>//g' -e 's/–/-/g' \
+        | tr ',' '\n' | awk -F- '{ gsub(/ /, ""); if ($0 == "") next; a = $1 + 0; b = ($2 == "" ? a : $2 + 0);
+          for (k = a; k <= b; k++) printf "%03d\n", k }')
+      want=done
+      for num in $nums; do
+        st=$(grep -E "^\| *$num *\|" docs/specs-index.md | awk -F'|' '{ gsub(/^ +| +$/, "", $(NF-1)); print $(NF-1) }')
+        case "$st" in done* | built*) ;; *) want=wip ;; esac
+      done
+      if [ "$shown" != "$want" ]; then
+        echo "check-docs: docs/roadmap.html's row \"$name\" is $shown, its specs say $want (docs/specs-index.md)." >&2
+        echo x
+      fi
+    done | grep x >/dev/null && status=1
   # The done rows are in the order they were built: by the first spec of their Specs cell.
   order=$(grep -E '<tr data-status="done">' docs/roadmap.html \
     | sed -nE 's/.*<td>([0-9]{3})[0-9, –-]*<\/td><\/tr>.*/\1/p')
