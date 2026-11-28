@@ -40,10 +40,11 @@ describe("Sidebar, Administration section", () => {
   it("opens and closes on a click of its title, entries in order", () => {
     show();
     fireEvent.click(title());
-    expect(entries().slice(-6)).toEqual([
+    expect(entries().slice(-7)).toEqual([
       "Devices",
       "Equipments",
       "Topology",
+      "Modes",
       "Discovery",
       "Plugins",
       "Settings",
@@ -111,6 +112,7 @@ describe("Sidebar, Administration section", () => {
     ["devices", "Devices"],
     ["equipments", "Equipments"],
     ["zones", "Topology"],
+    ["modes", "Modes"],
     ["discovery", "Discovery"],
     ["plugins", "Plugins"],
     ["settings", "Settings"],

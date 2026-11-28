@@ -28,6 +28,8 @@ enum Kind {
     SavedZones,
     /// `equipments.json`.
     SavedEquipments,
+    /// `modes.json`.
+    SavedModes,
     /// The API's recipe instances, each with its `state`.
     RecipeInstances,
     /// `recipes.json`.
@@ -128,6 +130,12 @@ impl ListCursor {
         ListCursor::new(Kind::SavedZones, ids, 0)
     }
 
+    /// `modes.json`.
+    pub fn saved_modes(home: &Home) -> Self {
+        let ids = home.modes().list().iter().map(|m| m.id).collect();
+        ListCursor::new(Kind::SavedModes, ids, 0)
+    }
+
     /// `equipments.json`.
     pub fn saved_equipments(home: &Home) -> Self {
         let ids = home
@@ -215,6 +223,7 @@ impl ListCursor {
             Kind::Devices | Kind::SavedDevices => home.devices.get_by_id(id).is_some(),
             Kind::SavedSettings | Kind::SavedAuth => false,
             Kind::SavedZones => home.zones().get(id).is_some(),
+            Kind::SavedModes => home.modes().get(id).is_some(),
             Kind::RecipeInstances | Kind::SavedRecipes => home.recipes().get(id).is_some(),
             Kind::Equipments | Kind::SavedEquipments => {
                 home.equipments().get(&id.to_string()).is_some()
@@ -234,6 +243,10 @@ impl ListCursor {
             },
             Kind::SavedZones => match home.zones().get(id) {
                 Some(zone) => serde_json::to_writer(&mut *w, zone),
+                None => return Ok(()),
+            },
+            Kind::SavedModes => match home.modes().get(id) {
+                Some(mode) => serde_json::to_writer(&mut *w, mode),
                 None => return Ok(()),
             },
             Kind::Equipments => match home.equipments().get(&id.to_string()) {

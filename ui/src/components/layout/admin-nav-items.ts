@@ -6,10 +6,11 @@
 // which keep their list marked in the sidebar. Added (spec 042, R5.4): Sowel's "Plugins" entry
 // (`nav.plugins`, icon `Package`) after Discovery, for the script recipes. Cut from Sowel's list:
 // Calendar, Integrations, the publishers, Logs and Backup (not in Solite).
-import { Box, Map, Package, Radar, Radio, Settings, type LucideIcon } from "lucide-react";
+import { Box, Layers, Map, Package, Radar, Radio, Settings, type LucideIcon } from "lucide-react";
 
 /** The administration pages, as `App` shows them. */
-export type AdminPage = "devices" | "equipments" | "zones" | "discovery" | "plugins" | "settings";
+export type AdminPage =
+  "devices" | "equipments" | "zones" | "modes" | "discovery" | "plugins" | "settings";
 
 export interface AdminNavItem {
   to: string;
@@ -23,6 +24,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { to: "#/devices", page: "devices", labelKey: "nav.devices", icon: Radio },
   { to: "#/equipments", page: "equipments", labelKey: "nav.equipments", icon: Box },
   { to: "#/zones", page: "zones", labelKey: "nav.zones", icon: Map },
+  { to: "#/modes", page: "modes", labelKey: "nav.modes", icon: Layers },
   { to: "#/discovery/solite", page: "discovery", labelKey: "nav.discovery", icon: Radar },
   { to: "#/plugins", page: "plugins", labelKey: "nav.plugins", icon: Package },
   { to: "#/settings", page: "settings", labelKey: "nav.settings", icon: Settings },

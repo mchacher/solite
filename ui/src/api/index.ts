@@ -1,6 +1,7 @@
 // Solite's replacement for Sowel's ui/src/api/index.ts (a barrel of 16 modules): the modules
 // the screen uses.
 export * from "./zones";
+export * from "./modes";
 export * from "./equipments";
 export * from "./devices";
 export * from "./pairing";

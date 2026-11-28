@@ -41,7 +41,7 @@ const UNIONS: [(&str, &str); 9] = [
 ];
 
 /// The interfaces whose fields are taken from Sowel's `types.ts` (with those they extend).
-const INTERFACES: [&str; 17] = [
+const INTERFACES: [&str; 19] = [
     "Device",
     "DeviceWithDetails",
     "DeviceData",
@@ -49,6 +49,8 @@ const INTERFACES: [&str; 17] = [
     "Zone",
     "ZoneWithChildren",
     "ZoneAggregatedData",
+    "Mode",
+    "ModeWithDetails",
     "Equipment",
     "EquipmentWithDetails",
     "DataBinding",
@@ -633,6 +635,28 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
     let tree = json(call(&mut home, "GET", "/api/v1/zones", ""));
     for root in tree.as_array().expect("a tree") {
         add("ZoneWithChildren", root);
+    }
+
+    let mode = json(call(
+        &mut home,
+        "POST",
+        "/api/v1/modes",
+        r#"{"name":"Night","icon":"moon","description":"d","group":"Time"}"#,
+    ));
+    let mode_id = mode["id"].as_str().expect("an id").to_string();
+    let activated = call(
+        &mut home,
+        "POST",
+        &format!("/api/v1/modes/{mode_id}/activate"),
+        "",
+    );
+    assert_eq!(activated.status, 200);
+    let modes = json(call(&mut home, "GET", "/api/v1/modes", ""));
+    for mode in modes.as_array().expect("modes") {
+        add("ModeWithDetails", mode);
+        let mut plain = mode.clone();
+        plain.as_object_mut().expect("an object").remove("impacts");
+        add("Mode", &plain);
     }
 
     let body = format!(

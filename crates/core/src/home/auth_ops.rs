@@ -293,6 +293,7 @@ impl Home {
                 log::warn!("factory reset: root zone: {}", e.message);
             }
         }
+        self.delete_all_modes();
         let keys: Vec<String> = self.settings.to_map().keys().cloned().collect();
         if !keys.is_empty() {
             self.settings = Settings::default();

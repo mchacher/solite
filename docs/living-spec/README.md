@@ -452,7 +452,8 @@ the last event of a device data, an equipment binding, a status or a zone within
 Fed topics: `devices` (discovered, data updated, status changed, removed), `zones` (created, updated,
 removed, aggregate changed), `equipments` (created, updated, removed, data changed, status
 changed, order executed or failed, with the recipe as source when a recipe sent it), `recipes`
-(instance created, removed, started, stopped, state changed, error), `system` (settings changed, sunlight changed). At most 4 clients; a client
+(instance created, removed, started, stopped, state changed, error), `modes` (created, updated,
+removed, activated, deactivated), `system` (settings changed, sunlight changed). At most 4 clients; a client
 whose queue passes 256 events or 8 KB is closed (1013) and reconnects; one silent for 60 s, or
 that cannot be written to for 5 s, is dropped; a message over 1 KB closes it (1009); an `Origin`
 other than the API's own address or the interface's development server closes it (4003).
@@ -576,6 +577,20 @@ enabled and disabled (see "Shows the home in the browser").
   rules and messages: the root cannot be deleted, nor a zone with child zones or equipments; a
   zone cannot move under itself or a descendant. Deleting a zone returns its devices to no zone.
   At most 32 zones (the root included).
+- **Modes** (spec 061): named states ("Day", "Night", "Away") turned on and off, with Sowel's
+  `Mode` (`id`, `name`, `icon?`, `description?`, `group?`, `active`, `activatedAt?`, dates).
+  `GET/POST /api/v1/modes`, `GET/PUT/DELETE /api/v1/modes/:id`, `POST /api/v1/modes/:id/activate`
+  and `/deactivate` (answer `{"ok": true}`), with Sowel's texts (`Mode not found: <id>`). A list or
+  a read gives each mode with `impacts: []`, by name. Modes are not exclusive, except within a
+  **group** (a name of at most 50 characters, trimmed, empty or `null` for none): activating a
+  grouped mode first switches off the other active modes of its group (one `mode.deactivated`
+  each), and an active mode moved into a group that has an active mode leaves active the one
+  activated last. Activating a mode already active, or deactivating one that is not, changes and
+  sends nothing. A mode changes only its own state: Sowel's impacts (orders and recipe changes per
+  zone), calendar and triggers are not served, and a script recipe's `mode()` answers `Not
+  available in Solite`. At most 8 modes (400 `Too many modes (8)`); a name of 1 to 64 characters.
+  Kept in `modes.json` (the active state survives a restart), not yet in the backup archive; a
+  factory reset deletes them.
 - **Equipments**: a device removed takes its bindings away from the equipments, each of which then
   gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
   by (`GET /api/v1/equipments?type=`); eight have Sowel's binding rules (`light_onoff`,
@@ -644,9 +659,9 @@ enabled and disabled (see "Shows the home in the browser").
   clock is set gives the time); open doors and windows; water leak, smoke; lights
   on and in total; shutters; equipments unavailable by category. The root zone also carries `sunrise`, `sunset` and `isDaylight` (see "Keeps the home's settings"); the other zones `null`. It is recomputed after every batch of measures, status change and edit.
 
-Zones, equipments and the home's settings are kept in `zones.json`, `equipments.json` and `settings.json` beside `devices.json`, written
+Zones, equipments, modes and the home's settings are kept in `zones.json`, `equipments.json`, `modes.json` and `settings.json` beside `devices.json`, written
 within 2 seconds of a change (one write for a burst of changes; at once on stop); on load, references to things that no longer exist are dropped or moved
-under the root. A `zones.json`, `equipments.json` or `settings.json` that cannot be read stops the host, like
+under the root. A `zones.json`, `equipments.json`, `modes.json` or `settings.json` that cannot be read stops the host, like
 `devices.json`.
 
 ### Keeps the home's settings
@@ -1364,6 +1379,10 @@ copy embedded in the radio image at build time.
 - **Topology** (`#/zones`): the tree from `Maison`; add a zone (under the root) or a sub-zone; edit
   its name, parent (never under itself or a descendant) and description; delete it (confirmed;
   refused with Sowel's text when it has sub-zones or equipments, shown 5 s). The root is renamed but never deleted or moved.
+- **Modes** (`#/modes`): each group of modes is one choice (one tap picks the mode and turns the
+  others of the group off, a tap on the active one clears the group); the modes with no group are
+  switches. "Add mode" and a pencil per mode open a form (name, group with the existing groups
+  suggested, description, icon; delete, confirmed). It follows the `mode.*` events live.
 - **Equipments** (`#/equipments`): grouped by room, each with its name (a link to the equipment's
   page), type, status and number of devices; "Add equipment" in two steps: type (light on/off,
   dimmable light, colour light, shutter, sensor, switch, thermostat, button), name and room, then

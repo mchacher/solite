@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::topics::{Topic, topic_of_type};
 use crate::devices::{Device, DeviceStatus, Id};
 use crate::equipments::{Equipment, EquipmentStatus};
+use crate::modes::Mode;
 use crate::orders::OrderSource;
 use crate::zones::Zone;
 use crate::zones::aggregate::ZoneAggregatedData;
@@ -51,6 +52,16 @@ pub enum EngineEvent {
         zone_id: Id,
         aggregated_data: Box<ZoneAggregatedData>,
     },
+    #[serde(rename = "mode.created")]
+    ModeCreated { mode: Mode },
+    #[serde(rename = "mode.updated")]
+    ModeUpdated { mode: Mode },
+    #[serde(rename = "mode.removed")]
+    ModeRemoved { mode_id: Id, mode_name: String },
+    #[serde(rename = "mode.activated")]
+    ModeActivated { mode_id: Id, mode_name: String },
+    #[serde(rename = "mode.deactivated")]
+    ModeDeactivated { mode_id: Id, mode_name: String },
     #[serde(rename = "equipment.created")]
     EquipmentCreated { equipment: Equipment },
     #[serde(rename = "equipment.updated")]
@@ -128,6 +139,11 @@ impl EngineEvent {
         "zone.updated",
         "zone.removed",
         "zone.data.changed",
+        "mode.created",
+        "mode.updated",
+        "mode.removed",
+        "mode.activated",
+        "mode.deactivated",
         "equipment.created",
         "equipment.updated",
         "equipment.removed",
@@ -156,6 +172,11 @@ impl EngineEvent {
             EngineEvent::ZoneUpdated { .. } => "zone.updated",
             EngineEvent::ZoneRemoved { .. } => "zone.removed",
             EngineEvent::ZoneDataChanged { .. } => "zone.data.changed",
+            EngineEvent::ModeCreated { .. } => "mode.created",
+            EngineEvent::ModeUpdated { .. } => "mode.updated",
+            EngineEvent::ModeRemoved { .. } => "mode.removed",
+            EngineEvent::ModeActivated { .. } => "mode.activated",
+            EngineEvent::ModeDeactivated { .. } => "mode.deactivated",
             EngineEvent::EquipmentCreated { .. } => "equipment.created",
             EngineEvent::EquipmentUpdated { .. } => "equipment.updated",
             EngineEvent::EquipmentRemoved { .. } => "equipment.removed",
@@ -224,26 +245,31 @@ mod tests {
             EngineEvent::ZoneUpdated { .. } => 5,
             EngineEvent::ZoneRemoved { .. } => 6,
             EngineEvent::ZoneDataChanged { .. } => 7,
-            EngineEvent::EquipmentCreated { .. } => 8,
-            EngineEvent::EquipmentUpdated { .. } => 9,
-            EngineEvent::EquipmentRemoved { .. } => 10,
-            EngineEvent::EquipmentDataChanged { .. } => 11,
-            EngineEvent::EquipmentStatusChanged { .. } => 12,
-            EngineEvent::EquipmentOrderExecuted { .. } => 13,
-            EngineEvent::EquipmentOrderFailed { .. } => 14,
-            EngineEvent::RecipeInstanceCreated { .. } => 15,
-            EngineEvent::RecipeInstanceRemoved { .. } => 16,
-            EngineEvent::RecipeInstanceStarted { .. } => 17,
-            EngineEvent::RecipeInstanceStopped { .. } => 18,
-            EngineEvent::RecipeInstanceStateChanged { .. } => 19,
-            EngineEvent::RecipeInstanceError { .. } => 20,
-            EngineEvent::SettingsChanged { .. } => 21,
-            EngineEvent::SunlightChanged => 22,
+            EngineEvent::ModeCreated { .. } => 8,
+            EngineEvent::ModeUpdated { .. } => 9,
+            EngineEvent::ModeRemoved { .. } => 10,
+            EngineEvent::ModeActivated { .. } => 11,
+            EngineEvent::ModeDeactivated { .. } => 12,
+            EngineEvent::EquipmentCreated { .. } => 13,
+            EngineEvent::EquipmentUpdated { .. } => 14,
+            EngineEvent::EquipmentRemoved { .. } => 15,
+            EngineEvent::EquipmentDataChanged { .. } => 16,
+            EngineEvent::EquipmentStatusChanged { .. } => 17,
+            EngineEvent::EquipmentOrderExecuted { .. } => 18,
+            EngineEvent::EquipmentOrderFailed { .. } => 19,
+            EngineEvent::RecipeInstanceCreated { .. } => 20,
+            EngineEvent::RecipeInstanceRemoved { .. } => 21,
+            EngineEvent::RecipeInstanceStarted { .. } => 22,
+            EngineEvent::RecipeInstanceStopped { .. } => 23,
+            EngineEvent::RecipeInstanceStateChanged { .. } => 24,
+            EngineEvent::RecipeInstanceError { .. } => 25,
+            EngineEvent::SettingsChanged { .. } => 26,
+            EngineEvent::SunlightChanged => 27,
         }
     }
 
     /// How many arms `index` has: one more than its last number.
-    const VARIANTS: usize = 23;
+    const VARIANTS: usize = 28;
 
     /// One event of each variant, in the order of `index`.
     fn samples() -> Vec<EngineEvent> {
@@ -263,6 +289,17 @@ mod tests {
         };
         let (zones, _) = Zones::from_list(Vec::new(), 0);
         let zone = zones.list()[0].clone();
+        let mode = Mode {
+            id,
+            name: "Mode".into(),
+            icon: None,
+            description: None,
+            group: None,
+            active: false,
+            activated_at: None,
+            created_at: 0,
+            updated_at: 0,
+        };
         let equipment = Equipment {
             id,
             name: "Equipment".into(),
@@ -310,6 +347,20 @@ mod tests {
             EngineEvent::ZoneDataChanged {
                 zone_id: id,
                 aggregated_data: Box::new(aggregated),
+            },
+            EngineEvent::ModeCreated { mode: mode.clone() },
+            EngineEvent::ModeUpdated { mode },
+            EngineEvent::ModeRemoved {
+                mode_id: id,
+                mode_name: text(),
+            },
+            EngineEvent::ModeActivated {
+                mode_id: id,
+                mode_name: text(),
+            },
+            EngineEvent::ModeDeactivated {
+                mode_id: id,
+                mode_name: text(),
             },
             EngineEvent::EquipmentCreated {
                 equipment: equipment.clone(),

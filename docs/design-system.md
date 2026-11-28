@@ -102,7 +102,8 @@ runs.
 | Sidebar: logo and "sowel" in Nunito (web font) | Mark and "solite" in Nunito Bold, lowercase, outlined into an SVG path | No web font: the outlined word costs about 3 KB |
 | i18next with its locale files | A `t()` with Sowel's keys, French and English, `react-i18next` aliased to it | About 21 KB of library and 67 KB of locales |
 | React Router | The room in the address's hash (`#/zone/<id>`) | About 28 KB, one page |
-| `useWebSocket`, eleven stores | `useLive`: zones and equipments, Sowel's reconnection | The tool has no modes, energy or activity |
+| `useWebSocket`, eleven stores | `useLive`: zones, equipments and modes, Sowel's reconnection | The tool has no energy or activity |
+| The Modes page (a card per mode, groups as headers) | A group as one segmented choice (a tap on the active mode clears it), ungrouped modes as switches, editing in a modal (spec 061) | One tap per change; the user found Sowel's page heavy |
 | Zone pills with sparklines, shutters, water valves | Without them | No history, no such equipments yet |
 | `CompactEquipmentCard` and its 35 controls | `EquipmentRow`: the light control and sensor values; other types name, icon and badge | The equipments the tool serves |
 

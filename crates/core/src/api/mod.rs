@@ -8,6 +8,7 @@ mod devices;
 pub mod drain;
 mod equipments;
 pub(crate) mod input;
+mod modes;
 mod orders;
 mod pairing;
 mod recipes;
@@ -66,6 +67,13 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/zones/:id"),
     ("PUT", "/api/v1/zones/:id"),
     ("DELETE", "/api/v1/zones/:id"),
+    ("GET", "/api/v1/modes"),
+    ("POST", "/api/v1/modes"),
+    ("GET", "/api/v1/modes/:id"),
+    ("PUT", "/api/v1/modes/:id"),
+    ("DELETE", "/api/v1/modes/:id"),
+    ("POST", "/api/v1/modes/:id/activate"),
+    ("POST", "/api/v1/modes/:id/deactivate"),
     ("GET", "/api/v1/equipments"),
     ("POST", "/api/v1/equipments"),
     ("GET", "/api/v1/equipments/:id"),
@@ -768,6 +776,7 @@ fn dispatch(
     let response = match segments.first().copied() {
         Some("devices") => devices::route(home, &segments, request, now),
         Some("zones") => zones::route(home, &segments, request, now, random),
+        Some("modes") => modes::route(home, &segments, request, now, random),
         Some("equipments") => equipments::route(home, &segments, request, now, random),
         Some("integrations") => pairing::route(home, &segments, request),
         Some("recipes" | "recipe-instances") => {
