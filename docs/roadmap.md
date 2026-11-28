@@ -221,10 +221,53 @@ skipped: decisions are D1, D2...
 | 2 | **I1. Targeted recognition** | Data and order categories for common devices, with their clusters: `power`, `energy`, `current` (spec 048), `action` of a button (spec 049, generic command names) and `shutter_position` with `shutter_move` and `set_shutter_position` (spec 050, Window Covering `0x0102`), `setpoint` with `set_setpoint` and a thermostat's `local_temperature` (spec 051, Thermostat `0x0201`) are done; a contact's door or window is said by its equipment, the user's pick, not by the device (user, 2026-11-28) | Solite knows 24 of Sowel's about 75 categories (specs 048 to 051 are done parts of I1; the device-specific names of `action` stay to do); a thermostat is fed its temperature and setpoint, not yet its power or mode |
 | 3 | **I2. Equipment types without rules** | Binding rules and zone counts of Sowel for `water_heater`, `heater`, `water_valve`, `vmc`, then the others (23 types accepted without rules) | As a real device needs one, not before |
 | 4 | **C1. Minimal modes** | Sowel's modes (day, night, away), their routes and events; no calendar and no triggers at first | Added to the roadmap; a prerequisite of proposals (the rest of C) and of G |
-| 5 | **G. Link with Sowel** | The box's equipments in Sowel (depends on `sowel-plugin-solite`, which first publishes the box's devices, then its equipments and zones once Sowel lets a plugin publish them) | After the modes. The Sowel issue is opened early (draft ready) |
+| 5 | **G. Link with Sowel** | The box as an annex of a full Sowel: a zone (and its sub-zones) grafted in Sowel's topology, its equipments mirrored, recipes managed from Sowel and run on the box when their equipments are all there; the box's interface read-only while attached. A Sowel core feature (not a plugin: a plugin reaches only its own settings, devices and four event types), plus the box's attached mode. Design: "G. Link with Sowel: the design" below (2026-11-28) | After the recipe form as Sowel's. The Sowel issues are in their table below |
 | 6 | **Monitoring finishes** | `GET /api/v1/health`, a supervisor card in the interface, Sowel's `system.update.available`, `.progress` and `.error` events | Lines of the inbox |
 | 7 | **H. Daily use** | 24 h history (bounded by constants), MQTT export, mini PWA, languages beyond French and English, radio firmware update, recipe logs and state kept across a restart | After the rest |
 | 8 | **Notifications** | Telegram, web push | Not a priority: stays in the inbox until the user says otherwise |
+
+### G. Link with Sowel: the design (discussed with the user, 2026-11-28)
+
+- **What it is**: Solite extends a full Sowel, for an annex of the home. The box is a zone of
+  Sowel's topology (a zone and its sub-zones grafted under a parent zone the user picks), with its
+  equipments. It must be simple to install.
+- **Recipes stay on the box, managed from Sowel**: a recipe whose equipments are all on the box
+  runs there (the annex keeps working when the link drops; no round trip through Sowel); one that
+  reaches equipments of the main home, or one the box's catalogue lacks, or when the box is full
+  (8 recipes), runs on Sowel, which orders the box's equipments through its API. Sowel's form says
+  where a recipe runs and why.
+- **How Sowel knows the box's recipes**: they are Sowel's own (same ids, slots and texts), signed
+  for the box in `solite-recipes`. Sowel reads `GET /plugins` (installed), `GET /plugins/store` (the
+  box's catalogue, with compatibility), `GET /recipes/:id` (slots) and `GET /recipe-instances`.
+- **Installing, on demand**: the user installs a recipe in Sowel only, as today (Sowel shows only
+  installed recipes). When an instance is made on an annex zone and the box's catalogue has a
+  compatible version (same major version, same slots), Sowel installs it on the box
+  (`POST /plugins/install`) if needed and pushes the instance (`POST /recipe-instances`). Sowel's
+  update of a recipe updates the box's copy when its catalogue has that version (else the recipe
+  runs on Sowel until it does); the box's copy is removed when its last instance leaves the box,
+  and when Sowel uninstalls the recipe. Nothing is mirrored that does not run on the box (its 8
+  places are for the annex).
+- **The limit kept**: the box runs only signed recipes of its catalogue; Sowel cannot push code.
+  Later: a common signed format and catalogue (the Sowel issue of 2026-11-27).
+- **Sowel is the master; the box's interface is read-only while attached**; after a link loss
+  Sowel's configuration wins.
+- **Communication**: Sowel connects to the box, as a client of its API; the box needs to know
+  nothing of Sowel beyond the pairing.
+  - REST, Sowel to the box: the topology read at attach and after a link loss, the orders, the
+    configuration (zones, equipments, recipe installs, instances).
+  - The live stream, box to Sowel (the one the box's interface uses): equipment state changes,
+    recipe logs, devices connected and lost, as Sowel's `EngineEvent`.
+  - Pairing, once: the box shows a code, typed in Sowel; the box gives Sowel a dedicated token,
+    long-lived and revocable from the box; Sowel finds the box by mDNS or by its address.
+  - Link loss: the box runs alone, recipes included; on return Sowel reads the state again then
+    opens the stream; the events of the gap are missing from Sowel's history, the current state is
+    right.
+- **Open**: TLS (the box serves plain HTTP on the local network, so the token travels in clear;
+  HTTPS on the box costs memory); an annex on another site (the box would then connect to Sowel):
+  out of the first scope, same local network first.
+- **On the box's side** (a Solite spec when G's turn comes): the attached mode (interface
+  read-only, the pairing code, the Sowel token, mDNS), and the few routes Sowel needs that the box
+  lacks.
 
 Rest of **C** (pair a sensor, pick the room, accept the proposal) follows C1 and the recipes;
 rest of **I** (Zigbee2MQTT definitions export with the Tuya datapoint interpreter, Philips'
@@ -330,6 +373,9 @@ Needs on the Sowel side, for the user to open as Sowel issues (never changed fro
 | 2026-11-25 | A colour and colour-temperature control in `LightControl` for `light_color` (today brightness only), which Solite would port | Spec 031 |
 | 2026-11-25 | Check the Zigbee2MQTT plugin's colour: `flattenExposes` seems to turn the composite `color` expose into data `x` and `y` (category `generic`), so a colour bulb would not get `color` / `light_color` as `constants.ts` and `binding-candidates.test.ts` expect | Spec 031 |
 | 2026-11-26 | Script recipes' draft (`roadmap/ai-script-recipes/spec.md`): a recipe `id` (Solite's scripts have one), the zone slot rule, `onMotionReport` (a safety auto-off reset by fresh motion) and `validate(params, home)` (checking bindings), which Solite's `motion-light` script needs | Spec 041 |
+| 2026-11-28 | **Solite annexes, a core feature** (G): attach a Solite box (mDNS or address, a pairing code typed once, a token kept), graft its zones under a parent zone, mirror its equipments (owned by the box, not editable in Sowel); a plugin cannot do it (a plugin reaches only its own settings, devices and four event types, `src/plugins/scoped-deps.ts`). Design: Solite's `docs/roadmap.md`, "G. Link with Sowel: the design" | Discussion, 2026-11-28 |
+| 2026-11-28 | **Where a recipe runs** (G): the recipe engine places an instance on an attached box when all its equipments are there and the box's catalogue has a compatible version, installs the recipe there on demand, pushes the instance, follows updates and removals, and runs it on Sowel otherwise (the form says where and why) | Discussion, 2026-11-28 |
+| 2026-11-28 | **The box's live stream and orders in Sowel** (G): Sowel as a client of the box's API (REST for topology, orders and configuration; the live stream for state changes and recipe logs), the read again after a link loss | Discussion, 2026-11-28 |
 
 ## Done
 - 2026-11-27: spec 046 built (D81): the native `motion-light` recipe and its crate removed, no recipe is built in; `motion-light` is Sowel's 1.1.2 as a script recipe (Sowel's id, info and validation texts, at most 8 instances); the memory ceilings and the QEMU phase measure script instances; the Mac launchers pass `--recipe-script`; B11 checks the garage's own instance. Done on 2026-11-27: the Mac demo, and on the box the garage running `motion-light` 1.1.2 from a signed file, B11 green.
