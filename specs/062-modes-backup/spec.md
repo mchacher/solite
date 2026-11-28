@@ -48,3 +48,6 @@ saved home and the restored one disagree.
 ## Living spec delta
 `docs/living-spec/README.md`, backup section: the file list, the "8 files" bound, the removal rule
 for a missing `modes.json`, the older release's refusal.
+
+Box (2026-11-29, release 0.5.0): the release installed and confirmed; the archive's restore is
+covered by the tests (the box's backup needs its password, not run unattended). Spec 062 is done.
