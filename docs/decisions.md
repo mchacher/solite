@@ -1779,3 +1779,37 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   (it ran `--skip-slow`, about 5 minutes and four firmware builds per commit).
 - **Rejected**: the full verdict before every commit (D9's first form): its cost grew with the
   firmware images and QEMU until it set the pace of the work.
+
+## D88: One runtime, a context per recipe, a share per recipe, no installed source kept (replaces D74's runtime per recipe and D85's 4 recipes, spec 058)
+
+- **Date**: 2026-11-28
+- **Context**: spec 057 measured, in QEMU, a QuickJS runtime at about 19 KB, a context with the
+  engine's intrinsics at 34 KB and the shim at 35 KB; four recipes held 474 KB with a runtime each
+  and 354 KB with a context each in one runtime. The user chose "8 to 11, one engine" the same day.
+- **Choice**: the engine holds one QuickJS runtime (`SHARED_MEMORY_LIMIT`, 896 KB on the box, the
+  scripts' line of the memory budget, unchanged; twice that on the Mac) and each of up to 8 script
+  recipes (`MAX_SCRIPT_RECIPES`; 4 instances of each, 16 in all) has a context of its own, made at
+  load, dropped at removal or failure. Each recipe has a share of 224 KB: the bytes allocated while
+  its code runs, less those freed then, are counted to it (a "current recipe" slot set by the core
+  around each load and call); past its share an allocation is refused and the recipe fails alone,
+  as a runtime that ran out of memory did. On the box the allocator writes the owner in a 4-byte
+  header before each block (a side table would cost 8 bytes or more an entry and a lookup for each
+  allocation and free) and gives a freed block back to its owner; on the Mac, where rquickjs's
+  allocator trait is `unsafe` and the core forbids `unsafe`, the core counts what the runtime
+  gained around each call and sets QuickJS's own limit to the share for the call. An install is
+  admitted when the runtime holds at most its limit less 160 KB and the PSRAM keeps its 512 KB
+  reserve. An installed script's source is no longer kept in RAM (it was 15 to 32 KB a recipe,
+  and eight of them took the worst case over the 1 MiB ceiling, which stays): a rebuild after a
+  failure and an update's rollback read `scripts/<id>.srs` again, the header skipped, the signature
+  not checked again (the file was checked when it was loaded). A script given by `--recipe-script`
+  keeps its text.
+- **Lost**: a hard bound per recipe. The share is counted: a block allocated in one recipe's call
+  and freed in another's goes back to its owner on the box (exact), but on the Mac, and for a
+  shared atom, the count is approximate. rquickjs keeps a prototype cache tied to the first
+  context that needs it, which is never freed: an empty context made first takes its place (about
+  36 KB on the Mac).
+- **The QEMU gate**: the script phase's heap peak may reach 620 KB (574 KB before: D27's 350 KB
+  and a runtime's 224 KB, plus 46 KB for the shared runtime's first, empty context and the owner
+  headers); it read 596 KB with 8 scripts. The 1 MiB ceiling of the worst case does not move.
+- **Alternatives**: several recipes in one context (spec 057's third layout, 213 KB for four, but
+  recipes reach each other's globals and the info of one differed); keeping 4 recipes (D85).

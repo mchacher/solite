@@ -6,6 +6,8 @@ var CASES = {
   throws: function (api) { throw new Error("boom"); },
   loop: function (api) { for (;;) {} },
   bomb: function (api) { for (;;) keep.push(new Array(1000).fill(1)); },
+  // Keeps ten arrays of 1000 numbers: 80 KB or more, far from the Mac's limits, over a small share.
+  hold: function (api) { for (var i = 0; i < 10; i++) keep.push(new Array(1000).fill(1)); },
   "bomb-caught": function (api) {
     try { for (;;) keep.push(new Array(1000).fill(1)); } catch (e) { api.log("caught " + e.name); }
   },

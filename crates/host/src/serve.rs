@@ -623,6 +623,10 @@ pub fn serve<T: RadioTransport>(
             RecipeInstalls::from_key_text(RECIPE_PUBLIC_KEY, Arc::new(NoProbe));
         println!("{key_line}");
         guard.set_recipe_installs(installs);
+        // An installed script's source is not kept: its file is read again when needed.
+        guard.set_script_files(Arc::new(solite_core::recipes::script::StorageFiles(
+            FileStore::new(data),
+        )));
         let runtimes: Arc<dyn ScriptRuntimes> = Arc::new(SystemRuntimes);
         for line in guard.load_installed_scripts(
             &store,

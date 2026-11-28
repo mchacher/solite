@@ -42,6 +42,10 @@ impl ScriptRuntimes for Roomy {
     fn memory_limit(&self) -> usize {
         1024 * 1024
     }
+
+    fn share_limit(&self) -> usize {
+        1024 * 1024
+    }
 }
 
 struct World {

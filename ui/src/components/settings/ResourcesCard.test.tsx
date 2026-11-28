@@ -17,6 +17,7 @@ const BOX: Resources = {
   internal: { free: 153_600, minFree: 92_160, largestBlock: 81_920 },
   psram: { free: 1_048_576, minFree: 900_000, total: 2_097_152, reserve: 524_288 },
   storage: { used: 40_960, total: 1_048_576 },
+  runtime: { held: 460_800, limit: 917_504 },
   scripts: [
     {
       id: "motion-light-script",
@@ -65,6 +66,7 @@ describe("ResourcesCard", () => {
       within(internal).getByText("150 KB free (lowest 90 KB, largest block 80 KB)"),
     ).toBeTruthy();
     expect(screen.getByTestId("storage").textContent).toBe("Storage: 40 KB used of 1024 KB");
+    expect(screen.getByTestId("runtime").textContent).toBe("Script engine: 450 of 896 KB");
     const row = screen.getByTestId("script-motion-light-script");
     expect(row.textContent).toContain("motion-light-script 1.0.0");
     expect(row.textContent).toContain("Running");

@@ -108,11 +108,12 @@ export function ResourcesCard() {
     };
   }, []);
 
-  const { internal, psram, storage, scripts } = resources ?? {
+  const { internal, psram, storage, scripts, runtime } = resources ?? {
     internal: null,
     psram: null,
     storage: null,
     scripts: [] as ScriptResource[],
+    runtime: undefined,
   };
 
   return (
@@ -165,6 +166,11 @@ export function ResourcesCard() {
       )}
       {scripts.length === 0 && resources && (
         <p className="text-small text-text-tertiary">{t("resources.noScripts")}</p>
+      )}
+      {runtime && (
+        <p data-testid="runtime" className="text-small text-text-secondary mb-3">
+          {t("resources.runtime", { held: kb(runtime.held), limit: kb(runtime.limit) })}
+        </p>
       )}
       {scripts.length > 0 && (
         <ul>

@@ -1,5 +1,5 @@
-//! What the engine does with an installed script recipe (spec 042): find it, replace its runtime
-//! while keeping its instances, remove it, start the instances kept for it. The runtime of a
+//! What the engine does with an installed script recipe (spec 042): find it, replace its context
+//! while keeping its instances, remove it, start the instances kept for it. The context of a
 //! recipe is dropped before a new one is made, so the memory of the old one is free for the new
 //! one (R4.1 counts it as freed).
 
@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use solite_recipe_sdk::Recipe;
 
+use super::files;
 use super::load::{self, Rules};
-use super::{ScriptRuntimes, ScriptSummary, rebuild_of};
+use super::{ScriptRuntimes, ScriptSummary, SharedRuntime, rebuild_installed};
 use crate::home::Home;
 use crate::live::EngineEvent;
 use crate::recipes::{
@@ -17,11 +18,11 @@ use crate::recipes::{
 };
 use crate::update::Version;
 
-/// What an update leaves to finish: the old file's text and version, kept until the new one is
-/// written, so that a write that fails can put it back.
+/// What an update leaves to finish: the old file's version, kept until the new one is written, so
+/// that a write that fails can put it back (the old file itself stays on the storage, and is read
+/// again).
 #[derive(Debug, Clone)]
 pub struct Replaced {
-    pub old_text: Arc<str>,
     pub old_version: Version,
     pub summary: ScriptSummary,
 }
@@ -203,22 +204,22 @@ impl RecipeEngine {
         &mut self,
         provider: usize,
         recipe: Box<dyn solite_recipe_sdk::Recipe + Send>,
-        text: Arc<str>,
         version: Version,
         runtimes: &Arc<dyn ScriptRuntimes>,
-        clock: &ScriptClock,
+        shared: &Arc<SharedRuntime>,
     ) {
         let info = recipe.info_text();
+        let files = self.script_files.clone();
         let native = &mut self.natives[provider];
         native.names = Native::names_of_text(&info);
+        let id = native.names.id.to_string();
         native.recipe = Some(recipe);
         if let Some(meta) = native.script.as_mut() {
             meta.info = info;
-            meta.rebuild = rebuild_of(&text, runtimes, clock, Rules::INSTALLED);
-            meta.text = text;
+            meta.rebuild = rebuild_installed(&id, files, shared);
             meta.source = ScriptSource::Installed { version };
             meta.declared = Some(version.to_string());
-            meta.limit = runtimes.memory_limit();
+            meta.limit = runtimes.share_limit();
             meta.failed = None;
             meta.restarts.clear();
             meta.to_start.clear();
@@ -231,32 +232,26 @@ impl RecipeEngine {
     fn reload_old(
         &mut self,
         provider: usize,
-        old_text: &Arc<str>,
         old_version: Version,
         runtimes: &Arc<dyn ScriptRuntimes>,
         clock: &ScriptClock,
         wall: u64,
         mono: u64,
     ) -> Result<(), String> {
-        match load::load(old_text, runtimes, clock, Rules::INSTALLED) {
+        let shared = self.shared_runtime(runtimes, clock)?;
+        let id = self.natives[provider].names.id.to_string();
+        let read = files::installed_source(self.script_files.as_deref(), &id);
+        match read.and_then(|source| load::load(&source, &shared, Rules::INSTALLED)) {
             Ok((recipe, _)) => {
-                self.install_runtime(
-                    provider,
-                    Box::new(recipe),
-                    Arc::clone(old_text),
-                    old_version,
-                    runtimes,
-                    clock,
-                );
+                self.install_runtime(provider, Box::new(recipe), old_version, runtimes, &shared);
                 Ok(())
             }
             Err(reason) => {
-                let id = self.natives[provider].names.id.to_string();
+                let files = self.script_files.clone();
                 let native = &mut self.natives[provider];
                 native.recipe = None;
                 if let Some(meta) = native.script.as_mut() {
-                    meta.rebuild = rebuild_of(old_text, runtimes, clock, Rules::INSTALLED);
-                    meta.text = Arc::clone(old_text);
+                    meta.rebuild = rebuild_installed(&id, files, &shared);
                     meta.source = ScriptSource::Installed {
                         version: old_version,
                     };
@@ -314,62 +309,39 @@ impl RecipeEngine {
         else {
             return Err(UpdateFailure::NotInstalled);
         };
-        let old_text = match self.natives[provider].script.as_ref() {
-            Some(meta) => Arc::clone(&meta.text),
-            None => return Err(UpdateFailure::NotInstalled),
-        };
         self.stop_instances_of(provider);
         // The old runtime goes first: its memory is free for the new one.
         self.natives[provider].recipe = None;
         if let Err(reason) = admit() {
-            let old = self.reload_old(
-                provider,
-                &old_text,
-                old_version,
-                runtimes,
-                clock,
-                wall,
-                mono,
-            );
+            let old = self.reload_old(provider, old_version, runtimes, clock, wall, mono);
             return Err(UpdateFailure::Refused { reason, old });
         }
-        let loaded =
-            load::load(source, runtimes, clock, Rules::INSTALLED).and_then(|(recipe, summary)| {
-                let declared = Native::names_of_text(&recipe.info_text()).id;
-                if &*declared != id {
-                    return Err(format!("id {declared} differs from {id}"));
-                }
-                if summary.version.as_deref().and_then(Version::parse) != Some(version) {
-                    return Err("version differs from the signed one".to_string());
-                }
-                Ok((recipe, summary))
-            });
+        let shared =
+            self.shared_runtime(runtimes, clock)
+                .map_err(|reason| UpdateFailure::DoesNotLoad {
+                    reason,
+                    old: Ok(()),
+                })?;
+        let loaded = load::load(source, &shared, Rules::INSTALLED).and_then(|(recipe, summary)| {
+            let declared = Native::names_of_text(&recipe.info_text()).id;
+            if &*declared != id {
+                return Err(format!("id {declared} differs from {id}"));
+            }
+            if summary.version.as_deref().and_then(Version::parse) != Some(version) {
+                return Err("version differs from the signed one".to_string());
+            }
+            Ok((recipe, summary))
+        });
         match loaded {
             Ok((recipe, summary)) => {
-                self.install_runtime(
-                    provider,
-                    Box::new(recipe),
-                    Arc::from(source),
-                    version,
-                    runtimes,
-                    clock,
-                );
+                self.install_runtime(provider, Box::new(recipe), version, runtimes, &shared);
                 Ok(Replaced {
-                    old_text,
                     old_version,
                     summary,
                 })
             }
             Err(reason) => {
-                let old = self.reload_old(
-                    provider,
-                    &old_text,
-                    old_version,
-                    runtimes,
-                    clock,
-                    wall,
-                    mono,
-                );
+                let old = self.reload_old(provider, old_version, runtimes, clock, wall, mono);
                 let reason = if reason == "version differs from the signed one" {
                     reason
                 } else {
@@ -396,15 +368,7 @@ impl RecipeEngine {
         };
         self.stop_instances_of(provider);
         self.natives[provider].recipe = None;
-        self.reload_old(
-            provider,
-            &replaced.old_text,
-            replaced.old_version,
-            runtimes,
-            clock,
-            wall,
-            mono,
-        )
+        self.reload_old(provider, replaced.old_version, runtimes, clock, wall, mono)
     }
 }
 

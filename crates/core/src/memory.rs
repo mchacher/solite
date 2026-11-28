@@ -265,6 +265,14 @@ pub struct ScriptResources {
     pub max_us: u64,
 }
 
+/// The script engine's one runtime in `GET /system/resources` (spec 058): what it holds in all (the
+/// recipes' shares and its own blocks) and its limit, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct RuntimeResources {
+    pub held: usize,
+    pub limit: usize,
+}
+
 /// The answer of `GET /api/v1/system/resources` (a Solite route).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -273,4 +281,7 @@ pub struct Resources {
     pub psram: Option<PsramResources>,
     pub storage: StorageResources,
     pub scripts: Vec<ScriptResources>,
+    /// The engine's runtime, once a script recipe is loaded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeResources>,
 }

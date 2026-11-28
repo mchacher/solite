@@ -79,6 +79,8 @@ export interface Resources {
   psram: { free: number; minFree: number; total: number; reserve: number } | null;
   storage: { used: number; total: number | null };
   scripts: ScriptResource[];
+  /** The script engine's one runtime, once a script recipe is loaded. */
+  runtime?: { held: number; limit: number };
 }
 
 export async function getResources(): Promise<Resources> {

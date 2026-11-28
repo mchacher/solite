@@ -1,5 +1,5 @@
 //! `ScriptRecipe`: a script recipe as one more implementation of the SDK's `Recipe` trait (spec
-//! 041). It owns the recipe's QuickJS runtime and context, calls the shim's entry points for each
+//! 041). It owns the recipe's QuickJS context (in the engine's one runtime, spec 058), calls the shim's entry points for each
 //! instance (start, event, tick, refresh, stop), and serves the functions the shim reaches the
 //! engine through (`get`, `order`, `zone`, `sun`, `dur`, `atNext`), by instance handle and slot
 //! name: the slots' ids are held here, in the instance table (the allow-list), never in the
@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rquickjs::{Array, Context, Ctx, Exception, Function, IntoJs, Object, Runtime, Value};
+use rquickjs::{Array, Context, Ctx, Exception, Function, IntoJs, Object, Value};
 use scoped_tls_hkt::scoped_thread_local;
 use serde::Deserialize;
 use serde_json::json;
@@ -19,9 +19,10 @@ use solite_recipe_sdk::{
 };
 
 use super::limits::{
-    self, Gate, HeldCounter, MAX_ALIAS_BYTES, MAX_END_LINE_BYTES, MAX_LOG_LINES_PER_CALL,
-    MAX_TIMERS, RefusedFlag, ScriptRuntimes,
+    self, Gate, MAX_ALIAS_BYTES, MAX_END_LINE_BYTES, MAX_LOG_LINES_PER_CALL, MAX_TIMERS,
+    SCRIPT_CALL_LIMIT_MS, ScriptRuntimes,
 };
+use super::shared::{Entered, SharedRuntime, Slot};
 use super::slots::{self, SlotDef, SlotIds, SlotKind};
 use crate::home::CLOCK_SET_AFTER_MS;
 use crate::recipes::ScriptClock;
@@ -214,30 +215,18 @@ pub(super) const SHIM_GLOBAL: &str = "__solite_shim";
 /// What the loader hands `ScriptRecipe::assemble`.
 pub(super) struct Parts {
     pub ctx: Context,
-    pub rt: Runtime,
-    pub gate: Arc<Gate>,
-    pub clock: ScriptClock,
-    pub limit: usize,
-    pub refused: Option<RefusedFlag>,
-    pub held: Option<HeldCounter>,
+    pub slot: Slot,
     pub info: String,
     pub defs: Vec<SlotDef>,
     pub has_validate: bool,
 }
 
-/// A script recipe: the runtime, the declared slots and the instances.
+/// A script recipe: its context in the engine's runtime, the declared slots and the instances.
 pub struct ScriptRecipe {
-    // Field order is drop order: the context goes before the runtime.
+    // Field order is drop order: the context goes first, then the slot (which collects what the
+    // context left and gives the share back), then the runtime when this is its last holder.
     ctx: Context,
-    rt: Runtime,
-    gate: Arc<Gate>,
-    clock: ScriptClock,
-    /// The memory limit this recipe's runtime was given.
-    limit: usize,
-    /// The runtime's own refusal flag (the box's allocator sets it; the system's has none).
-    refused: Option<RefusedFlag>,
-    /// The allocator's count of what the runtime holds (the box's), read after each call.
-    held: Option<HeldCounter>,
+    slot: Slot,
     /// The `RecipeInfo`, as JSON text: one block, where a `Value` tree is hundreds of small ones
     /// (on the box, every block of 4 KB or less goes to the internal RAM). Parsed when asked for:
     /// the API's recipe list, a settle, the engine's registry.
@@ -257,8 +246,6 @@ struct Counters {
     max_us: u64,
     held: usize,
     peak: usize,
-    /// What the runtime held after its last collection (the collector's rule reads it).
-    after_gc: usize,
 }
 
 impl std::fmt::Debug for ScriptRecipe {
@@ -293,21 +280,15 @@ pub(super) fn describe(ctx: &Ctx<'_>, error: rquickjs::Error) -> String {
 impl ScriptRecipe {
     /// Assembled by the loader.
     pub(super) fn assemble(parts: Parts) -> ScriptRecipe {
-        let loaded = limits::held(&parts.rt, &parts.held);
+        let loaded = parts.slot.held();
         ScriptRecipe {
             counters: Mutex::new(Counters {
                 held: loaded,
                 peak: loaded,
-                after_gc: loaded,
                 ..Counters::default()
             }),
             ctx: parts.ctx,
-            rt: parts.rt,
-            gate: parts.gate,
-            clock: parts.clock,
-            limit: parts.limit,
-            refused: parts.refused,
-            held: parts.held,
+            slot: parts.slot,
             info: parts.info,
             defs: parts.defs,
             has_validate: parts.has_validate,
@@ -315,14 +296,16 @@ impl ScriptRecipe {
         }
     }
 
-    /// Loads a script: the recipe, and what the host prints of it. The error is the reason, with
-    /// no `Script recipe invalid: ` in front (the engine's `load_script` adds it).
+    /// Loads a script into a runtime of its own (the engine's `load_script` loads into its one
+    /// runtime): the recipe, and what the host prints of it. The error is the reason, with no
+    /// `Script recipe invalid: ` in front (the engine's `load_script` adds it).
     pub fn load(
         source: &str,
         runtimes: &Arc<dyn ScriptRuntimes>,
         clock: &ScriptClock,
     ) -> Result<(ScriptRecipe, super::ScriptSummary), String> {
-        super::load::load(source, runtimes, clock, super::load::Rules::BUILT_IN)
+        let shared = SharedRuntime::new(runtimes.as_ref(), clock)?;
+        super::load::load(source, &shared, super::load::Rules::BUILT_IN)
     }
 
     /// The same under the rules of an installed script (spec 042 R1.3, R1.4): an id of 1 to 32
@@ -332,17 +315,27 @@ impl ScriptRecipe {
         runtimes: &Arc<dyn ScriptRuntimes>,
         clock: &ScriptClock,
     ) -> Result<(ScriptRecipe, super::ScriptSummary), String> {
-        super::load::load(source, runtimes, clock, super::load::Rules::INSTALLED)
+        let shared = SharedRuntime::new(runtimes.as_ref(), clock)?;
+        super::load::load(source, &shared, super::load::Rules::INSTALLED)
     }
 
-    /// The bytes QuickJS holds for this recipe now.
+    /// The bytes this recipe holds in the runtime now: its share, as counted.
     pub fn held_bytes(&self) -> usize {
-        limits::held(&self.rt, &self.held)
+        self.slot.held()
     }
 
-    /// QuickJS's memory accounting for this recipe (its own, for the measures).
+    /// QuickJS's memory accounting of the runtime this recipe is in (its own, for the measures).
     pub fn memory_usage(&self) -> rquickjs::qjs::JSMemoryUsage {
-        self.rt.memory_usage()
+        self.slot.shared().memory_usage()
+    }
+
+    /// The share this recipe may hold, in bytes.
+    fn limit(&self) -> usize {
+        self.slot.shared().share_limit()
+    }
+
+    fn gate(&self) -> &Gate {
+        self.slot.shared().gate()
     }
 
     /// Instances running in this recipe.
@@ -354,15 +347,15 @@ impl ScriptRecipe {
     /// call is refused and fails the recipe (the test of the allow-list). Not part of the engine.
     #[doc(hidden)]
     pub fn call_host_with_handle(&self, host: &dyn Host, handle: u32) -> Result<(), RecipeError> {
-        limits::before_call(&self.rt, &self.gate, &self.clock, self.limit, &self.refused);
+        let entered = self.slot.begin(SCRIPT_CALL_LIMIT_MS);
         let cx = CallCx {
             host,
             instances: &self.instances,
-            gate: &self.gate,
+            gate: self.gate(),
             named: &[],
         };
         let refused = CALL.set(&cx, || CALL.with(|cx| cx.instance(handle).is_err()));
-        self.after_call_check()?;
+        self.after_call_check(entered)?;
         if refused {
             return Err(RecipeError::instance("refused"));
         }
@@ -371,23 +364,20 @@ impl ScriptRecipe {
 
     /// The failure of the recipe the call left, if it did: stopped from outside, an allocation
     /// refused, or the runtime holding nearly all its memory after the call.
-    fn after_call_check(&self) -> Result<(), RecipeError> {
-        if let Some(reason) = self.gate.take() {
+    fn after_call_check(&self, entered: Entered<'_>) -> Result<(), RecipeError> {
+        let after = self.slot.end(entered, true);
+        if let Some(reason) = self.gate().take() {
             return Err(RecipeError::recipe(reason.to_string()));
         }
-        let refused = limits::was_refused(&self.refused);
-        let after = {
+        {
             let mut counters = self.counters.lock().unwrap_or_else(PoisonError::into_inner);
-            let after =
-                limits::after_call(&self.rt, &self.held, self.limit, &mut counters.after_gc);
             counters.held = after.now;
             counters.peak = counters.peak.max(after.at_end);
-            after
-        };
-        if refused || after.exhausted {
+        }
+        if after.refused || after.exhausted {
             return Err(RecipeError::recipe(format!(
                 "out of memory (limit {} KB)",
-                self.limit / 1024
+                self.limit() / 1024
             )));
         }
         Ok(())
@@ -403,13 +393,13 @@ impl ScriptRecipe {
         op: Op<'_>,
         clock: Clock,
     ) -> Result<End, RecipeError> {
-        limits::before_call(&self.rt, &self.gate, &self.clock, self.limit, &self.refused);
+        let entered = self.slot.begin(SCRIPT_CALL_LIMIT_MS);
         let began = std::time::Instant::now();
         let (mono, wall) = (clock.mono as f64, clock.wall as f64);
         let cx = CallCx {
             host,
             instances: &self.instances,
-            gate: &self.gate,
+            gate: self.gate(),
             named: &[],
         };
         let raw = CALL.set(&cx, || {
@@ -432,7 +422,7 @@ impl ScriptRecipe {
                     };
                     // The promises' jobs run after the call, within its limits.
                     while ctx.execute_pending_job() {}
-                    if self.gate.is_killed() {
+                    if self.gate().is_killed() {
                         return Ok((status, String::new()));
                     }
                     let end: String = entry.get::<_, Function>("end")?.call((handle,))?;
@@ -443,7 +433,7 @@ impl ScriptRecipe {
         });
         // The check after the call (the memory read, the collector) is part of the call's time:
         // the engine waits for it as for the script.
-        let checked = self.after_call_check();
+        let checked = self.after_call_check(entered);
         {
             let us = u64::try_from(began.elapsed().as_micros()).unwrap_or(u64::MAX);
             let mut counters = self.counters.lock().unwrap_or_else(PoisonError::into_inner);
@@ -452,7 +442,7 @@ impl ScriptRecipe {
             counters.max_us = counters.max_us.max(us);
         }
         checked?;
-        let (status, end) = raw.map_err(|m| classify(m, self.limit))?;
+        let (status, end) = raw.map_err(|m| classify(m, self.limit()))?;
         // The end of the call is the shim's text, but the script runs in the same context: the
         // engine checks it as input, and a recipe that corrupts it fails.
         let end: End = serde_json::from_str(&end)
@@ -552,7 +542,7 @@ impl ScriptRecipe {
         if !in_context {
             return;
         }
-        limits::before_call(&self.rt, &self.gate, &self.clock, self.limit, &self.refused);
+        let entered = self.slot.begin(SCRIPT_CALL_LIMIT_MS);
         self.ctx.with(|ctx| {
             let stopped = ctx
                 .globals()
@@ -562,8 +552,9 @@ impl ScriptRecipe {
                 log::warn!("script recipe: stop failed: {}", describe(&ctx, error));
             }
         });
+        self.slot.end(entered, false);
         // A stop that ran out of time is not the recipe's failure: nothing runs any more.
-        self.gate.take();
+        self.gate().take();
     }
 
     /// The script's own `validate` first, then the host's checks of the params (spec 046, R3): a
@@ -598,15 +589,15 @@ impl ScriptRecipe {
             .filter(|s| matches!(s.kind, SlotKind::Equipment | SlotKind::Zone))
             .flat_map(|s| s.ids.iter().cloned())
             .collect();
-        limits::before_call(&self.rt, &self.gate, &self.clock, self.limit, &self.refused);
+        let entered = self.slot.begin(SCRIPT_CALL_LIMIT_MS);
         let cx = CallCx {
             host,
             instances: &self.instances,
-            gate: &self.gate,
+            gate: self.gate(),
             named: &named,
         };
         let text = parsed.to_string();
-        let mono = (self.clock)();
+        let mono = (self.slot.shared().clock())();
         let raw = CALL.set(&cx, || {
             self.ctx.with(|ctx| {
                 let run = || -> rquickjs::Result<String> {
@@ -623,8 +614,8 @@ impl ScriptRecipe {
                 run().map_err(|e| describe(&ctx, e))
             })
         });
-        self.after_call_check()?;
-        let status = raw.map_err(|m| classify(m, self.limit))?;
+        self.after_call_check(entered)?;
+        let status = raw.map_err(|m| classify(m, self.limit()))?;
         match status.split_once(':') {
             None => Ok(None),
             Some(("v", text)) => Ok(Some(text.to_string())),
@@ -821,7 +812,7 @@ impl Recipe for ScriptRecipe {
             instance.slots = slots;
         }
         let clock = Clock {
-            mono: (self.clock)(),
+            mono: (self.slot.shared().clock())(),
             wall: 0,
         };
         let op = Op::Refresh {

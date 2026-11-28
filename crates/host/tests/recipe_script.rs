@@ -122,9 +122,9 @@ fn the_same_script_twice_is_refused_by_its_loaded_id() {
 }
 
 #[test]
-fn a_fifth_script_is_refused_and_so_is_the_flag_without_serve() {
+fn a_ninth_script_is_refused_and_so_is_the_flag_without_serve() {
     let dir = folder();
-    let files: Vec<String> = (0..5)
+    let files: Vec<String> = (0..9)
         .map(|n| {
             script(
                 &dir,
@@ -141,7 +141,7 @@ fn a_fifth_script_is_refused_and_so_is_the_flag_without_serve() {
     }
     let output = run(&args, &dir);
     assert_eq!(output.status.code(), Some(2));
-    assert!(stderr(&output).contains("at most 4"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("at most 8"), "{}", stderr(&output));
 
     let output = Command::new(env!("CARGO_BIN_EXE_solite-host"))
         .args([

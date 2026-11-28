@@ -14,7 +14,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{self, Cursor, ErrorKind, Read};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
@@ -38,7 +38,7 @@ use solite_core::recipes::install::{
 use solite_core::recipes::script::{
     NewRuntime, SYSTEM_MEMORY_LIMIT, ScriptRuntimes, SystemRuntimes,
 };
-use solite_core::recipes::{MAX_SCRIPT_RECIPES, RecipeInstance};
+use solite_core::recipes::{MAX_SCRIPT_RECIPES, RecipeInstance, SCRIPT_ADMISSION_ROOM};
 use solite_core::supervisor::{Mode, Status};
 use solite_core::update::release::{Fetched, Fetcher, Limits};
 use solite_core::update::{HEADER_BYTES, Updates, Version, signed_bytes};
@@ -249,17 +249,12 @@ impl Pacing for FakePacing {
 /// The memory a fake probe reads, changed by the test.
 struct FakeProbe {
     reading: Mutex<Option<MemoryReading>>,
-    /// The runtimes `Counting` made, and what each holds in PSRAM while it is alive.
-    runtimes: Mutex<Vec<std::sync::Weak<AtomicUsize>>>,
-    held_each: AtomicUsize,
 }
 
 impl FakeProbe {
     fn new() -> FakeProbe {
         FakeProbe {
             reading: Mutex::new(None),
-            runtimes: Mutex::new(Vec::new()),
-            held_each: AtomicUsize::new(0),
         }
     }
 
@@ -281,56 +276,21 @@ impl FakeProbe {
 
 impl MemoryProbe for FakeProbe {
     fn read(&self) -> Option<MemoryReading> {
-        let mut reading = (*self.reading.lock().unwrap())?;
-        // Each runtime still alive takes its share of what `set` gave as free once none is held.
-        let alive = self
-            .runtimes
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|runtime| runtime.strong_count() > 0)
-            .count();
-        let taken = alive * self.held_each.load(Ordering::SeqCst);
-        if let Some(psram) = reading.stats.psram.as_mut() {
-            psram.free = psram.free.saturating_sub(taken);
-        }
-        Some(reading)
+        *self.reading.lock().unwrap()
     }
 }
 
-/// Runtimes that the probe sees: each one is alive as long as the recipe holds it, and takes
-/// `held_each` bytes of the PSRAM the probe reports (a runtime dropped gives them back).
-struct Counting {
-    probe: Arc<FakeProbe>,
-    made: AtomicUsize,
-}
+/// The system's runtimes with a runtime limit of the test's choice: the engine's one runtime is as
+/// tight as the box's, the share stays the box's.
+struct Tight(usize);
 
-impl Counting {
-    fn new(probe: &Arc<FakeProbe>, held_each: usize) -> Arc<Counting> {
-        probe.held_each.store(held_each, Ordering::SeqCst);
-        Arc::new(Counting {
-            probe: Arc::clone(probe),
-            made: AtomicUsize::new(0),
-        })
-    }
-}
-
-impl ScriptRuntimes for Counting {
+impl ScriptRuntimes for Tight {
     fn new_runtime(&self) -> Result<NewRuntime, String> {
-        self.made.fetch_add(1, Ordering::SeqCst);
-        let mut made = SystemRuntimes.new_runtime()?;
-        let counter = Arc::new(AtomicUsize::new(0));
-        self.probe
-            .runtimes
-            .lock()
-            .unwrap()
-            .push(Arc::downgrade(&counter));
-        made.held = Some(counter);
-        Ok(made)
+        SystemRuntimes.new_runtime()
     }
 
     fn memory_limit(&self) -> usize {
-        SystemRuntimes.memory_limit()
+        self.0
     }
 }
 
@@ -396,41 +356,6 @@ impl Storage for Guarded<'_> {
     }
 }
 
-/// Runtimes that stop being made on demand: the old file of an update that does not load again.
-struct Flaky {
-    calls: AtomicUsize,
-    fail_from: AtomicUsize,
-}
-
-impl Flaky {
-    fn new() -> Arc<Flaky> {
-        Arc::new(Flaky {
-            calls: AtomicUsize::new(0),
-            fail_from: AtomicUsize::new(usize::MAX),
-        })
-    }
-
-    /// From now on no runtime is made.
-    fn fail_from_now(&self) {
-        self.fail_from
-            .store(self.calls.load(Ordering::SeqCst), Ordering::SeqCst);
-    }
-}
-
-impl ScriptRuntimes for Flaky {
-    fn new_runtime(&self) -> Result<NewRuntime, String> {
-        let n = self.calls.fetch_add(1, Ordering::SeqCst);
-        if n >= self.fail_from.load(Ordering::SeqCst) {
-            return Err("no memory".to_string());
-        }
-        SystemRuntimes.new_runtime()
-    }
-
-    fn memory_limit(&self) -> usize {
-        SystemRuntimes.memory_limit()
-    }
-}
-
 // ---- The world of a test ----
 
 const CLOCK_START: u64 = 1_000_000;
@@ -449,6 +374,10 @@ struct World {
     probe: Arc<FakeProbe>,
     runtimes: Arc<dyn ScriptRuntimes>,
     hops: Hops,
+    /// The scripts' clock: its reading, and how far each reading moves it (a test that makes
+    /// every load run out of time sets a step).
+    script_now: Arc<AtomicU64>,
+    script_step: Arc<AtomicU64>,
 }
 
 impl World {
@@ -502,13 +431,15 @@ impl World {
             password: PasswordHash::new("correct horse battery", [7; 16]),
         }));
         let _ = line;
+        let storage = MemStorage::default();
+        home.set_script_files(Arc::new(storage.bytes.clone()));
         let mut world = World {
             home: Mutex::new(home),
             random: Mutex::new(counter()),
             token: String::new(),
             now: Cell::new(now),
             signing,
-            storage: MemStorage::default(),
+            storage,
             fetch: FakeFetcher::default(),
             clock: Rc::new(Cell::new(CLOCK_START)),
             probe,
@@ -517,6 +448,8 @@ impl World {
                 inside: Rc::new(Cell::new(false)),
                 count: Cell::new(0),
             },
+            script_now: Arc::new(AtomicU64::new(0)),
+            script_step: Arc::new(AtomicU64::new(0)),
         };
         let login = br#"{"username":"admin","password":"correct horse battery"}"#;
         let reply = world.send("POST", "/api/v1/auth/login", None, Some(JSON), login, None);
@@ -531,7 +464,8 @@ impl World {
     }
 
     fn script_clock(&self) -> ScriptClock {
-        Arc::new(|| 0)
+        let (now, step) = (Arc::clone(&self.script_now), Arc::clone(&self.script_step));
+        Arc::new(move || now.fetch_add(step.load(Ordering::SeqCst), Ordering::SeqCst))
     }
 
     /// Loads the files of the storage as the start does.
@@ -596,12 +530,13 @@ impl World {
                 let mut pacing = FakePacing {
                     clock: Rc::clone(&self.clock),
                 };
+                let script_clock = self.script_clock();
                 let mut env = JobEnv {
                     fetcher: &mut self.fetch,
                     pacing: &mut pacing,
                     storage: &guarded,
                     runtimes: Arc::clone(&self.runtimes),
-                    clock: Arc::new(|| 0),
+                    clock: script_clock,
                     script_thread: &self.hops,
                     check_limits: Limits {
                         idle_ms: 100,
@@ -922,7 +857,7 @@ fn a_fourth_installed_runtime_is_409_when_the_psram_is_under_its_limit_and_the_r
         assert_eq!(world.upload(&signed(&signing, id, "1.0.0")).0, 201, "{id}");
     }
     // Three runtimes loaded, the PSRAM short of a fourth runtime's limit and the reserve.
-    let needed = SYSTEM_MEMORY_LIMIT + SCRIPT_PSRAM_RESERVE;
+    let needed = SCRIPT_ADMISSION_ROOM + SCRIPT_PSRAM_RESERVE;
     world.probe.set(64 * 1024, needed - 1);
     let answer = world.upload(&signed(&signing, "d", "1.0.0"));
     assert_eq!(answer.0, 409, "{}", answer.1);
@@ -1527,30 +1462,30 @@ fn an_install_with_the_network_down_or_a_download_cut_for_good_is_502() {
 }
 
 #[test]
-fn an_install_is_refused_for_a_script_the_program_carries_an_installed_or_unknown_id_or_a_fifth_file()
+fn an_install_is_refused_for_a_script_the_program_carries_an_installed_or_unknown_id_or_a_ninth_file()
  {
+    const IDS: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
     let mut world = World::new();
     let signing = world.signing.clone();
-    let a = signed(&signing, "a", "1.0.0");
-    let b = signed(&signing, "b", "1.0.0");
-    let c = signed(&signing, "c", "1.0.0");
-    let d = signed(&signing, "d", "1.0.0");
+    let files: Vec<Vec<u8>> = IDS.iter().map(|id| signed(&signing, id, "1.0.0")).collect();
     let local = signed(&signing, "local", "1.0.0");
-    let old = signed(&signing, "old", "1.0.0");
-    world.serve(&[("a", "1.0.0", &a), ("b", "1.0.0", &b), ("c", "1.0.0", &c)]);
+    let listed = |with_local: bool| -> Vec<(&str, &str, &[u8])> {
+        let mut entries: Vec<(&str, &str, &[u8])> = Vec::new();
+        if with_local {
+            entries.push(("local", "1.0.0", local.as_slice()));
+        }
+        for (id, bytes) in IDS.iter().zip(&files) {
+            entries.push((id, "1.0.0", bytes.as_slice()));
+        }
+        entries
+    };
+    world.serve(&listed(true));
     // A script given by `--recipe-script`.
     let clock = world.script_clock();
     world
         .lock()
         .load_script_recipe(&script("local", "1.0.0"), Arc::new(SystemRuntimes), clock)
         .unwrap();
-    world.serve(&[
-        ("local", "1.0.0", &local),
-        ("a", "1.0.0", &a),
-        ("b", "1.0.0", &b),
-        ("c", "1.0.0", &c),
-        ("d", "1.0.0", &d),
-    ]);
     refused(world.install_id("local"), 409, "local is built in");
     // The catalogue does not list it.
     refused(
@@ -1561,33 +1496,35 @@ fn an_install_is_refused_for_a_script_the_program_carries_an_installed_or_unknow
     // The id of a loaded file.
     assert_eq!(world.install_id("a").0, 201);
     refused(world.install_id("a"), 409, "a is installed: update it");
-    // A script given by `--recipe-script` and three files make four: a fifth is refused.
-    assert_eq!(world.install_id("b").0, 201);
-    assert_eq!(world.install_id("c").0, 201);
-    refused(
-        world.install_id("d"),
-        409,
-        &format!("Too many script recipes (at most {MAX_SCRIPT_RECIPES})"),
-    );
-    let _ = old;
-
-    // Four files on the flash, none of them a built-in's: a fifth id.
-    let mut world = World::new();
-    let signing = world.signing.clone();
-    let files: Vec<(String, Vec<u8>)> = ["a", "b", "c", "d", "e"]
-        .iter()
-        .map(|id| (id.to_string(), signed(&signing, id, "1.0.0")))
-        .collect();
-    let entries: Vec<(&str, &str, &[u8])> = files
-        .iter()
-        .map(|(id, bytes)| (id.as_str(), "1.0.0", bytes.as_slice()))
-        .collect();
-    world.serve(&entries);
-    for id in ["a", "b", "c", "d"] {
+    // A script given by `--recipe-script` and seven files make eight: a ninth is refused.
+    for id in &IDS[1..7] {
         assert_eq!(world.install_id(id).0, 201, "{id}");
     }
     refused(
-        world.install_id("e"),
+        world.install_id("h"),
+        409,
+        &format!("Too many script recipes (at most {MAX_SCRIPT_RECIPES})"),
+    );
+
+    // Eight files on the flash, none of them a built-in's: a ninth id.
+    let mut world = World::new();
+    let signing = world.signing.clone();
+    let ids: Vec<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "i"]
+        .iter()
+        .map(|id| id.to_string())
+        .collect();
+    let files: Vec<Vec<u8>> = ids.iter().map(|id| signed(&signing, id, "1.0.0")).collect();
+    let entries: Vec<(&str, &str, &[u8])> = ids
+        .iter()
+        .zip(&files)
+        .map(|(id, bytes)| (id.as_str(), "1.0.0", bytes.as_slice()))
+        .collect();
+    world.serve(&entries);
+    for id in &ids[..8] {
+        assert_eq!(world.install_id(id).0, 201, "{id}");
+    }
+    refused(
+        world.install_id("i"),
         409,
         &format!("Too many script recipes (at most {MAX_SCRIPT_RECIPES})"),
     );
@@ -1863,20 +1800,27 @@ fn a_write_that_fails_after_the_new_version_loaded_gives_the_old_one_back_and_is
 
 #[test]
 fn an_old_file_that_does_not_load_again_fails_the_recipe_with_both_reasons() {
-    let flaky = Flaky::new();
     let mut world = World::new();
-    world.runtimes = flaky.clone();
-    world.installed("a", "1.0.0");
+    // A script that loops a while when loaded: it fits its time while the clock stands still.
+    let slow = |version: &str| {
+        format!(
+            "{}\nfunction spin() {{}} for (var i = 0; i < 300000; i++) spin();\n",
+            script("a", version)
+        )
+    };
+    let old = signed_with(&world.signing.clone(), "1.0.0", &slow("1.0.0"));
+    world.serve(&[("a", "1.0.0", &old)]);
+    assert_eq!(world.install_id("a").0, 201);
     let instance = world.instance("a");
-    let broken = signed_with(&world.signing.clone(), "1.0.1", &script("a", "1.0.1"));
+    let broken = signed_with(&world.signing.clone(), "1.0.1", &slow("1.0.1"));
     world.publish(&[("a", "1.0.1", &broken)]);
-    // From now on no runtime is made: the new file does not load, nor does the old one.
-    flaky.fail_from_now();
+    // From now on every load runs out of its time: the new file does not load, nor does the old one.
+    world.script_step.store(5_000, Ordering::SeqCst);
     let answer = world.update("a");
     assert_eq!(answer.0, 500, "{}", answer.1);
     let reason = error_of(&answer);
     assert!(
-        reason.contains("no memory") && reason.contains("does not load again"),
+        reason.contains("took more than 1000 ms") && reason.contains("does not load again"),
         "{reason}"
     );
     assert!(!world.running(&instance));
@@ -2096,7 +2040,7 @@ fn at_boot_a_format_2_file_a_fifth_file_and_a_file_over_the_memory_rule_are_refu
     world
         .storage
         .put("scripts/c.srs", &signed(&signing, "c", "1.0.0"));
-    for id in ["d", "e", "f", "g"] {
+    for id in ["d", "e", "f", "g", "h", "i", "j", "k"] {
         world
             .storage
             .put(&format!("scripts/{id}.srs"), &signed(&signing, id, "1.0.0"));
@@ -2107,11 +2051,11 @@ fn at_boot_a_format_2_file_a_fifth_file_and_a_file_over_the_memory_rule_are_refu
         lines[1].starts_with("recipes: script b 1.0.0 installed"),
         "{lines:?}"
     );
-    // The refused file takes a place of the four: three installed, then the others refused.
-    for line in &lines[1..=3] {
+    // The refused file takes a place of the eight: seven installed, then the others refused.
+    for line in &lines[1..=7] {
         assert!(line.contains(" installed"), "{lines:?}");
     }
-    for line in &lines[4..=6] {
+    for line in &lines[8..=10] {
         assert!(
             line.contains(&format!(
                 "Too many script recipes (at most {MAX_SCRIPT_RECIPES})"
@@ -2128,7 +2072,7 @@ fn at_boot_a_format_2_file_a_fifth_file_and_a_file_over_the_memory_rule_are_refu
         .put("scripts/a.srs", &signed(&signing, "a", "1.0.0"));
     world
         .probe
-        .set(64 * 1024, SYSTEM_MEMORY_LIMIT + SCRIPT_PSRAM_RESERVE - 1);
+        .set(64 * 1024, SCRIPT_ADMISSION_ROOM + SCRIPT_PSRAM_RESERVE - 1);
     let lines = world.boot();
     assert!(lines[0].contains("Not enough memory for a"), "{lines:?}");
 }
@@ -2657,7 +2601,7 @@ fn an_install_that_would_take_the_psram_under_the_reserve_is_409_with_the_figure
     let mut world = World::new();
     let a = signed(&world.signing.clone(), "a", "1.0.0");
     world.serve(&[("a", "1.0.0", &a)]);
-    let needed = SYSTEM_MEMORY_LIMIT + SCRIPT_PSRAM_RESERVE;
+    let needed = SCRIPT_ADMISSION_ROOM + SCRIPT_PSRAM_RESERVE;
     world.probe.set(64 * 1024, needed - 1);
     let answer = world.install_id("a");
     assert_eq!(answer.0, 409, "{}", answer.1);
@@ -2784,99 +2728,106 @@ fn without_the_job_thread_kept_the_figures_stay_36_and_20_kb() {
     );
 }
 
-/// The world of the update's memory tests: runtimes that take 200 KB of the PSRAM while held, and
-/// `a` 1.0.0 installed with the probe giving exactly what the rule needs once no runtime is held.
-fn counting_world() -> (World, Arc<Counting>, usize) {
+/// The world of the update's memory tests: `a` 1.0.0 installed with the probe giving exactly what
+/// the rule needs.
+fn counting_world() -> (World, usize) {
     let mut world = World::new();
-    let needed = SYSTEM_MEMORY_LIMIT + SCRIPT_PSRAM_RESERVE;
-    let counting = Counting::new(&world.probe, 200 * 1024);
-    world.runtimes = counting.clone();
+    let needed = SCRIPT_ADMISSION_ROOM + SCRIPT_PSRAM_RESERVE;
     world.probe.set(64 * 1024, needed);
     world.installed("a", "1.0.0");
-    (world, counting, needed)
+    (world, needed)
 }
 
 #[test]
-fn an_update_counts_the_old_runtimes_memory_as_freed() {
-    let (mut world, _, needed) = counting_world();
-    // The old runtime holds 200 KB: the probe reads `needed - 200 KB` while it is held, `needed`
-    // once it is dropped. The update is admitted only if the rule is asked after the drop.
-    assert_eq!(
-        world.probe.read().unwrap().stats.psram.unwrap().free,
-        needed - 200 * 1024
-    );
+fn an_update_counts_the_old_contexts_memory_as_freed() {
+    // An engine whose runtime holds two recipes and not the room for a third: the update of `a`
+    // is admitted only if the rule is asked after the old context is dropped.
+    let mut world = World::new();
+    world.runtimes = Arc::new(Tight(360 * 1024));
+    for id in ["a", "b"] {
+        assert_eq!(
+            world.upload(&signed(&world.signing.clone(), id, "1.0.0")).0,
+            201
+        );
+    }
+    let (_, resources) = world.get("/api/v1/system/resources");
+    let held = resources["runtime"]["held"].as_u64().unwrap() as usize;
+    assert!(held + SCRIPT_ADMISSION_ROOM > 360 * 1024, "{held}");
     let newer = signed(&world.signing.clone(), "a", "1.0.1");
     world.publish(&[("a", "1.0.1", &newer)]);
-    assert_eq!(world.update("a").0, 200);
-    // One byte short even with the old runtime gone: refused 409, and the old one runs again.
+    let answer = world.update("a");
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    assert_eq!(world.version_of("a"), Some("1.0.1".to_string()));
+    // A third recipe is refused by the runtime's rule, which says so.
+    let c = signed(&world.signing.clone(), "c", "1.0.0");
+    let answer = world.upload(&c);
+    assert_eq!(answer.0, 409, "{}", answer.1);
+    assert!(
+        error_of(&answer).starts_with("Not enough room in the script engine for c:"),
+        "{}",
+        answer.1
+    );
+}
+
+#[test]
+fn an_update_is_refused_one_byte_short_of_the_psram_rule_and_the_old_file_runs_again() {
+    let (mut world, needed) = counting_world();
     let instance = world.instance("a");
-    let newest = signed(&world.signing.clone(), "a", "1.0.2");
-    world.publish(&[("a", "1.0.2", &newest)]);
+    let newer = signed(&world.signing.clone(), "a", "1.0.1");
+    world.publish(&[("a", "1.0.1", &newer)]);
     world.probe.set(64 * 1024, needed - 1);
     let answer = world.update("a");
     assert_eq!(answer.0, 409, "{}", answer.1);
+    assert!(error_of(&answer).starts_with("Not enough memory for a:"));
+    assert_eq!(world.version_of("a"), Some("1.0.0".to_string()));
+    assert!(world.running(&instance));
+    world.probe.set(64 * 1024, needed);
+    assert_eq!(world.update("a").0, 200);
     assert_eq!(world.version_of("a"), Some("1.0.1".to_string()));
     assert!(world.running(&instance));
 }
 
 #[test]
-fn an_upload_that_updates_follows_the_catalogues_rules_with_one_new_runtime() {
-    let (mut world, counting, needed) = counting_world();
+fn an_upload_that_updates_follows_the_catalogues_rules() {
+    let (mut world, needed) = counting_world();
     let instance = world.instance("a");
     let newer = signed(&world.signing.clone(), "a", "1.0.1");
-    // Just under the rule, with the old runtime freed: refused, the old one runs again.
+    // Just under the rule: refused, the old one runs again.
     world.probe.set(64 * 1024, needed - 1);
-    let made = counting.made.load(Ordering::SeqCst);
     let answer = world.upload(&newer);
     assert_eq!(answer.0, 409, "{}", answer.1);
     assert!(error_of(&answer).starts_with("Not enough memory for a:"));
     assert_eq!(world.version_of("a"), Some("1.0.0".to_string()));
     assert!(world.running(&instance));
-    // Exactly the rule: admitted, as the catalogue's update is. One new runtime is made (the
-    // reload of the old one after the refusal made another), never a third beside the two held.
+    // Exactly the rule: admitted, as the catalogue's update is.
     world.probe.set(64 * 1024, needed);
-    let before = counting.made.load(Ordering::SeqCst);
-    assert!(before > made);
     let answer = world.upload(&newer);
     assert_eq!(answer.0, 200, "{}", answer.1);
-    assert_eq!(counting.made.load(Ordering::SeqCst), before + 1);
     assert_eq!(world.version_of("a"), Some("1.0.1".to_string()));
     assert!(world.running(&instance));
 }
 
 #[test]
-fn an_upload_is_refused_for_a_fifth_file_before_any_load_or_memory_check() {
-    let (mut world, counting, needed) = counting_world();
+fn an_upload_is_refused_for_a_ninth_file_before_any_load_or_memory_check() {
+    let (mut world, needed) = counting_world();
     let signing = world.signing.clone();
-    // The memory is short for any new runtime: a load or the memory rule would say so.
-    world.probe.set(64 * 1024, 1024);
-    let made = counting.made.load(Ordering::SeqCst);
-    world.probe.set(64 * 1024, needed + 200 * 1024);
-    let b = signed(&signing, "b", "1.0.0");
-    let c = signed(&signing, "c", "1.0.0");
-    let d = signed(&signing, "d", "1.0.0");
-    let e = signed(&signing, "e", "1.0.0");
-    assert_eq!(world.upload(&b).0, 201);
-    // Each runtime held takes 200 KB of the PSRAM the probe reads: the rule is met each time.
-    world.probe.set(64 * 1024, needed + 400 * 1024);
-    assert_eq!(world.upload(&c).0, 201);
-    world.probe.set(64 * 1024, needed + 600 * 1024);
-    assert_eq!(world.upload(&d).0, 201);
+    for id in ["b", "c", "d", "e", "f", "g", "h"] {
+        assert_eq!(world.upload(&signed(&signing, id, "1.0.0")).0, 201, "{id}");
+    }
+    assert_eq!(world.lock().recipes().script_count(), MAX_SCRIPT_RECIPES);
+    // The memory is short for any new recipe: a load or the memory rule would say so.
     world.probe.set(64 * 1024, 1024);
     refused(
-        world.upload(&e),
+        world.upload(&signed(&signing, "i", "1.0.0")),
         409,
         &format!("Too many script recipes (at most {MAX_SCRIPT_RECIPES})"),
     );
-    assert_eq!(
-        counting.made.load(Ordering::SeqCst),
-        made + 3,
-        "only the runtimes of b, c and d were made"
-    );
+    assert!(world.file("i").is_none());
+    let _ = needed;
     // A script whose id cannot be read is 400 and loads nothing.
     let odd = signed_with(&signing, "1.0.0", "recipe(makeIt());");
     assert_eq!(world.upload(&odd).0, 400);
-    assert_eq!(counting.made.load(Ordering::SeqCst), made + 3);
+    assert_eq!(world.lock().recipes().script_count(), MAX_SCRIPT_RECIPES);
 }
 
 #[test]

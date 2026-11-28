@@ -55,10 +55,20 @@ pub const MAX_PARAMS_BYTES: usize = 2048;
 // measures the params of 16 adversarial instances at about 2.5 KB each. It fits the box's PSRAM
 // (2 MB); a home of a few instances holds a few KB.
 
-/// Script recipes loaded at once (spec 041, R3.3). Worst case: 4 runtimes of at most
-/// `SCRIPT_MEMORY_LIMIT` (224 KB) each, 896 KB, counted on their own line of the memory budget.
-pub const MAX_SCRIPT_RECIPES: usize = 4;
-/// Instances of one script recipe, at most (they share its runtime, which is bounded: about 10 KB
+/// Script recipes loaded at once (spec 041, R3.3, spec 058). Worst case: 8 contexts in one runtime
+/// of at most `SHARED_MEMORY_LIMIT` (896 KB), each held to `SCRIPT_MEMORY_LIMIT` (224 KB) by the
+/// allocator's count of its share: 896 KB, on their own line of the memory budget.
+pub const MAX_SCRIPT_RECIPES: usize = 8;
+/// The memory limit of the engine's one runtime on the box (spec 058, D88): the allocator's
+/// (`PsramAllocator` counts the size of each block and refuses past it; QuickJS itself is given no
+/// limit there). On the Mac QuickJS's own limit holds, `SYSTEM_SHARED_LIMIT` below. Worst case:
+/// 896 KB, the scripts' line of the memory budget (8 recipes of 112 KB on average, or 4 of 224 KB).
+pub const SHARED_MEMORY_LIMIT: usize = 896 * 1024;
+/// The room a new recipe needs in the runtime to be installed: a script of 32 KB and its
+/// instances (spec 053's figures). A recipe is installed when the runtime holds at most its limit
+/// less this.
+pub const SCRIPT_ADMISSION_ROOM: usize = 160 * 1024;
+/// Instances of one script recipe, at most (they share its context, which is bounded: about 10 KB
 /// each on the box). A fifth is refused (400); `MAX_INSTANCES` still bounds all recipes together.
 pub const MAX_INSTANCES_PER_SCRIPT: usize = 4;
 /// A failed script recipe comes back by itself this long after the failure (R3.6).
@@ -144,8 +154,6 @@ pub enum ScriptSource {
 #[cfg_attr(not(feature = "script-recipes"), allow(dead_code))]
 struct ScriptMeta {
     source: ScriptSource,
-    /// The script's text, shared with `rebuild`: an update that does not load puts it back.
-    text: Arc<str>,
     /// The memory limit of its runtime, in bytes (shown by `GET /system/resources`).
     limit: usize,
     /// The `version` the script declares, if any (shown by `GET /system/resources`).
@@ -173,7 +181,6 @@ struct Failed {
 #[cfg(feature = "script-recipes")]
 pub(crate) struct ScriptOrigin {
     pub source: ScriptSource,
-    pub text: Arc<str>,
     pub limit: usize,
     pub declared: Option<String>,
 }
@@ -448,6 +455,12 @@ pub struct RecipeEngine {
     carry: VecDeque<Carried>,
     /// The clock of the scripts' time limits, given with the first script loaded.
     script_clock: Option<ScriptClock>,
+    /// The one QuickJS runtime of every script recipe (spec 058), made at the first script.
+    #[cfg(feature = "script-recipes")]
+    script_runtime: Option<Arc<script::SharedRuntime>>,
+    /// Where an installed script's file is read again (spec 058): its source is not kept in RAM.
+    #[cfg(feature = "script-recipes")]
+    script_files: Option<Arc<dyn script::ScriptFiles>>,
     /// What the running instances listen to, each distinct entry once.
     listens: Listens,
     /// The handle the next started instance gets (handles are never reused until they wrap).
@@ -651,6 +664,10 @@ impl RecipeEngine {
             natives: Vec::new(),
             carry: VecDeque::new(),
             script_clock: None,
+            #[cfg(feature = "script-recipes")]
+            script_runtime: None,
+            #[cfg(feature = "script-recipes")]
+            script_files: None,
             listens: Listens::default(),
             next_handle: 0,
             interest_stale: false,
@@ -1268,7 +1285,6 @@ impl RecipeEngine {
             recipe: Some(recipe),
             script: Some(ScriptMeta {
                 source: origin.source,
-                text: origin.text,
                 limit: origin.limit,
                 declared: origin.declared,
                 info,
@@ -2191,7 +2207,6 @@ mod tests {
     fn test_origin() -> ScriptOrigin {
         ScriptOrigin {
             source: ScriptSource::BuiltIn,
-            text: Arc::from(""),
             limit: 0,
             declared: None,
         }

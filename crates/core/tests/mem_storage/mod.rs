@@ -7,6 +7,29 @@ use std::io;
 
 use solite_core::engine::Storage;
 
+/// The binary files, shareable with the engine's `ScriptFiles` (which must be `Send + Sync`).
+#[derive(Default, Clone)]
+pub struct SharedBytes(std::sync::Arc<std::sync::Mutex<BTreeMap<String, Vec<u8>>>>);
+
+impl SharedBytes {
+    pub fn borrow(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Vec<u8>>> {
+        self.0.lock().unwrap()
+    }
+
+    pub fn borrow_mut(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Vec<u8>>> {
+        self.0.lock().unwrap()
+    }
+}
+
+impl solite_core::recipes::script::ScriptFiles for SharedBytes {
+    fn read(&self, id: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(self
+            .borrow()
+            .get(&solite_core::engine::script_file(id))
+            .cloned())
+    }
+}
+
 #[derive(Default)]
 pub struct MemStorage {
     pub files: RefCell<BTreeMap<String, String>>,
@@ -21,7 +44,7 @@ pub struct MemStorage {
     /// Writes of this file fail while it is set.
     pub fail_file: RefCell<Option<String>>,
     /// The binary files (spec 042): the installed script recipes, `scripts/<id>.srs`.
-    pub bytes: RefCell<BTreeMap<String, Vec<u8>>>,
+    pub bytes: SharedBytes,
     /// Writes of a binary file fail while this is set (the file is left as it was).
     pub fail_byte_writes: Cell<bool>,
     /// Removals fail while this is set.

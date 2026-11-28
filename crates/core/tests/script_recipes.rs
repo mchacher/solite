@@ -299,7 +299,7 @@ fn a_script_that_is_not_a_recipe_is_refused_with_its_reason() {
 }
 
 #[test]
-fn a_script_with_a_loaded_id_is_refused_and_a_fifth_script_too() {
+fn a_script_with_a_loaded_id_is_refused_and_a_ninth_script_too() {
     let mut rig = Rig::new();
     load(&mut rig, PROBE).unwrap();
     assert_eq!(
@@ -333,7 +333,10 @@ fn a_script_with_a_loaded_id_is_refused_and_a_fifth_script_too() {
         .iter()
         .map(|r| r["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["probe", "script-2", "script-3", "script-4"]);
+    let expected: Vec<String> = std::iter::once("probe".to_string())
+        .chain((2..=MAX_SCRIPT_RECIPES).map(|n| format!("script-{n}")))
+        .collect();
+    assert_eq!(ids, expected);
 }
 
 #[test]
@@ -1731,6 +1734,7 @@ impl ScriptRuntimes for Refusing {
             runtime: SystemRuntimes.new_runtime()?.runtime,
             refused: Some(flag),
             held: None,
+            owners: None,
         })
     }
 
@@ -1811,29 +1815,61 @@ impl ScriptRuntimes for Counted {
             runtime: SystemRuntimes.new_runtime()?.runtime,
             refused: None,
             held: Some(self.0.clone()),
+            owners: None,
         })
     }
 
     fn memory_limit(&self) -> usize {
+        2 * SYSTEM_MEMORY_LIMIT
+    }
+
+    fn share_limit(&self) -> usize {
         SYSTEM_MEMORY_LIMIT
     }
 }
 
+/// A host whose zone read raises the allocator's count by 95 % of a recipe's share, as a call that
+/// allocates that much does.
+struct Bumps(HeldCounter);
+
+impl Host for Bumps {
+    fn equipment(&self, _: &str) -> Option<solite_recipe_sdk::EquipmentView> {
+        None
+    }
+    fn zone_equipment_ids(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn zone_data(&self, id: &str) -> Option<solite_recipe_sdk::ZoneData> {
+        self.0
+            .fetch_add(SYSTEM_MEMORY_LIMIT / 100 * 95, Ordering::SeqCst);
+        NoHome.zone_data(id)
+    }
+    fn sunlight(&self) -> solite_recipe_sdk::Sunlight {
+        solite_recipe_sdk::Sunlight::default()
+    }
+    fn order(&self, _: &str, _: &str, _: &Value) -> solite_recipe_sdk::OrderStatus {
+        solite_recipe_sdk::OrderStatus::NoBinding
+    }
+    fn log(&self, _: solite_recipe_sdk::Level, _: &str) {}
+}
+
 #[test]
-fn the_allocators_count_is_the_held_memory_and_nine_tenths_of_the_limit_fails_the_recipe() {
+fn the_allocators_count_is_the_held_memory_and_nine_tenths_of_the_share_fails_the_recipe() {
     let held: HeldCounter = Arc::new(std::sync::atomic::AtomicUsize::new(10_000));
     let runtimes: Arc<dyn ScriptRuntimes> = Arc::new(Counted(held.clone()));
     let (clock, _) = ticking();
     let mut recipe = ScriptRecipe::load(TOUCH, &runtimes, &clock).unwrap().0;
-    assert_eq!(recipe.held_bytes(), 10_000);
+    // The count is the runtime's total: a recipe holds what the total gained around its calls.
+    assert_eq!(recipe.held_bytes(), 0);
     recipe
         .start(&NoHome, 1, &json!({"zone": ZONE}), clock_at(0))
         .unwrap();
-    // The allocator says the runtime holds almost all its limit, whatever QuickJS counts: after
-    // the collection it still does, so the call failed the recipe.
-    held.store(SYSTEM_MEMORY_LIMIT / 100 * 95, Ordering::SeqCst);
+    // The allocator says that during the call the runtime gained almost all the recipe's share,
+    // whatever QuickJS counts: after the collection it still holds it, so the call failed the
+    // recipe.
+    let host = Bumps(held.clone());
     let error = recipe
-        .on_event(&NoHome, 1, &zone_event(true), clock_at(1))
+        .on_event(&host, 1, &zone_event(true), clock_at(1))
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Recipe);
     assert!(

@@ -277,7 +277,7 @@ test reads), each kept by D75 or D74:
   `function f() { [native code] }`, where Sowel's engine gives the source.
 - **Synchronous host calls**: `get`, `order` and the others answer at once (a superset of the draft,
   where they resolve through promises); a promise's `then` still runs after the call.
-- **One runtime per recipe**: the instances of a script recipe share one QuickJS runtime and context
+- **One context per recipe**: the instances of a script recipe share one QuickJS context, in the engine's one runtime
   (the draft: one per instance), so a script's top-level variables are shared and what belongs to
   one instance lives inside `start`.
 - **An overrun fails the recipe**: a call over its time, memory or stack stops every instance of the

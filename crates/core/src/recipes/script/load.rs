@@ -14,13 +14,13 @@ use solite_recipe_sdk::bounds::MAX_LISTEN_EQUIPMENTS;
 use solite_recipe_sdk::bounds::MAX_STATE_BYTES;
 
 use super::limits::{
-    self, Gate, MAX_ALIAS_BYTES, MAX_LOG_LINES_PER_CALL, MAX_SCRIPT_BYTES, MAX_TIMERS,
-    SCRIPT_LOAD_LIMIT_MS, ScriptRuntimes,
+    self, MAX_ALIAS_BYTES, MAX_LOG_LINES_PER_CALL, MAX_SCRIPT_BYTES, MAX_TIMERS,
+    SCRIPT_LOAD_LIMIT_MS,
 };
 use super::runtime::{Parts, SHIM_GLOBAL, ScriptRecipe, describe, register};
+use super::shared::SharedRuntime;
 use super::slots::{info_slots_text, parse_slots_raw};
 use crate::home::CLOCK_SET_AFTER_MS;
-use crate::recipes::ScriptClock;
 
 const SHIM: &str = include_str!("shim.js");
 
@@ -31,7 +31,7 @@ pub struct ScriptSummary {
     pub version: Option<String>,
     /// The script's source, in bytes.
     pub source_bytes: usize,
-    /// What QuickJS holds for the recipe once it is loaded, in bytes.
+    /// What the recipe holds in the runtime once it is loaded (its share, as counted), in bytes.
     pub runtime_bytes: usize,
 }
 
@@ -109,12 +109,12 @@ fn text(value: &Option<Value>, what: &str) -> Result<Option<String>, String> {
     }
 }
 
-/// Loads a script: the recipe, and what the host prints of it. The error is the reason, without
-/// the `Script recipe invalid: ` the engine puts in front of it.
+/// Loads a script into a context of its own in the engine's runtime: the recipe, and what the host
+/// prints of it. The error is the reason, without the `Script recipe invalid: ` the engine puts in
+/// front of it.
 pub fn load(
     source: &str,
-    runtimes: &Arc<dyn ScriptRuntimes>,
-    clock: &ScriptClock,
+    shared: &Arc<SharedRuntime>,
     rules: Rules,
 ) -> Result<(ScriptRecipe, ScriptSummary), String> {
     if source.trim().is_empty() {
@@ -126,26 +126,10 @@ pub fn load(
             source.len()
         ));
     }
-    let made = runtimes
-        .new_runtime()
-        .map_err(|e| format!("no runtime: {e}"))?;
-    let (rt, refused, held) = (made.runtime, made.refused, made.held);
-    let gate = Arc::new(Gate::default());
-    let limit = runtimes.memory_limit();
-    limits::configure(&rt, &gate, clock, limit, runtimes.quickjs_limit());
-    limits::before_load(&rt, &gate, clock, limit, &refused);
-    let ctx = Context::custom::<(Date, Eval, Json, MapSet, Promise)>(&rt)
+    let slot = shared.claim()?;
+    let entered = slot.begin(SCRIPT_LOAD_LIMIT_MS);
+    let ctx = Context::custom::<(Date, Eval, Json, MapSet, Promise)>(shared.runtime())
         .map_err(|e| format!("no context: {e}"))?;
-    // A promise rejected and never handled goes to the shim, which reports it at the end of the
-    // call (a throw inside a `then` is one).
-    rt.set_host_promise_rejection_tracker(Some(Box::new(|ctx, promise, reason, handled| {
-        if let Ok(entry) = ctx.globals().get::<_, Object>(SHIM_GLOBAL)
-            && let Ok(hook) = entry.get::<_, rquickjs::Function>("rejected")
-            && hook.call::<_, ()>((promise, reason, handled)).is_err()
-        {
-            ctx.catch();
-        }
-    })));
     let loaded = ctx.with(|ctx| -> Result<String, String> {
         register(&ctx).map_err(|e| describe(&ctx, e))?;
         ctx.eval::<(), _>(shim())
@@ -171,7 +155,8 @@ pub fn load(
             .map_err(|e| describe(&ctx, e))?;
         Ok(declared)
     });
-    if let Some(reason) = gate.take() {
+    let after = slot.end(entered, false);
+    if let Some(reason) = shared.gate().take() {
         return Err(match reason {
             limits::Reason::Time => {
                 format!("the script took more than {SCRIPT_LOAD_LIMIT_MS} ms when loaded")
@@ -179,28 +164,22 @@ pub fn load(
             other => format!("the script {other} when loaded"),
         });
     }
-    if limits::was_refused(&refused) {
+    if after.refused {
         return Err("the script ran out of memory when loaded".to_string());
     }
     let declared = loaded?;
     let declared: Declared =
         serde_json::from_str(&declared).map_err(|e| format!("bad definition: {e}"))?;
     let (info, summary_id, version, defs, has_validate) = check(declared, rules)?;
-    let runtime_bytes = limits::held(&rt, &held);
     let summary = ScriptSummary {
         id: summary_id,
         version,
         source_bytes: source.len(),
-        runtime_bytes,
+        runtime_bytes: after.now,
     };
     let recipe = ScriptRecipe::assemble(Parts {
         ctx,
-        rt,
-        gate,
-        clock: Arc::clone(clock),
-        limit,
-        refused,
-        held,
+        slot,
         info,
         defs,
         has_validate,

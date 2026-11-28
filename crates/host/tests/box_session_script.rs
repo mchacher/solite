@@ -2205,9 +2205,12 @@ fn phase_line(internal_min: u32, engine: u32, script: u32) -> String {
 
 fn sizes_line(peak3: u64) -> String {
     format!(
-        "I (9500) solite_firmware::simulated::script_phase: script sizes: motion-light loaded 100000 B, 3 instances 130000 B (peak {peak3} B), 6 instances 160000 B (peak 170000 B)\nI (9600) solite_firmware::simulated::script_phase: script sizes: big-recipe 32142 B of source, loaded 120000 B, 6 instances 190000 B (peak 200000 B)\n"
+        "I (9500) solite_firmware::simulated::script_phase: script sizes: motion-light loaded 100000 B, 3 instances 130000 B (peak {peak3} B), 6 instances 160000 B (peak 170000 B)\nI (9600) solite_firmware::simulated::script_phase: script sizes: big-recipe 32142 B of source, loaded 120000 B, 6 instances 190000 B (peak 200000 B)\n{EIGHT}"
     )
 }
+
+/// The lines of the eight scripts in one runtime (spec 058).
+const EIGHT: &str = "I (9700) solite_firmware::simulated::script_phase: script phase: 8 scripts 8 loaded, runtime 717824 B of 917504 B, shares a=1 B (0 instances)\nI (9710) solite_firmware::simulated::script_phase: script phase: 8 scripts internal RAM 102 KB free at the lowest (153 KB dip)\n";
 
 #[test]
 fn the_script_phase_needs_its_line_the_internal_ram_and_both_stacks() {
@@ -2253,14 +2256,14 @@ fn the_script_phase_needs_its_line_the_internal_ram_and_both_stacks() {
 }
 
 #[test]
-fn the_script_phase_needs_its_heap_peak_at_most_574_kb_with_the_instances_running() {
+fn the_script_phase_needs_its_heap_peak_at_most_620_kb_with_the_instances_running() {
     let sizes = sizes_line(1);
     let line = phase_line(76, 5824, 8032);
     let with = |kb: &str| line.replace("heap peak 480 KB", &format!("heap peak {kb} KB"));
-    assert!(script_phase_check(&(with("574") + &sizes)).0);
-    let (ok, reason) = script_phase_check(&(with("575") + &sizes));
+    assert!(script_phase_check(&(with("620") + &sizes)).0);
+    let (ok, reason) = script_phase_check(&(with("621") + &sizes));
     assert!(!ok);
-    assert!(reason.contains("heap peaks at 575 KB"), "{reason}");
+    assert!(reason.contains("heap peaks at 621 KB"), "{reason}");
     // The figure missing: the line of an image that does not measure it.
     let (ok, reason) = script_phase_check(&(line.replace("; heap peak 480 KB", "") + &sizes));
     assert!(!ok);
@@ -2820,4 +2823,27 @@ fn an_image_that_carries_the_scripts_source_is_refused_where_there_must_be_none_
     let (ok, reason) = script_source_check(without, "with");
     assert!(!ok);
     assert!(reason.contains("without the source"), "{reason}");
+}
+
+#[test]
+fn the_script_phase_needs_the_eight_scripts_loaded_in_a_runtime_under_its_limit() {
+    let line = phase_line(76, 5824, 8032);
+    let fine = line.clone() + &sizes_line(1);
+    assert!(
+        script_phase_check(&fine).0,
+        "{}",
+        script_phase_check(&fine).1
+    );
+    let without = fine.replace(EIGHT, "");
+    let (ok, reason) = script_phase_check(&without);
+    assert!(!ok);
+    assert!(reason.contains("eight scripts' line"), "{reason}");
+    let fewer = fine.replace("8 scripts 8 loaded", "8 scripts 7 loaded");
+    assert!(!script_phase_check(&fewer).0);
+    let over = fine.replace("runtime 717824 B", "runtime 917505 B");
+    let (ok, reason) = script_phase_check(&over);
+    assert!(!ok);
+    assert!(reason.contains("above the 896 KB limit"), "{reason}");
+    let low = fine.replace("internal RAM 102 KB", "internal RAM 63 KB");
+    assert!(!script_phase_check(&low).0);
 }

@@ -23,9 +23,13 @@ one runtime. QuickJS bounds memory per runtime, not per context, and collects ga
 ## Requirements
 ### R1: one runtime, a context per recipe
 - The engine holds one runtime for every script recipe; each recipe loads into a context of its
-  own (its globals, its intrinsics, its shim), made at load and dropped at removal; an update makes
-  the new context before dropping the old one (today's swap rule).
+  own (its globals, its intrinsics, its shim), made at load and dropped at removal; an update drops
+  the old context before making the new one (today's swap rule: its memory is counted as freed).
 - `MAX_SCRIPT_RECIPES` 8; `MAX_INSTANCES_PER_SCRIPT` 4; `MAX_INSTANCES` 16.
+- An installed script's source is read from its file when the runtime needs it again (a rebuild
+  after a failure, an update's rollback), not kept in RAM: eight kept sources took the worst case
+  over its 1 MiB ceiling. A script given by `--recipe-script` keeps its text.
+
 ### R2: the memory, shared and bounded
 - The runtime's limit is `SHARED_MEMORY_LIMIT`, 896 KB on the box (the line of the memory budget,
   unchanged), twice that on the Mac (as `SYSTEM_MEMORY_LIMIT` today).

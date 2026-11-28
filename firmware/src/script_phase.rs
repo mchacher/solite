@@ -248,6 +248,10 @@ fn recipe_url(id: &str) -> String {
 }
 /// The recipes the install step installs: `motion-light` (the phase's own) and `schedule-on-off`
 /// (the one with the most slots and texts, whose load once took 94 KB of the internal RAM).
+/// The other recipes of the catalogue, for the eight scripts of spec 058 (`eight_scripts`).
+const DIMMABLE_SOURCE: &str = include_str!("../../recipes/scripts/motion-light-dimmable.js");
+const PRESENCE_SOURCE: &str = include_str!("../../recipes/scripts/presence-thermostat.js");
+const SWITCH_SOURCE: &str = include_str!("../../recipes/scripts/switch-light.js");
 const SCHEDULE_SCRIPT: &str = "schedule-on-off";
 const SCHEDULE_SCRIPT_SOURCE: &str = include_str!("../../recipes/scripts/schedule-on-off.js");
 
@@ -714,6 +718,82 @@ pub fn run(
         "script sizes: big-recipe {} B of source, loaded {} B, {MAX_INSTANCES_PER_SCRIPT} instances {held_big} B (peak {peak_big} B)",
         big.source_bytes,
         big.runtime_bytes,
+    );
+
+    // 6. Eight scripts in the engine's one runtime (spec 058): the catalogue's seven and the 32 KB
+    // script, the 32 KB script with its 4 instances and `motion-light` with 2.
+    eight_scripts(home, clocks, start, &runtimes, &clock, &originals)
+}
+
+/// The eight scripts of spec 058 loaded together in the home's runtime, each share and the runtime's
+/// total logged (`script phase: 8 scripts ...`), with the lowest free internal RAM while they load
+/// and run, and what the owner of each block costs (a header of 4 bytes against a side table).
+fn eight_scripts(
+    home: &Mutex<Home>,
+    clocks: &Clocks,
+    start: Instant,
+    runtimes: &Arc<dyn solite_core::recipes::script::ScriptRuntimes>,
+    clock: &ScriptClock,
+    originals: &[(String, String)],
+) -> Result<(), String> {
+    lock(home).unload_script_recipe("depth-host");
+    measure::stop_local_minimum();
+    measure::start_local_minimum();
+    let internal_before = memory::read().internal_free;
+    for (name, source) in [
+        ("motion-light.js", MOTION_SCRIPT_SOURCE),
+        ("state-watch.js", STATE_WATCH_SOURCE),
+        ("state-trigger-light.js", STATE_TRIGGER_SOURCE),
+        ("schedule-on-off.js", SCHEDULE_SCRIPT_SOURCE),
+        ("motion-light-dimmable.js", DIMMABLE_SOURCE),
+        ("presence-thermostat.js", PRESENCE_SOURCE),
+        ("switch-light.js", SWITCH_SOURCE),
+    ] {
+        // `motion-light` may still be loaded: a second load is refused, which is fine.
+        if lock(home)
+            .recipes()
+            .recipe_info(&name.replace(".js", ""))
+            .is_some()
+        {
+            continue;
+        }
+        scripts::load_one(&mut lock(home), name, source, runtimes, clock)
+            .ok_or_else(|| format!("script phase: {name} did not load"))?;
+    }
+    for i in 0..2 {
+        let (_, params) = &originals[i % originals.len()];
+        create(home, MOTION_SCRIPT, params)?;
+    }
+    replay(home, clocks, start)?;
+    let (lowest, _) = measure::local_minimums();
+    let guard = lock(home);
+    let stats = guard.script_stats();
+    let (total, limit) = guard
+        .recipes()
+        .script_runtime_figures()
+        .ok_or("script phase: no runtime")?;
+    let blocks = guard
+        .recipes()
+        .script_runtime_usage()
+        .map_or(0, |u| u.malloc_count);
+    let shares: Vec<String> = stats
+        .iter()
+        .map(|(id, s)| format!("{id}={} B ({} instances)", s.held, s.instances))
+        .collect();
+    log::info!(
+        "script phase: 8 scripts {} loaded, runtime {total} B of {limit} B, shares {}",
+        stats.len(),
+        shares.join(", ")
+    );
+    log::info!(
+        "script phase: 8 scripts internal RAM {} KB free at the lowest ({} KB dip)",
+        lowest / 1024,
+        internal_before.saturating_sub(lowest) / 1024
+    );
+    log::info!(
+        "script phase: owner of a block: {blocks} blocks, a header of 4 bytes {} B, a side table of 8 bytes an entry at least {} B",
+        blocks * 4,
+        blocks * 8
     );
     Ok(())
 }
