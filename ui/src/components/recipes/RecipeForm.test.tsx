@@ -1,9 +1,20 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { light, mockApi, motionLightRecipe, recipeInstance, resetStores } from "../../test-utils";
+import {
+  light,
+  mockApi,
+  motionLightRecipe,
+  recipeInstance,
+  resetStores,
+  zone,
+} from "../../test-utils";
+import { setLanguage } from "../../i18n";
+import { useEquipments } from "../../store/useEquipments";
+import { useZones } from "../../store/useZones";
 import { RecipeForm } from "./RecipeForm";
 
 afterEach(() => {
+  setLanguage("en");
   cleanup();
   resetStores();
   vi.unstubAllGlobals();
@@ -234,5 +245,199 @@ describe("RecipeForm, a data-key slot", () => {
       recipeId: "watch",
       params: { zone: "garage", equipment: "l1", dataKey: "state" },
     });
+  });
+});
+
+describe("RecipeForm, groups and equipments of other rooms (spec 060)", () => {
+  const slot = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: id,
+    description: "",
+    type: "equipment" as const,
+    required: false,
+    ...extra,
+  });
+  const info = {
+    id: "grouped",
+    name: "Grouped",
+    description: "",
+    slots: [
+      { id: "zone", name: "Zone", description: "", type: "zone" as const, required: true },
+      slot("anywhere", { constraints: { crossZone: true } }),
+      slot("here"),
+      slot("below", { constraints: { includeDescendants: true } }),
+      { ...slot("a1", { type: "text" }), group: "night" },
+      { ...slot("a2", { type: "text" }), group: "night" },
+      slot("tail", { type: "text" }),
+    ],
+    i18n: { fr: { name: "G", description: "", groups: { night: "Nuit" } } },
+  };
+  const home = [
+    light("g1", "Garage light", "garage", false),
+    light("k1", "Gate light", "yard", false),
+    light("s1", "Shed light", "shed", false),
+  ];
+
+  const open = () => {
+    useEquipments.setState({ equipments: home, loaded: true });
+    useZones.setState({
+      tree: [zone("garage", "Garage", [zone("shed", "Shed", [], "garage")]), zone("yard", "Yard")],
+    });
+    render(
+      <RecipeForm
+        recipe={info}
+        zoneId="garage"
+        equipments={[home[0]]}
+        aggregate={undefined}
+        onClose={vi.fn()}
+      />,
+    );
+  };
+  const optionsOf = (label: string) =>
+    Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.text);
+
+  it("a crossZone slot offers every room's equipments, the others the room's, or its sub-rooms'", () => {
+    open();
+    expect(optionsOf("anywhere")).toEqual([
+      "Select",
+      "Garage light",
+      "Gate light (Yard)",
+      "Shed light (Shed)",
+    ]);
+    expect(optionsOf("here")).toEqual(["Select", "Garage light"]);
+    expect(optionsOf("below")).toEqual(["Select", "Garage light", "Shed light (Shed)"]);
+  });
+
+  it("the slots of one group sit under its title, the others stay outside", () => {
+    open();
+    const group = screen.getByRole("group", { name: "night" });
+    expect(group.textContent).toContain("night");
+    expect(group.querySelectorAll("input").length).toBe(2);
+    expect(screen.getByLabelText("tail").closest('[role="group"]')).toBeNull();
+  });
+});
+
+describe("RecipeForm, groups with i18n and hiddenWhen, cross-zone edit and data-key (spec 060)", () => {
+  const text = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: id,
+    description: "",
+    type: "text" as const,
+    required: false,
+    ...extra,
+  });
+  const home = [light("g1", "Garage light", "garage", false), light("k1", "Gate", "yard", false)];
+  const zoneSlot = {
+    id: "zone",
+    name: "Zone",
+    description: "",
+    type: "zone" as const,
+    required: true,
+  };
+  const show = (recipe: Parameters<typeof RecipeForm>[0]["recipe"], instance?: never) => {
+    useEquipments.setState({ equipments: home, loaded: true });
+    useZones.setState({ tree: [zone("garage", "Garage"), zone("yard", "Yard")] });
+    render(
+      <RecipeForm
+        recipe={recipe}
+        zoneId="garage"
+        equipments={[home[0]]}
+        aggregate={undefined}
+        instance={instance}
+        onClose={vi.fn()}
+      />,
+    );
+  };
+
+  it("the group title is the language's, then the key", () => {
+    const recipe = {
+      id: "g",
+      name: "G",
+      description: "",
+      slots: [zoneSlot, text("a1", { group: "night" }), text("b1", { group: "day" })],
+      i18n: { fr: { name: "G", description: "", groups: { night: "Nuit" } } },
+    };
+    setLanguage("fr");
+    show(recipe);
+    expect(screen.getByRole("group", { name: "Nuit" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "day" })).toBeTruthy();
+  });
+
+  it("a slot hidden by hiddenWhen leaves its group, an empty group is not shown", () => {
+    const recipe = {
+      id: "h",
+      name: "H",
+      description: "",
+      slots: [
+        zoneSlot,
+        {
+          id: "kind",
+          name: "Kind",
+          description: "",
+          type: "select" as const,
+          required: false,
+          defaultValue: "a",
+          options: [
+            { value: "a", label: "A" },
+            { value: "b", label: "B" },
+          ],
+        },
+        text("t1", { group: "g1", hiddenWhen: { slot: "kind", equals: "a" } }),
+        text("t2", { group: "g1" }),
+        text("u1", { group: "g2", hiddenWhen: { slot: "kind", equals: "a" } }),
+      ],
+    };
+    show(recipe);
+    expect(screen.queryByLabelText("t1")).toBeNull();
+    expect(screen.getByRole("group", { name: "g1" }).querySelectorAll("input").length).toBe(1);
+    expect(screen.queryByRole("group", { name: "g2" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "b" } });
+    expect(screen.getByRole("group", { name: "g1" }).querySelectorAll("input").length).toBe(2);
+    expect(screen.getByRole("group", { name: "g2" })).toBeTruthy();
+  });
+
+  const watch = {
+    id: "watch",
+    name: "Watch",
+    description: "",
+    slots: [
+      zoneSlot,
+      {
+        id: "gate",
+        name: "Gate",
+        description: "",
+        type: "equipment" as const,
+        required: true,
+        constraints: { crossZone: true },
+      },
+      {
+        id: "dataKey",
+        name: "Data key",
+        description: "",
+        type: "data-key" as const,
+        required: true,
+      },
+    ],
+  };
+
+  it("edit: an equipment of another room stays selected and goes back unchanged", async () => {
+    const api = mockApi({
+      "PUT /api/v1/recipe-instances/i9": { body: recipeInstance("i9", {}) },
+      "GET /api/v1/recipe-instances": { body: [] },
+    });
+    show(watch, recipeInstance("i9", { zone: "garage", gate: "k1", dataKey: "state" }) as never);
+    expect((screen.getByLabelText(/^Gate/) as HTMLSelectElement).value).toBe("k1");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.calls.length).toBeGreaterThan(0));
+    expect(api.calls[0].body).toEqual({
+      params: { zone: "garage", gate: "k1", dataKey: "state" },
+    });
+  });
+
+  it("R3: a data-key slot offers the aliases of an equipment of another room", () => {
+    show(watch);
+    fireEvent.change(screen.getByLabelText(/^Gate/), { target: { value: "k1" } });
+    const key = screen.getByLabelText(/Data key/) as HTMLSelectElement;
+    expect(Array.from(key.options).map((o) => o.value)).toEqual(["", "state"]);
   });
 });

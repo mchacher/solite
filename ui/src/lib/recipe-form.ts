@@ -2,8 +2,15 @@
 // (ui/src/components/recipes/, Sowel commit 5da84dc1), cut down to pure functions that the form
 // calls: which slots show, which equipments a slot offers, the form's values from the slots'
 // defaults or from an instance's params, and the params from the values. `hiddenWhen` is kept
-// (spec 055); no groups, no cross-zone equipments: the room's own equipments only (spec 024, R2).
-import type { EquipmentType, EquipmentWithDetails, RecipeInfo, RecipeSlotDef } from "../types";
+// (spec 055); groups and the equipments of other rooms follow Sowel's `group`, `crossZone` and
+// `includeDescendants` (spec 060).
+import type {
+  EquipmentType,
+  EquipmentWithDetails,
+  RecipeInfo,
+  RecipeSlotDef,
+  ZoneWithChildren,
+} from "../types";
 
 /** One field's value: a checkbox (boolean), the ticks of a list, or the text of any other field. */
 export type FormValue = string | boolean | string[];
@@ -82,6 +89,53 @@ export function equipmentCandidates<T extends { type: EquipmentType | string }>(
   if (!constraint) return [...equipments];
   const types: string[] = Array.isArray(constraint) ? constraint : [constraint];
   return equipments.filter((eq) => types.includes(eq.type));
+}
+
+/**
+ * The equipments a slot offers (Sowel's `getEquipmentOptions`, `AddRecipeForm.tsx`): the room's
+ * own; the room's and its sub-rooms' with `includeDescendants`; every room's with `crossZone`;
+ * then the type constraint.
+ */
+export function slotEquipments<T extends { type: EquipmentType | string; zoneId: string }>(
+  all: readonly T[],
+  slot: RecipeSlotDef,
+  zoneId: string,
+  tree: readonly ZoneWithChildren[],
+): T[] {
+  let inReach: T[];
+  if (slot.constraints?.crossZone === true) inReach = [...all];
+  else if (slot.constraints?.includeDescendants === true) {
+    const ids = zoneAndDescendantIds(tree, zoneId);
+    inReach = all.filter((eq) => ids.has(eq.zoneId));
+  } else inReach = all.filter((eq) => eq.zoneId === zoneId);
+  return equipmentCandidates(inReach, slot);
+}
+
+function zoneAndDescendantIds(tree: readonly ZoneWithChildren[], zoneId: string): Set<string> {
+  const ids = new Set<string>([zoneId]);
+  const walk = (zones: readonly ZoneWithChildren[], inside: boolean) => {
+    for (const z of zones) {
+      const here = inside || z.id === zoneId;
+      if (here) ids.add(z.id);
+      walk(z.children ?? [], here);
+    }
+  };
+  walk(tree, false);
+  return ids;
+}
+
+/** Consecutive slots of one group, in the recipe's order (Sowel's `groupSlots`); `null`: no group. */
+export function groupSlots(
+  slots: readonly RecipeSlotDef[],
+): { group: string | null; slots: RecipeSlotDef[] }[] {
+  const chunks: { group: string | null; slots: RecipeSlotDef[] }[] = [];
+  for (const slot of slots) {
+    const group = slot.group ?? null;
+    const last = chunks[chunks.length - 1];
+    if (last && group !== null && last.group === group) last.slots.push(slot);
+    else chunks.push({ group, slots: [slot] });
+  }
+  return chunks;
 }
 
 function emptyValue(slot: RecipeSlotDef): FormValue {

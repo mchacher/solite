@@ -1,5 +1,4 @@
-// Ported from Sowel ui/src/lib/recipe-i18n.ts (Sowel commit 5da84dc1, UI 1.87.0). Cuts: the group label
-// (Solite's form has no slot groups).
+// Ported from Sowel ui/src/lib/recipe-i18n.ts (Sowel commit 5da84dc1, UI 1.87.0). Kept: the group label.
 import type { RecipeInfo, RecipeSlotDef } from "../types";
 
 /** A recipe's name in the given language; the English name embedded in the recipe otherwise. */
@@ -35,4 +34,9 @@ export function recipeSlotOptionLabel(
     slot.options?.find((o) => o.value === value)?.label ??
     value
   );
+}
+
+/** A group's title in the language: the recipe's `i18n[lang].groups[key]`, else the key itself. */
+export function recipeGroupLabel(recipe: RecipeInfo, groupKey: string, lang: string): string {
+  return recipe.i18n?.[lang]?.groups?.[groupKey] ?? groupKey;
 }
