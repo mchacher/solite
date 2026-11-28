@@ -25,6 +25,12 @@ The rules for models, command output, agent briefs and the project's agents (mov
   lines to start from (`serve.rs:329`), so the agent does not search, and says to read a large
   file by range. The agent writes its report to a file whose path the prompt gives (the session's
   scratchpad) and answers in one line; read the file only when you need it.
+- **Effort by risk (2026-11-28, as the tests by stage, D87)**: one feature and one agent at a time.
+  Docs or a small fix: done directly, no review. A normal change (interface, core logic with no
+  risk to the box): a Sonnet implementer, a Sonnet review of the diff only. A critical change
+  (memory, firmware, isolation, security, update, radio): a Sonnet implementer with a precise
+  brief, an Opus review aimed at the risks the brief names. One fix round; a re-review after a
+  blocker covers the fix diff only.
 - **Project agents**: `.claude/agents/` (`spec-reviewer`, `implementer`, `code-reviewer`), launched
   by the feature and fix skills; each sets its model in its file.
   If one is not available as an agent type (a conversation started outside the project folder),
