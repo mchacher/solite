@@ -7,6 +7,16 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.5.0 (2026-11-29)
+
+Modes, and a recipe form like Sowel's.
+
+- **Modes**: day, night, away, or your own, as in Sowel. Modes may share a group: turning one
+  on turns the others of its group off (Home, Away, Holidays). One tap switches a group's mode on
+  the Modes page; the modes are in the backup.
+- **The recipe form** groups its settings as in Sowel, and an equipment from any room can be
+  picked (to watch the gate from the garage).
+
 ## 0.4.0 (2026-11-29)
 
 Twice as many recipes, and the same API as Sowel.
