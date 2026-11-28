@@ -23,6 +23,15 @@ case "$cmd" in
   *) exit 0 ;;
 esac
 
+# A command that starts with `cd <path> &&` (or `git -C <path> commit`) commits in that path, not in
+# the directory the tool started in (the main checkout may be on main while a worktree commits).
+target=$(printf '%s' "$cmd" | sed -nE 's/^[[:space:]]*cd[[:space:]]+([^ &;]+)[[:space:]]*&&.*/\1/p')
+[ -n "$target" ] || target=$(printf '%s' "$cmd" | sed -nE 's/.*git -C ([^ ]+) commit.*/\1/p')
+case "$target" in
+  /*) [ -d "$target" ] && dir=$target ;;
+  ?*) [ -d "$dir/$target" ] && dir="$dir/$target" ;;
+esac
+
 case "$cmd" in
   *Co-Authored-By*|*"Generated with"*)
     echo "Blocked: no AI attribution line in commits (see CLAUDE.md)." >&2
