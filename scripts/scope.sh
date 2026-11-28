@@ -6,7 +6,8 @@
 #                                   the packages of crates/ the change touches (their Cargo names)
 #   sh scripts/scope.sh [<base>]    prints two lines:
 #     groups: rust ui firmware      the thirds of the verdict the change reaches (may be empty)
-#     level: docs|normal|critical   docs: only docs and specs; critical: a path where a fault
+#     level: docs|normal|critical   docs: only docs and specs, or a release's version bump;
+#                                   critical: a path where a fault
 #                                   reaches the box (firmware, memory, update, radio, storage,
 #                                   recipe installs and scripts, dependencies, CI, release); else normal
 #
@@ -73,6 +74,27 @@ for f in $files; do
       critical=true ;;
   esac
 done
+
+# A release's version bump (only `version` lines of the manifests and lockfiles, and the release
+# notes) reaches no code: the docs level, the rust group's quick checks (the versions agree). Its
+# image is built and checked by the release workflow from the tag.
+bump=true
+for f in $files; do
+  case "$f" in
+    docs/release-notes.md) ;;
+    Cargo.toml | Cargo.lock | firmware/Cargo.toml | firmware/Cargo.lock | ui/package.json | ui/package-lock.json)
+      if { git diff "$merge" HEAD -- "$f"; git diff HEAD -- "$f"; } | grep -E '^[-+][^-+]' | grep -vqE '^[-+] *"?version"? *[=:]'; then
+        bump=false
+      fi
+      ;;
+    *) bump=false ;;
+  esac
+done
+if $bump && [ -n "$files" ]; then
+  echo "groups: rust"
+  echo "level: docs"
+  exit 0
+fi
 
 groups=""
 $rust && groups="$groups rust"
