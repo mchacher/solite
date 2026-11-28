@@ -278,10 +278,11 @@ fw_check_recipe_install() {
 # create on the script thread answered 201), and the three instances' peak (`script sizes:` line, in bytes) is at
 # most 75 % of the script memory limit (SCRIPT_MEMORY_LIMIT in the core). Prints the reason and
 # returns 1 otherwise.
-# D27's 350 KB for the engine plus the 224 KB share of one recipe (spec 046 R8, D81) plus 46 KB for
-# the engine's one runtime: the empty context kept first and the 4-byte owner of each block (spec 058,
-# D88; 596 KB read in QEMU).
-SCRIPT_PHASE_HEAP_LIMIT_KB=620
+# D27's 350 KB for the engine plus the 224 KB share of one recipe (spec 046 R8, D81) plus what the
+# engine's one runtime adds (spec 058, D88), measured in QEMU: the empty context kept first, 26,308
+# bytes (`script phase: runtime anchor`), and the 4-byte owner of each block, 9,413 blocks in 765 KB
+# (37,652 bytes), so about 11 KB for a share of 224 KB: 574 + 26 + 11 = 611, 612 rounded up (596 KB read).
+SCRIPT_PHASE_HEAP_LIMIT_KB=612
 SCRIPT_STACK_MARGIN=2048
 fw_check_script_phase() {
   line=$(grep -a 'recipes: script motion-light .* KB source; psram' "$1" | tail -n 1)

@@ -113,9 +113,9 @@ Each of the three programs starts and says which tool it is, with its version:
   free); engine stack <n> of <n> unused; script thread stack <n> of <n> unused; heap peak <KB> KB`;
   the run fails when that line is missing, the three instances' peak passes 75 % of a script's
   memory limit, the internal RAM minimum is under 64 KB, either stack keeps less than 2 KB unused,
-  or the heap peak passes 620 KB. The two gates measure two things: the `engine:` line's 350 KB is
+  or the heap peak passes 612 KB. The two gates measure two things: the `engine:` line's 350 KB is
   the engine with the home's three instances stopped (the engine runs with no script loaded); the script
-  phase's 620 KB (350 KB for the engine, 224 KB, the share of one recipe, and 46 KB for the engine's one runtime) is the
+  phase's 612 KB (350 KB for the engine, 224 KB, the share of one recipe, and 38 KB for the engine's one runtime: its empty context, 26 KB, and the owner of each block, 11 KB) is the
   whole heap (internal RAM and PSRAM), free before the engine started minus the lowest free seen
   until the home's scenario has played again with the `motion-light` runtime loaded and the three
   instances running (the depth script comes after it). At its end the phase loads eight scripts
@@ -1180,12 +1180,18 @@ same routes and from a room's page, with the same log, state and events.
   box (1792 KB on the Mac, whose pointers are twice as large), each in a context of its own, shared by
   its instances. Each recipe has a share of at most 224 KB (448 KB on the Mac): the bytes allocated
   while its code runs (its load, its calls, its timers), less those freed then, are counted to it
-  (on the box the allocator remembers the owner of each block in a 4-byte header and refuses an
-  allocation past the share; on the Mac the core counts what the runtime gained around each call and
-  holds QuickJS's own limit to the share for the call), and a recipe that goes past its share, or
+  (on the box the allocator remembers the owner of each block in a 4-byte header, a block that
+  grows keeping its first owner, owner numbers never given twice, and refuses an allocation past the
+  share; on the Mac the core counts what the runtime gained around each call and holds QuickJS's own
+  limit to the share for the call, which makes the count approximate there: a collection inside one
+  recipe's call frees another's garbage and is subtracted from the caller only), and a recipe that goes past its share, or
   finds the runtime full, fails alone (`Script recipe failed: out of memory (limit 224 KB)`), the
   others run on. An installed script's source is not kept in RAM: a rebuild after a failure and an
-  update's rollback read its file again (`scripts/<id>.srs`); a script given by `--recipe-script`
+  update's rollback read its file again (`scripts/<id>.srs`), checked as at the boot load (the
+  recipe key's signature, and the version that was loaded: otherwise the recipe stays failed with
+  `the script's file: <reason>` or `the script's file is version <v>, not <w>`); a recipe's
+  definition is at most 8 KB (`Script recipe invalid: definition too large`); the runtime's job
+  queue is drained under the slot, deadline and share of the recipe that queued each job; a script given by `--recipe-script`
   keeps its text. Removing or updating a recipe drops its context, its share returns to 0; loading a script stops
   after 1000 ms (`Script recipe invalid: the script took more than 1000 ms when loaded`); a call
   into a script stops after 200 ms, its stack at 16 KB; no event or timer goes to a script once

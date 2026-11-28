@@ -11,8 +11,9 @@ use rquickjs::Runtime;
 use super::shared::Owners;
 use crate::recipes::ScriptClock;
 
-/// Source text of one script recipe, at most. Worst case: 4 scripts of 32 KB kept as text (the
-/// source stays, for the runtime to be made again).
+/// Source text of one script recipe, at most. Only a script given by `--recipe-script` (the Mac's)
+/// keeps its source, for its context to be made again; an installed script's file is read again
+/// when needed (spec 058), so the box holds a source only while it loads.
 pub const MAX_SCRIPT_BYTES: usize = 32 * 1024;
 pub use crate::recipes::{SCRIPT_ADMISSION_ROOM, SHARED_MEMORY_LIMIT};
 /// What one recipe may hold in the runtime, its share (spec 053: a script of 32 KB with 4
@@ -37,6 +38,10 @@ pub const SCRIPT_LOAD_LIMIT_MS: u64 = 1000;
 /// QuickJS's stack limit: a deep recursion stops at this many bytes of stack, on whichever thread
 /// the call is made.
 pub const SCRIPT_STACK_BYTES: usize = 16 * 1024;
+/// A recipe's definition (`RecipeInfo` as JSON text) is at most this many bytes, checked at load.
+/// The largest of the catalogue's seven is 8,005 bytes (`schedule-on-off`, 20 slots, two languages);
+/// the engine keeps one copy of each of 8 recipes' definitions: 64 KB at most (12 KB took the worst case to 1,069,838 bytes, over its 1 MiB ceiling).
+pub const MAX_INFO_BYTES: usize = 8 * 1024;
 /// Timers an instance holds, at most. Worst case: 16 entries of about 100 bytes per instance.
 pub const MAX_TIMERS: usize = 16;
 /// Lines one call logs, at most; one more says `Log lines dropped`.

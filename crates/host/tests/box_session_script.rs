@@ -2256,14 +2256,14 @@ fn the_script_phase_needs_its_line_the_internal_ram_and_both_stacks() {
 }
 
 #[test]
-fn the_script_phase_needs_its_heap_peak_at_most_620_kb_with_the_instances_running() {
+fn the_script_phase_needs_its_heap_peak_at_most_612_kb_with_the_instances_running() {
     let sizes = sizes_line(1);
     let line = phase_line(76, 5824, 8032);
     let with = |kb: &str| line.replace("heap peak 480 KB", &format!("heap peak {kb} KB"));
-    assert!(script_phase_check(&(with("620") + &sizes)).0);
-    let (ok, reason) = script_phase_check(&(with("621") + &sizes));
+    assert!(script_phase_check(&(with("612") + &sizes)).0);
+    let (ok, reason) = script_phase_check(&(with("613") + &sizes));
     assert!(!ok);
-    assert!(reason.contains("heap peaks at 621 KB"), "{reason}");
+    assert!(reason.contains("heap peaks at 613 KB"), "{reason}");
     // The figure missing: the line of an image that does not measure it.
     let (ok, reason) = script_phase_check(&(line.replace("; heap peak 480 KB", "") + &sizes));
     assert!(!ok);

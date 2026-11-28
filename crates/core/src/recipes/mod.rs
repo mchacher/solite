@@ -160,7 +160,7 @@ struct ScriptMeta {
     declared: Option<String>,
     /// The `RecipeInfo` as JSON text, parsed when asked for: one block, not a tree of small ones
     /// (the box's internal RAM, spec 041).
-    info: String,
+    info: Arc<str>,
     rebuild: Rebuild,
     /// `Some` while the recipe failed and its runtime is dropped.
     failed: Option<Failed>,
@@ -181,6 +181,8 @@ struct Failed {
 #[cfg(feature = "script-recipes")]
 pub(crate) struct ScriptOrigin {
     pub source: ScriptSource,
+    /// The definition's text, the one copy (the recipe's own is this one).
+    pub info: Arc<str>,
     pub limit: usize,
     pub declared: Option<String>,
 }
@@ -460,7 +462,7 @@ pub struct RecipeEngine {
     script_runtime: Option<Arc<script::SharedRuntime>>,
     /// Where an installed script's file is read again (spec 058): its source is not kept in RAM.
     #[cfg(feature = "script-recipes")]
-    script_files: Option<Arc<dyn script::ScriptFiles>>,
+    script_trust: script::SharedTrust,
     /// What the running instances listen to, each distinct entry once.
     listens: Listens,
     /// The handle the next started instance gets (handles are never reused until they wrap).
@@ -667,7 +669,7 @@ impl RecipeEngine {
             #[cfg(feature = "script-recipes")]
             script_runtime: None,
             #[cfg(feature = "script-recipes")]
-            script_files: None,
+            script_trust: Default::default(),
             listens: Listens::default(),
             next_handle: 0,
             interest_stale: false,
@@ -724,7 +726,7 @@ impl RecipeEngine {
             Provider::Native(index) => {
                 let native = &self.natives[index];
                 Some(match &native.script {
-                    Some(script) => script.info.clone(),
+                    Some(script) => script.info.to_string(),
                     None => native.info().to_string(),
                 })
             }
@@ -1265,7 +1267,7 @@ impl RecipeEngine {
         clock: ScriptClock,
         origin: ScriptOrigin,
     ) -> Result<(), String> {
-        let info = recipe.info_text();
+        let info = Arc::clone(&origin.info);
         let names = Native::names_of_text(&info);
         match provider_of(&self.natives, &names.id) {
             Some(Provider::Native(index)) if self.natives[index].is_script() => {
@@ -2204,9 +2206,10 @@ mod tests {
 
     /// The origin of a script recipe given by the program (`--recipe-script`), for the tests.
     #[cfg(feature = "script-recipes")]
-    fn test_origin() -> ScriptOrigin {
+    fn test_origin(recipe: &dyn Recipe) -> ScriptOrigin {
         ScriptOrigin {
             source: ScriptSource::BuiltIn,
+            info: Arc::from(recipe.info_text()),
             limit: 0,
             declared: None,
         }
@@ -2311,12 +2314,13 @@ mod tests {
             ms: 400,
             calls: calls.clone(),
         };
+        let origin = test_origin(&recipe);
         engine
             .add_script(
                 Box::new(recipe),
                 Box::new(|| Err("no".to_string())),
                 script_clock,
-                test_origin(),
+                origin,
             )
             .unwrap();
         engine.slots.push(slot(1, "counting", Some(0)));
@@ -2397,6 +2401,7 @@ mod tests {
                 ms: 0,
                 calls: Arc::default(),
             };
+            let origin = test_origin(&recipe);
             engine
                 .add_script(
                     Box::new(recipe),
@@ -2409,7 +2414,7 @@ mod tests {
                         }) as Box<dyn Recipe + Send>)
                     }),
                     clock.clone(),
-                    test_origin(),
+                    origin,
                 )
                 .unwrap();
         }

@@ -3072,3 +3072,99 @@ fn the_flash_is_written_and_removed_only_outside_the_script_thread_steps() {
     assert_eq!(world.uninstall("a").0, 204);
     assert!(world.hops.count.get() >= 5);
 }
+
+// ---- A failed installed recipe comes back from its file (spec 058) ----
+
+/// An installed script whose `start` never ends when its timeout is `1m`.
+fn loops_on_start(id: &str) -> String {
+    script(id, "1.0.0").replace(
+        r#"start: function (api) { api.log("started 1.0.0"); },"#,
+        r#"start: function (api) { if (api.params.timeout <= 60000) { for (;;) {} } },"#,
+    )
+}
+
+/// Installs `a`, fails it with an instance that loops, and asks for it back with `enable`: the
+/// recipe's resources row and the instance's log after `tamper` has done what it does to the file.
+fn revive_after(tamper: impl FnOnce(&World)) -> (u16, Value, Vec<String>) {
+    let mut world = World::new();
+    let bytes = signed_with(&world.signing.clone(), "1.0.0", &loops_on_start("a"));
+    assert_eq!(world.upload(&bytes).0, 201);
+    let id = world.instance("a");
+    // Every call now runs out of its time: a second instance's start fails the recipe.
+    world.script_step.store(5_000, Ordering::SeqCst);
+    let (status, body) = world.call(
+        "POST",
+        "/api/v1/recipe-instances",
+        Some(JSON),
+        json!({ "recipeId": "a", "params": { "zone": ROOT, "timeout": "1m" } })
+            .to_string()
+            .as_bytes(),
+    );
+    // The create answers 500: the recipe failed, the first instance stopped with it.
+    assert_eq!(status, 500, "{body}");
+    world.script_step.store(0, Ordering::SeqCst);
+    tamper(&world);
+    let (status, body) = world.call(
+        "POST",
+        &format!("/api/v1/recipe-instances/{id}/enable"),
+        Some(JSON),
+        b"{}",
+    );
+    let (_, log) = world.get(&format!("/api/v1/recipe-instances/{id}/log"));
+    let messages = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["message"].as_str().unwrap().to_string())
+        .collect();
+    (status, body, messages)
+}
+
+#[test]
+fn a_failed_installed_recipe_is_rebuilt_from_its_file() {
+    let (status, body, log) = revive_after(|_| {});
+    assert_eq!(status, 200, "{body}");
+    assert!(
+        log.iter().any(|m| m == "Script recipe restarted"),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn a_failed_installed_recipe_whose_file_is_gone_stays_failed_with_the_reason() {
+    let (status, body, log) = revive_after(|world| {
+        world.storage.bytes.borrow_mut().remove("scripts/a.srs");
+    });
+    assert_eq!(status, 500, "{body}");
+    assert_eq!(
+        error_of(&(status, body)),
+        "Script recipe failed: the script's file is gone"
+    );
+    assert!(
+        !log.iter().any(|m| m == "Script recipe restarted"),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn a_failed_installed_recipe_whose_file_was_altered_or_replaced_is_not_rebuilt() {
+    let (status, body, _) = revive_after(|world| {
+        let mut files = world.storage.bytes.borrow_mut();
+        let file = files.get_mut("scripts/a.srs").unwrap();
+        let last = file.len() - 1;
+        file[last] ^= 1;
+    });
+    assert_eq!(status, 500, "{body}");
+    assert!(error_of(&(status, body)).contains("the script's file: Recipe SHA-256 differs"),);
+    // A file signed by the right key but of another version is not the script that ran.
+    let (status, body, _) = revive_after(|world| {
+        let other = signed_with(&world.signing.clone(), "1.0.1", &loops_on_start("a"));
+        world
+            .storage
+            .bytes
+            .borrow_mut()
+            .insert("scripts/a.srs".to_string(), other);
+    });
+    assert_eq!(status, 500, "{body}");
+    assert!(error_of(&(status, body)).contains("is version 1.0.1, not 1.0.0"));
+}

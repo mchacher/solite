@@ -53,6 +53,8 @@ impl Home {
     /// The recipe key and the memory probe of the program (spec 042 R1.5, R4.4): until set, no key
     /// (installs refused) and no memory read.
     pub fn set_recipe_installs(&mut self, installs: RecipeInstalls) {
+        #[cfg(feature = "script-recipes")]
+        self.recipes.set_script_key(installs.key().copied());
         self.install.installs = installs;
     }
 

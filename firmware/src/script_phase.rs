@@ -76,6 +76,8 @@ const DEPTH_SCRIPT: &str = include_str!("../fixtures/depth-host.js");
 /// The realistic home's zone and first light (`fixtures/recipes.json`): the depth script's slots.
 const ZONE: &str = "00000191-5a5a-4a5a-9a5a-5a5a5a5a5a5a";
 const LIGHT: &str = "000002ab-5a5a-4a5a-9a5a-5a5a5a5a5a5a";
+/// The realistic home's one button equipment.
+const BUTTON: &str = "0000019b-5a5a-4a5a-9a5a-5a5a5a5a5a5a";
 
 /// The measuring code of spec 057, shared with `crates/core/tests/engine_layouts.rs`.
 #[allow(dead_code)]
@@ -725,6 +727,72 @@ pub fn run(
     eight_scripts(home, clocks, start, &runtimes, &clock, &originals)
 }
 
+/// A device announced, identified and configured as a radio would, and an equipment of `kind` made
+/// from it through the API, in the realistic home's zone; its id.
+fn synthetic(
+    home: &Mutex<Home>,
+    last: u8,
+    manufacturer: &str,
+    model: &str,
+    clusters: &[u16],
+    name: &str,
+    kind: &str,
+) -> Result<String, String> {
+    let eui = [0x00, 0x12, 0x4B, 0x00, 0x12, 0x34, 0x56, last];
+    let source = format!("0x00124b00123456{last:02x}");
+    let device = {
+        let mut guard = lock(home);
+        let now = wall_ms();
+        guard.devices.announced(eui, 0x8C, now);
+        guard
+            .devices
+            .identified(eui, Some(manufacturer), Some(model), now, &mut fill)
+            .map_err(|e| format!("script phase: {model}: {e}"))?;
+        guard
+            .devices
+            .reporting_configured(eui, clusters, now, &mut fill)
+            .map_err(|e| format!("script phase: {model}: {e}"))?;
+        guard
+            .devices
+            .list()
+            .iter()
+            .find(|d| *d.device.source_device_id == *source)
+            .map(|d| d.device.id.to_string())
+            .ok_or_else(|| format!("script phase: {model}: the device is not listed"))?
+    };
+    let body = format!(
+        r#"{{"name":"{name}","type":"{kind}","zoneId":"{ZONE}","deviceIds":["{device}"]}}"#
+    );
+    let mut random = |bytes: &mut [u8]| fill(bytes);
+    let request = Request {
+        method: "POST",
+        path: "/api/v1/equipments",
+        host: Some("localhost:80"),
+        port: 80,
+        reach: Reach::Lan { name: "solite" },
+        content_type: Some("application/json"),
+        authorization: None,
+        content_length: Some(body.len() as u64),
+        body: body.as_bytes(),
+    };
+    match handle_stream(&mut lock(home), &request, wall_ms(), &mut random) {
+        Reply::Whole(response) if response.status == 201 => {
+            let value: serde_json::Value =
+                serde_json::from_str(response.body.as_deref().unwrap_or("null"))
+                    .map_err(|e| e.to_string())?;
+            value["id"]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("script phase: {name}: no id"))
+        }
+        Reply::Whole(response) => Err(format!(
+            "script phase: equipment {name}: {} {:?}",
+            response.status, response.body
+        )),
+        _ => Err(format!("script phase: equipment {name}: no answer")),
+    }
+}
+
 /// The eight scripts of spec 058 loaded together in the home's runtime, each share and the runtime's
 /// total logged (`script phase: 8 scripts ...`), with the lowest free internal RAM while they load
 /// and run, and what the owner of each block costs (a header of 4 bytes against a side table).
@@ -760,9 +828,72 @@ fn eight_scripts(
         scripts::load_one(&mut lock(home), name, source, runtimes, clock)
             .ok_or_else(|| format!("script phase: {name} did not load"))?;
     }
-    for i in 0..2 {
-        let (_, params) = &originals[i % originals.len()];
-        create(home, MOTION_SCRIPT, params)?;
+    // One instance of each of the other recipes, on synthetic equipments made here (a gate, a
+    // thermostat, a dimmable lamp): the realistic home has none of them.
+    let gate = synthetic(
+        home,
+        0x71,
+        "SONOFF",
+        "ZBMINIR2",
+        &[0x0006],
+        "Gate",
+        "switch",
+    )?;
+    let thermostat = synthetic(
+        home,
+        0x72,
+        "TEST",
+        "THM01",
+        &[0x0201],
+        "Thermostat",
+        "thermostat",
+    )?;
+    let lamp = synthetic(
+        home,
+        0x73,
+        "TEST",
+        "DIM01",
+        &[0x0006, 0x0008],
+        "Lamp",
+        "light_dimmable",
+    )?;
+    let instances = [
+        (MOTION_SCRIPT, originals[0].1.clone()),
+        (
+            "state-watch",
+            format!(
+                r#"{{"zone":"{ZONE}","equipment":"{gate}","dataKey":"state","watchValue":"true"}}"#
+            ),
+        ),
+        (
+            "state-trigger-light",
+            format!(
+                r#"{{"zone":"{ZONE}","trigger":"{gate}","stateValue":"true","lights":["{LIGHT}"]}}"#
+            ),
+        ),
+        (
+            "schedule-on-off",
+            format!(
+                r#"{{"zone":"{ZONE}","equipments":["{LIGHT}"],"slot1_start_time":"08:00","slot1_end_time":"09:00"}}"#
+            ),
+        ),
+        (
+            "motion-light-dimmable",
+            format!(r#"{{"zone":"{ZONE}","lights":["{lamp}"]}}"#),
+        ),
+        (
+            "presence-thermostat",
+            format!(
+                r#"{{"zone":"{ZONE}","thermostat":"{thermostat}","comfortTemp":21,"ecoTemp":17,"timeout":"10m"}}"#
+            ),
+        ),
+        (
+            "switch-light",
+            format!(r#"{{"zone":"{ZONE}","lights":["{LIGHT}"],"buttons":["{BUTTON}"]}}"#),
+        ),
+    ];
+    for (recipe, params) in &instances {
+        create(home, recipe, params)?;
     }
     replay(home, clocks, start)?;
     let (lowest, _) = measure::local_minimums();
@@ -789,6 +920,10 @@ fn eight_scripts(
         "script phase: 8 scripts internal RAM {} KB free at the lowest ({} KB dip)",
         lowest / 1024,
         internal_before.saturating_sub(lowest) / 1024
+    );
+    log::info!(
+        "script phase: runtime anchor (the empty context kept first) {} B",
+        guard.recipes().script_anchor_bytes().unwrap_or(0)
     );
     log::info!(
         "script phase: owner of a block: {blocks} blocks, a header of 4 bytes {} B, a side table of 8 bytes an entry at least {} B",

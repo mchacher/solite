@@ -365,3 +365,101 @@ fn updating_a_recipe_drops_the_old_context_before_the_new_one_and_keeps_the_othe
     assert!(held.abs_diff(share) < share / 5, "{held} against {share}");
     assert_eq!(share_of(&engine, &id_of(3)), Some(other));
 }
+
+/// A script whose top level queues a job that never ends: the job queue is the runtime's, so the
+/// job must run, and be stopped, inside the load that queued it, never in another recipe's call.
+const JOB_AT_LOAD: &str = "Promise.resolve().then(function () { for (;;) {} }); \
+    recipe({api: 1, id: 'bad-job', name: 'B', slots: {}, start: function (api) {}});";
+
+#[test]
+fn a_job_queued_at_load_fails_that_load_and_never_runs_in_another_recipes_call() {
+    let mut rig = Rig::new();
+    let g = rig.garage();
+    load_all(&mut rig, 3);
+    let ids: Vec<String> = (1..=3)
+        .map(|n| instance(&mut rig, &g, n, "listen-motion"))
+        .collect();
+    let refused = rig
+        .home
+        .load_script_recipe(JOB_AT_LOAD, Arc::new(SystemRuntimes), ticking())
+        .unwrap_err();
+    assert!(
+        refused.contains("took more than 1000 ms when loaded"),
+        "{refused}"
+    );
+    // The recipes loaded before answer their next events; none is failed by the refused one's job.
+    let mut on = false;
+    toggle(&mut rig, &mut on);
+    toggle(&mut rig, &mut on);
+    for id in &ids {
+        assert_eq!(heard(&mut rig, id), 2, "{id}");
+        assert!(failed(&mut rig, id).is_none());
+    }
+}
+
+#[test]
+fn a_job_queued_by_a_call_that_never_ends_fails_its_recipe_only() {
+    let mut rig = Rig::new();
+    let g = rig.garage();
+    load_all(&mut rig, 3);
+    let bad = instance(&mut rig, &g, 1, "on-then-loop");
+    let others: Vec<String> = (2..=3)
+        .map(|n| instance(&mut rig, &g, n, "listen-motion"))
+        .collect();
+    let mut on = false;
+    toggle(&mut rig, &mut on);
+    assert_eq!(
+        failed(&mut rig, &bad).as_deref(),
+        Some("Script recipe failed: took more than 200 ms")
+    );
+    toggle(&mut rig, &mut on);
+    for id in &others {
+        assert_eq!(heard(&mut rig, id), 2, "{id}");
+        assert!(failed(&mut rig, id).is_none());
+    }
+}
+
+#[test]
+fn an_owner_number_is_never_given_twice_and_the_blocks_of_a_released_one_count_for_nobody() {
+    use solite_core::recipes::script::Owners;
+    let owners = Owners::new(1000);
+    let a = owners.claim().unwrap();
+    owners.add(a, 600);
+    assert_eq!(owners.held(a), 600);
+    assert!(!owners.fits(a, 401));
+    owners.release(a);
+    let b = owners.claim().unwrap();
+    assert_ne!(a, b);
+    // A block of A freed after A's release is credited to nobody, not to B.
+    owners.add(b, 300);
+    owners.sub(a, 600);
+    owners.add(a, 50);
+    assert_eq!((owners.held(a), owners.held(b)), (0, 300));
+    // Every place taken: no claim.
+    let mut taken = vec![b];
+    while let Some(id) = owners.claim() {
+        taken.push(id);
+    }
+    assert_eq!(taken.len(), solite_core::recipes::script::OWNER_SLOTS);
+}
+
+#[test]
+fn a_definition_over_its_bound_is_refused_at_load_and_one_at_the_bound_loads() {
+    use solite_core::recipes::script::MAX_INFO_BYTES;
+    let source = |pad: usize| {
+        format!(
+            "recipe({{api: 1, id: 'big-info', name: 'B', description: '{}', slots: {{}}, start: function (api) {{}}}});",
+            "d".repeat(pad)
+        )
+    };
+    let mut rig = Rig::new();
+    let refused = rig
+        .home
+        .load_script_recipe(&source(MAX_INFO_BYTES), Arc::new(SystemRuntimes), ticking())
+        .unwrap_err();
+    assert!(refused.contains("definition too large"), "{refused}");
+    let fits = MAX_INFO_BYTES - 200;
+    rig.home
+        .load_script_recipe(&source(fits), Arc::new(SystemRuntimes), ticking())
+        .unwrap();
+}

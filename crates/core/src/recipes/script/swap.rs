@@ -204,19 +204,19 @@ impl RecipeEngine {
         &mut self,
         provider: usize,
         recipe: Box<dyn solite_recipe_sdk::Recipe + Send>,
+        info: Arc<str>,
         version: Version,
         runtimes: &Arc<dyn ScriptRuntimes>,
         shared: &Arc<SharedRuntime>,
     ) {
-        let info = recipe.info_text();
-        let files = self.script_files.clone();
+        let trust = self.script_trust.clone();
         let native = &mut self.natives[provider];
         native.names = Native::names_of_text(&info);
         let id = native.names.id.to_string();
         native.recipe = Some(recipe);
         if let Some(meta) = native.script.as_mut() {
             meta.info = info;
-            meta.rebuild = rebuild_installed(&id, files, shared);
+            meta.rebuild = rebuild_installed(&id, version, &trust, shared);
             meta.source = ScriptSource::Installed { version };
             meta.declared = Some(version.to_string());
             meta.limit = runtimes.share_limit();
@@ -240,18 +240,26 @@ impl RecipeEngine {
     ) -> Result<(), String> {
         let shared = self.shared_runtime(runtimes, clock)?;
         let id = self.natives[provider].names.id.to_string();
-        let read = files::installed_source(self.script_files.as_deref(), &id);
+        let read = files::installed_source(&self.script_trust, &id, old_version);
         match read.and_then(|source| load::load(&source, &shared, Rules::INSTALLED)) {
             Ok((recipe, _)) => {
-                self.install_runtime(provider, Box::new(recipe), old_version, runtimes, &shared);
+                let info = recipe.info_arc();
+                self.install_runtime(
+                    provider,
+                    Box::new(recipe),
+                    info,
+                    old_version,
+                    runtimes,
+                    &shared,
+                );
                 Ok(())
             }
             Err(reason) => {
-                let files = self.script_files.clone();
+                let trust = self.script_trust.clone();
                 let native = &mut self.natives[provider];
                 native.recipe = None;
                 if let Some(meta) = native.script.as_mut() {
-                    meta.rebuild = rebuild_installed(&id, files, &shared);
+                    meta.rebuild = rebuild_installed(&id, old_version, &trust, &shared);
                     meta.source = ScriptSource::Installed {
                         version: old_version,
                     };
@@ -334,7 +342,8 @@ impl RecipeEngine {
         });
         match loaded {
             Ok((recipe, summary)) => {
-                self.install_runtime(provider, Box::new(recipe), version, runtimes, &shared);
+                let info = recipe.info_arc();
+                self.install_runtime(provider, Box::new(recipe), info, version, runtimes, &shared);
                 Ok(Replaced {
                     old_version,
                     summary,

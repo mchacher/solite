@@ -216,7 +216,7 @@ pub(super) const SHIM_GLOBAL: &str = "__solite_shim";
 pub(super) struct Parts {
     pub ctx: Context,
     pub slot: Slot,
-    pub info: String,
+    pub info: Arc<str>,
     pub defs: Vec<SlotDef>,
     pub has_validate: bool,
 }
@@ -230,7 +230,7 @@ pub struct ScriptRecipe {
     /// The `RecipeInfo`, as JSON text: one block, where a `Value` tree is hundreds of small ones
     /// (on the box, every block of 4 KB or less goes to the internal RAM). Parsed when asked for:
     /// the API's recipe list, a settle, the engine's registry.
-    info: String,
+    info: Arc<str>,
     defs: Vec<SlotDef>,
     has_validate: bool,
     instances: Vec<Instance>,
@@ -317,6 +317,11 @@ impl ScriptRecipe {
     ) -> Result<(ScriptRecipe, super::ScriptSummary), String> {
         let shared = SharedRuntime::new(runtimes.as_ref(), clock)?;
         super::load::load(source, &shared, super::load::Rules::INSTALLED)
+    }
+
+    /// The definition's text, shared with the engine's record of the recipe (one copy).
+    pub(crate) fn info_arc(&self) -> Arc<str> {
+        Arc::clone(&self.info)
     }
 
     /// The bytes this recipe holds in the runtime now: its share, as counted.
@@ -552,6 +557,9 @@ impl ScriptRecipe {
                 log::warn!("script recipe: stop failed: {}", describe(&ctx, error));
             }
         });
+        // The jobs the stop queued run now, under this recipe's slot and deadline (the queue is the
+        // runtime's, not the context's).
+        self.ctx.with(|ctx| while ctx.execute_pending_job() {});
         self.slot.end(entered, false);
         // A stop that ran out of time is not the recipe's failure: nothing runs any more.
         self.gate().take();
@@ -656,7 +664,7 @@ impl Recipe for ScriptRecipe {
     }
 
     fn info_text(&self) -> String {
-        self.info.clone()
+        self.info.to_string()
     }
 
     fn validate(&self, host: &dyn Host, params: &serde_json::Value) -> Result<(), RecipeError> {

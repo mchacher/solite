@@ -198,14 +198,15 @@ unsafe impl Allocator for PsramAllocator {
         // SAFETY: `base` is that live block.
         let old = unsafe { block_size(base) };
         let total = new_size.saturating_add(HEADER);
+        // SAFETY: `base` is a live block with its header.
+        let owner = unsafe { base.cast::<u32>().read() } as usize;
         if total > old {
-            // The block is charged anew to the recipe that grows it: its old size goes back first.
-            let owner = self.owners.current();
-            // SAFETY: `base` is a live block with its header.
-            let before = unsafe { base.cast::<u32>().read() } as usize;
-            let own_old = if before == owner { old } else { 0 };
+            // A block keeps the owner that allocated it, whoever grows it (a table of the runtime
+            // grown in another recipe's call stays the first one's): the growth is charged to that
+            // owner, and refused against its share only while it is the recipe that runs.
             let fits = self.used().saturating_sub(old).saturating_add(total) <= self.limit
-                && self.owners.fits(owner, total.saturating_sub(own_old));
+                && (owner != self.owners.current()
+                    || self.owners.fits(owner, total.saturating_sub(old)));
             if !fits {
                 // The old block stays as it is, as `realloc` does when it fails.
                 self.refuse();
@@ -219,16 +220,14 @@ unsafe impl Allocator for PsramAllocator {
             self.refuse();
             return next;
         }
-        // The old charge is given back, to the owner the header named (the heap kept the header's
-        // bytes), and the block charged to the current one.
-        // SAFETY: `next` is the live block `heap_caps_realloc` returned, with the old header; its
-        // old size was `old`.
-        unsafe {
-            let before = next.cast::<u32>().read() as usize;
-            self.set_used(self.used().saturating_sub(old));
-            self.owners.sub(before, old);
-            self.charge(next)
-        }
+        // The heap kept the header's bytes: the owner stays, and is charged the new size.
+        // SAFETY: `next` is the live block `heap_caps_realloc` returned.
+        let size = unsafe { block_size(next) };
+        self.set_used(self.used().saturating_sub(old) + size);
+        self.owners.sub(owner, old);
+        self.owners.add(owner, size);
+        // SAFETY: the block is at least `HEADER` bytes long.
+        unsafe { next.add(HEADER) }
     }
 
     unsafe fn usable_size(ptr: *mut u8) -> usize {

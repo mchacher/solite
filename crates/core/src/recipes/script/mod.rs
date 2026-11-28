@@ -19,12 +19,13 @@ mod swap;
 
 use std::sync::Arc;
 
+pub(crate) use files::SharedTrust;
 pub use files::{ScriptFiles, StorageFiles};
 pub use limits::{
-    HeldCounter, MAX_ALIAS_BYTES, MAX_LOG_LINES_PER_CALL, MAX_SCRIPT_BYTES, MAX_TIMERS, NewRuntime,
-    Reason, RefusedFlag, SCRIPT_ADMISSION_ROOM, SCRIPT_CALL_LIMIT_MS, SCRIPT_LOAD_LIMIT_MS,
-    SCRIPT_MEMORY_LIMIT, SCRIPT_STACK_BYTES, SHARED_MEMORY_LIMIT, SYSTEM_MEMORY_LIMIT,
-    SYSTEM_SHARED_LIMIT, ScriptRuntimes, SystemRuntimes,
+    HeldCounter, MAX_ALIAS_BYTES, MAX_INFO_BYTES, MAX_LOG_LINES_PER_CALL, MAX_SCRIPT_BYTES,
+    MAX_TIMERS, NewRuntime, Reason, RefusedFlag, SCRIPT_ADMISSION_ROOM, SCRIPT_CALL_LIMIT_MS,
+    SCRIPT_LOAD_LIMIT_MS, SCRIPT_MEMORY_LIMIT, SCRIPT_STACK_BYTES, SHARED_MEMORY_LIMIT,
+    SYSTEM_MEMORY_LIMIT, SYSTEM_SHARED_LIMIT, ScriptRuntimes, SystemRuntimes,
 };
 pub use load::{MAX_INSTALLED_ID_CHARS, RESERVED_IDS, ScriptSummary};
 pub use runtime::ScriptRecipe;
@@ -54,7 +55,18 @@ impl RecipeEngine {
 
     /// Where the installed scripts' files are read again (a rebuild, an update's rollback).
     pub fn set_script_files(&mut self, files: Arc<dyn ScriptFiles>) {
-        self.script_files = Some(files);
+        self.script_trust
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .files = Some(files);
+    }
+
+    /// The recipe key that checks a file read again (the home's, as the boot load uses it).
+    pub fn set_script_key(&mut self, key: Option<ed25519_dalek::VerifyingKey>) {
+        self.script_trust
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .key = key;
     }
 
     /// The runtime's total and limit, when there is one (`GET /system/resources`, the install's
@@ -63,6 +75,11 @@ impl RecipeEngine {
         self.script_runtime
             .as_ref()
             .map(|shared| (shared.total_held(), shared.limit()))
+    }
+
+    /// What the empty context kept first in the engine's runtime takes, in bytes.
+    pub fn script_anchor_bytes(&self) -> Option<usize> {
+        self.script_runtime.as_ref().map(|s| s.anchor_bytes())
     }
 
     /// QuickJS's own accounting of the engine's runtime (the measures').
@@ -110,11 +127,15 @@ impl RecipeEngine {
         let rebuild = match origin {
             ScriptSource::BuiltIn => rebuild_of(&Arc::from(source), &shared, rules),
             ScriptSource::Installed { .. } => {
-                rebuild_installed(&summary.id, self.script_files.clone(), &shared)
+                let version =
+                    crate::update::Version::parse(summary.version.as_deref().unwrap_or(""))
+                        .ok_or_else(|| invalid("version must be x.y.z".to_string()))?;
+                rebuild_installed(&summary.id, version, &self.script_trust, &shared)
             }
         };
         let kept = ScriptOrigin {
             source: origin,
+            info: recipe.info_arc(),
             limit,
             declared: summary.version.clone(),
         };
@@ -133,16 +154,17 @@ pub(crate) fn rules_of(origin: ScriptSource) -> Rules {
 }
 
 /// How the context of an installed script is made again after a failure: its signed file is read
-/// again (the header skipped, the signature not checked again: the file was checked when it was
-/// loaded, and the flash is the one that kept it), and its source dropped after the load.
+/// again and checked as at the boot load (signature, and the version that was loaded), and its
+/// source dropped after the load.
 pub(crate) fn rebuild_installed(
     id: &str,
-    files: Option<Arc<dyn ScriptFiles>>,
+    version: crate::update::Version,
+    trust: &SharedTrust,
     shared: &Arc<SharedRuntime>,
 ) -> super::Rebuild {
-    let (id, shared) = (id.to_string(), Arc::clone(shared));
+    let (id, shared, trust) = (id.to_string(), Arc::clone(shared), Arc::clone(trust));
     Box::new(move || {
-        let source = files::installed_source(files.as_deref(), &id)?;
+        let source = files::installed_source(&trust, &id, version)?;
         load::load(&source, &shared, Rules::INSTALLED)
             .map(|(recipe, _)| Box::new(recipe) as Box<dyn solite_recipe_sdk::Recipe + Send>)
     })

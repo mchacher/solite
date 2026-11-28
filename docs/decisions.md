@@ -1803,13 +1803,23 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   failure and an update's rollback read `scripts/<id>.srs` again, the header skipped, the signature
   not checked again (the file was checked when it was loaded). A script given by `--recipe-script`
   keeps its text.
-- **Lost**: a hard bound per recipe. The share is counted: a block allocated in one recipe's call
-  and freed in another's goes back to its owner on the box (exact), but on the Mac, and for a
-  shared atom, the count is approximate. rquickjs keeps a prototype cache tied to the first
-  context that needs it, which is never freed: an empty context made first takes its place (about
-  36 KB on the Mac).
-- **The QEMU gate**: the script phase's heap peak may reach 620 KB (574 KB before: D27's 350 KB
-  and a runtime's 224 KB, plus 46 KB for the shared runtime's first, empty context and the owner
-  headers); it read 596 KB with 8 scripts. The 1 MiB ceiling of the worst case does not move.
+- **Lost**: a hard bound per recipe. The share is counted, not exact. On the box each block names
+  its owner in its header and goes back to that owner when freed, but: a block that grows
+  (`realloc`) keeps its first owner, so a table of the runtime grown in another recipe's call stays
+  charged to the first; owner numbers are never given twice, and the blocks that outlive their
+  recipe (atoms it created) count for nobody once it is gone, so a later recipe is not credited
+  with them (the runtime's total still counts them). On the Mac, where rquickjs's allocator trait
+  is `unsafe` and the core forbids `unsafe`, the share is what the runtime gained around each call:
+  a collection run inside one recipe's call frees another's garbage and is subtracted from the
+  caller only, so the other's count stays high until its own next collection; approximate on the
+  Mac only (the box's header is exact for what it counts). rquickjs keeps a prototype cache tied to
+  the first context that needs it, which is never freed: an empty context made first takes its
+  place (QEMU: 26,308 bytes, the `script phase: runtime anchor` line; about 36 KB on the Mac). The QEMU heap gate of the script phase is 350 + 224 + 26 + 11 (the owners' headers at a full share) = 612 KB, against the 596 KB read. The runtime's job
+  queue is shared by all contexts: every entry into a recipe (load, stop, call, validation)
+  drains it under its own slot, deadline and share, so no job outlives the entry that queued it.
+  A definition (`RecipeInfo` text) is bounded (`MAX_INFO_BYTES`, 8 KB: the catalogue's largest is
+  8,005 bytes; 12 KB took the worst case over the ceiling) and kept once. A re-read file is checked
+  again (signature with the recipe key, and the version that was loaded) before a rebuild or an
+  update's rollback.
 - **Alternatives**: several recipes in one context (spec 057's third layout, 213 KB for four, but
   recipes reach each other's globals and the info of one differed); keeping 4 recipes (D85).

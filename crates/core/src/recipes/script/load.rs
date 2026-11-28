@@ -14,7 +14,7 @@ use solite_recipe_sdk::bounds::MAX_LISTEN_EQUIPMENTS;
 use solite_recipe_sdk::bounds::MAX_STATE_BYTES;
 
 use super::limits::{
-    self, MAX_ALIAS_BYTES, MAX_LOG_LINES_PER_CALL, MAX_SCRIPT_BYTES, MAX_TIMERS,
+    self, MAX_ALIAS_BYTES, MAX_INFO_BYTES, MAX_LOG_LINES_PER_CALL, MAX_SCRIPT_BYTES, MAX_TIMERS,
     SCRIPT_LOAD_LIMIT_MS,
 };
 use super::runtime::{Parts, SHIM_GLOBAL, ScriptRecipe, describe, register};
@@ -155,6 +155,9 @@ pub fn load(
             .map_err(|e| describe(&ctx, e))?;
         Ok(declared)
     });
+    // The runtime's job queue is shared: no job of this script outlives its load, whatever the load
+    // ended with (a job left would run in the next recipe's call). A killed gate ends them at once.
+    ctx.with(|ctx| while ctx.execute_pending_job() {});
     let after = slot.end(entered, false);
     if let Some(reason) = shared.gate().take() {
         return Err(match reason {
@@ -180,7 +183,7 @@ pub fn load(
     let recipe = ScriptRecipe::assemble(Parts {
         ctx,
         slot,
-        info,
+        info: Arc::from(info),
         defs,
         has_validate,
     });
@@ -317,6 +320,12 @@ fn check(declared: Declared, rules: Rules) -> Result<Checked, String> {
             .map_err(|e| format!("bad definition: {e}"))?,
     })
     .map_err(|e| format!("bad definition: {e}"))?;
+    if info.len() > MAX_INFO_BYTES {
+        return Err(format!(
+            "definition too large ({} bytes, at most {MAX_INFO_BYTES})",
+            info.len()
+        ));
+    }
     info.shrink_to_fit();
     Ok((info, id, version, defs, declared.has_validate == Some(true)))
 }

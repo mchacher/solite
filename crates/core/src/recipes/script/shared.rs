@@ -18,17 +18,25 @@ use rquickjs::Runtime;
 use super::limits::{self, GC_GROWTH_BYTES, Gate, HeldCounter, RefusedFlag, ScriptRuntimes};
 use crate::recipes::{MAX_SCRIPT_RECIPES, ScriptClock};
 
-/// The owners of a runtime's blocks: 0 (no recipe is running: the runtime's own blocks), one per
-/// script recipe, and one more, for a recipe being loaded that the engine then refuses because
-/// `MAX_SCRIPT_RECIPES` are loaded.
-pub const OWNER_SLOTS: usize = MAX_SCRIPT_RECIPES + 2;
+/// The recipes a runtime counts at once: one per script recipe, and one more, for a recipe being
+/// loaded that the engine then refuses because `MAX_SCRIPT_RECIPES` are loaded.
+pub const OWNER_SLOTS: usize = MAX_SCRIPT_RECIPES + 1;
 
 /// What each recipe holds in the runtime, and which recipe is running (spec 058, R2). Counted in
 /// bytes by whoever allocates: the box's allocator, or the core (the Mac).
+///
+/// An owner is a number that is never given twice (it grows by one at each claim): the number is
+/// written in the header of each block the box's allocator gives, so a block that outlives its
+/// recipe (a runtime-wide atom it grew) is freed under a number nobody holds any more, and its
+/// bytes are dropped from the counting instead of being credited to a later recipe. 0 is no
+/// recipe (the runtime's own blocks).
 pub struct Owners {
     current: AtomicUsize,
+    next: AtomicUsize,
+    /// The number each place holds, 0 when the place is free.
+    ids: [AtomicUsize; OWNER_SLOTS],
     held: [AtomicUsize; OWNER_SLOTS],
-    claimed: Mutex<[bool; OWNER_SLOTS]>,
+    claim_lock: Mutex<()>,
     share_limit: usize,
 }
 
@@ -37,8 +45,10 @@ impl Owners {
     pub fn new(share_limit: usize) -> Arc<Owners> {
         Arc::new(Owners {
             current: AtomicUsize::new(0),
+            next: AtomicUsize::new(1),
+            ids: std::array::from_fn(|_| AtomicUsize::new(0)),
             held: std::array::from_fn(|_| AtomicUsize::new(0)),
-            claimed: Mutex::new([false; OWNER_SLOTS]),
+            claim_lock: Mutex::new(()),
             share_limit,
         })
     }
@@ -56,11 +66,18 @@ impl Owners {
         self.current.store(owner, Ordering::Relaxed);
     }
 
-    /// The bytes an owner holds.
+    /// The place of an owner, `None` for 0 and for a number that was released.
+    fn place(&self, owner: usize) -> Option<usize> {
+        if owner == 0 {
+            return None;
+        }
+        (0..OWNER_SLOTS).find(|i| self.ids[*i].load(Ordering::Relaxed) == owner)
+    }
+
+    /// The bytes an owner holds (0 for one that was released).
     pub fn held(&self, owner: usize) -> usize {
-        self.held
-            .get(owner)
-            .map_or(0, |held| held.load(Ordering::Relaxed))
+        self.place(owner)
+            .map_or(0, |i| self.held[i].load(Ordering::Relaxed))
     }
 
     /// True when `size` more bytes keep the owner within its share (the runtime's own blocks, owner
@@ -71,17 +88,17 @@ impl Owners {
 
     /// Charges `bytes` to an owner.
     pub fn add(&self, owner: usize, bytes: usize) {
-        if let Some(held) = self.held.get(owner) {
-            held.fetch_add(bytes, Ordering::Relaxed);
+        if let Some(i) = self.place(owner) {
+            self.held[i].fetch_add(bytes, Ordering::Relaxed);
         }
     }
 
-    /// Gives `bytes` back to an owner; a share never goes below 0.
+    /// Gives `bytes` back to an owner; a share never goes below 0, a released owner counts nothing.
     pub fn sub(&self, owner: usize, bytes: usize) {
-        if let Some(held) = self.held.get(owner) {
+        if let Some(i) = self.place(owner) {
             // One thread allocates at a time (calls are serialised): a plain read and write.
-            held.store(
-                held.load(Ordering::Relaxed).saturating_sub(bytes),
+            self.held[i].store(
+                self.held[i].load(Ordering::Relaxed).saturating_sub(bytes),
                 Ordering::Relaxed,
             );
         }
@@ -97,24 +114,29 @@ impl Owners {
         }
     }
 
-    fn claim(&self) -> Option<usize> {
-        let mut claimed = self.claimed.lock().unwrap_or_else(PoisonError::into_inner);
-        let free = (1..OWNER_SLOTS).find(|owner| !claimed[*owner])?;
-        claimed[free] = true;
-        Some(free)
+    /// A new owner number, `None` when every place is taken.
+    pub fn claim(&self) -> Option<usize> {
+        let _lock = self
+            .claim_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let place = (0..OWNER_SLOTS).find(|i| self.ids[*i].load(Ordering::Relaxed) == 0)?;
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        self.held[place].store(0, Ordering::Relaxed);
+        self.ids[place].store(id, Ordering::Relaxed);
+        Some(id)
     }
 
-    fn release(&self, owner: usize) {
-        if let Some(held) = self.held.get(owner) {
-            held.store(0, Ordering::Relaxed);
-        }
-        if let Some(slot) = self
-            .claimed
+    /// The owner is gone: its count is dropped, and the blocks that still carry its number count
+    /// for nobody.
+    pub fn release(&self, owner: usize) {
+        let _lock = self
+            .claim_lock
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_mut(owner)
-        {
-            *slot = false;
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(i) = self.place(owner) {
+            self.held[i].store(0, Ordering::Relaxed);
+            self.ids[i].store(0, Ordering::Relaxed);
         }
     }
 }
@@ -140,6 +162,8 @@ pub struct SharedRuntime {
     after_gc: Mutex<usize>,
     /// The runtime's first context, used by no recipe: see `new`.
     _anchor: rquickjs::Context,
+    /// What the empty context took in the runtime (the box's allocator count, else QuickJS's).
+    anchor_bytes: usize,
 }
 
 impl SharedRuntime {
@@ -174,11 +198,13 @@ impl SharedRuntime {
         // context, with its whole global scope, is never freed. An empty context made here comes
         // first and takes that place (measured: about 36 KB on the Mac), so that a recipe's
         // context is freed when the recipe is dropped.
+        let held_before = limits::held(&made.runtime, &made.held);
         let anchor =
             rquickjs::Context::base(&made.runtime).map_err(|e| format!("no context: {e}"))?;
         anchor.with(|ctx| {
             let _ = rquickjs::Function::new(ctx.clone(), || ());
         });
+        let anchor_bytes = limits::held(&made.runtime, &made.held).saturating_sub(held_before);
         Ok(Arc::new(SharedRuntime {
             rt: made.runtime,
             gate,
@@ -192,7 +218,13 @@ impl SharedRuntime {
             owners_counted,
             after_gc: Mutex::new(0),
             _anchor: anchor,
+            anchor_bytes,
         }))
+    }
+
+    /// The bytes the empty context kept first takes (see `new`).
+    pub fn anchor_bytes(&self) -> usize {
+        self.anchor_bytes
     }
 
     pub(super) fn runtime(&self) -> &Runtime {

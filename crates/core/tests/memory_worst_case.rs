@@ -36,7 +36,8 @@
 //! - `recipes/mod.rs::MAX_LOG_MESSAGE_BYTES`: the log is measured as it is, then the worst case
 //!   (every entry at 200 bytes) is added, as `memory_ceiling.rs` does.
 //! - `recipes/mod.rs::MAX_SCRIPT_RECIPES`, `recipes/mod.rs::MAX_INSTANCES_PER_SCRIPT`,
-//!   `recipes/script/limits.rs::MAX_SCRIPT_BYTES`,
+//!   `recipes/script/limits.rs::MAX_SCRIPT_BYTES`, `recipes/script/limits.rs::MAX_INFO_BYTES` (a
+//!   recipe's definition, kept once in each of the 8 recipes: the worst case loads each at the bound),
 //!   `recipes/script/limits.rs::MAX_TIMERS`, `recipes/script/limits.rs::MAX_LOG_LINES_PER_CALL`,
 //!   `recipes/script/limits.rs::MAX_ALIAS_BYTES`, `recipes/script/limits.rs::MAX_END_LINE_BYTES`
 //!   (the end of a script's call, checked by the engine: aliases of 64 bytes, log lines of 1600),
@@ -391,7 +392,15 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     ];
     assert_eq!(recipe_ids.len(), solite_core::recipes::MAX_SCRIPT_RECIPES);
     for id in recipe_ids {
-        let text = motion_light.replace("id: \"motion-light\"", &format!("id: \"{id}\""));
+        // Every definition at its bound (`MAX_INFO_BYTES`): a description pads it (the later key
+        // wins in the object literal).
+        let pad = "d".repeat(solite_core::recipes::script::MAX_INFO_BYTES - 2_800);
+        let text = motion_light
+            .replace("id: \"motion-light\"", &format!("id: \"{id}\""))
+            .replace(
+                "icon: \"Lightbulb\",",
+                &format!("icon: \"Lightbulb\", description: \"{pad}\","),
+            );
         let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
         // Installed, as on the box: the source is not kept (spec 058).
         home.load_installed_script_recipe(
