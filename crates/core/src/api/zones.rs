@@ -26,6 +26,11 @@ pub fn route(
         (["zones"], _) => method_not_allowed(),
         (["zones", "aggregation"], "GET") => json(200, &Aggregation(home.aggregate(now))),
         (["zones", "aggregation"], _) => method_not_allowed(),
+        (["zones", id, "recipe-proposals"], "GET") => match home.recipe_proposals(id) {
+            Some(list) => json(200, &list),
+            None => error(404, "Zone not found"),
+        },
+        (["zones", _, "recipe-proposals"], _) => method_not_allowed(),
         (["zones", id], "GET") => match home.zones().with_children(id) {
             Some(tree) => json(200, &tree),
             None => error(404, "Zone not found"),

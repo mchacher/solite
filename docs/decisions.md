@@ -1847,3 +1847,22 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Consequence**: a browser tab opened before the update gets 404 on the old paths until reloaded.
   `installedAt` is the install's time while the box runs (`null` when the clock was not set or the
   box restarted since); the file's modification time is not read.
+
+## D90: The proposals after a pairing, two read routes of Solite's own and a hint in the catalogue (spec 063)
+
+- **Date**: 2026-11-29
+- **Context**: the true north is "pair a sensor and pick the room, it proposes a relevant recipe".
+  `equipments::propose` (spec 027) was internal, a new box holds no recipe (spec 046), and a
+  recipe's script says what it controls (a light), not what triggers it (motion).
+- **Choice**: `GET /devices/:id/equipment-proposal` and `GET /zones/:id/recipe-proposals`, read-only,
+  with no Sowel counterpart (a Sowel issue is in the roadmap). A catalogue entry carries an
+  optional `needs` (an AND of ORs of equipment types and `data:<category>`), so an uninstalled
+  recipe can be matched; for an installed recipe the slots then fill the settings from the room and
+  drop a recipe the room cannot fill. The interface sequences the existing routes (create the
+  equipment and its bindings, install, create the instance), so the install job and the firmware
+  do not change. The user's yes is the click on "Add".
+- **Rejected**: deriving the match from the slots alone (no trigger, nothing for an uninstalled
+  recipe); one server route that installs and creates (the install is a streamed job); a field in
+  the script's info (not Sowel's `RecipeInfo`); counting sub-zones (a plainer rule first).
+- **Consequence**: proposals appear once the catalogue (`mchacher/solite-recipes`) carries `needs`
+  on its entries.
