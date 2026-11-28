@@ -142,12 +142,12 @@
 //! - `auth/mod.rs::MAX_ITERATIONS`: the most iterations a stored hash may declare, a count of
 //!   rounds, no memory.
 //! - `backup/mod.rs::MAX_ARCHIVE_BYTES`, `backup/mod.rs::MAX_FILE_BYTES`: the worst case's files as
-//!   saved (devices, zones, equipments, recipes, settings) are summed: each under the file bound,
+//!   saved (devices, zones, equipments, modes, recipes, settings) are summed: each under the file bound,
 //!   all under the archive bound. The archive itself is streamed through one 4 KB buffer, never
 //!   held (`full_backup_memory.rs` measures 1 MB each way under 32 KB), so it is not built here.
 //! - `backup/mod.rs::MAX_FILES`, `backup/mod.rs::MAX_MANIFEST_BYTES`,
 //!   `backup/mod.rs::MAX_BACKUP_ITERATIONS`, `backup/mod.rs::MAX_EXPORT_MS`: a count of files (the
-//!   seven names), the manifest's text (under 4 KB, on the heap of one HTTP worker, as the
+//!   eight names), the manifest's text (under 4 KB, on the heap of one HTTP worker, as the
 //!   update's buffer), a count of rounds and a time limit: no memory worth driving here.
 //! - `update/mod.rs::MAX_UPLOAD_BYTES`: the longest update file an upload may declare; it is
 //!   streamed through one 4096-byte buffer, never held (`update_memory.rs` measures a 1 MB

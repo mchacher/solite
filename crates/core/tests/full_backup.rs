@@ -58,7 +58,7 @@ fn zigbee(pan: u16, ext: [u8; 8], key: [u8; 16]) -> String {
     )
 }
 
-/// The seven files of a box.
+/// The eight files of a box.
 fn full_box() -> MemFiles {
     let files = MemFiles::new();
     // More than one chunk of 4 KB.
@@ -66,6 +66,7 @@ fn full_box() -> MemFiles {
     files.put("devices.json", devices.as_bytes());
     files.put("zones.json", br#"[{"id":"z"}]"#);
     files.put("equipments.json", br#"[{"id":"e"}]"#);
+    files.put("modes.json", br#"[{"id":"m"}]"#);
     files.put("recipes.json", br#"[{"id":"r"}]"#);
     files.put("settings.json", br#"{"home.name":"Annex"}"#);
     files.put(
@@ -85,6 +86,7 @@ fn other_box() -> MemFiles {
         ("devices.json", "[]"),
         ("zones.json", "[{\"id\":\"old\"}]"),
         ("equipments.json", "[]"),
+        ("modes.json", "[{\"id\":\"old-mode\"}]"),
         ("recipes.json", "[]"),
         ("settings.json", "{}"),
         ("auth.json", "{\"version\":1}"),
@@ -265,7 +267,7 @@ fn a_full_box_exported_and_restored_with_wifi_gives_byte_identical_files() {
     let (status, body) = restore(&target, &archive, true);
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["wifi"], true);
-    assert_eq!(body["files"], 7);
+    assert_eq!(body["files"], 8);
     assert_eq!(
         body["message"],
         "Backup restored: the box restarts, log in again after it"
@@ -277,6 +279,7 @@ fn a_full_box_exported_and_restored_with_wifi_gives_byte_identical_files() {
         "devices.json",
         "zones.json",
         "equipments.json",
+        "modes.json",
         "recipes.json",
         "settings.json",
         "zigbee.json",
@@ -378,6 +381,7 @@ fn an_empty_home_gives_a_manifest_only_archive_that_removes_the_home_files() {
         "devices.json",
         "zones.json",
         "equipments.json",
+        "modes.json",
         "recipes.json",
         "settings.json",
     ] {
@@ -999,7 +1003,7 @@ fn the_commit_syncs_every_staged_copy_then_writes_the_marker_then_sets_pending()
         .filter(|(_, l)| l.starts_with("finish:"))
         .map(|(i, _)| i)
         .collect();
-    assert_eq!(finishes.len(), 7);
+    assert_eq!(finishes.len(), 8);
     assert!(finishes.iter().all(|i| *i < commit), "{log:?}");
     assert_eq!(
         target.fs.borrow().phase_at_commit,
@@ -1023,12 +1027,13 @@ fn an_interrupted_application_is_finished_at_the_next_start() {
     assert_eq!(target.get("devices.json"), source.get("devices.json"));
     assert_ne!(target.get("equipments.json"), source.get("equipments.json"));
     target.promotes_left.set(None);
-    assert_eq!(apply_pending(&mut target.clone()).unwrap(), 7);
+    assert_eq!(apply_pending(&mut target.clone()).unwrap(), 8);
     assert!(!target.has(MARKER));
     for name in [
         "devices.json",
         "zones.json",
         "equipments.json",
+        "modes.json",
         "recipes.json",
         "settings.json",
         "zigbee.json",
@@ -1175,4 +1180,51 @@ fn a_restore_of_a_refused_archive_leaves_the_state_idle_and_a_good_one_leaves_it
         home.backup_begin(false).unwrap_err().message,
         "A restore waits for the restart"
     );
+}
+
+// ---- Modes (spec 062) ----
+
+/// A modes file with one mode of this name, as the Saver writes it.
+fn modes_file(name: &str) -> String {
+    use solite_core::devices::Id;
+    use solite_core::modes::{Modes, NewMode};
+    let mut modes = Modes::new();
+    let new = NewMode {
+        name: name.to_string(),
+        ..Default::default()
+    };
+    modes.create(new, 1, Id::from_random([7; 16])).unwrap();
+    modes.to_json().unwrap()
+}
+
+#[test]
+fn the_modes_are_exported_and_come_back_on_a_restore() {
+    let source = full_box();
+    source.put("modes.json", modes_file("Night").as_bytes());
+    let archive = export(&source);
+    let target = other_box();
+    assert_eq!(restore(&target, &archive, false).0, 200);
+    apply(&target);
+    assert_eq!(target.get("modes.json"), source.get("modes.json"));
+    let (modes, repaired) = solite_core::engine::load_modes(&&target).unwrap();
+    assert!(!repaired);
+    assert_eq!(modes.list().len(), 1);
+    assert_eq!(modes.list()[0].name, "Night");
+}
+
+#[test]
+fn an_archive_without_modes_from_before_spec_061_leaves_the_box_without_modes() {
+    // A box with no `modes.json` exports none: the archive is the one an older release wrote.
+    let source = MemFiles::with(&[("zones.json", "[]"), ("settings.json", "{}")]);
+    let archive = export(&source);
+    let target = other_box();
+    target.put("modes.json", modes_file("Away").as_bytes());
+    assert_eq!(restore(&target, &archive, false).0, 200);
+    // Nothing is replaced before the next start.
+    assert!(target.has("modes.json"));
+    apply(&target);
+    // The home is the archive's: the modes of the box are removed, like its other home files.
+    assert!(!target.has("modes.json"));
+    let (modes, _) = solite_core::engine::load_modes(&&target).unwrap();
+    assert!(modes.list().is_empty());
 }
