@@ -184,3 +184,10 @@ http://<box>/api/v1/plugins` and `.../plugins/store` give the arrays of Sowel's 
   back to `solite-recipes/<id>` for an entry without one); `installedAt` is the install's time when
   the clock is set, else `null`. Built after spec 058 is merged (both touch `recipes/script/` and
   `firmware/`).
+
+Box (2026-11-29, release 0.4.0): `GET /plugins` answers Sowel's `PluginInfo` (the manifest, its
+`repo` `solite-recipes/<id>`, category `other`); `GET /plugins/store` is empty until the catalogue
+is read, then lists the recipes not installed; `POST /plugins/store/refresh` answers
+`{count: 7, source: "remote"}`; three installs by `repo` answer 200 `{success: true}`;
+`GET /backup` asks for the backup password (400); the old `GET /recipes/store` answers 404.
+Spec 059 is done.
