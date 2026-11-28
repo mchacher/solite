@@ -1686,9 +1686,12 @@ fn garbage_is_collected_after_a_call_that_grew_the_heap_by_32_kb_not_after_every
         "{small} bytes of garbage made"
     );
     // ... a call that grew the heap by more than 32 KB is collected, far from the limit.
+    // ... a call that made more than 32 KB of garbage leaves at most the rule's 32 KB (`GC_GROWTH_BYTES`) above the last
+    // collection: QuickJS's own collector may run during the call (the shared runtime's thresholds
+    // are the runtime's), and the engine's runs after it when the runtime grew past the rule.
     let (base, after) = garbage_held(1024 * 1024, 700);
     assert!(
-        after < base + 8 * 1024,
+        after < base + 32 * 1024,
         "held {after} after the call, {base} before"
     );
 }
