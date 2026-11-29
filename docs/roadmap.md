@@ -286,6 +286,7 @@ is the framing note, `inputs/note-de-cadrage-mini-sowel.md`.
 
 | Date | Need | Came from |
 | ---- | ---- | --------- |
+| 2026-11-29 | `crates/host/tests/measure_script.rs` (`against_a_host_the_17_requests...`) failed once under load in the commit hook ("the host stopped or stayed silent"), then passed alone twice: a start or answer deadline too tight for a loaded Mac; widen it or wait on the host's ready line | Spec 065's commit |
 | 2026-11-29 | **Modes in the backup**: `modes.json` (spec 061) is not in the `/backup` archive yet, so a restore leaves the box's modes as they were instead of the saved ones; adding a file to the archive follows D54 (an older release refuses an archive with a file it does not know). Next, as its own small spec | Spec 061 |
 | 2026-11-28 | `sh scripts/box.sh log` restarts the Dongle Max when it opens the port on macOS, though DTR and RTS are set low before the open: it is not read-only. Make it so (pyserial's open order, or `stty`), or say so in `CLAUDE.md`'s commands. | Spec 056, box run |
 | 2026-11-28 | **Recipe actions, as Sowel's**: a recipe's `actions` (for `presence-thermostat`, `set_mode`, the mode switch on its card) through the script API, the recipe routes and the interface; served without them today. | Spec 055 |
