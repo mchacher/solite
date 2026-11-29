@@ -2196,3 +2196,44 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Choice**: `docs/roadmap.html` is the only roadmap. The table for users stays on top; below it, the work notes as `<details>` sections: the later milestones in detail, the design of the link with Sowel, the inbox, the Sowel issues to open, the tests to run with the box in hand. No log and no `roadmap.md` (their history is in git). The skills `solite-roadmap` and `solite-feature`, `CLAUDE.md`, `README.md`, the spec reviewer and `scripts/check-docs.sh` name the page.
 - **Git**: the page is committed on `main` and pushed directly when it is the only file changed: no branch, no pull request. The commit hook no longer asks on `main` in that case, and the CI ignores a push that touches only this file (`paths-ignore` in `ci.yml`), because a page builds nothing. `pages.yml` still deploys it on every such push. Anything else on `main` keeps its rules (a branch, a pull request, the user's yes).
 - **Supersedes**: the earlier decisions that name `docs/roadmap.md` stay as written: they record what was true then.
+
+## D102: The CI by what each check protects: QEMU in its own job, the test binaries side by side (spec 074, amends D87 and D34)
+
+- **Date**: 2026-11-29. The user asked for it ("ras le bol" of 13 to 17.5 minute pull requests).
+- **Context**: two read-only audits of the CI (logs of 9 and of 312 runs). The tests are not too
+  many: 89 of 115 Rust test binaries take under a second, the 726 interface tests 36 s, the 4 real
+  faults caught were caught by fast tests. The time went to the engine's run in QEMU (350 to 524 s,
+  computing) after the five firmware builds in one job, to the ~115 test binaries run one after
+  another (467 s, 75 % of it in 7 binaries that wait), and to `scope.sh` choosing badly: an
+  interface change built five firmware images, a release change ran QEMU, while a change of the
+  engine, the zones, the devices or the home (but its saves) never ran QEMU on a pull request,
+  with 16 KB of margin on the script phase's heap gate (D88). The Actions caches held 10.96 GB, over
+  GitHub's 10 GB.
+- **Choice**:
+  - **Four groups and four jobs**: `rust`, `ui`, `firmware`, and `qemu` (the engine's run in QEMU,
+    which builds its own `sim,scripts` image). The full run on the Mac is unchanged, QEMU last.
+  - **`scope.sh` prints four lines** (`groups`, `level`, `images`, `tools`) from a table of paths
+    (spec 074 R3). QEMU runs on a pull request whenever its group is touched, whatever the level:
+    the whole core and simulator (sources and manifests), the firmware, the dependencies, the script
+    recipes, the memory tests, the verdict's own scripts and `ci.yml`. The level decides the slow
+    Rust tests only (D34's list, D87's paths). `images` builds what the change can alter: `all`
+    (the five images with the firmware's clippy) for the firmware, the dependencies and the
+    verdict's scripts; `code` (box, measuring, radio, no firmware clippy) for the core, the
+    simulator, the SDK and the recipes; `radio` alone for the interface; none for the interface's
+    tests. The tests of the box's shell scripts (`box_script`, `box_session_script`,
+    `demo_script`, `measure_script`) run on a pull request only when those scripts change.
+  - **Release files** (`release/`, `scripts/release.sh`, `release.yml`) run their Rust tests in
+    full, slow ones included, but neither QEMU nor the images: no image a pull request builds
+    carries anything of them; the release workflow builds its own from the tag. The user approved
+    it (2026-11-29).
+  - **The Rust test binaries three at a time** (`scripts/lib/rust-tests.sh`), each from its
+    package's folder, the longest first; not cargo-nextest, which runs a process per test and
+    breaks the per-file preparations of `serve.rs`, `ws.rs` and `update.rs` (D34).
+  - **Caches saved on `main` only** (the Rust caches, the ESP-IDF download); the toolchain and
+    QEMU caches keep their save on a miss.
+  - **A failed job cancels a pull request's run**; on `main` and at night every job runs to its end.
+- **Lost**: on a pull request that changes the core but not `firmware/`, the firmware's clippy does
+  not run: a core change that only makes a firmware warning shows on `main` and every night. A core
+  change at the normal level now waits for QEMU (about 9 to 12 minutes instead of 7).
+- **Amends**: D87's "critical ... the touched groups in full, QEMU included" (QEMU now follows its
+  own group) and its release and CI paths; D34's "QEMU in the firmware job".

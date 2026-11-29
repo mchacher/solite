@@ -68,15 +68,15 @@ sh scripts/box.sh pair                           # opens Zigbee pairing 180 s, r
 sh scripts/box-session.sh --yes-flash --backup <file> | --api-only <port>  # the box session in one pass (the user types it, D55) | its API checks on the Mac
 . "$HOME/export-esp.sh" && cd firmware && cargo build --release [--features sim]   # ESP32 firmware (radio image: README)
 sh scripts/release.sh <x.y.z> --key-file <file>   # a signed release, locally (the CI's release.yml does it on a tag; needs release/recipe-key.pub; script recipes: `solite-host --recipe-sign|--recipe-verify`)
-sh scripts/validate.sh --changed | --pre-merge   # while developing: the touched groups' quick tests | before the merge: scaled to the change (docs, normal, critical = full with QEMU)
-sh scripts/validate.sh [--fast] [--skip-slow] [--only rust|ui|firmware|e2e]  # the verdict; --fast: pre-commit hook; --only: a third (CI jobs), e2e opt-in; --skip-slow: no slow test, no QEMU (PR CI; nightly: full)
+sh scripts/validate.sh --changed | --pre-merge   # while developing: the touched groups' quick tests | before the merge: scaled to the change (QEMU when it can move the engine's memory, slow tests at critical: D102)
+sh scripts/validate.sh [--fast] [--skip-slow] [--only rust|ui|firmware|qemu|e2e]  # the verdict; --fast: pre-commit hook; --only: one group (CI jobs), e2e opt-in; --skip-slow: no slow test, no QEMU (main; nightly: full)
 sh scripts/quiet.sh <command>                    # ALWAYS for long output: log file, one verdict line
 ```
 
 `sh scripts/validate.sh` is the verdict: docs, format, lint, types, the Sowel contract, tests, UI size budget, the four
 ESP32 firmware images and the engine's run in QEMU. **Tests by stage** (D87): while developing,
 targeted tests and `--changed`; before the merge, `--pre-merge` (the pull request's CI runs it,
-scaled by `scripts/scope.sh`); the full run on main every night and before a box session. After a
+scaled by `scripts/scope.sh`, D102); the full run on main every night and before a box session. After a
 fresh clone: `git config core.hooksPath .githooks` (Claude's commit hook also sets it). **Never
 flash the Dongle Max** without the user's explicit yes (their own `--yes-flash` on `box-session.sh`, typed
 by them, is one, for that run; never add the flag yourself): its original firmware exposes the radio

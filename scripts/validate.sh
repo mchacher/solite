@@ -6,9 +6,9 @@
 #
 #   sh scripts/validate.sh          everything (before a commit, in the nightly CI)
 #   sh scripts/validate.sh --fast   the quick checks only (the pre-commit hook): docs, format, lint
-#   sh scripts/validate.sh --only rust|ui|firmware
-#                                   one third of the verdict, for the CI's parallel jobs: the three
-#                                   together are exactly the full run
+#   sh scripts/validate.sh --only rust|ui|firmware|qemu
+#                                   one group of the verdict, for the CI's parallel jobs: the four
+#                                   together are exactly the full run (qemu: the engine's run in QEMU)
 #   sh scripts/validate.sh --only e2e
 #                                   opt-in, in no other run and not in the CI (it needs a browser):
 #                                   the simulated path driven in headless Chromium
@@ -16,13 +16,14 @@
 #                                   the development loop: the quick checks and the tests of the
 #                                   groups the change touches (`scripts/scope.sh`), no firmware build,
 #                                   no slow test, no QEMU; the UI's tests related to the changed files
-#   sh scripts/validate.sh --pre-merge [--base <ref>] [--only rust|ui|firmware]
-#                                   the pull request's verdict, scaled to the change: docs only, the
-#                                   quick checks; normal, the touched groups without the slow checks;
-#                                   critical (a path where a fault reaches the box), the touched
-#                                   groups in full, QEMU included. A group the change does not touch
-#                                   is skipped; main and the nightly run everything
-#   sh scripts/validate.sh --skip-slow [--only rust|ui|firmware]
+#   sh scripts/validate.sh --pre-merge [--base <ref>] [--only rust|ui|firmware|qemu]
+#                                   the pull request's verdict, scaled to the change (spec 074,
+#                                   D102): docs only, the quick checks; the groups the change
+#                                   touches, the firmware images it can change, QEMU when it can move
+#                                   the engine's memory, the slow Rust tests at the critical level
+#                                   (a path where a fault reaches the box), the tests of the box's
+#                                   shell scripts when they change. main and the nightly run everything
+#   sh scripts/validate.sh --skip-slow [--only rust|ui|firmware|qemu]
 #                                   the same without the slow checks: the Rust tests marked
 #                                   `#[ignore = "slow: ..."]` and the engine's run in QEMU (the
 #                                   pull-request CI); the full run (the Mac, the nightly CI) has them
@@ -48,21 +49,26 @@ while [ $# -gt 0 ]; do
     --base) base="$2"; shift 2 ;;
     --only)
       only="$2"
-      case "$only" in rust | ui | firmware | e2e) ;; *) echo "validate: --only takes rust, ui, firmware or e2e" >&2; exit 2 ;; esac
+      case "$only" in rust | ui | firmware | qemu | e2e) ;; *) echo "validate: --only takes rust, ui, firmware, qemu or e2e" >&2; exit 2 ;; esac
       shift 2
       ;;
     *) echo "validate: unknown option $1 (--fast, --skip-slow, --changed, --pre-merge, --base <ref>, --only <group>)" >&2; exit 2 ;;
   esac
 done
 
-# --changed and --pre-merge: the groups and the level from the change's files.
-touched="rust ui firmware"
+# --changed and --pre-merge: the groups, the level, the images and the box's script tests from the
+# change's files (scripts/scope.sh). Every other run takes everything.
+touched="rust ui firmware qemu"
+images=all
+tools=yes
 docs_only=false
 if [ -n "$mode" ]; then
   scope=$(sh scripts/scope.sh "$base")
   touched=$(printf '%s\n' "$scope" | sed -n 's/^groups: *//p')
   level=$(printf '%s\n' "$scope" | sed -n 's/^level: *//p')
-  printf 'validate --%s: groups [%s], level %s (from the files since %s)\n' "$mode" "$touched" "$level" "$base"
+  images=$(printf '%s\n' "$scope" | sed -n 's/^images: *//p')
+  tools=$(printf '%s\n' "$scope" | sed -n 's/^tools: *//p')
+  printf 'validate --%s: groups [%s], level %s, images %s, tools %s (from the files since %s)\n' "$mode" "$touched" "$level" "$images" "$tools" "$base"
   if [ "$mode" = pre-merge ]; then
     case "$level" in
       docs) docs_only=true ;;
@@ -86,6 +92,14 @@ $docs_only && fast=true
 want() {
   { [ -z "$only" ] || [ "$only" = "$1" ]; } && printf ' %s ' "$touched" | grep -q " $1 "
 }
+# QEMU: in --pre-merge whenever its group is touched, whatever the level (the level decides the slow
+# Rust tests); never in --changed (D87); otherwise with the slow checks.
+run_qemu=$slow
+[ "$mode" = pre-merge ] && run_qemu=true
+[ "$mode" = changed ] && run_qemu=false
+# The tests of the box's shell scripts (scope.sh's `tools`), left out when their scripts did not change.
+leave_out=""
+[ "$tools" = yes ] || leave_out="box_script box_session_script demo_script measure_script"
 
 step() { printf '\n== %s\n' "$1"; }
 
@@ -138,18 +152,19 @@ if want rust; then
   step "Sowel contract"
   cargo test -p solite-core --features script-recipes --quiet --test sowel_contract -- --nocapture solite_is_a_subset_of_sowel
 
+  # The test binaries three at a time (scripts/lib/rust-tests.sh, spec 074 R2).
   if [ "$mode" = changed ] && ! printf ' %s ' "$touched" | grep -q ' firmware '; then
-    # Only crates outside the core and the SDK: their own tests (no other crate depends on them).
+    # The changed crates' own tests (a change that reaches no firmware image: no other crate depends on them).
     crates=$(sh scripts/scope.sh --crates "$base")
-    step "Rust: tests of the changed crates ($crates), without the slow ones"
-    for crate in $crates; do cargo test -p "$crate" --quiet; done
+    step "Rust: tests of the changed crates ($crates), without the slow ones${leave_out:+, nor $leave_out}"
+    [ -z "$crates" ] || sh scripts/lib/rust-tests.sh --packages "$crates" --leave-out "$leave_out"
   elif $slow; then
     # The slow tests are the ignored ones: no test is ignored for any other reason.
-    step "Rust: tests (core, host), the slow ones included"
-    cargo test --workspace --quiet -- --include-ignored
+    step "Rust: tests (core, host), the slow ones included${leave_out:+, not $leave_out}"
+    sh scripts/lib/rust-tests.sh --include-ignored --leave-out "$leave_out"
   else
-    step "Rust: tests (core, host), without the slow ones"
-    cargo test --workspace --quiet
+    step "Rust: tests (core, host), without the slow ones${leave_out:+, nor $leave_out}"
+    sh scripts/lib/rust-tests.sh --leave-out "$leave_out"
   fi
 fi
 
@@ -173,7 +188,11 @@ elif want firmware; then
   script=$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' ui/dist/index.html | head -n 1)
   [ -n "$script" ] || { echo "validate: ui/dist/index.html names no assets/index-*.js script" >&2; exit 1; }
 
-  step "Firmware: ESP32 builds and lint (the box's image, the QEMU image with feature sim (and sim,scripts), the measuring image with feature flash-saves, the radio image with feature radio)"
+  case "$images" in
+    all) step "Firmware: ESP32 builds and lint (the box's image, the QEMU image with feature sim (and sim,scripts), the measuring image with feature flash-saves, the radio image with feature radio)" ;;
+    code) step "Firmware: ESP32 builds (the box's image, the measuring image, the radio image; no lint: the firmware's own code did not change)" ;;
+    *) step "Firmware: the radio image's build (it embeds the interface; no lint: the firmware's own code did not change)" ;;
+  esac
   if [ -f "$HOME/export-esp.sh" ]; then
     . "$HOME/export-esp.sh"
   else
@@ -203,33 +222,50 @@ elif want firmware; then
     fw_elf2image "$2" "$sizes_dir/app.bin"
     fw_size_line "$1" "$sizes_dir/app.bin" >>"$sizes_dir/lines"
   }
+  # A build is never `build && lint`: `set -e` does not stop on a failure left of `&&`.
+  # Which images (scope.sh's `images`, spec 074 R3): all, the five with the firmware's clippy;
+  # code, the box's, the measuring and the radio images (the plain sim image only gives a size line
+  # and a QuickJS absence that only firmware/ can change); radio, the radio image alone.
   (
     cd firmware
-    cargo build --release --quiet && cargo clippy --release --quiet -- -D warnings
-    measure_image box target/xtensa-esp32-espidf/release/solite-firmware without without
-    cargo build --release --features sim --quiet && cargo clippy --release --features sim --quiet -- -D warnings
-    measure_image sim target/xtensa-esp32-espidf/release/solite-firmware without without
-    # The image QEMU runs: the sim image with the scripts (spec 041); the difference with `sim` is
-    # what QuickJS and the scripts cost in flash.
-    cargo build --release --features sim,scripts --quiet && cargo clippy --release --features sim,scripts --quiet -- -D warnings
-    measure_image sim+scripts target/xtensa-esp32-espidf/release/solite-firmware with with
-    cargo build --release --features flash-saves --quiet && cargo clippy --release --features flash-saves --quiet -- -D warnings
-    measure_image flash-saves target/xtensa-esp32-espidf/release/solite-firmware without without
+    lint() {
+      [ "$images" = all ] || return 0
+      cargo clippy --release --quiet "$@" -- -D warnings
+    }
+    if [ "$images" != radio ]; then
+      cargo build --release --quiet || exit 1
+      lint || exit 1
+      measure_image box target/xtensa-esp32-espidf/release/solite-firmware without without
+      if [ "$images" = all ]; then
+        cargo build --release --features sim --quiet || exit 1
+        lint --features sim || exit 1
+        measure_image sim target/xtensa-esp32-espidf/release/solite-firmware without without
+        # The image QEMU runs: the sim image with the scripts (spec 041); the difference with `sim`
+        # is what QuickJS and the scripts cost in flash.
+        cargo build --release --features sim,scripts --quiet || exit 1
+        lint --features sim,scripts || exit 1
+        measure_image sim+scripts target/xtensa-esp32-espidf/release/solite-firmware with with
+      fi
+      cargo build --release --features flash-saves --quiet || exit 1
+      lint --features flash-saves || exit 1
+      measure_image flash-saves target/xtensa-esp32-espidf/release/solite-firmware without without
+    fi
     # The radio image has its own target folder and its own ESP-IDF settings (spec 021 R1.1): the
     # other images keep theirs.
     export CARGO_TARGET_DIR=target/radio ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.radio.defaults"
-    cargo build --release --features radio --quiet && cargo clippy --release --features radio --quiet -- -D warnings
+    cargo build --release --features radio --quiet || exit 1
+    lint --features radio || exit 1
     measure_image radio target/radio/xtensa-esp32-espidf/release/solite-firmware with without
     # The settings file was read: the UART interrupt is in internal RAM in the radio build, and
     # in none of the others.
     grep -aqs '^CONFIG_UART_ISR_IN_IRAM=y' target/radio/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
       || { echo "validate: the radio build lacks CONFIG_UART_ISR_IN_IRAM=y (sdkconfig.radio.defaults was not read)" >&2; exit 1; }
-    ! grep -aqs '^CONFIG_UART_ISR_IN_IRAM=y' target/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
+    [ "$images" = radio ] || ! grep -aqs '^CONFIG_UART_ISR_IN_IRAM=y' target/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
       || { echo "validate: the other images' build holds CONFIG_UART_ISR_IN_IRAM=y: they must keep their settings" >&2; exit 1; }
     # The WebSocket of `/ws` is on in the radio build only (spec 023 R7.4).
     grep -aqs '^CONFIG_HTTPD_WS_SUPPORT=y' target/radio/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
       || { echo "validate: the radio build lacks CONFIG_HTTPD_WS_SUPPORT=y (sdkconfig.radio.defaults was not read)" >&2; exit 1; }
-    ! grep -aqs '^CONFIG_HTTPD_WS_SUPPORT=y' target/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
+    [ "$images" = radio ] || ! grep -aqs '^CONFIG_HTTPD_WS_SUPPORT=y' target/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
       || { echo "validate: the other images' build holds CONFIG_HTTPD_WS_SUPPORT=y: they must keep their settings" >&2; exit 1; }
     # `/ws` checks a client and sends its welcome in ESP-IDF's post-handshake callback (D37): without
     # it the handshake succeeds and the client gets nothing.
@@ -241,7 +277,7 @@ elif want firmware; then
       || { echo "validate: the radio build lacks CONFIG_ESP_TASK_WDT_TIMEOUT_S=20 (sdkconfig.radio.defaults was not read)" >&2; exit 1; }
     grep -aqs '^CONFIG_ESP_TASK_WDT_PANIC=y' target/radio/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
       || { echo "validate: the radio build lacks CONFIG_ESP_TASK_WDT_PANIC=y (sdkconfig.radio.defaults was not read)" >&2; exit 1; }
-    ! grep -aqs '^CONFIG_ESP_TASK_WDT_PANIC=y' target/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
+    [ "$images" = radio ] || ! grep -aqs '^CONFIG_ESP_TASK_WDT_PANIC=y' target/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
       || { echo "validate: the other images' build holds CONFIG_ESP_TASK_WDT_PANIC=y: they must keep their settings" >&2; exit 1; }
     # The certificate bundle the box's https check and pull verify with (spec 039 R8): the common list.
     grep -aqs '^CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y' target/radio/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
@@ -256,13 +292,15 @@ elif want firmware; then
   cat "$sizes_dir/lines"
   rm -rf "$sizes_dir"
   trap - EXIT
+fi
 
-  if $slow; then
-    step "Firmware: the engine runs in QEMU (heap peak and internal RAM checked)"
-    sh scripts/qemu.sh
-  else
-    step "Firmware: the engine's run in QEMU is skipped (--skip-slow)"
-  fi
+# The qemu group (spec 074 R1): the engine's run in QEMU, in its own CI job; qemu.sh builds the
+# sim,scripts image itself (already built by the firmware group in a full run: cargo reuses it).
+if want qemu && $run_qemu; then
+  step "QEMU: the engine runs in QEMU (heap peak and internal RAM checked)"
+  sh scripts/qemu.sh
+elif want qemu; then
+  step "QEMU: the engine's run is skipped ($([ "$mode" = changed ] && echo 'the development loop' || echo '--skip-slow'))"
 fi
 
 if [ "$only" = "e2e" ]; then
@@ -273,7 +311,7 @@ if [ "$only" = "e2e" ]; then
 fi
 
 if [ -n "$mode" ]; then
-  printf '\nvalidate --%s: OK (groups [%s]%s)\n' "$mode" "$touched" "$($slow && echo ', slow checks and QEMU included' || echo ', no slow check, no QEMU')"
+  printf '\nvalidate --%s: OK (groups [%s], images %s%s%s)\n' "$mode" "$touched" "$images" "$($slow && echo ', slow Rust tests' || echo ', no slow Rust test')" "$($run_qemu && want qemu && echo ', QEMU' || echo ', no QEMU')"
 elif $slow; then
   printf '\nvalidate: OK\n'
 else

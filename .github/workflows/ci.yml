@@ -1,7 +1,10 @@
-# The verdict of CLAUDE.md: sh scripts/validate.sh, cut into three jobs that run side by side
-# (`--only rust`, `--only ui`, `--only firmware`): together they are exactly the full run, and the
-# slowest one sets the time. Pull requests run it scaled to their files (`--pre-merge`); pushes to main with `--skip-slow` (no slow
-# Rust test, no QEMU run); every night, and by hand (Run workflow), the full verdict runs on main.
+# The verdict of CLAUDE.md: sh scripts/validate.sh, cut into four jobs that run side by side
+# (`--only rust`, `--only ui`, `--only firmware`, `--only qemu`): together they are exactly the full
+# run, and the slowest one sets the time. Pull requests run it scaled to their files (`--pre-merge`,
+# `scripts/scope.sh`, D87 and D102); pushes to main with `--skip-slow` (no slow Rust test, no QEMU
+# run, so no qemu job); every night, and by hand (Run workflow), the full verdict runs on main.
+# Caches are saved on main only (D102): a cache a pull request saves is readable by that pull
+# request alone. On a pull request, a failed job cancels the run.
 name: CI
 
 on:
@@ -26,15 +29,20 @@ env:
   # Empty for the nightly and manual runs (the full verdict), `--skip-slow` otherwise.
   SKIP_SLOW: ${{ (github.event_name != 'schedule' && github.event_name != 'workflow_dispatch') && '--skip-slow' || '' }}
   # A pull request runs the verdict scaled to its files (`validate.sh --pre-merge`, `scripts/scope.sh`):
-  # a group it does not touch is skipped, a critical path runs in full with QEMU. main and the
-  # nightly run every group.
+  # a group it does not touch is skipped, QEMU runs when the change can move the engine's memory.
+  # main and the nightly run every group.
   SCOPE: ${{ github.event_name == 'pull_request' && format('--pre-merge --base origin/{0}', github.base_ref) || '' }}
+  BASE_REF: ${{ github.base_ref }}
+  ESPUP_VERSION: v0.19.0
 
 jobs:
   rust:
     name: validate (rust)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,14 +57,26 @@ jobs:
           workspaces: |
             . -> target
           shared-key: rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Validate
         run: sh scripts/validate.sh --only rust ${SCOPE:-$SKIP_SLOW}
+
+      # A failed job stops the pull request's run (spec 074 R5): the others' result would not change
+      # the verdict. A cancel that fails (a fork's read-only token) leaves this job's failure as is.
+      - name: Stop the run
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || true
 
   ui:
     name: validate (ui)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,49 +101,75 @@ jobs:
       - name: Validate
         run: sh scripts/validate.sh --only ui ${SCOPE:-$SKIP_SLOW}
 
+      - name: Stop the run
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || true
+
   firmware:
     name: validate (firmware)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      ESPUP_VERSION: v0.19.0
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      # On a pull request, the images the change can alter (scope.sh's `images`): none, and the job
+      # stops here, green, with no toolchain installed and no cache restored.
+      - name: Scope
+        id: scope
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            scope=$(sh scripts/scope.sh "origin/$BASE_REF")
+            echo "$scope"
+            case "$(printf '%s\n' "$scope" | sed -n 's/^groups://p') " in
+              *" firmware "*) ;;
+              *) run=false ;;
+            esac
+          fi
+          echo "run=$run" >>"$GITHUB_OUTPUT"
+
       - name: System packages for ESP-IDF
+        if: steps.scope.outputs.run == 'true'
         run: sudo apt-get update && sudo apt-get install -y ninja-build python3-venv
 
-      - name: System libraries for QEMU
-        if: env.SKIP_SLOW == '' || github.event_name == 'pull_request'
-        run: sudo apt-get install -y libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
-
       - name: Rust, at the version pinned in rust-toolchain.toml
+        if: steps.scope.outputs.run == 'true'
         run: rustup toolchain install
 
       # The radio image embeds the built interface (spec 023 R7.4): validate builds ui/dist first.
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run == 'true'
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
       - name: Interface packages
+        if: steps.scope.outputs.run == 'true'
         working-directory: ui
         run: npm ci
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.scope.outputs.run == 'true'
         with:
           workspaces: |
             firmware -> target
             firmware -> target/radio
           shared-key: firmware
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The Xtensa toolchain espup installs (about 1.4 GB, a minute to download and unpack) and its
       # export file: restored from the cache when espup's version and the firmware's toolchain
       # file have not changed.
       - name: ESP32 toolchain cache
+        if: steps.scope.outputs.run == 'true'
         id: esp-toolchain
         uses: actions/cache@v4
         with:
@@ -134,7 +180,113 @@ jobs:
           key: esp-toolchain-${{ runner.os }}-${{ env.ESPUP_VERSION }}-${{ hashFiles('firmware/rust-toolchain.toml') }}
 
       - name: ESP32 toolchain (espup, ldproxy)
-        if: steps.esp-toolchain.outputs.cache-hit != 'true'
+        if: steps.scope.outputs.run == 'true' && steps.esp-toolchain.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/espup" \
+            "https://github.com/esp-rs/espup/releases/download/${ESPUP_VERSION}/espup-x86_64-unknown-linux-gnu"
+          chmod +x "$RUNNER_TEMP/espup"
+          "$RUNNER_TEMP/espup" install --targets esp32 --export-file "$HOME/export-esp.sh"
+          cargo install ldproxy --locked
+
+      # The exact key changes with Cargo.lock (a version bump does); restore-keys then takes the
+      # last download of the same ESP-IDF (its version is in config.toml), D84. Restored on every
+      # run, saved on main only (D102): five copies of 1.65 GB, some saved by pull requests, had
+      # taken the repository over GitHub's 10 GB.
+      - name: ESP-IDF download cache
+        if: steps.scope.outputs.run == 'true'
+        id: esp-idf
+        uses: actions/cache/restore@v4
+        with:
+          path: firmware/.embuild
+          key: esp-idf-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml') }}-${{ hashFiles('firmware/Cargo.lock') }}
+          restore-keys: |
+            esp-idf-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml') }}-
+
+      - name: Validate
+        if: steps.scope.outputs.run == 'true'
+        run: sh scripts/validate.sh --only firmware ${SCOPE:-$SKIP_SLOW}
+
+      - name: ESP-IDF download cache (saved on main)
+        if: steps.scope.outputs.run == 'true' && github.ref == 'refs/heads/main' && steps.esp-idf.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: firmware/.embuild
+          key: esp-idf-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml') }}-${{ hashFiles('firmware/Cargo.lock') }}
+
+      - name: Stop the run
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || true
+
+  # The engine's run in QEMU (spec 074 R1), beside the builds instead of after them. It builds the
+  # sim,scripts image itself (scripts/qemu.sh) and embeds no interface: no Node. Not on a push to
+  # main, where QEMU never runs (--skip-slow); on a pull request when the change can move the
+  # engine's memory (scope.sh's qemu group), every night and by hand.
+  qemu:
+    name: validate (qemu)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scope
+        id: scope
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            scope=$(sh scripts/scope.sh "origin/$BASE_REF")
+            echo "$scope"
+            case "$(printf '%s\n' "$scope" | sed -n 's/^groups://p') " in
+              *" qemu "*) ;;
+              *) run=false ;;
+            esac
+          fi
+          echo "run=$run" >>"$GITHUB_OUTPUT"
+
+      - name: System packages for ESP-IDF and QEMU
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build python3-venv libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+
+      # The root toolchain: rust-cache's key reads `rustc -vV` (the same key as the firmware job's),
+      # and `cargo install ldproxy` needs it on a toolchain cache miss.
+      - name: Rust, at the version pinned in rust-toolchain.toml
+        if: steps.scope.outputs.run == 'true'
+        run: rustup toolchain install
+
+      # Read only: the firmware job, which builds every image, saves it on main.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.scope.outputs.run == 'true'
+        with:
+          workspaces: |
+            firmware -> target
+            firmware -> target/radio
+          shared-key: firmware
+          save-if: "false"
+
+      - name: ESP32 toolchain cache
+        if: steps.scope.outputs.run == 'true'
+        id: esp-toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/esp
+            ~/.cargo/bin/ldproxy
+            ~/export-esp.sh
+          key: esp-toolchain-${{ runner.os }}-${{ env.ESPUP_VERSION }}-${{ hashFiles('firmware/rust-toolchain.toml') }}
+
+      - name: ESP32 toolchain (espup, ldproxy)
+        if: steps.scope.outputs.run == 'true' && steps.esp-toolchain.outputs.cache-hit != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -145,11 +297,10 @@ jobs:
           cargo install ldproxy --locked
 
       - name: ESP-IDF download cache
-        uses: actions/cache@v4
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/restore@v4
         with:
           path: firmware/.embuild
-          # The exact key changes with Cargo.lock (a version bump does); restore-keys then takes the
-          # last download of the same ESP-IDF (its version is in config.toml), D84.
           key: esp-idf-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml') }}-${{ hashFiles('firmware/Cargo.lock') }}
           restore-keys: |
             esp-idf-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml') }}-
@@ -158,11 +309,18 @@ jobs:
       # it would be downloaded on every run. On a miss, scripts/qemu.sh installs it (after the
       # firmware build has downloaded ESP-IDF, which the installer needs) and this step saves it.
       - name: QEMU download cache
-        if: env.SKIP_SLOW == '' || github.event_name == 'pull_request'
+        if: steps.scope.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: firmware/.embuild/espressif/tools/qemu-xtensa
           key: qemu-xtensa-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml') }}
 
       - name: Validate
-        run: sh scripts/validate.sh --only firmware ${SCOPE:-$SKIP_SLOW}
+        if: steps.scope.outputs.run == 'true'
+        run: sh scripts/validate.sh --only qemu ${SCOPE:-$SKIP_SLOW}
+
+      - name: Stop the run
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || true

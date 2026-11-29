@@ -1,20 +1,35 @@
 #!/bin/sh
-# What a change touches, from its files: the groups of the verdict to run and how critical it is.
-# Read by `validate.sh --changed` (the development loop) and `--pre-merge` (the pull request's CI).
+# What a change touches, from its files: the checks of the verdict it needs, chosen by what each
+# check protects (spec 074, D102). Read by `validate.sh --changed` (the development loop) and
+# `--pre-merge` (the pull request's CI), and by ci.yml's firmware and qemu jobs.
 #
 #   sh scripts/scope.sh --crates [<base>]
 #                                   the packages of crates/ the change touches (their Cargo names)
-#   sh scripts/scope.sh [<base>]    prints two lines:
-#     groups: rust ui firmware      the thirds of the verdict the change reaches (may be empty)
+#   sh scripts/scope.sh [<base>]    prints four lines:
+#     groups: rust ui firmware qemu the groups to run (may be empty); qemu is the engine's run in
+#                                   QEMU, for a change that can move the engine's memory on the box
 #     level: docs|normal|critical   docs: only docs and specs, or a release's version bump;
-#                                   critical: a path where a fault
-#                                   reaches the box (firmware, memory, update, radio, storage,
-#                                   recipe installs and scripts, dependencies, CI, release); else normal
+#                                   critical: a path where a fault reaches the box or the release
+#                                   (firmware, memory, update, radio, storage, recipe installs and
+#                                   scripts, dependencies, CI, release): the slow Rust tests run
+#     images: all|code|radio|none   the firmware images to build: all, the five with the firmware's
+#                                   clippy; code, box, flash-saves and radio; radio, the radio image
+#                                   alone (it embeds the interface); firmware is in groups unless none
+#     tools: yes|no                 the tests of the box's shell scripts run
 #
-# The files are the commits since <base> (default: origin/main) and the uncommitted ones. An
-# unreadable base counts every group, critical: when in doubt, everything runs.
+# Each file takes the values of the first rule that matches it (the table of spec 074 R3); the
+# change takes the union of the groups, the largest images, critical if one file is, tools if one
+# file asks. The files are the commits since <base> (default: origin/main) and the uncommitted
+# ones. An unreadable base counts every group, critical: when in doubt, everything runs.
 set -e
 cd "$(dirname "$0")/.."
+
+everything() {
+  echo "groups: rust ui firmware qemu"
+  echo "level: critical"
+  echo "images: all"
+  echo "tools: yes"
+}
 
 crates_only=false
 [ "${1:-}" = --crates ] && { crates_only=true; shift; }
@@ -23,11 +38,11 @@ if ! merge=$(git merge-base "$base" HEAD 2>/dev/null); then
   if $crates_only; then
     echo "--workspace"
   else
-    echo "groups: rust ui firmware"
-    echo "level: critical"
+    everything
   fi
   exit 0
 fi
+# One path per line: a name with a space stays one file.
 files=$({
   git diff --name-only "$merge" HEAD
   git diff --name-only HEAD
@@ -35,51 +50,19 @@ files=$({
 } | sort -u)
 
 if $crates_only; then
-  for dir in $(printf '%s\n' $files | sed -n 's|^crates/\([^/]*\)/.*|\1|p' | sort -u); do
+  printf '%s\n' "$files" | sed -n 's|^crates/\([^/]*\)/.*|\1|p' | sort -u | while IFS= read -r dir; do
     [ -f "crates/$dir/Cargo.toml" ] && sed -n 's/^name *= *"\(.*\)"/\1/p' "crates/$dir/Cargo.toml" | head -n 1
   done | tr '\n' ' '
   echo
   exit 0
 fi
 
-rust=false
-ui=false
-firmware=false
-critical=false
-code=false
-for f in $files; do
-  case "$f" in
-    docs/sowel-subset.md) code=true ;;
-    docs/* | specs/* | inputs/* | *.md) ;;
-    *) code=true ;;
-  esac
-  case "$f" in
-    crates/core/* | crates/recipe-sdk/*) rust=true; firmware=true ;;
-    crates/*) rust=true ;;
-    firmware/*) firmware=true ;;
-    recipes/*) rust=true; firmware=true ;;
-    ui/*) ui=true; firmware=true ;;
-    tools/*) ui=true ;;
-    Cargo.toml | Cargo.lock | rust-toolchain.toml) rust=true; firmware=true ;;
-    scripts/* | .github/* | .githooks/* | release/*) rust=true; ui=true; firmware=true ;;
-    docs/living-spec/* | docs/sowel-subset.md) rust=true ;;
-  esac
-  case "$f" in
-    firmware/* | Cargo.lock | rust-toolchain.toml | release/* | .github/* \
-      | scripts/validate.sh | scripts/qemu.sh | scripts/release.sh | scripts/scope.sh \
-      | crates/core/src/update/* | crates/core/src/backup/* | crates/core/src/radio/* \
-      | crates/core/src/storage* | crates/core/src/home/save* \
-      | crates/core/src/recipes/script/* | crates/core/src/recipes/install/* | recipes/scripts/* \
-      | crates/core/tests/*memory* | crates/sim/tests/*memory*)
-      critical=true ;;
-  esac
-done
-
 # A release's version bump (only `version` lines of the manifests and lockfiles, and the release
 # notes) reaches no code: the docs level, the rust group's quick checks (the versions agree). Its
 # image is built and checked by the release workflow from the tag.
 bump=true
-for f in $files; do
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
   case "$f" in
     docs/release-notes.md) ;;
     Cargo.toml | Cargo.lock | firmware/Cargo.toml | firmware/Cargo.lock | ui/package.json | ui/package-lock.json)
@@ -89,17 +72,96 @@ for f in $files; do
       ;;
     *) bump=false ;;
   esac
-done
+done <<EOF
+$files
+EOF
 if $bump && [ -n "$files" ]; then
   echo "groups: rust"
   echo "level: docs"
+  echo "images: none"
+  echo "tools: no"
   exit 0
 fi
+
+rust=false
+ui=false
+firmware=false
+qemu=false
+critical=false
+code=false
+tools=false
+images=0 # 0 none, 1 radio, 2 code, 3 all
+
+# rule <groups> <images> <level> <tools>: the values of one file.
+rule() {
+  for g in $1; do
+    case "$g" in
+      rust) rust=true ;;
+      ui) ui=true ;;
+      firmware) firmware=true ;;
+      qemu) qemu=true ;;
+    esac
+  done
+  case "$2" in
+    all) n=3 ;;
+    code) n=2 ;;
+    radio) n=1 ;;
+    *) n=0 ;;
+  esac
+  [ "$n" -gt "$images" ] && images=$n
+  case "$3" in
+    critical) critical=true; code=true ;;
+    normal) code=true ;;
+  esac
+  [ "$4" = yes ] && tools=true
+  return 0
+}
+
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  case "$f" in
+    docs/sowel-subset.md) rule "rust" none normal no ;;
+    docs/living-spec/*) rule "rust" none docs no ;;
+    docs/* | specs/* | inputs/* | *.md) rule "" none docs no ;;
+    # tools: box_script.rs checks that only radio_uart.rs names the radio's pins in firmware/src.
+    firmware/* | vendor/* | Cargo.lock | rust-toolchain.toml) rule "rust firmware qemu" all critical yes ;;
+    # The script phase of the QEMU image embeds these (firmware/src/script_phase.rs, include_str!).
+    crates/core/tests/fixtures/scripts/*) rule "rust firmware qemu" code critical no ;;
+    crates/core/tests/*memory* | crates/sim/tests/*memory*) rule "rust firmware qemu" code critical no ;;
+    crates/core/tests/* | crates/sim/tests/*) rule "rust" none normal no ;;
+    crates/core/src/update/* | crates/core/src/backup/* | crates/core/src/radio/* \
+      | crates/core/src/recipes/script/* | crates/core/src/recipes/install/* \
+      | crates/core/src/storage* | crates/core/src/home/save*)
+      rule "rust firmware qemu" code critical no ;;
+    crates/core/* | crates/sim/* | crates/recipe-sdk/* | Cargo.toml) rule "rust firmware qemu" code normal no ;;
+    recipes/scripts/*) rule "rust firmware qemu" code critical no ;;
+    recipes/*) rule "rust firmware" code normal no ;;
+    crates/ui-embed/*) rule "rust firmware" radio normal no ;;
+    crates/host/tests/box_script.rs | crates/host/tests/box_session_script.rs \
+      | crates/host/tests/demo_script.rs | crates/host/tests/measure_script.rs)
+      rule "rust" none normal yes ;;
+    crates/*) rule "rust" none normal no ;;
+    ui/*.test.ts | ui/*.test.tsx | ui/src/test/* | ui/vitest.config.* | ui/eslint.config.*) rule "ui" none normal no ;;
+    ui/*) rule "ui firmware" radio normal no ;;
+    tools/*) rule "ui" none normal no ;;
+    scripts/box.sh | scripts/box-session.sh | scripts/demo-garage.sh | scripts/measure-api.sh) rule "rust" none normal yes ;;
+    scripts/release.sh | release/* | .github/workflows/release.yml) rule "rust" none critical no ;;
+    scripts/* | .github/workflows/ci.yml | .github/actions/*) rule "rust ui firmware qemu" all critical yes ;;
+    .githooks/* | .github/*) rule "rust" none normal no ;;
+    *) rule "rust ui firmware" all normal no ;;
+  esac
+done <<EOF
+$files
+EOF
+
+# The firmware group is the images' (a rule that names it names images too).
+[ "$images" -gt 0 ] && firmware=true
 
 groups=""
 $rust && groups="$groups rust"
 $ui && groups="$groups ui"
 $firmware && groups="$groups firmware"
+$qemu && groups="$groups qemu"
 echo "groups:$groups"
 if $critical; then
   echo "level: critical"
@@ -108,3 +170,10 @@ elif $code; then
 else
   echo "level: docs"
 fi
+case "$images" in
+  3) echo "images: all" ;;
+  2) echo "images: code" ;;
+  1) echo "images: radio" ;;
+  *) echo "images: none" ;;
+esac
+$tools && echo "tools: yes" || echo "tools: no"
