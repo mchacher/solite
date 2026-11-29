@@ -1831,7 +1831,7 @@ echo_off = None
 status = None
 ctrlc_sent = 0
 while True:
-    ready, _, _ = select.select([fd], [], [], 0.5 if stage == 2 and mode == "ctrlc" else 30)
+    ready, _, _ = select.select([fd], [], [], 2 if stage == 2 and mode == "ctrlc" else 30)
     if not ready:
         if stage == 2 and mode == "ctrlc" and ctrlc_sent < 40:
             done, st = os.waitpid(pid, os.WNOHANG)
@@ -1839,8 +1839,10 @@ while True:
                 status = st
                 break
             # A Ctrl-C that lands before the script's `read` starts is held by the shell until
-            # `read` ends (on a loaded machine the first one may): press it again.
-            os.write(fd, b"\x03")
+            # `read` ends (on a loaded machine the first one may): send it again, to the script
+            # only. A second Ctrl-C typed on the terminal would also reach the `stty` the trap
+            # runs to restore the echo, kill it, and leave the echo off.
+            os.kill(pid, 2)
             ctrlc_sent += 1
             continue
         break

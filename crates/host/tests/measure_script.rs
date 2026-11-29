@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const GARAGE: &str = "../../scenarios/garage.json";
 const ONE_SENSOR: &str = "../../scenarios/snzb02.json";
@@ -89,9 +89,13 @@ fn serving(scenario: &str) -> (Reaped, u16, TempDir) {
             }
         }
     });
-    while let Ok(line) = lines.recv_timeout(Duration::from_secs(20)) {
-        if line.starts_with("serving:") {
-            return (child, port, data);
+    // Event-driven: the host's `serving:` line, within a generous bound for a loaded machine.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        match lines.recv_timeout(left) {
+            Ok(line) if line.starts_with("serving:") => return (child, port, data),
+            Ok(_) => {}
+            Err(_) => break,
         }
     }
     panic!("the host stopped or stayed silent");
