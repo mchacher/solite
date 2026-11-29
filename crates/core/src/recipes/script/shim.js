@@ -382,13 +382,22 @@
         return f !== null ? "f:" + f : "e:" + msg(e);
       }
     },
-    start: function (h, paramsJson, slotsJson, mono, wall) {
+    start: function (h, paramsJson, slotsJson, mono, wall, stateJson) {
       var inst = {
         h: h, params: parse(paramsJson), slots: parse(slotsJson),
         handlers: [], zoneHandlers: [], motionHandlers: [], timers: [], tid: 0,
         st: [], pairs: Object.create(null), npairs: 0, dirty: true, lastState: ""
       };
       insts[h] = inst;
+      // The state kept across a restart (spec 066): the keys `api.state` holds when `start` runs.
+      // Rust checked it is a JSON object within the bound; one that does not parse is no state.
+      try {
+        var kept = parse(stateJson || "{}");
+        if (kept !== null && typeof kept === "object") {
+          var keys = Object.keys(kept);
+          for (var k = 0; k < keys.length; k++) inst.st.push([keys[k], stringify(kept[keys[k]])]);
+        }
+      } catch (e) { inst.st = []; }
       begin(inst, mono, wall);
       try { defn.start(makeApi(inst)); } catch (e) {
         var f = failureOf(e);

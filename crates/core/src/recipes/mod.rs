@@ -11,10 +11,12 @@
 //! its timers are deadlines checked on each turn.
 
 pub mod install;
+mod kept;
 pub mod native;
 #[cfg(feature = "script-recipes")]
 pub mod script;
 
+pub use kept::MAX_KEPT_FILE_BYTES;
 /// A log line's level (Sowel's `RecipeLogEntry.level`).
 pub use solite_recipe_sdk::Level;
 /// Durations as Sowel writes and reads them (moved to the SDK, which recipes share).
@@ -383,6 +385,11 @@ struct Slot {
     running: Option<Running>,
     /// At most `MAX_LOG_ENTRIES`, the oldest first.
     log: VecDeque<RecipeLogEntry>,
+    /// The state kept across a restart (spec 066), given to the recipe at the instance's next
+    /// start and then forgotten. At most `MAX_STATE_BYTES`, a JSON object.
+    restored: Option<Box<str>>,
+    /// The state or the log changed since `recipe-state.json` was last taken.
+    unsaved: bool,
 }
 
 /// Stops the running instance of a slot, if any: the recipe forgets it. True when it ran.
@@ -448,6 +455,8 @@ impl Budget {
 pub struct RecipeEngine {
     slots: Vec<Slot>,
     next_log_id: u64,
+    /// An instance was deleted since `recipe-state.json` was last taken (spec 066).
+    removed_unsaved: bool,
     /// Where `recipe.instance.*` events go (spec 013), when the host listens.
     live: Option<LiveHandle>,
     /// The recipes: the built-in ones (a handful, fixed at build time), then the script recipes
@@ -662,6 +671,7 @@ impl RecipeEngine {
         RecipeEngine {
             slots: Vec::new(),
             next_log_id: 0,
+            removed_unsaved: false,
             live: None,
             natives: Vec::new(),
             carry: VecDeque::new(),
@@ -883,6 +893,7 @@ impl RecipeEngine {
         if slot.log.len() >= MAX_LOG_ENTRIES {
             slot.log.pop_front();
         }
+        slot.unsaved = true;
         *next_id += 1;
         slot.log.push_back(RecipeLogEntry {
             id: *next_id,
@@ -965,7 +976,14 @@ impl RecipeEngine {
                     (Ok(value), Some(recipe), _) => {
                         let host =
                             NativeHost::new(home, slot.instance.id, &native.names, mono, wall);
-                        let result = recipe.start(&host, handle, &value, Clock { mono, wall });
+                        let kept = slot.restored.as_deref().unwrap_or(NO_STATE);
+                        let result = recipe.start_with_state(
+                            &host,
+                            handle,
+                            &value,
+                            Clock { mono, wall },
+                            kept,
+                        );
                         (result, host.take_lines())
                     }
                 }
@@ -977,6 +995,8 @@ impl RecipeEngine {
             (Ok(update), Some(provider)) => {
                 self.interest_stale = true;
                 self.next_handle = self.next_handle.wrapping_add(1);
+                slot.restored = None;
+                slot.unsaved = true;
                 let started = update.state.as_str() != NO_STATE;
                 if update.listen.is_none() {
                     // The SDK's contract: a start gives its listen set. Without one the instance
@@ -1372,6 +1392,8 @@ impl RecipeEngine {
             instance: instance.clone(),
             running: None,
             log: VecDeque::new(),
+            restored: None,
+            unsaved: true,
         };
         RecipeEngine::push_log(
             &mut slot,
@@ -1462,6 +1484,7 @@ impl RecipeEngine {
     pub fn delete(&mut self, id: &str) -> Outcome<()> {
         let index = self.index_of(id).ok_or_else(not_found)?;
         let mut slot = self.slots.remove(index);
+        self.removed_unsaved = true;
         if stop_running(&mut self.natives, &mut slot) {
             RecipeEngine::announce_stopped(&self.live, &slot);
         }
@@ -1754,6 +1777,7 @@ impl RecipeEngine {
         match result {
             Ok(update) => {
                 if let Some(running) = slot.running.as_mut() {
+                    slot.unsaved |= *update.state != *running.state;
                     running.state = update.state.into();
                     if let Some(listen) = &update.listen {
                         running.listen = self.listens.indexes(listen);
@@ -1792,6 +1816,8 @@ impl RecipeEngine {
                 instance,
                 running: None,
                 log: VecDeque::new(),
+                restored: None,
+                unsaved: false,
             });
         }
     }
@@ -1899,6 +1925,7 @@ impl RecipeEngine {
                         recipe_id: recipe.clone(),
                     });
                 }
+                slot.unsaved |= *update.state != *running.state;
                 running.state = update.state.into();
                 // A call that changed only the state leaves the listen set, and the home's
                 // interest, as they were.
@@ -2237,6 +2264,8 @@ mod tests {
                 listen: Vec::new(),
             }),
             log: VecDeque::new(),
+            restored: None,
+            unsaved: false,
         }
     }
 

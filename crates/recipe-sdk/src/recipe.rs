@@ -204,6 +204,19 @@ pub trait Recipe {
         params: &Value,
         clock: Clock,
     ) -> Result<Update, RecipeError>;
+    /// Starts the instance `handle` with the state it kept across a restart (spec 066): a JSON
+    /// object, at most `MAX_STATE_BYTES`, that `api.state` holds when the recipe's `start` runs.
+    /// A recipe that keeps no state ignores it: the default is `start`.
+    fn start_with_state(
+        &mut self,
+        host: &dyn Host,
+        handle: u32,
+        params: &Value,
+        clock: Clock,
+        _state: &str,
+    ) -> Result<Update, RecipeError> {
+        self.start(host, handle, params, clock)
+    }
     /// The instance is gone.
     fn stop(&mut self, handle: u32);
     /// An event the instance listens to. `Some` when its state changed.

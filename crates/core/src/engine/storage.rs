@@ -254,6 +254,21 @@ pub fn load_auth(storage: &dyn Storage) -> Result<Option<Account>, String> {
     crate::auth::parse_file(&text).map_err(|e| cannot_read(storage, "auth", AUTH_FILE, e))
 }
 
+/// The state and logs of the recipe instances (spec 066), a file an older release never reads.
+pub const RECIPE_STATE_FILE: &str = "recipe-state.json";
+
+/// The text of `recipe-state.json`; none when there is no file, and none, logged, when it cannot
+/// be read: the instances start with no kept state, the box is never stopped by it.
+pub fn load_recipe_state(storage: &dyn Storage) -> Option<String> {
+    match storage.read(RECIPE_STATE_FILE) {
+        Ok(text) => text,
+        Err(e) => {
+            log::warn!("recipes: no kept state, the file cannot be read: {e}");
+            None
+        }
+    }
+}
+
 /// The link with Sowel kept in `sowel.json`; none when there is no file, and none, logged, when
 /// the file cannot be read or is not a whole valid link: a box is detached, never stopped, by it.
 pub fn load_sowel_link(storage: &dyn Storage) -> Option<SowelLink> {
@@ -288,6 +303,9 @@ pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
         now,
     );
     home.load_recipes(load_recipes(storage)?);
+    if let Some(text) = load_recipe_state(storage) {
+        home.restore_recipe_state(&text);
+    }
     let (modes, repaired) = load_modes(storage)?;
     home.load_modes(modes, repaired);
     let (settings, repaired) = load_settings(storage)?;

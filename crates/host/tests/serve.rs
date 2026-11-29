@@ -1604,10 +1604,13 @@ fn a_home_saved_with_motion_light_instances_keeps_them_stopped_without_the_scrip
     assert_eq!(list[0]["id"], instance.as_str());
     assert_eq!(list[0]["enabled"], true);
     assert_eq!(list[0]["params"], params);
+    // Newest first; the log of the first run is kept across the stop (spec 066).
+    let lines = messages(&serving, &instance);
     assert_eq!(
-        messages(&serving, &instance),
-        ["Failed to restore: Recipe not found: motion-light"]
+        lines[0],
+        "Failed to restore: Recipe not found: motion-light"
     );
+    assert_eq!(lines.last().unwrap(), "Instance created");
     assert_eq!(serving.interrupt(), Some(130));
 
     // With the script again: it runs, its settings unchanged.

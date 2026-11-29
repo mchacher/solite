@@ -1853,8 +1853,10 @@ fn a_boot_by_day_with_the_installed_file_starts_with_the_daylight_before_any_agg
         }
     }
     assert!(!sent.contains(&Command::On), "{sent:?}");
+    // The newest line first: the log of before the boot is kept (spec 066), the start's line is
+    // the newest.
     assert_eq!(
-        world.messages(id).last().unwrap(),
+        world.messages(id).first().unwrap(),
         "Recipe activated — daytime, lights off"
     );
 }
