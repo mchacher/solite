@@ -7,7 +7,9 @@ when there is one. It keeps Sowel's concepts (devices, equipments, zones, recipe
 format of Sowel's API.
 
 What the tool does today: [docs/living-spec/](docs/living-spec/README.md). Where it is going:
-[docs/roadmap.md](docs/roadmap.md).
+[docs/roadmap.md](docs/roadmap.md), and for its users the roadmap page,
+[mchacher.github.io/solite](https://mchacher.github.io/solite/), deployed from `docs/roadmap.html`
+by every merge that changes it.
 
 ## What is in the repository
 
