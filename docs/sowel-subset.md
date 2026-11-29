@@ -138,6 +138,10 @@ interface's files).
 | `DELETE /api/v1/modes/:id` | Modes |
 | `POST /api/v1/modes/:id/activate` | Modes |
 | `POST /api/v1/modes/:id/deactivate` | Modes |
+| `PUT /api/v1/modes/:id/impacts/:zoneId` | Modes |
+| `DELETE /api/v1/modes/:id/impacts/:zoneId` | Modes |
+| `POST /api/v1/modes/:id/apply-to-zone/:zoneId` | Modes |
+| `GET /api/v1/zones/:zoneId/mode-impacts` | Modes |
 | `GET /api/v1/equipments` | Equipments |
 | `POST /api/v1/equipments` | Equipments |
 | `GET /api/v1/equipments/:id` | Equipments |
@@ -282,14 +286,22 @@ spec 219, groups). Served as Sowel's, groups and `activatedAt` included: modes o
 each other (activating one sends a `mode.deactivated` for each other active mode of its group; a
 mode moved into a group keeps the most recently activated).
 
-Left out, each a 404 on the box: the impacts (`PUT` and `DELETE /modes/:id/impacts/:zoneId`,
-`GET /zones/:zoneId/mode-impacts`, `POST /modes/:id/apply-to-zone/:zoneId`; a mode is served with
-`impacts: []`, and activating it changes its state and sends its events, nothing else), the
-triggers (`GET /modes/:id/triggers`) and the whole calendar (`/calendar/*`, `calendar.*`). The
+Spec 071 adds the impacts (`ZoneModeImpact`, `ZoneModeImpactAction`; `PUT` and `DELETE
+/modes/:id/impacts/:zoneId`, `GET /zones/:zoneId/mode-impacts`, `POST
+/modes/:id/apply-to-zone/:zoneId`; `src/modes/mode-manager.ts`'s `setZoneImpact`, `executeImpact`,
+`applyModeToZone`): turning a mode on switches its group's others off, runs its impacts, then sends
+`mode.activated` (`{modeId, modeName}`, the impact count only in the log); turning it off, or on
+when it already is, runs nothing. Differences of value (D98): at most 32 impacts, 8 actions each,
+a value or params of at most 256 bytes of JSON, a file of at most 8 KiB (400 for the actions, 409
+`Mode impacts are full` for the rest), a `PUT` on an existing pair keeps its `id` (Sowel's
+`setZoneImpact` answers a new one), and the impacts are read from `mode-impacts.json` when a
+request needs them, never held in RAM.
+
+Left out, each a 404 on the box: the triggers (`GET /modes/:id/triggers`) and the whole calendar (`/calendar/*`, `calendar.*`). The
 admin / standard split of Sowel (issue #912) has no meaning with one account. Differences of
 value: at most 8 modes (400 `Too many modes (8)`), a name of 1 to 64 characters after trimming
 (`Invalid name`; Sowel: non-empty), unknown body fields refused (400 `Unknown field: f`), no audit
-row. `modes.json` is not in the archive of `/backup` yet. The script API's `mode()` stays
+row. `modes.json` and `mode-impacts.json` are in the archive of `/backup`. The script API's `mode()` stays
 `Not available in Solite`: Sowel's draft defines it as the active mode *of the zone*, and Sowel's
 modes belong to no zone.
 

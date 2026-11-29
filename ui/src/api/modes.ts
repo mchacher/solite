@@ -1,6 +1,6 @@
-// Written for Solite (spec 061) from Sowel's ui/src/api/modes.ts (Sowel commit ac08a331). Cuts: the
-// impacts, the triggers and the calendar (not served by the box).
-import type { Mode, ModeWithDetails } from "../types";
+// Written for Solite (spec 061, 071) from Sowel's ui/src/api/modes.ts (Sowel commit ac08a331). Cuts:
+// the triggers and the calendar (not served by the box).
+import type { Mode, ModeWithDetails, ZoneModeImpact, ZoneModeImpactAction } from "../types";
 import { fetchJSON, API_BASE } from "./client";
 
 /** Sowel's body of `POST /modes` and `PUT /modes/:id`; `group: null` leaves the group. */
@@ -33,4 +33,20 @@ export async function activateMode(id: string): Promise<void> {
 
 export async function deactivateMode(id: string): Promise<void> {
   await fetchJSON<{ ok: boolean }>(`${API_BASE}/modes/${id}/deactivate`, { method: "POST" });
+}
+
+/** Sets what a mode does in a zone (Sowel's upsert: the pair's impact is replaced). */
+export async function setModeImpact(
+  modeId: string,
+  zoneId: string,
+  actions: ZoneModeImpactAction[],
+): Promise<ZoneModeImpact> {
+  return fetchJSON<ZoneModeImpact>(`${API_BASE}/modes/${modeId}/impacts/${zoneId}`, {
+    method: "PUT",
+    body: JSON.stringify({ actions }),
+  });
+}
+
+export async function removeModeImpact(modeId: string, zoneId: string): Promise<void> {
+  return fetchJSON<void>(`${API_BASE}/modes/${modeId}/impacts/${zoneId}`, { method: "DELETE" });
 }

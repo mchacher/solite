@@ -1,7 +1,15 @@
 //! Modes (spec 061): Sowel's `Mode` and `ModeWithDetails` (`src/shared/types.ts`) and the rules of
-//! `src/modes/mode-manager.ts`: named states, not exclusive, kept with their `active` flag. No
-//! impacts, no calendar, no triggers (`docs/sowel-subset.md`): a mode is served with
-//! `impacts: []`. Groups (Sowel's spec 219): modes sharing a group exclude each other. No I/O: the caller writes.
+//! `src/modes/mode-manager.ts`: named states, not exclusive, kept with their `active` flag. A
+//! mode's impacts per zone (spec 071, `impacts`) are not held here: they live in a file the home
+//! reads when it needs them. No calendar, no triggers (`docs/sowel-subset.md`). Groups (Sowel's
+//! spec 219): modes sharing a group exclude each other. No I/O: the caller writes.
+
+pub mod impacts;
+
+pub use impacts::{
+    Action, Kind, MAX_ACTION_VALUE_BYTES, MAX_IMPACT_ACTIONS, MAX_IMPACT_BODY_BYTES, MAX_IMPACTS,
+    MAX_IMPACTS_FILE_BYTES, ZoneModeImpact,
+};
 
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -72,26 +80,29 @@ pub struct ModeUpdate {
     pub group: Option<Option<String>>,
 }
 
-/// Sowel's `ModeWithDetails`: the mode and its impacts, none here.
+/// Sowel's `ModeWithDetails`: the mode and its impacts, picked from those read for the answer.
 #[derive(Serialize)]
 pub struct WithDetails<'a> {
     #[serde(flatten)]
     pub mode: &'a Mode,
-    impacts: [(); 0],
+    impacts: Vec<&'a ZoneModeImpact>,
 }
 
 impl<'a> WithDetails<'a> {
-    pub fn new(mode: &'a Mode) -> Self {
-        WithDetails { mode, impacts: [] }
+    pub fn new(mode: &'a Mode, impacts: &'a [ZoneModeImpact]) -> Self {
+        WithDetails {
+            mode,
+            impacts: impacts.iter().filter(|i| i.mode_id == mode.id).collect(),
+        }
     }
 }
 
-/// `GET /modes`: the modes with details, in the order given.
-pub struct List<'a>(pub Vec<&'a Mode>);
+/// `GET /modes`: the modes with details, in the order given, and the impacts read for them.
+pub struct List<'a>(pub Vec<&'a Mode>, pub &'a [ZoneModeImpact]);
 
 impl Serialize for List<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.0.iter().map(|m| WithDetails::new(m)))
+        serializer.collect_seq(self.0.iter().map(|m| WithDetails::new(m, self.1)))
     }
 }
 

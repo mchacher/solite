@@ -23,6 +23,9 @@ pub const EQUIPMENTS_FILE: &str = "equipments.json";
 pub const RECIPES_FILE: &str = "recipes.json";
 /// The modes (spec 061), a JSON array of at most `MAX_MODES`.
 pub const MODES_FILE: &str = "modes.json";
+/// What the modes do in each zone (spec 071), a JSON array of at most `MAX_IMPACTS`, never held in
+/// RAM: read when a route or an activation needs it.
+pub const MODE_IMPACTS_FILE: &str = "mode-impacts.json";
 /// The home's settings (spec 026), a JSON object of at most six strings.
 pub const SETTINGS_FILE: &str = "settings.json";
 /// The home's account and its password hash (spec 029), or `{"version":1}` for none.

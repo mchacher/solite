@@ -1,9 +1,9 @@
 // Solite's own file: the page of one zone, laid out as Sowel's HomePage (451 lines, about 35
 // modules, the 11-store WebSocket and a router; spec 069): the header (the name from `lg`, Sowel's
 // ZoneHeroLead from `sm`), Sowel's ZoneAggregationPills, then two columns: Sowel's Panel with its
-// "+" and the equipments grouped by family (ZoneEquipmentsView) on the left, the room's Recipes
-// panel (spec 024) on the right. Cut: the zone commands, the modes, the Activity panel (the box has
-// none of them). The "+" opens Sowel's equipment form with this room chosen (spec 018).
+// "+" and the equipments grouped by family (ZoneEquipmentsView) on the left, the room's Behaviours
+// panel (the modes slice, spec 071, and the recipes slice, spec 024) on the right. Cut: the zone
+// commands and the Activity panel (the box has neither). The "+" opens Sowel's equipment form with this room chosen (spec 018).
 import { useState } from "react";
 import { Home, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";

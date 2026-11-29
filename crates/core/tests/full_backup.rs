@@ -58,7 +58,7 @@ fn zigbee(pan: u16, ext: [u8; 8], key: [u8; 16]) -> String {
     )
 }
 
-/// The eight files of a box.
+/// The files of a box (`mode-impacts.json` only where a test puts it: nine names in all).
 fn full_box() -> MemFiles {
     let files = MemFiles::new();
     // More than one chunk of 4 KB.
@@ -1227,4 +1227,31 @@ fn an_archive_without_modes_from_before_spec_061_leaves_the_box_without_modes() 
     assert!(!target.has("modes.json"));
     let (modes, _) = solite_core::engine::load_modes(&&target).unwrap();
     assert!(modes.list().is_empty());
+}
+
+// ---- Modes' impacts (spec 071) ----
+
+#[test]
+fn the_mode_impacts_are_exported_and_come_back_on_a_restore() {
+    let impacts = r#"[{"id":"i","modeId":"m","zoneId":"z","actions":[]}]"#;
+    let source = full_box();
+    source.put("mode-impacts.json", impacts.as_bytes());
+    let archive = export(&source);
+    let target = other_box();
+    target.put("mode-impacts.json", b"[]");
+    assert_eq!(restore(&target, &archive, false).0, 200);
+    apply(&target);
+    assert_eq!(
+        target.get("mode-impacts.json"),
+        source.get("mode-impacts.json")
+    );
+
+    // An archive of a box with none (a release before spec 071) leaves the box with none.
+    let bare = full_box();
+    let archive = export(&bare);
+    let target = other_box();
+    target.put("mode-impacts.json", impacts.as_bytes());
+    assert_eq!(restore(&target, &archive, false).0, 200);
+    apply(&target);
+    assert!(!target.has("mode-impacts.json"));
 }

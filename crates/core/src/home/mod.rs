@@ -8,6 +8,7 @@ mod auth_ops;
 mod cursor;
 mod equipment_ops;
 pub mod events;
+mod impact_ops;
 mod install_ops;
 mod modes_ops;
 pub mod pairing;
@@ -19,6 +20,7 @@ mod script_install;
 mod settings_ops;
 
 pub use cursor::{CHUNK_ITEMS, ListCursor};
+pub use impact_ops::ImpactFiles;
 pub use pairing::{CLOSE_GRACE_MS, PairingWindow, Phase};
 
 use std::cell::{Cell, RefCell};
@@ -113,6 +115,11 @@ pub struct Home {
     /// The modes (spec 061), at most `MAX_MODES`.
     modes: Modes,
     modes_changed: bool,
+    /// Where `mode-impacts.json` is read and written (spec 071); the impacts themselves are never
+    /// held. `None` where no storage was given (some tests): no mode has an impact then.
+    impact_files: Option<impact_ops::ImpactFiles>,
+    /// A file of impacts that cannot be read was logged: said once, until a write mends it.
+    impacts_warned: Cell<bool>,
     /// The orders waiting for the radio (spec 011): at most `MAX_ORDERS` of the API, and
     /// `MAX_UNATTENDED` of the core's own.
     orders: OrderQueue,
@@ -288,6 +295,8 @@ impl Home {
             equipments_changed: repaired,
             modes: Modes::new(),
             modes_changed: false,
+            impact_files: None,
+            impacts_warned: Cell::new(false),
             orders,
             recipes,
             recipes_changed: false,
@@ -685,6 +694,7 @@ impl Home {
             .delete(id, |zone| equipments.count_in_zone(zone))?;
         self.zones_changed = true;
         if let Some((zone_id, zone_name)) = gone {
+            self.drop_impacts(|i| i.zone_id == zone_id);
             self.live.emit(Topic::Zones, || EngineEvent::ZoneRemoved {
                 zone_id,
                 zone_name,

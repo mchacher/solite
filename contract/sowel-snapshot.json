@@ -443,6 +443,12 @@
       "waterValvesOpen",
       "waterValvesTotal"
     ],
+    "ZoneModeImpact": [
+      "actions",
+      "id",
+      "modeId",
+      "zoneId"
+    ],
     "ZoneWithChildren": [
       "children",
       "createdAt",

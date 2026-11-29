@@ -96,3 +96,27 @@ describe("messages of a zone's recipes", () => {
     });
   }
 });
+
+// Spec 071: the texts of a zone's modes (the slice, its rows and its editor).
+describe("messages of a zone's modes", () => {
+  for (const [name, messages] of [
+    ["English", en],
+    ["French", fr],
+  ] as const) {
+    it(`${name} has the slice's keys, with no middle dot and no em dash`, () => {
+      const keys = Object.keys(messages).filter((key) => key.startsWith("modes."));
+      for (const key of [
+        "modes.activeCount_other",
+        "modes.actionCount_one",
+        "modes.globallyActive",
+        "modes.addImpact",
+        "modes.noImpacts",
+        "modes.actionType.order",
+        "modes.form.selectEquipment",
+      ]) {
+        expect(messages[key], key).toBeTruthy();
+      }
+      expect(keys.filter((key) => /[·—]/.test(messages[key]!))).toEqual([]);
+    });
+  }
+});

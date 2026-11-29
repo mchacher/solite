@@ -1,6 +1,7 @@
 // Ported from Sowel ui/src/components/recipes/ZoneRecipesSection.tsx (Sowel commit 5da84dc1, UI
 // 1.87.0; spec 070). Sowel draws the Recipes slice inside its Behaviours panel (with the Modes
-// slice); the panel is here (no Modes slice until spec 071). Cuts: the admin check (the box has one
+// slice, spec 071: `ZoneModesSection`, above the recipes); the panel is here. Its count adds the
+// modes configured for the room to the recipe instances, as Sowel's HomePage does. Cuts: the admin check (the box has one
 // account), the mount fetch (the live connection reads the recipes and the instances when it
 // opens). Kept: Solite's "No recipe is installed" line with its link to the Plugins page (the box
 // installs its recipes, Sowel ships them), and the rows of instances whose recipe is not installed.
@@ -11,7 +12,9 @@ import type { EquipmentWithDetails, ZoneAggregatedData } from "../../types";
 import { useRecipes } from "../../store/useRecipes";
 import { groupZoneInstances } from "../../lib/recipe-rows";
 import { useIsMobile } from "../../hooks/useIsMobile";
+import { useModes } from "../../store/useModes";
 import { Panel, SliceAddButton, SliceHeader } from "../home/Panel";
+import { ZoneModesSection } from "../home/ZoneModesSection";
 import { AddRecipeForm } from "./AddRecipeForm";
 import { RecipeGroup } from "./RecipeGroup";
 import { RecipeInstanceRow } from "./RecipeInstanceRow";
@@ -33,6 +36,7 @@ export function ZoneRecipesSection({
   const isMobile = useIsMobile();
   const recipes = useRecipes((s) => s.recipes);
   const instances = useRecipes((s) => s.instances);
+  const modes = useModes((s) => s.modes);
   const [showPicker, setShowPicker] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const pickerWrap = useRef<HTMLDivElement>(null);
@@ -54,6 +58,10 @@ export function ZoneRecipesSection({
     () => instances.filter((instance) => instance.params.zone === zoneId),
     [instances, zoneId],
   );
+  const zoneModes = useMemo(
+    () => modes.filter((mode) => mode.impacts.some((impact) => impact.zoneId === zoneId)).length,
+    [modes, zoneId],
+  );
   // Instances of one recipe read as one group.
   const blocks = useMemo(() => groupZoneInstances(mine), [mine]);
 
@@ -69,7 +77,8 @@ export function ZoneRecipesSection({
 
   return (
     <>
-      <Panel title={t("behaviors.title")} count={mine.length}>
+      <Panel title={t("behaviors.title")} count={mine.length + zoneModes}>
+        <ZoneModesSection zoneId={zoneId} />
         {(!noRecipe || mine.length > 0) && (
           <div>
             <SliceHeader
