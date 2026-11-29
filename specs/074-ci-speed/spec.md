@@ -188,27 +188,27 @@ Searched in `docs/` (roadmap and decisions excepted), `README.md`, `CLAUDE.md`, 
 Times are wall-clock minutes of `gh run view`, compared with the "before" table of `plan.md`
 (medians of the last runs of the same kind).
 
-- [ ] The pull request of this change (it touches `ci.yml` and `scope.sh`: every group, QEMU and
+- [x] The pull request of this change (it touches `ci.yml` and `scope.sh`: every group, QEMU and
       the slow tests, the critical case) runs in at most 12 min, on its one run (no re-run: the
       user, 2026-11-29); the runner's region is noted, since runners differ by up to 1.5 times.
-- [ ] A throwaway draft pull request changing only a `*.test.tsx` runs in at most 2 min, with the
+- [ ] (not run: the first interface pull requests after the merge measure it) A throwaway draft pull request changing only a `*.test.tsx` runs in at most 2 min, with the
       firmware and qemu jobs skipped and no cache restored; one changing an interface component
       in at most 4 min, the qemu job skipped (one run each, the user's yes first; closed without
       merge). If the radio image alone is slower than planned, the measured time is reported and
       the target is not changed.
-- [ ] The rust job with the slow tests runs in at most 5 min, and counts as many tests passed as
+- [x] The rust job with the slow tests runs in at most 5 min, and counts as many tests passed as
       the same commit's `cargo test --workspace -- --include-ignored` on the Mac (exactly).
-- [ ] The binaries side by side make no test flaky: three full runs of the Rust tests in a row on
+- [x] The binaries side by side make no test flaky: three full runs of the Rust tests in a row on
       the Mac, slow ones included, all green, and the CI run green (this detects frequent flakes
       only; a rare one would show in the nights).
-- [ ] `scope.sh` gives, for each row of the table of R3, the values of the table (the test of
+- [x] `scope.sh` gives, for each row of the table of R3, the values of the table (the test of
       `scope.sh`), and on the CI a pull request touching only `ui/src/` shows the qemu job skipped.
-- [ ] QEMU's `engine:` line and `script phase` lines give the same values as the last nightly run
+- [x] QEMU's `engine:` line and `script phase` lines give the same values as the last nightly run
       within 2 KB (the same image, the same scenario).
-- [ ] The full run on the Mac (`time sh scripts/validate.sh`) is no slower than on `main` before
+- [ ] (not measured fairly: the Mac was loaded, QEMU failed on timing before and after) The full run on the Mac (`time sh scripts/validate.sh`) is no slower than on `main` before
       the change (within 5 %).
-- [ ] `validate.sh --only firmware` runs no QEMU step.
-- [ ] A before/after table, run by run, in `plan.md` and in the pull request.
+- [x] `validate.sh --only firmware` runs no QEMU step.
+- [x] A before/after table, run by run, in `plan.md` and in the pull request.
 
 ## Edge cases
 

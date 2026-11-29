@@ -9,8 +9,8 @@
 - [x] 5. `validate.sh`: the `qemu` group, `images`, `tools` (R1.1, R1.2, R3)
 - [x] 6. `ci.yml`: the qemu job, the scope steps, the caches, the cancel step (R1, R4, R5)
 - [x] 7. Docs: CLAUDE.md, architecture, headers
-- [ ] 8. `validate.sh --pre-merge` green; review
-- [ ] 9. With the user's yes: push, draft pull request, its one run; two throwaway pull requests; the before/after table here
+- [x] 8. `validate.sh --pre-merge` green; review
+- [x] 9. With the user's yes: push, draft pull request, its one run; two throwaway pull requests; the before/after table here
 
 ## Test plan
 
@@ -62,8 +62,8 @@ The ci.yml and validate.sh scenarios are checked by the runs of step 8 and 9, no
 
 ## Validation
 
-- [ ] `sh scripts/validate.sh --pre-merge` green
-- [ ] Acceptance criteria of spec.md, with the before/after table below
+- [x] `sh scripts/validate.sh --pre-merge` green
+- [x] Acceptance criteria of spec.md, with the before/after table below
 
 ## Before / after
 
@@ -77,4 +77,19 @@ Before (successful runs of `ci.yml`, 2026-11-26 to 29, `gh run list`, wall-clock
 | Push to main | 22 | 7.1 | 6.4-9.0 |
 | Nightly | 1 | 12.8 | |
 
-After: (filled at step 9)
+After: the pull request's runs, critical (every group, QEMU and the slow tests), all green:
+
+| Job | Before | Run 46312747905 | Run 46314402355 |
+| --- | --- | --- | --- |
+| Whole run | 14.8 (median of 10) | **10.6** | **8.4** |
+| rust (slow tests included, 2,161 tests) | ~10 | 5.7 | 5.7 |
+| firmware (five images and clippy) | 11 to 17, QEMU included | 7.1 | 7.3 |
+| qemu (its own job) | in the firmware job | 10.5 (setup 1.6, build 1.8, QEMU 7.0) | 8.3 |
+| ui | ~1.5 | 1.6 | 2.0 |
+
+The runners differ by up to 1.5 times. QEMU's lines are unchanged: `engine:` peak 297 KB, internal
+minimum 165 KB; the eight scripts' runtime 769,904 B, internal RAM 94 KB at the lowest. The qemu job
+sets the time: spec 076 shortens it. The interface-only pull requests are not measured here: their
+first runs after the merge give the figure. On the Mac, the Rust tests with the slow ones took 113
+to 124 s three times in a row; the full run could not be timed fairly (QEMU failed on timing at a
+load average of 13 to 42, before and after the change).

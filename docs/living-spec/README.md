@@ -131,7 +131,8 @@ Each of the three programs starts and says which tool it is, with its version:
   when that line is missing or fewer than 2048 bytes stay unused.
   The measuring image (`flash-saves`) runs the same check at its boot, without the scripts. `sh scripts/validate.sh` runs it. The image
   holds the bootloader, the 16 MB partition table of `firmware/partitions.csv` (settings, two
-  application slots of 4 MB, and a data partition of about 7.9 MB, blank at every run) and the
+  application slots of 4 MB, and a data partition of about 7.9 MB, made on the host at every run
+  already holding the realistic home for the sim image, blank for the box's image) and the
   application in the first slot, at the offset the built table gives. Allocations above 4 KB go
   to PSRAM; 64 KB of internal RAM are kept for the network and DMA, and the TLS library takes its
   buffers from PSRAM.
