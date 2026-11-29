@@ -216,14 +216,16 @@ themselves are a separate subject). Planned when their turn comes, in this order
 skipped: decisions are D1, D2...
 
 **Next, before the ranked milestones (the user, 2026-11-29): the interface exactly as Sowel's.**
-The same UI and UX everywhere it can be, strictly, from Sowel's own components. Three parts, in
-this order, the second waiting for Sowel's own reorganisation of Settings and Administration (Sowel issue #1345, the user, 2026-11-29) (the mock-up of the first one, an artifact, approved by the user on 2026-11-29):
+The same UI and UX everywhere it can be, strictly, from Sowel's own components. Five parts, in
+this order (the zone in two iterations, the user, 2026-11-29) (the mock-up of the first one, an artifact, approved by the user on 2026-11-29):
 
 | Part | Content |
 | ---- | ------- |
 | 1. Settings as Sowel's | Two tabs, General (Home, Link with Sowel) and System (Resources, Health, Updates, Restart, Factory reset); the version badge, the check button and the new version beside the title; an update pill in the top bar and a red dot on the Settings icon; Sowel's update overlay over the page until the box is back; the Resources as four simple bars in % (green under 70, orange to 85, red above), their detail one level down (each recipe as a bar, no version); the backup moves to its own page in the Administration block, as Sowel's `/backup` |
-| 2. The zone page as Sowel's | The sidebar as Sowel's (Settings out of the Administration block, below it; Modes up with the daily pages; a Home entry heading the zone tree; Topology for Zones); the internal RAM's bar with a threshold of its own (orange at rest with the common rule, spec 068's box run); Sowel's two columns; the equipment rows of Sowel with their controls for every type (dimmable and colour lights, switch, shutter, thermostat); a Behaviours panel holding the Recipes as Sowel's (grouped, alarm in red, summary, settings in a dialog, Duplicate); the zone tree with its chevrons |
-| 3. A zone's modes | The Modes slice of the Behaviours panel: what a mode does in a zone (Sowel's mode impacts: their routes, their running when a mode activates). Core work, not only interface: it holds memory, so memory is freed first (the worst case has 1.7 KB left) |
+| 2. The zone page as Sowel's (next) | Sowel's two columns and header; the equipment rows of Sowel with their controls for every type (dimmable and colour lights, switch with its power, shutter, thermostat), the stretched row link, the offline row; the "+" in the Equipments panel and its empty state; the zone tree with its chevrons; no middle dot in these pages; the internal RAM's bar with a threshold of its own (green while the free RAM is well above the 64 KB floor, orange near it, red under it: orange at rest with the common rule, spec 068's box run) |
+| 3. A zone's behaviours: recipes as Sowel's | The Behaviours panel (right column) holding the Recipes as Sowel's: instances grouped by recipe, the alarm in red, the summary line, the mode-cycle pill, the settings in a dialog with Duplicate and Delete, the add form in a dialog, the picker filtered by what the zone has, the journal in a bottom sheet on a phone |
+| 4. A zone's modes | The Modes slice of the Behaviours panel: what a mode does in a zone (Sowel's mode impacts: their routes, their running when a mode activates). Core work, not only interface: it holds memory, so memory is freed first (the worst case has 1.7 KB left) |
+| 5. The sidebar, Administration and Settings as Sowel's | After Sowel's own redesign of Administration and Settings (Sowel issue #1345, the user, 2026-11-29): Settings out of the Administration block, Modes up with the daily pages, a Home entry heading the zone tree, Topology for Zones, and Sowel's new Settings |
 
 The zone commands (all lights, all shutters: zone orders) and the Activity panel need features
 the box lacks; they come after, each its own spec. No middle dot and no em dash in what the
@@ -615,3 +617,4 @@ Every change to this roadmap: date, what changed, why.
 - 2026-11-29: the user's choices: the middle dots ported from Sowel go too (a Sowel issue to open), and E3d comes right after the interface as Sowel's, with the user present.
 - 2026-11-29: the interface as Sowel's cut into three parts (Settings, the zone page, a zone's modes), the Settings mock-up approved; the Sowel issue on middle dots opened (#1343).
 - 2026-11-29: spec 068 done (0.11.0 on the box); the zone page's spec gains the sidebar as Sowel's and the internal RAM's threshold, and waits for Sowel's reorganisation of Settings and Administration (#1345).
+- 2026-11-29: the zone's alignment cut in two iterations (the page and its equipment rows, then its recipes), then a zone's modes; the sidebar, Administration and Settings wait for Sowel's redesign (#1345).
