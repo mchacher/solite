@@ -1564,7 +1564,8 @@ copy embedded in the radio image at build time.
   then once more after 1 s). The recipe list is read again when a room page opens and after an
   install, an update or a removal on the Plugins page; a first read that fails is tried once more
   after 2 s, and until a read succeeds no "not installed" label or "No recipe is installed" line
-  shows. Duplicate leaves out an equipment slot saved empty.
+  shows; when that retry fails too, the panel says "The recipes could not be read" with a Retry
+  button. A duration typed as a fraction of a minute goes to the box in seconds, at least one. Duplicate leaves out an equipment slot saved empty.
 - **Devices**: `#/devices`: every device by name, with its status, name (editable), manufacturer,
   model and Equipment column ("Room › Equipment" for each equipment that binds it, the room a link
   to its page, the equipment's name a link to its own page; "None" when none); delete (confirmed; a refusal shows its text for 5 s); "Add devices" opens

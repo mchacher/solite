@@ -45,6 +45,19 @@ describe("ZoneRecipesSection", () => {
     expect(screen.getByRole("button", { name: "Add a recipe" })).toBeTruthy();
   });
 
+  it("says the recipes could not be read, with a retry, once the read has failed twice", () => {
+    useRecipes.setState({
+      recipes: [],
+      recipesLoaded: false,
+      recipesFailed: true,
+      instances: [recipeInstance("a", { zone: "garage", lights: ["l1"] })],
+    });
+    renderSection();
+    expect(screen.getByText("The recipes could not be read")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.queryByText("No recipe is installed")).toBeNull();
+  });
+
   it("the panel's count adds the modes configured for the room to its recipes (spec 071)", () => {
     useRecipes.setState({
       recipes: [motionLightRecipe()],

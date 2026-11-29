@@ -86,6 +86,20 @@ describe("App", () => {
     expect(screen.queryByText("Zone not found")).toBeNull();
   });
 
+  it("does not say the zone is gone when the zones could not be read", async () => {
+    window.location.hash = "#/zone/garage";
+    const api = mockApi({
+      ...homeRoutes({ zones: [], equipments: [] }),
+      "GET /api/v1/zones": { status: 503, body: { error: "Unavailable" } },
+    });
+    storeSession();
+    render(<App />);
+    await openSocket();
+    await waitFor(() => expect(api.count("GET /api/v1/zones")).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("Zone not found")).toBeNull();
+  });
+
   it("shows a centred spinner while the zones are read, then the zone", async () => {
     let answer: () => void = () => {};
     const pending = new Promise<void>((resolve) => (answer = resolve));

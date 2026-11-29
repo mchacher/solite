@@ -18,6 +18,8 @@ interface RecipesState {
   recipes: RecipeInfo[];
   /** False until the first read of `GET /recipes` succeeds: an empty list then means "not read yet", not "none installed". */
   recipesLoaded: boolean;
+  /** True once a first read and its one retry have both failed (the panel then offers a retry). */
+  recipesFailed: boolean;
   instances: RecipeInstance[];
   loading: boolean;
   error: string | null;
@@ -37,11 +39,12 @@ interface RecipesState {
 
 /** The delay before the one retry of a failed first read of the recipes. */
 const RECIPES_RETRY_MS = 2000;
-let retryScheduled = false;
+let retried = false;
 
 export const useRecipes = create<RecipesState>((set, get) => ({
   recipes: [],
   recipesLoaded: false,
+  recipesFailed: false,
   instances: [],
   loading: false,
   error: null,
@@ -49,16 +52,19 @@ export const useRecipes = create<RecipesState>((set, get) => ({
   fetchRecipes: async () => {
     try {
       const recipes = await getRecipes();
-      set({ recipes, recipesLoaded: true });
+      retried = false;
+      set({ recipes, recipesLoaded: true, recipesFailed: false });
     } catch {
       // The room page works without the panel. A failed first read is tried once more after 2 s
-      // (the box may be busy opening the page); later reads come with the next refetch.
-      if (!get().recipesLoaded && !retryScheduled) {
-        retryScheduled = true;
+      // (the box may be busy opening the page); if that fails too, the panel offers a retry button.
+      if (get().recipesLoaded) return;
+      if (!retried) {
+        retried = true;
         setTimeout(() => {
-          retryScheduled = false;
           if (!get().recipesLoaded) void get().fetchRecipes();
         }, RECIPES_RETRY_MS);
+      } else {
+        set({ recipesFailed: true });
       }
     }
   },

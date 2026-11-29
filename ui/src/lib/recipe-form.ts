@@ -214,13 +214,13 @@ export function durationMinutesText(text: string): string {
 
 /**
  * What the minutes field stores when the user types `minutes`: `"<n>m"`, or `""` when emptied. The host parses whole
- * numbers only (`^\d+(s|m|h)$`, as Sowel): a fractional number of minutes goes as seconds (`0.5` is `"30s"`).
+ * numbers only (`^\d+(s|m|h)$`, as Sowel): a fractional number of minutes goes as seconds, at least one (`0.5` is `"30s"`, `0.004` is `"1s"`).
  */
 export function durationFromMinutes(minutes: string): string {
   if (minutes === "") return "";
   const n = Number(minutes);
   if (!Number.isFinite(n) || Number.isInteger(n)) return `${minutes}m`;
-  return `${Math.round(n * 60)}s`;
+  return `${Math.max(1, Math.round(n * 60))}s`;
 }
 
 function isEmpty(slot: RecipeSlotDef, value: FormValue | undefined): boolean {

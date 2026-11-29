@@ -117,6 +117,7 @@ describe("recipe-form", () => {
   it("a fractional number of minutes is sent as seconds, a whole number as minutes", () => {
     expect(durationFromMinutes("0.5")).toBe("30s");
     expect(durationFromMinutes("1.33")).toBe("80s");
+    expect(durationFromMinutes("0.004")).toBe("1s");
     expect(durationFromMinutes("5")).toBe("5m");
     expect(durationFromMinutes("")).toBe("");
     expect(durationFromMinutes(durationMinutesText("20s"))).toBe("20s");

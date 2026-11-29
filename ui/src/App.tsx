@@ -136,7 +136,8 @@ function Home() {
   const loaded = tree.length > 0 || (live === "open" && !zonesLoading);
   // The address names a zone that is gone (deleted elsewhere): Sowel's not-found card, not a silent
   // fallback to another zone.
-  const zoneGone = loaded && hashId !== null && !flat.some((f) => f.zone.id === hashId);
+  const zoneGone =
+    loaded && !zonesError && hashId !== null && !flat.some((f) => f.zone.id === hashId);
   const zone = zoneGone ? null : chooseZone(flat, equipments, hashId);
   const onlyRoot = flat.length <= 1;
 

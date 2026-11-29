@@ -36,6 +36,8 @@ export function ZoneRecipesSection({
   const recipes = useRecipes((s) => s.recipes);
   const instances = useRecipes((s) => s.instances);
   const recipesLoaded = useRecipes((s) => s.recipesLoaded);
+  const recipesFailed = useRecipes((s) => s.recipesFailed);
+  const fetchRecipes = useRecipes((s) => s.fetchRecipes);
   const modes = useModes((s) => s.modes);
   const [showPicker, setShowPicker] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -153,6 +155,19 @@ export function ZoneRecipesSection({
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {recipesFailed && !recipesLoaded && (
+          <div className="flex items-center justify-center gap-2 px-4 py-3 text-caption text-text-tertiary">
+            <span>{t("recipes.loadFailed")}</span>
+            <button
+              type="button"
+              onClick={() => void fetchRecipes()}
+              className="text-primary hover:text-primary-hover transition-colors duration-150"
+            >
+              {t("common.retry")}
+            </button>
           </div>
         )}
 
