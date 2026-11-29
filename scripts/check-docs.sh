@@ -10,7 +10,7 @@
 #                                              spec, architecture, design system, README) hold no
 #                                              words of the future ("not yet", "planned", "for
 #                                              now"...) and no status line: what comes next, and
-#                                              how far the work has got, live in docs/roadmap.md;
+#                                              how far the work has got, live in docs/roadmap.html;
 #                                            - no doc, CLAUDE.md, skill or agent names one
 #                                              computer's paths (a drive letter, /mnt/<drive>/,
 #                                              /Users/<name>/, Git Bash's /<drive>/)
@@ -106,7 +106,7 @@ for f in $(find docs/living-spec -name '*.md' 2>/dev/null | sort) docs/architect
   if [ -n "$found" ]; then
     echo "check-docs: $f speaks of the future or of how far the work has got:" >&2
     printf '%s\n' "$found" | sed 's/^/  /' >&2
-    echo "  What comes next goes to docs/roadmap.md, and the sentence says what the tool does today." >&2
+    echo "  What comes next goes to docs/roadmap.html, and the sentence says what the tool does today." >&2
     echo "  If the paragraph does describe the present, rephrase it, or add <!-- check-docs: allow -->." >&2
     status=1
   fi

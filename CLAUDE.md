@@ -11,7 +11,7 @@ about 150 lines**: a subject that grows moves to `docs/` or becomes a check.
 | What the tool does today (source of truth)   | [docs/living-spec/](docs/living-spec/README.md) |
 | How the code is organised                    | [docs/architecture.md](docs/architecture.md) |
 | Why it is built this way                     | [docs/decisions.md](docs/decisions.md)      |
-| What comes next                              | [docs/roadmap.md](docs/roadmap.md) (users' view: `docs/roadmap.html`) |
+| What comes next (the only roadmap)           | [docs/roadmap.html](docs/roadmap.html): the table for users, then the work notes and the inbox |
 | Every change ever specified                  | [docs/specs-index.md](docs/specs-index.md)  |
 | The design of one change                     | `specs/NNN-name/{spec,architecture,plan}.md` |
 | The documents the project started from       | [inputs/](inputs/README.md)                 |
@@ -96,11 +96,12 @@ over TCP for development (decision D6).
   validate command fails.
 - **Docs say what is true today**: the living spec, the architecture, the design system and the
   README describe the tool as it is, in the present. What comes next, and how far the work has got,
-  live in `docs/roadmap.md`; `docs/decisions.md` records what was decided, with its date (D1 holds
+  live in `docs/roadmap.html`; `docs/decisions.md` records what was decided, with its date (D1 holds
   the target architecture). `scripts/check-docs.sh` refuses words of the future, status lines and
   paths of one computer. It finds words, not truth: every change also searches for and corrects
   what it makes false elsewhere (feature skill 3.4, fix skill), and the code review checks it.
-- **Git**: never commit to `main` except trivial fixes (the hook asks the user to confirm);
+- **Git**: never commit to `main` except trivial fixes (the hook asks the user to confirm) and
+  `docs/roadmap.html` alone, committed and pushed to `main` directly, no pull request, no CI (D101);
   branches `feat/`, `fix/`, `docs/`, `chore/`; conventional commits in English, scopes in
   `.claude/skills/solite-feature/reference.md`; remote `origin` on GitHub, pull requests
   with `gh pr create`, CI runs `sh scripts/validate.sh`, `--pre-merge` on pull requests, in full every night (D9, D34, D87); **no AI attribution line** (no
@@ -110,9 +111,9 @@ over TCP for development (decision D6).
   a hard spec, arbitration and `code-reviewer`; write `model:` on every agent; a command that can print
   more than a few lines runs as `sh scripts/quiet.sh <command>`; one agent, one subject, a brief
   naming files and lines, a report written to a file and a one-line answer.
-- **Roadmap**: `docs/roadmap.md`, planned with `/solite-roadmap`, reviewed after every feature.
-  A **new need, at any time**: one line in its inbox, then carry on; never slipped into the change
-  in progress.
+- **Roadmap**: `docs/roadmap.html` only (no `roadmap.md`, no log: git is the history), planned with
+  `/solite-roadmap`, reviewed after every feature. A **new need, at any time**: one line in its
+  inbox (the page's work notes), then carry on; never slipped into the change in progress.
 - **Secrets and data**: no secret in the code (`.env`, ignored by git); no signing key in the
   repository, ever; no real personal data (a home's devices, network names, addresses) in the
   repository: test scenarios are synthetic.

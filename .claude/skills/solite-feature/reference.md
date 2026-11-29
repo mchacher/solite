@@ -9,7 +9,7 @@ Templates for the feature workflow: [SKILL.md](SKILL.md).
 | Rules and commands | `CLAUDE.md` |
 | What the tool does | `docs/living-spec/` |
 | Specs | `specs/NNN-name/`, index in `docs/specs-index.md` |
-| Decisions, roadmap, architecture | `docs/decisions.md`, `docs/roadmap.md`, `docs/architecture.md` |
+| Decisions, roadmap, architecture | `docs/decisions.md`, `docs/roadmap.html`, `docs/architecture.md` |
 | Code | `crates/core/src/` (core), `crates/host/src/` (Mac), `firmware/src/` (ESP32), `ui/src/` (interface) |
 | Tests | `crates/<crate>/tests/`, in-module `#[cfg(test)]`, `ui/src/**/*.test.tsx` |
 | Design system | `docs/design-system.md`, `ui/src/styles/` |
