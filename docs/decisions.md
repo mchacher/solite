@@ -2054,3 +2054,31 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Out**: Sowel's Account, Energy, Solar and Administration tabs, its local backups, its RestartToast
   and its UpdatesSheet: the box lacks what they serve.
 - **Texts**: no middle dot and no em dash in these pages (a test checks the messages).
+
+
+## D96: The zone page as Sowel's: two columns, the rows with their controls, the zone tree (spec 069)
+
+- **Date**: 2026-11-29. The user asked for it: the same UI and UX as Sowel everywhere it can be.
+- **Context**: the room's page was one column, its rows had no control for a dimmable light, a
+  switch, a shutter or a thermostat although the box serves their orders, only the name was a
+  link, and the zone tree was flat.
+- **Choice**: Sowel's `HomePage` layout (header, pills, `1.5fr / 1fr` columns, the "+" in the
+  Equipments panel, its empty states), Sowel's `CompactEquipmentCard` and its row parts (stretched
+  link, readings that give way, controls that never go), `ShutterControl`, `ThermostatCard`,
+  `SetpointStepper` and `SidebarZoneTree`, ported through `preact/compat`; sliders send on release
+  and the setpoint stepper after Sowel's pause between clicks, as Sowel's hooks do.
+- **Divergences from Sowel**: the rows are cut to the box's types (no door, gate, awning, pool
+  cover or the others); the thermostat has no power button (`toggle_power` is not served, spec
+  051) and no mode selector or extras; the text of a refused order stays under the row for 5 s
+  (the box answers with a reason Sowel's engine has not); the links are hash links (D19); the
+  zone commands, the modes, the Activity panel and the pills' sparkline are not there (the box
+  has no zone orders, mode impacts, activity feed or zone history); the Recipes panel is
+  Solite's until spec 070; a power reading is judged by a reduced rule (offline, missing, older
+  than its binding's freshness budget or ten minutes) in place of Sowel's backend module
+  `shared/reading-freshness`; a disabled equipment is no longer dimmed, as Sowel's; no low-battery
+  alert feed (a sensor's battery shows from its own binding); the middle dots and em dashes of
+  these pages are replaced by commas or an empty cell (Sowel issue #1343); the Resources' internal
+  RAM bar is coloured by its free RAM against the 64 KB floor (green from 80 KB, orange from
+  64 KB, red under), not by its % (Wi-Fi, the radio and the system hold about 74 % of it at rest).
+- **Budget**: the first load went from about 90 KB to 100 KB gzip (budget 170 KB, lazy split above
+  110 KB); no lazy chunk.

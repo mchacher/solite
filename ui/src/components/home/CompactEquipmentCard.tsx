@@ -1,0 +1,266 @@
+// Ported from Sowel ui/src/components/home/CompactEquipmentCard.tsx (Sowel commit 5da84dc1, UI
+// 1.87.0), cut to the eight types of the box (spec 069, decision D96): lights, switch, sensor,
+// shutter, thermostat, button and the generic row. Cut: the other types' readings and controls,
+// the camera, the weather summaries, the timed command, the solar channel, Sowel's router state.
+// Changes: the row's link is a hash link; the thermostat has no power button (`toggle_power` is
+// not served, spec 051); the text of a refused order stays under the row for five seconds
+// (`role="alert"`, spec 030): the box answers with a reason Sowel's engine has not.
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/client";
+import { apiErrorText } from "../../lib/api-error";
+import type { EquipmentWithDetails } from "../../types";
+import { useEquipmentState, formatValue } from "../equipments/useEquipmentState";
+import { SensorValues } from "../equipments/SensorValues";
+import { LightControl } from "../equipments/LightControl";
+import { findMainOnOffOrder } from "../equipments/bindingUtils";
+import { ShutterControl, ShutterStatePill } from "../equipments/ShutterControl";
+import { ThermostatCard, ThermostatInsideTemp } from "../equipments/ThermostatCard";
+import { EquipmentStatusBadge } from "../equipments/EquipmentStatusBadge";
+import { familyOf, tileClasses } from "../../lib/equipment-family";
+import { hasRowStateIcon, rowStateOf } from "./row-state-icon";
+import { EquipmentRow, RowControls, RowName, RowReadings, RowSpacer } from "./equipment-row-layout";
+import { resolvePowerReading } from "../../lib/power-reading";
+import { formatRelative } from "../../lib/format-relative";
+import { formatPower } from "../../lib/format";
+import { hashForDetail } from "../layout/admin-nav-items";
+
+/** How long the text of a refused order stays under the equipment, in milliseconds. */
+export const ORDER_ERROR_MS = 5000;
+
+interface CompactEquipmentCardProps {
+  equipment: EquipmentWithDetails;
+  onExecuteOrder: (equipmentId: string, alias: string, value: unknown) => Promise<void>;
+}
+
+export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquipmentCardProps) {
+  const { t } = useTranslation();
+  const [error, setError] = useState<string | null>(null);
+  const clear = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (clear.current) clearTimeout(clear.current);
+    },
+    [],
+  );
+
+  const {
+    isLight,
+    isSwitch,
+    isSensor,
+    isThermostat,
+    stateBinding,
+    isOn,
+    sensorBindings,
+    batteryBindings,
+    iconElement,
+    running,
+  } = useEquipmentState(equipment);
+  const isShutter = equipment.type === "shutter";
+  const isKnownType = isLight || isSwitch || isSensor || isShutter || isThermostat;
+  const primaryBinding = !isKnownType ? (equipment.dataBindings[0] ?? null) : null;
+
+  // A switch that meters its power shows it live next to the toggle; a bare relay has no power
+  // binding, so no reading.
+  const powerReading = resolvePowerReading(
+    equipment,
+    equipment.dataBindings.find((b) => b.category === "power"),
+  );
+  const switchPowerW = isSwitch ? powerReading.watts : null;
+  const switchPowerStale = isSwitch && powerReading.verdict === "stale" ? powerReading.since : null;
+
+  const family = familyOf(equipment);
+  const iconTile = tileClasses(family, running);
+  const iconAnimation = isLight && running ? "animate-glow" : "";
+  const href = hashForDetail("equipments", equipment.id);
+
+  // A refused order, for 5 seconds: the server's own text for a 502 or a 503, the translated text
+  // of Sowel's helper when no answer came (a network error). Every control of the row goes
+  // through it; `execFor` never throws, so a control never sees a rejection.
+  const execFor = async (alias: string, value: unknown): Promise<void> => {
+    try {
+      await onExecuteOrder(equipment.id, alias, value);
+    } catch (err) {
+      showRefusal(err);
+    }
+  };
+  // The setpoint stepper must see the rejection to put the device's value back (Sowel's
+  // `useSetpointCommit`), so the thermostat's orders show the text and rethrow.
+  const execRethrow = async (alias: string, value: unknown): Promise<void> => {
+    try {
+      await onExecuteOrder(equipment.id, alias, value);
+    } catch (err) {
+      showRefusal(err);
+      throw err;
+    }
+  };
+  function showRefusal(err: unknown) {
+    setError(
+      err instanceof ApiError && err.status !== 0 && err.message ? err.message : apiErrorText(err),
+    );
+    if (clear.current) clearTimeout(clear.current);
+    clear.current = setTimeout(() => setError(null), ORDER_ERROR_MS);
+  }
+  const refused = error && (
+    <p role="alert" className="px-[1.1rem] pb-2 text-caption text-error">
+      {error}
+    </p>
+  );
+
+  // Spec 116: when the equipment is fully offline, render a minimal row (icon muted, name, badge)
+  // instead of stale controls and values.
+  if (equipment.status === "offline") {
+    return (
+      <div>
+        <EquipmentRow>
+          <div
+            className={`w-8 h-8 rounded-md flex items-center justify-center flex-shrink-0 opacity-55 ${tileClasses(family, false)}`}
+          >
+            {iconElement}
+          </div>
+          <RowName href={href} name={equipment.name} />
+          <RowSpacer />
+          {/* Above the stretched link, so its tooltip (spec 116) can be hovered */}
+          <span className="relative flex flex-shrink-0 ml-2">
+            <EquipmentStatusBadge status="offline" reason={equipment.statusReason} size="sm" />
+          </span>
+        </EquipmentRow>
+        {refused}
+      </div>
+    );
+  }
+
+  // #1163: every piece right of the name is a reading or a control. Readings give way first
+  // (`RowReadings`), and a row without a live control keeps its first one; controls never go
+  // (`RowControls`): the name wraps.
+  const rowState = hasRowStateIcon(equipment) ? rowStateOf(equipment, t) : null;
+  const controls = equipment.enabled;
+
+  return (
+    <div>
+      <EquipmentRow>
+        {/* Icon: a shutter draws its position in it, named for screen readers (#1163): on a
+            phone it is the only place that state shows. */}
+        <div
+          className={`w-8 h-8 rounded-md flex items-center justify-center flex-shrink-0 ${iconTile} ${iconAnimation}`}
+          data-row-state={rowState ? rowState.label : undefined}
+          role={rowState ? "img" : undefined}
+          aria-label={rowState?.label}
+        >
+          {rowState?.icon ?? iconElement}
+        </div>
+
+        {/* Name (and the degraded badge inline, spec 116): the row's one link */}
+        <RowName
+          href={href}
+          name={equipment.name}
+          badge={
+            equipment.status === "degraded" && (
+              <EquipmentStatusBadge
+                status="degraded"
+                reason={equipment.statusReason}
+                size="sm"
+                iconOnly
+              />
+            )
+          }
+        />
+        <RowSpacer />
+
+        {/* Sensor values: the first value (and a battery alert) stay, the others give way. */}
+        {isSensor && (
+          <RowReadings>
+            <SensorValues
+              sensorBindings={sensorBindings.slice(0, 1)}
+              batteryBindings={batteryBindings}
+            />
+            {sensorBindings.slice(1).map((b) => (
+              <SensorValues key={b.id} sensorBindings={[b]} batteryBindings={[]} />
+            ))}
+          </RowReadings>
+        )}
+
+        {/* The first value and the boolean state of any other equipment (a button) */}
+        {!isKnownType && (
+          <RowReadings gap="3">
+            {primaryBinding && (
+              <span className="text-small text-text-secondary tabular-nums">
+                {formatValue(primaryBinding.value, primaryBinding.unit)}
+              </span>
+            )}
+            {stateBinding && (
+              <span
+                className={`
+                  text-micro font-medium px-2 py-0.5 rounded-full
+                  ${isOn ? "bg-success/10 text-success" : "bg-border-light text-text-tertiary"}
+                `}
+              >
+                {isOn ? t("common.on") : t("common.off")}
+              </span>
+            )}
+          </RowReadings>
+        )}
+
+        {/* A light with no state order (read only) shows its state as the reading. */}
+        {(isLight || isSwitch) && (
+          <RowReadings>
+            {isSwitch && switchPowerW !== null && (
+              <span className="text-small font-semibold text-text tabular-nums">
+                {formatPower(switchPowerW)}
+              </span>
+            )}
+            {/* The age beside the mark says the number is gone on purpose (#839). */}
+            {isSwitch && switchPowerStale && (
+              <span className="flex items-baseline gap-1">
+                <span className="text-micro text-text-tertiary">
+                  {formatRelative(switchPowerStale, t)}
+                </span>
+              </span>
+            )}
+            {!findMainOnOffOrder(equipment.orderBindings) && stateBinding && (
+              <span
+                className={`text-micro font-medium px-2 py-0.5 rounded-full ${isOn ? "bg-success/10 text-success" : "bg-border-light text-text-tertiary"}`}
+              >
+                {isOn ? t("common.on") : t("common.off")}
+              </span>
+            )}
+          </RowReadings>
+        )}
+        {(isLight || isSwitch) && controls && !!findMainOnOffOrder(equipment.orderBindings) && (
+          <RowControls>
+            <LightControl equipment={equipment} onExecuteOrder={execFor} compact />
+          </RowControls>
+        )}
+
+        {/* Shutter: the state pill gives way, the buttons (and the slider, from sm) stay. */}
+        {isShutter && (
+          <RowReadings fromSm={!rowState?.keepPill}>
+            <ShutterStatePill equipment={equipment} />
+          </RowReadings>
+        )}
+        {isShutter && controls && (
+          <RowControls>
+            <ShutterControl equipment={equipment} onExecuteOrder={execFor} withReadings={false} />
+          </RowControls>
+        )}
+
+        {/* Thermostat: the room temperature gives way, the setpoint stays (no power button). */}
+        {isThermostat && (
+          <RowReadings>
+            <ThermostatInsideTemp equipment={equipment} />
+          </RowReadings>
+        )}
+        {isThermostat && controls && (
+          <RowControls>
+            <ThermostatCard
+              equipment={equipment}
+              onExecuteOrder={execRethrow}
+              withReadings={false}
+            />
+          </RowControls>
+        )}
+      </EquipmentRow>
+      {refused}
+    </div>
+  );
+}

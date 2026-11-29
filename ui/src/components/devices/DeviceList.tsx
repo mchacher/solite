@@ -106,10 +106,10 @@ function Row({
           </div>
         </td>
         <td className="py-2.5 px-3 hidden lg:table-cell text-caption text-text-secondary">
-          {device.manufacturer ?? "—"}
+          {device.manufacturer ?? ""}
         </td>
         <td className="py-2.5 px-3 hidden md:table-cell text-caption text-text-secondary">
-          {device.model ?? "—"}
+          {device.model ?? ""}
         </td>
         <td className="py-2.5 px-3">
           <EquipmentCell equipments={equipments} />

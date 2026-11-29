@@ -42,8 +42,9 @@ naming its Sowel source and commit:
 | `types.ts`, `components/equipments/bindingUtils.ts`, `components/equipments/useEquipmentState.ts` | same | the named subsets the ported files use, copied unchanged except `RecipeInstance.state` (the state keys of `GET /recipe-instances`, spec 024); `bindingUtils.ts` plus the binding plan for the eight types with rules (specs 019, 027) |
 | `index.css` utilities `card`, `panel-lid`, `slices`, `slice-rows` | `styles/utilities.css` | unchanged |
 | `i18n/index.ts` (i18next, 67 KB of locales) | `i18n/{index,messages,react-i18next}.ts` | replaced: a `t()` with Sowel's keys, French and English |
-| `components/layout/SidebarZoneTree.tsx` | `components/layout/ZoneTree.tsx` | replaced: same classes and icons, links in the hash |
-| `components/home/{ZoneEquipmentsView,CompactEquipmentCard}.tsx`, `pages/HomePage.tsx` | `components/home/{ZonePage,EquipmentRow}.tsx`, `App.tsx` | replaced, with Sowel's sections and classes |
+| `components/layout/SidebarZoneTree.tsx` | `components/layout/ZoneTree.tsx` | ported (spec 069): same classes, icons, chevrons and fold state; links in the hash |
+| `components/home/{ZoneEquipmentsView,CompactEquipmentCard,equipment-row-layout,row-state-icon}.tsx`, `components/ui/MarqueeName.tsx`, `components/equipments/{ShutterControl,ThermostatCard,SetpointStepper}.tsx`, `components/icons/ShutterIcons.tsx` | same names | ported (spec 069), cut to the box's types (no power button on the thermostat, no door, gate or awning) |
+| `pages/HomePage.tsx` | `components/home/ZonePage.tsx`, `App.tsx` | replaced: Sowel's layout (header, pills, two columns, the "+" in the panel) without the zone commands, modes and Activity |
 | `store/useWebSocket.ts` | `store/useLive.ts` | replaced: four topics, Sowel's reconnection |
 | `pages/SetupPage.tsx`, `pages/LoginPage.tsx`, `store/useAuth.ts`, `api/auth.ts` | `components/auth/{SetupPage,LoginPage,AuthScreen}.tsx`, `store/useAuth.ts`, `api/auth.ts` | ported (spec 029): no router (the App shows the screen), no second factor or trusted device, no preferences; password 8 to 128 code points; one refresh in flight; `AuthScreen` is Solite's own frame (Solite mark, one `card`) shared by the two screens |
 | `api/client.ts` (token, refresh on 401) | `api/client.ts` | ported (spec 029): a 403 with `setupRequired` calls the auth store; `fetchSession` (token, no refresh) for the logout |
@@ -105,8 +106,8 @@ runs.
 | React Router | The room in the address's hash (`#/zone/<id>`) | About 28 KB, one page |
 | `useWebSocket`, eleven stores | `useLive`: zones, equipments and modes, Sowel's reconnection | The tool has no energy or activity |
 | The Modes page (a card per mode, groups as headers) | A group as one segmented choice (a tap on the active mode clears it), ungrouped modes as switches, editing in a modal (spec 061) | One tap per change; the user found Sowel's page heavy |
-| Zone pills with sparklines, shutters, water valves | Without them | No zone history (the box serves an equipment's 24 h only, spec 067), no such equipments yet |
-| `CompactEquipmentCard` and its 35 controls | `EquipmentRow`: the light control and sensor values; other types name, icon and badge | The equipments the tool serves |
+| Zone pills with sparklines and water valves | Without them (the shutter pill is kept) | No zone history (the box serves an equipment's 24 h only, spec 067), no such equipments yet |
+| `CompactEquipmentCard` and its 35 controls | The same card with the controls of the eight types the box serves (lights, switch, sensor, shutter, thermostat, button); the text of a refused order under the row | The equipments the tool serves; the box answers with a reason Sowel's engine has not |
 
 Everything else (colours, roles, scales, radii, shadows, motion, components) is Sowel's, unchanged.
 
@@ -114,14 +115,13 @@ Everything else (colours, roles, scales, radii, shadows, motion, components) is 
 
 Sowel's application layout: a sidebar on the left (260 px, `bg-surface`, right border), the mark
 and the wordmark in a 49 px header, the rooms' tree below, the Administration section pinned at the bottom of the column, under the scrolling room tree; the room on the right on the
-`bg-background` tint: its name as the title, Sowel's lights line and pills beneath it, then its
-equipments by family. Above the room, a top bar on every page of the home (spec 037): the home's
+`bg-background` tint: its name as the title (from `lg`), Sowel's lights line and pills beneath it, then two columns (one on a phone) in a 1,200 px block: the equipments by family on the left, the Recipes panel on the right. Above the room, a top bar on every page of the home (spec 037): the home's
 name and where you are on the left, the home's time, the sun times and the link indicator on the
 right; 56 px (`h-topbar`) below `md`, where it is fixed at the top over a safe-area band and holds
 a menu button that opens the sidebar as a drawer (Sowel's pattern; Sowel switches at `lg`), and
 49 px from `md` up, level with the sidebar's header. Code:
 `ui/src/components/layout/{Sidebar,ZoneTree,TopBar,TopBarFrame,top-bar-context}.tsx`,
-`ui/src/components/home/{ZonePage,EquipmentRow}.tsx`, `ui/src/App.tsx`.
+`ui/src/components/home/{ZonePage,CompactEquipmentCard}.tsx`, `ui/src/App.tsx`.
 
 ## Rules
 
@@ -140,4 +140,4 @@ a menu button that opens the sidebar as a drawer (Sowel's pattern; Sowel switche
   buttons, `strokeWidth={1.5}` as in Sowel; ported files keep Sowel's sizes.
 - **Updating from Sowel**: copy the files of the two tables under Source again from a newer Sowel
   commit, compare each with the commit in its header, apply the cuts listed again, update the
-  commits and dates, and check the budget (first load 77.9 KB gzip after spec 040, 83.0 KB after spec 042: the Resources card of Settings and the Plugins page of Administration, which replaced the Recipes card, add 3.6 KB gzip over spec 040, the page 1.8 KB over the card; spec 068 adds about 4 KB gzip: the update overlay, the version badge, the pill and the tab bar, less the old update card).
+  commits and dates, and check the budget (first load 77.9 KB gzip after spec 040, 83.0 KB after spec 042: the Resources card of Settings and the Plugins page of Administration, which replaced the Recipes card, add 3.6 KB gzip over spec 040, the page 1.8 KB over the card; spec 068 adds about 4 KB gzip: the update overlay, the version badge, the pill and the tab bar, less the old update card; spec 069 brings it to 100.4 KB gzip: the equipment rows' controls and their helpers, no lazy chunk under the 110 KB line).

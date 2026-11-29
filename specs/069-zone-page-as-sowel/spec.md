@@ -85,7 +85,9 @@ Common to every row, as Sowel's `EquipmentRow`:
 
 Per type:
 - **Lights** (`light_onoff`, `light_dimmable`, `light_color`): Sowel's `LightControl` compact for
-  every light type (its brightness and colour controls when the light has their orders).
+  every light type: its power button and, when the light has the order, its brightness slider.
+  Sowel's compact row has no colour control (the colour is set on the equipment's page), so
+  neither has Solite's.
 - **Switch**: `LightControl` compact (its on/off) and, when bound, its live power in W (Sowel's
   `power-reading`), its age when stale.
 - **Sensor**: the first value and a low-battery alert as the reading, the other values as extra
@@ -109,7 +111,8 @@ Solite's hash links. The opened state lasts for the page's life (Sowel's).
 ### R5: Texts
 
 No middle dot (U+00B7) and no em dash (U+2014) in what the zone page, the equipment rows, the
-pills, the zone tree, the equipment list and page, the device list and page show: each becomes a
+pills, the zone tree, the equipment list and page (its binding dialogs included), the device list and page and
+Discovery show: each becomes a
 comma, a colon, a line break or two separate elements, case by case; an empty value shown as `—`
 becomes Sowel's empty mark replaced by an empty cell or "Aucun" / "None". A UI test checks the
 French and English messages of the keys these pages use, and the components' own joins.
@@ -150,7 +153,7 @@ bas. Seuil de sécurité : 64 Ko". The summary badge takes this colour like the 
 ## Acceptance criteria
 
 - [ ] On a desktop, the room shows two columns: Equipments left, Recipes right; on a phone, one.
-- [ ] A dimmable light dims, a colour light changes colour, a switch shows its power, a shutter
+- [ ] A dimmable or colour light dims, a switch shows its power, a shutter
       opens, stops, closes and moves to a position, a thermostat's setpoint steps, all from the row.
 - [ ] A click anywhere on a row (but its controls) opens the equipment's page.
 - [ ] The zone tree folds and unfolds; the active room's branch is open.

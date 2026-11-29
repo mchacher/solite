@@ -137,7 +137,7 @@ export function MissingBindingsModal({
                         </span>
                       </div>
                       <div className="text-micro text-text-tertiary truncate">
-                        {deviceNames[item.deviceId] ?? item.deviceId} · {item.key}
+                        {deviceNames[item.deviceId] ?? item.deviceId}, {item.key}
                       </div>
                     </div>
                   </label>

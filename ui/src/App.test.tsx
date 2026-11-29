@@ -84,13 +84,17 @@ describe("App", () => {
     window.location.hash = "#/zone/workshop";
     await boot({ zones: tree(), equipments: [light("l", "Garage light", "garage", false)] });
     expect(await screen.findByRole("heading", { level: 1, name: "Workshop" })).toBeTruthy();
-    expect(screen.getByText("No equipment in this room")).toBeTruthy();
+    expect(screen.getByText("No equipments")).toBeTruthy();
+    expect(screen.getByText("Workshop has no equipments yet.")).toBeTruthy();
   });
 
   it("selects the root and says there is no room yet when there is only the root zone", async () => {
     await boot({ zones: [zone("root", "Home")] });
-    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
-    expect(screen.getByText("No room yet: create one in the Topology page")).toBeTruthy();
+    // Sowel's empty state, with a link to the Topology page.
+    expect(await screen.findByText("No zones yet")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the Topology page" }).getAttribute("href")).toBe(
+      "#/zones",
+    );
     expect(within(nav()).getByText("Home").closest("a")!.getAttribute("aria-current")).toBe("page");
   });
 
@@ -100,12 +104,12 @@ describe("App", () => {
       equipments: [light("l", "Root light", "root", false)],
     });
     expect(await screen.findByText("Root light")).toBeTruthy();
-    expect(screen.queryByText("No room yet: create one in the Topology page")).toBeNull();
+    expect(screen.queryByText("No zones yet")).toBeNull();
   });
 
   it("says there is no room when the API has no zone at all", async () => {
     await boot({ zones: [] });
-    expect(await screen.findByText("No room yet: create one in the Topology page")).toBeTruthy();
+    expect(await screen.findByText("No zones yet")).toBeTruthy();
   });
 
   it("sets the hash when a zone is clicked and follows hashchange", async () => {
@@ -169,7 +173,7 @@ describe("App", () => {
       within(drawer)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["Home", "Garage", "Workshop", "House"]);
+    ).toEqual(["Home", "Garage", "House"]); // Garage is folded: the active room is House
     fireEvent.click(within(drawer).getByRole("button", { name: "Close the menu" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

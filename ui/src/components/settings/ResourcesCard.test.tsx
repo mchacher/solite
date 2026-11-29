@@ -29,9 +29,9 @@ const script = (id: string, extra: Partial<ScriptResource> = {}): ScriptResource
   ...extra,
 });
 
-/** Figures of the box: the memory 43 %, the fast memory 67 %, the recipes 62 %, the storage 2 %. */
+/** Figures of the box: the memory 43 %, the fast memory 67 % (97 KB free: green), the recipes 62 %, the storage 2 %. */
 const BOX: Resources = {
-  internal: { free: 66_000, minFree: 50_000, largestBlock: 40_000, total: 200_000 },
+  internal: { free: 99_328, minFree: 87_040, largestBlock: 40_000, total: 300_000 },
   psram: { free: 570_000, minFree: 500_000, total: 1_000_000, reserve: 524_288 },
   storage: { used: 20_000, total: 1_000_000 },
   runtime: { held: 620_000, limit: 1_000_000, recipes: 8 },
@@ -184,6 +184,46 @@ describe("ResourcesCard, the bars (spec 068, R4)", () => {
   });
 });
 
+describe("ResourcesCard, the internal RAM's colour (spec 069, R6)", () => {
+  /** The box with this much internal RAM free, in KB (1 KB = 1,024 bytes). */
+  const withFree = (freeKb: number): Resources => ({
+    ...BOX,
+    internal: {
+      free: Math.round(freeKb * 1024),
+      minFree: 40_000,
+      largestBlock: 40_000,
+      total: 300_000,
+    },
+  });
+
+  it("is green from 80 KB free, orange from 64 KB, red under it, whatever its %", async () => {
+    for (const [free, expected] of [
+      [97, "success"],
+      [80, "success"],
+      [79.9, "warning"],
+      [64, "warning"],
+      [63.9, "error"],
+    ] as const) {
+      await show(withFree(free));
+      expect(tone("bar-fast")).toBe(expected);
+      cleanup();
+    }
+  });
+
+  it("gives the summary badge the worst colour, the internal RAM's included, and says the floor", async () => {
+    await show(withFree(63.9));
+    expect(screen.getByTestId("resources-badge").textContent).toBe("Critical");
+    cleanup();
+    await show(withFree(70));
+    expect(screen.getByTestId("resources-badge").textContent).toBe("Watch");
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(within(screen.getByTestId("bar-fast")).getByText(/Safety floor: 64 KB$/)).toBeTruthy();
+    cleanup();
+    await show(withFree(97));
+    expect(screen.getByTestId("resources-badge").textContent).toBe("All good");
+  });
+});
+
 describe("ResourcesCard, the detail", () => {
   const detailed: Resources = {
     internal: { free: 102_400, minFree: 87_040, largestBlock: 40_000, total: 300_000 },
@@ -211,7 +251,9 @@ describe("ResourcesCard, the detail", () => {
       ),
     ).toBeTruthy();
     expect(
-      within(screen.getByTestId("bar-fast")).getByText("100 KB free, 85 KB at the lowest"),
+      within(screen.getByTestId("bar-fast")).getByText(
+        "100 KB free, 85 KB at the lowest. Safety floor: 64 KB",
+      ),
     ).toBeTruthy();
     expect(
       within(screen.getByTestId("bar-recipes")).getByText(
@@ -222,7 +264,7 @@ describe("ResourcesCard, the detail", () => {
     expect(screen.getByText("Each recipe")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
     expect(screen.queryByText("Each recipe")).toBeNull();
-    expect(screen.queryByText("100 KB free, 85 KB at the lowest")).toBeNull();
+    expect(screen.queryByText("100 KB free, 85 KB at the lowest. Safety floor: 64 KB")).toBeNull();
   });
 
   it("shows one bar per recipe with its name, no version, hiding a limit of 0", async () => {

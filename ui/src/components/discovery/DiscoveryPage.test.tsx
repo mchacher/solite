@@ -159,7 +159,7 @@ describe("Discovery", () => {
       "FresherNew",
       "FreshNew",
     ]);
-    expect(within(rows[0]).getAllByRole("cell")[4].textContent).toBe("—");
+    expect(within(rows[0]).getAllByRole("cell")[4].textContent).toBe("None");
     expect(within(rows[0]).queryByRole("button", { name: "Create equipment" })).toBeNull();
     act(() =>
       FakeWebSocket.last.receive({

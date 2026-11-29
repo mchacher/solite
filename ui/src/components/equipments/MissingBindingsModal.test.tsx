@@ -67,7 +67,7 @@ describe("MissingBindingsModal (spec 030, R6)", () => {
     expect((screen.getByLabelText("state") as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText("brightness") as HTMLInputElement).checked).toBe(true);
     expect(screen.getAllByText("(data)")).toHaveLength(2);
-    expect(screen.getAllByText(/Bulb · /)).toHaveLength(2);
+    expect(screen.getAllByText(/Bulb, /)).toHaveLength(2);
   });
 
   it("sends only the ticked ones and calls onAdded", async () => {

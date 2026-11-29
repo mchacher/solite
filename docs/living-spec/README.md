@@ -1395,8 +1395,8 @@ With `--serve`, `http://127.0.0.1:<port>/` opens the interface (built by `npm ru
 still answers, `/` answers 404 `Interface not built: run npm run build in ui/`, and the host
 prints `interface: <folder> not found, run npm run build in ui/`. `cd ui && npm run dev` serves
 it on `http://localhost:5173` with the API of a host running on port 8080. The interface pairs
-the devices (Discovery), makes the rooms (Topology) and the equipments (Equipments, a room's "Add
-equipment"), sets the recipes (a room's Recipes panel) and the home's location and time zone (Settings), as well
+the devices (Discovery), makes the rooms (Topology) and the equipments (Equipments, the "+" of
+a room's Equipments panel), sets the recipes (a room's Recipes panel) and the home's location and time zone (Settings), as well
 as showing them. It also shows an equipment's page (its values, devices and bindings, completed or
 changed one by one, enabled or disabled) and a device's page (its data and orders). The interface also opens at
 `http://<box address>/` or `http://solite-xxxxxx/` (when the router resolves DHCP names), from the
@@ -1415,7 +1415,7 @@ copy embedded in the radio image at build time.
   first-start screen. `/ws` offers `bearer.none` and `bearer.<access>`; a close 4001 refreshes the
   token and reconnects.
 - **Sidebar**: on a phone, behind the top bar's menu button, in a drawer that closes when a room is
-  picked; the Solite mark (Sowel's smiling house with an antenna) and the wordmark "solite" above the rooms as a tree, which scrolls alone, then, pinned at the bottom of the column under a line, the Administration section: Devices, Equipments,
+  picked; the Solite mark (Sowel's smiling house with an antenna) and the wordmark "solite" above the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then, pinned at the bottom of the column under a line, the Administration section: Devices, Equipments,
   Topology, Discovery, Plugins (with the count of installed recipes the catalogue has newer, as a badge), Settings; open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
   (`#/zone/<id>`); at first the first room with equipments. The Solite mark is in the sidebar and the drawer, not in the phone's top bar.
 - **Top bar**: on every page of the home, the home's name (the Settings' name, "Home" when none, a
@@ -1427,14 +1427,33 @@ copy embedded in the radio image at build time.
   a phone the bar holds the menu button, the home's name with the page under it, and the
   indicators as icons. The name and the time zone are read again when the connection opens and
   after Settings saves.
-- **The room**: its name; Sowel's pills (temperature, humidity, luminosity, motion) and lights
-  line ("1 light on"); its equipments in Sowel's order: a light with its power button, a sensor
-  with its values, any other equipment with its name, icon and status badge; a disabled one
-  dimmed without control; the equipment's name opens its page (the light's button and the values
-  keep working as before); an "Add equipment" button opens the equipment form with the room chosen.
-  "No room yet: create one in the Topology page" when only the home's root exists and it holds no equipment; "No equipment
-  in this room".
-- **The room's recipes**: under its equipments, the **Recipes** panel with the number of instances whose zone is the room and a "+" that lists the recipes
+- **The room** (spec 069, as Sowel's home page): the room's name as the title from `lg` (below it the top
+  bar names the room) and Sowel's lights line ("1 light on") from `sm`; Sowel's pills (temperature,
+  humidity, luminosity, motion, lights, and for a room with shutters "<open>/<total>, <position>"
+  with a comma); then two columns from `lg` (one on a phone), in a 1,200 px wide block:
+  on the left Sowel's **Equipments** panel with its count and a "+" button that opens the equipment
+  form with the room chosen, the equipments by family in Sowel's order (the openings' icon a
+  shutter's); on the right the room's Recipes panel. A room with no equipment shows Sowel's empty
+  state ("No equipments", "<room> has no equipments yet.", a "Create equipment" button that opens the
+  form); a home with no room but the root shows Sowel's empty state ("No zones yet", its message and a
+  link to the Topology page).
+  Each equipment is a row as Sowel's `CompactEquipmentCard` for the types the box has: an icon tile in the colour of its family (a lit
+  light glows, a shutter's tile draws its position), the name over the whole row as a link to the
+  equipment's page (two lines, scrolling when cut), then readings that give way first on a narrow
+  screen, then controls that never go and keep their own clicks. A **light** (on/off, dimmable or
+  colour) has its power button and, when it has a brightness order, a slider that sends once on
+  release; a light with no state order shows its state as a reading. A **switch** has its power
+  button and, when it meters, its live power in W (its age when the reading is stale). A **sensor**
+  shows its first value and a low-battery alert, the other values as readings that give way. A
+  **shutter** shows its state pill and has open, stop (when the shutter can stop) and close buttons
+  and, from `sm`, a position slider that sends once on release. A **thermostat** shows the inside
+  temperature and a setpoint stepper that sends one `set_setpoint` order after a pause between
+  clicks (no power button). A button or any other type shows its first binding's value, with no
+  control. An equipment with a device offline among several shows an icon-only badge after its name;
+  with every device offline it shows a minimal row (muted icon, name, badge, no reading or control);
+  a disabled one has no control, keeps its readings and is not dimmed. A refused order shows the
+  box's text under the row for 5 s, for every control of the row.
+- **The room's recipes**: in the right column, the **Recipes** panel with the number of instances whose zone is the room and a "+" that lists the recipes
   (name, description); picking one opens the form under the panel. Each instance is a row: the
   recipe's icon and name (French from the recipe's `i18n.fr`), the names of its lights (three,
   then `+N`), a timer pill counting down to the off timer and an "Override" pill while enabled,
@@ -1464,14 +1483,14 @@ copy embedded in the radio image at build time.
   then once more after 1 s).
 - **Devices**: `#/devices`: every device by name, with its status, name (editable), manufacturer,
   model and Equipment column ("Room › Equipment" for each equipment that binds it, the room a link
-  to its page, the equipment's name a link to its own page; "—" when none); delete (confirmed; a refusal shows its text for 5 s); "Add devices" opens
+  to its page, the equipment's name a link to its own page; "None" when none); delete (confirmed; a refusal shows its text for 5 s); "Add devices" opens
   Discovery. A click on a row opens the device's page, except on the name editor, delete and the
   links, which keep their action. A device has no room select.
 - **Device page** (`#/devices/<id>`): a back link "Devices"; a radio icon, the name (editable, as
   on the list) and the status badge (online, offline, unknown), read like the list's, so a rename
   and a status change show at once. The information: manufacturer and model, the source device id,
   the IEEE address, when it was last seen ("never" when it was not) and when it was created; a
-  field the device does not give is left out. The **Data**: key, category, value with its unit ("—"
+  field the device does not give is left out. The **Data**: key, category, value with its unit ("None"
   when none) and when it was updated, sorted by category then key ("No data" when empty); the
   **Orders** (only when the device has some): key, type and range (min to max with the unit, or
   the values of an enumeration). It follows `device.data.updated` live, and a
@@ -1516,7 +1535,7 @@ copy embedded in the radio image at build time.
     and waits for its answer; a refusal shows the host's text in the row and the switch goes
     back.
   - **Devices**: closed at first, the number of devices bound; opened, each with its name (a link
-    to its page), when it was last seen ("never" when it was not) and "<n> data · <m> orders"
+    to its page), when it was last seen ("never" when it was not) and "<n> data, <m> orders"
     bound to it; "No device" when none. **Change devices** (or "Add" with none) opens a dialog with
     the creation form's device list for the equipment's type, nothing ticked at first: "Save"
     removes every binding, then writes what the type uses from the devices ticked (under Sowel's
@@ -1526,7 +1545,7 @@ copy embedded in the radio image at build time.
     no binding rules (one of Sowel's 23 others) it says "This type is completed binding by
     binding".
   - **Bindings**: closed at first, the total count; opened, the data bindings (alias, category,
-    device, key, value with its unit, "—" when none) and the order bindings (alias, type, device,
+    device, key, value with its unit, "None" when none) and the order bindings (alias, type, device,
     key), each list with an "Add" button and, on each row, a remove button (on hover, always on a
     touch screen) that removes it at once, without confirmation; a refusal shows its text for 5 s
     under the list; "None" for an empty list. "Add" opens a dialog: the devices, then the device's
@@ -1599,9 +1618,11 @@ copy embedded in the radio image at build time.
   `Content-Type: application/octet-stream`, with the bearer token. French and English labels.
   The **Resources** card (System) shows `GET /api/v1/system/resources` as four bars in % of their
   total, read once when the tab opens: Memory (the PSRAM used), Fast memory (the internal RAM used,
-  from `internal.total`), Recipes (the script runtime held against its limit; "7 recipes installed
+  from `internal.total`; its colour comes from its free RAM, not its %: green from 80 KB free,
+  orange from 64 KB (the floor the box keeps), red under, and the detail line says "Safety floor:
+  64 KB"), Recipes (the script runtime held against its limit; "7 recipes installed
   out of 8 possible" from `runtime.recipes`) and Storage; a bar whose figures are missing (`null`, a
-  total or limit of 0) is not shown, a % is held between 0 and 100. A bar is green below 70 %,
+  total or limit of 0) is not shown, a % is held between 0 and 100. Another bar is green below 70 %,
   orange from 70 % to 85 % included, red above 85 % (the exact value, the text rounded). A badge at
   the right of the title gives the worst colour: "All good", "Watch", "Critical" (none when no bar
   shows). Under the bars the legend and "Show details" (opens in place, "Hide details" closes): one

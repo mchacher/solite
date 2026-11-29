@@ -85,7 +85,9 @@ describe("DeviceDetailPage (spec 030, R7)", () => {
       expect.stringContaining("automanual"),
       expect.stringMatching(/level.*0–100\s*%/),
     ]);
-    expect(within(orders[0]).getAllByRole("cell")[2].textContent).toBe("—");
+    expect(within(orders[0]).getAllByRole("cell")[2].textContent).toBe("None");
+    // Spec 069, R5: no middle dot and no em dash in what the page shows.
+    expect(document.body.textContent).not.toMatch(/[\u00b7\u2014]/);
   });
 
   it("leaves out a field the device does not give", async () => {

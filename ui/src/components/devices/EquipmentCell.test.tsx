@@ -21,9 +21,9 @@ describe("EquipmentCell (spec 030, R2)", () => {
     expect(window.location.hash).toBe("#/equipments/eq%201");
   });
 
-  it("shows a dash when no equipment uses the device", () => {
+  it("shows None when no equipment uses the device", () => {
     render(<EquipmentCell equipments={[]} />);
-    expect(screen.getByText("—")).toBeTruthy();
+    expect(screen.getByText("None")).toBeTruthy();
     expect(screen.queryByRole("link")).toBeNull();
   });
 });

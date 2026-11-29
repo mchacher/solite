@@ -2,15 +2,15 @@
 
 ## Steps
 
-- [ ] 1. Living spec updated (the delta), decision D96
-- [ ] 2. Ports: MarqueeName, ShutterIcons, equipment-row-layout, row-state-icon, power-reading, thermostat-state, setpoint, useSetpointCommit, useEquipmentState, ShutterControl, ThermostatCard (no power button)
-- [ ] 3. CompactEquipmentCard and ZoneEquipmentsView, cut to the box's types; EquipmentRow removed
-- [ ] 4. ZonePage: layout, header, the "+", empty states, Recipes in the right column
-- [ ] 5. Pills: shutter pill; commas
-- [ ] 6. Zone tree as SidebarZoneTree
-- [ ] 7. Middle dots and em dashes of these pages replaced; their tests
-- [ ] 8. Resources: internal RAM's colour rule
-- [ ] 9. Docs; the first load measured (gzip), the shutter and thermostat controls split into a lazy chunk if it passes 110 KB
+- [x] 1. Living spec updated (the delta), decision D96
+- [x] 2. Ports: MarqueeName, ShutterIcons, equipment-row-layout, row-state-icon, power-reading, thermostat-state, setpoint, useSetpointCommit, useEquipmentState, ShutterControl, ThermostatCard (no power button)
+- [x] 3. CompactEquipmentCard and ZoneEquipmentsView, cut to the box's types; EquipmentRow removed
+- [x] 4. ZonePage: layout, header, the "+", empty states, Recipes in the right column
+- [x] 5. Pills: shutter pill; commas
+- [x] 6. Zone tree as SidebarZoneTree
+- [x] 7. Middle dots and em dashes of these pages replaced; their tests
+- [x] 8. Resources: internal RAM's colour rule
+- [x] 9. Docs; the first load measured (gzip), the shutter and thermostat controls split into a lazy chunk if it passes 110 KB
 - [ ] 10. Box: the garage's rows, the tree, the internal RAM's bar
 
 ## Test plan
@@ -24,7 +24,7 @@
 | ZonePage | no room | the empty state with the Topology link |
 | CompactEquipmentCard | light_onoff | the power button toggles (`state` order) |
 | CompactEquipmentCard | light_dimmable | the brightness control sends its order |
-| CompactEquipmentCard | light_color | the colour control sends its order |
+| CompactEquipmentCard | light_color | the power button and the brightness slider (Sowel's compact row has no colour control) |
 | CompactEquipmentCard | light with no state order | no control, the state as the reading |
 | CompactEquipmentCard | switch with a power binding | on/off control, "<n> W" |
 | CompactEquipmentCard | switch with no power binding | on/off only |

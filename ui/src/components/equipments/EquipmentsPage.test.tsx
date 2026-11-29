@@ -57,6 +57,8 @@ describe("EquipmentsPage", () => {
     ]);
     expect(screen.getByRole("heading", { level: 1, name: "Equipments" })).toBeTruthy();
     expect(screen.getByText("3 equipments")).toBeTruthy();
+    // Spec 069, R5: no middle dot and no em dash in what the page shows.
+    expect(document.body.textContent).not.toMatch(/[\u00b7\u2014]/);
     const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual(["Home", "RDC › Garage"]);
     const row = rowOf("Lumière garage");

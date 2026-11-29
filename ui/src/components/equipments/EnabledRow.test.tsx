@@ -39,14 +39,14 @@ describe("EnabledRow (decision D50)", () => {
         return { body: {} };
       },
     });
-    expect(screen.getByText(/· Enabled/)).toBeTruthy();
+    expect(screen.getByText("Enabled")).toBeTruthy();
     expect(toggle().getAttribute("aria-checked")).toBe("true");
     fireEvent.click(toggle());
     // The switch waits for the answer: still on, and not clickable meanwhile.
     expect(toggle().getAttribute("aria-checked")).toBe("true");
     expect(toggle().disabled).toBe(true);
     answer();
-    await waitFor(() => expect(screen.getByText(/· Disabled/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Disabled")).toBeTruthy());
     expect(toggle().getAttribute("aria-checked")).toBe("false");
     expect(api.calls.find((c) => c.key === "PUT /api/v1/equipments/l")!.body).toEqual({
       enabled: false,

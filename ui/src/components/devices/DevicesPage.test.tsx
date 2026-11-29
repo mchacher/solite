@@ -76,7 +76,9 @@ describe("devices page", () => {
     expect(within(cell).getByRole("link", { name: "Garage" }).getAttribute("href")).toBe(
       "#/zone/garage",
     );
-    expect(within(row("Alpha")).getAllByRole("cell")[4].textContent).toBe("—");
+    expect(within(row("Alpha")).getAllByRole("cell")[4].textContent).toBe("None");
+    // Spec 069, R5: no middle dot and no em dash in what the page shows.
+    expect(document.body.textContent).not.toMatch(/[\u00b7\u2014]/);
     expect(screen.queryByRole("button", { name: "Create equipment" })).toBeNull();
     expect(screen.queryAllByRole("combobox")).toHaveLength(0);
   });
@@ -86,14 +88,16 @@ describe("devices page", () => {
     expect(within(row("Newer one")).getByRole("img", { name: "Offline" })).toBeTruthy();
     expect(row("Newer one").textContent).toContain("SONOFF");
     expect(row("Newer one").textContent).toContain("ZBMINIR2");
-    expect(screen.getByText("2 devices · 1 online")).toBeTruthy();
+    expect(screen.getByText("2 devices, 1 online")).toBeTruthy();
+    // Spec 069, R5: no middle dot and no em dash in what the page shows.
+    expect(document.body.textContent).not.toMatch(/[\u00b7\u2014]/);
   });
 
   it("changes the column when the equipment is made", async () => {
     await boot([device("relay", "Relay")], {
       "GET /api/v1/equipments": [{ body: [] }, { body: [lamp()] }],
     });
-    expect(within(row("Relay")).getAllByRole("cell")[4].textContent).toBe("—");
+    expect(within(row("Relay")).getAllByRole("cell")[4].textContent).toBe("None");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     act(() => FakeWebSocket.last.receive({ type: "equipment.created" }));
     await advance(0);

@@ -68,7 +68,7 @@ describe("ZonePage", () => {
     expect(screen.queryByText("Calm")).toBeNull();
   });
 
-  it("lists the equipments of the zone by family: lights, then sensors; a disabled one is dimmed without control", () => {
+  it("lists the equipments of the zone by family: lights, then sensors; a disabled one has no control and is not dimmed", () => {
     render(
       <ZonePage
         zone={garage}
@@ -87,19 +87,16 @@ describe("ZonePage", () => {
       .getAllByText(/Garage light|Old light|Garage climate/)
       .map((e) => e.textContent);
     expect(names).toEqual(["Garage light", "Old light", "Garage climate"]);
-    // The enabled light has its button; the disabled one is dimmed and has none.
-    const old = screen.getByText("Old light").closest(".opacity-50") as HTMLElement;
-    expect(old).toBeTruthy();
-    expect(within(old).queryByRole("button")).toBeNull();
-    const live = screen
-      .getByText("Garage light")
-      .closest("div[class*='slice-rows'] > div") as HTMLElement;
-    expect(within(live).getByRole("button").getAttribute("title")).toBe("Turn off");
+    // The enabled light has its button; the disabled one has none and is not dimmed.
+    const row = (name: string) =>
+      screen.getByText(name).closest("div[class*='slice-rows'] > div") as HTMLElement;
+    expect(within(row("Old light")).queryByRole("button")).toBeNull();
+    expect(row("Old light").querySelector(".opacity-50")).toBeNull();
+    expect(within(row("Garage light")).getByRole("button").getAttribute("title")).toBe("Turn off");
     // The sensor's values (Sowel's SensorValues).
-    const climate = screen
-      .getByText("Garage climate")
-      .closest("div[class*='slice-rows'] > div") as HTMLElement;
-    expect((climate.textContent ?? "").replace(/[\u202f\u00a0]/g, " ")).toContain("59%");
+    expect((row("Garage climate").textContent ?? "").replace(/[\u202f\u00a0]/g, " ")).toContain(
+      "59%",
+    );
   });
 
   it("shows an offline equipment with Sowel's badge", () => {
@@ -114,7 +111,7 @@ describe("ZonePage", () => {
     expect(screen.getByRole("status").textContent).toBe("Disconnected");
   });
 
-  it("gives a light_dimmable its name, icon and badge, and no control", () => {
+  it("gives a light_dimmable with no order its name, icon and an icon-only badge, and no control", () => {
     render(
       <ZonePage
         zone={garage}
@@ -125,7 +122,7 @@ describe("ZonePage", () => {
     );
     const row = screen.getByText("Dimmer").closest("div[class*='slice-rows'] > div") as HTMLElement;
     expect(row.querySelector("svg")).toBeTruthy();
-    expect(within(row).getByRole("status").textContent).toBe("Degraded");
+    expect(within(row).getByRole("status").getAttribute("aria-label")).toContain("Degraded");
     expect(within(row).queryByRole("button")).toBeNull();
   });
 
@@ -133,28 +130,105 @@ describe("ZonePage", () => {
     render(
       <ZonePage zone={garage} aggregate={undefined} equipments={[]} onExecuteOrder={noOrder} />,
     );
-    expect(screen.getByText("No equipment in this room")).toBeTruthy();
+    expect(screen.getByText("No equipments")).toBeTruthy();
+    expect(screen.getByText("Garage has no equipments yet.")).toBeTruthy();
   });
 
-  it("opens the equipment form with this room chosen from Add equipment", () => {
+  it("opens the equipment form with this room chosen from the panel's +", () => {
+    mockApi({ "GET /api/v1/devices": { body: [] } });
+    useZones.setState({ tree: [zone("root", "Home", [garage])] });
+    render(
+      <ZonePage
+        zone={garage}
+        aggregate={undefined}
+        equipments={[light("l", "Garage light", "garage", true)]}
+        onExecuteOrder={noOrder}
+      />,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const plus = screen.getByRole("button", { name: "Create equipment" });
+    expect(plus.className).toContain("w-8 h-8");
+    fireEvent.click(plus);
+    expect(screen.getByRole("dialog", { name: "Create equipment" })).toBeTruthy();
+    expect((screen.getByLabelText("Zone") as HTMLSelectElement).value).toBe("garage");
+  });
+
+  it("an empty room: its message, and Create equipment opens the form", () => {
     mockApi({ "GET /api/v1/devices": { body: [] } });
     useZones.setState({ tree: [zone("root", "Home", [garage])] });
     render(
       <ZonePage zone={garage} aggregate={undefined} equipments={[]} onExecuteOrder={noOrder} />,
     );
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Add equipment" }));
+    expect(screen.getByText("No equipments")).toBeTruthy();
+    // The button of the empty state is the second "Create equipment" (the first is the panel's +).
+    const buttons = screen.getAllByRole("button", { name: "Create equipment" });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[1]);
     expect(screen.getByRole("dialog", { name: "Create equipment" })).toBeTruthy();
     expect((screen.getByLabelText("Zone") as HTMLSelectElement).value).toBe("garage");
   });
 
-  it("keeps Create enabled with no device, from Add equipment", async () => {
+  it("lays the page out in two columns: Equipments left, Recipes right", () => {
+    const { container } = render(
+      <ZonePage
+        zone={garage}
+        aggregate={aggregate()}
+        equipments={[light("l", "Garage light", "garage", true)]}
+        onExecuteOrder={noOrder}
+      />,
+    );
+    const grid = container.querySelector(".grid") as HTMLElement;
+    expect(grid.className).toContain("grid-cols-1");
+    expect(grid.className).toContain("lg:grid-cols-[1.5fr_1fr]");
+    expect(grid.className).toContain("max-w-[1200px]");
+    const [left, right] = Array.from(grid.children) as HTMLElement[];
+    expect(within(left).getByRole("heading", { name: "Equipments" })).toBeTruthy();
+    expect(within(left).getByText("Garage light")).toBeTruthy();
+    expect(within(right).getByRole("heading", { name: "Recipes" })).toBeTruthy();
+    expect(within(left).queryByRole("heading", { name: "Recipes" })).toBeNull();
+  });
+
+  it("the header: the name from lg, the lead from sm, and no Add equipment button", () => {
+    const { container } = render(
+      <ZonePage
+        zone={garage}
+        aggregate={aggregate({ lightsTotal: 2, lightsOn: 1 })}
+        equipments={[]}
+        onExecuteOrder={noOrder}
+      />,
+    );
+    const header = container.firstElementChild!.firstElementChild as HTMLElement;
+    expect(header.className).toContain("hidden sm:block");
+    expect(header.querySelector("h1")!.className).toContain("hidden lg:block");
+    expect(within(header).getByText("1 light on")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add equipment" })).toBeNull();
+  });
+
+  it("no room: Sowel's empty state, with a link to the Topology page", () => {
+    render(
+      <ZonePage
+        zone={zone("root", "Home")}
+        aggregate={undefined}
+        equipments={[]}
+        onExecuteOrder={noOrder}
+        empty
+      />,
+    );
+    expect(screen.getByText("No zones yet")).toBeTruthy();
+    expect(
+      screen.getByText("Create your first zone to start building your home topology."),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Open the Topology page" });
+    expect(link.getAttribute("href")).toBe("#/zones");
+  });
+
+  it("keeps Create enabled with no device, from the panel's +", async () => {
     mockApi({ "GET /api/v1/devices": { body: [fixtures.zbminir2()] } });
     useZones.setState({ tree: [zone("root", "Home", [garage])] });
     render(
       <ZonePage zone={garage} aggregate={undefined} equipments={[]} onExecuteOrder={noOrder} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Add equipment" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Create equipment" })[0]);
     fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Lumière" } });
     fireEvent.click(screen.getByRole("button", { name: "Next: Select devices" }));
     await waitFor(() => expect(screen.queryByText("Loading devices...")).toBeNull());
@@ -167,7 +241,7 @@ describe("ZonePage", () => {
     expect(create.disabled).toBe(false);
   });
 
-  it("shows the Recipes panel under the equipments, with its instances when the host has recipes and the store link without", () => {
+  it("shows the Recipes panel, with its instances when the host has recipes and the store link without", () => {
     render(
       <ZonePage
         zone={garage}

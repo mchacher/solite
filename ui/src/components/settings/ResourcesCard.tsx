@@ -2,7 +2,9 @@
 // and its storage as bars in % of their total, green, orange or red, a summary badge, and the
 // detail one click away (the figures, a bar per script recipe). Solite's own (Sowel has no such
 // card): Sowel's `card` and tokens. A bar whose figures are missing is not shown (the Mac's host
-// reads no memory).
+// reads no memory). The internal RAM's bar is coloured by its free RAM against the box's 64 KB
+// floor, not by its % (spec 069, R6): Wi-Fi, the radio and the system hold about 74 % of it from
+// the start.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getPlugins, getResources, type Resources, type ScriptResource } from "../../api";
@@ -13,6 +15,15 @@ import { formatNumber, formatPercent } from "../../lib/format";
 type Tone = "success" | "warning" | "error";
 const WARNING_AT = 70;
 const ERROR_ABOVE = 85;
+
+/** The internal RAM's colours: green while 80 KB are free, orange down to the 64 KB floor, red under. */
+const FAST_FLOOR_BYTES = 64 * 1024;
+const FAST_WARNING_BYTES = 80 * 1024;
+export function fastToneOf(free: number): Tone {
+  if (free < FAST_FLOOR_BYTES) return "error";
+  if (free < FAST_WARNING_BYTES) return "warning";
+  return "success";
+}
 
 const kb = (bytes: number) => formatNumber(Math.round(bytes / 1024));
 
@@ -56,13 +67,15 @@ function Bar({
   label,
   value,
   detail,
+  tone = toneOf(value),
 }: {
   testId: string;
   label: string;
   value: number;
   detail?: string;
+  /** The colour, when it does not come from the % (the internal RAM's). */
+  tone?: Tone;
 }) {
-  const tone = toneOf(value);
   return (
     <div data-testid={testId} data-tone={tone} className="mb-4">
       <div className="flex justify-between text-small mb-1">
@@ -152,8 +165,12 @@ export function ResourcesCard() {
   const disk = storage ? percentOf(storage.used, storage.total) : null;
   const installed = scripts.filter((s) => s.source === "installed").length;
 
+  const fastTone = fast !== null && internal ? fastToneOf(internal.free) : null;
   const shown = [memory, fast, recipes, disk].filter((v): v is number => v !== null);
-  const tones = shown.map(toneOf);
+  const tones = [memory, recipes, disk]
+    .filter((v): v is number => v !== null)
+    .map(toneOf)
+    .concat(fastTone ? [fastTone] : []);
   const worst: Tone | null = tones.includes("error")
     ? "error"
     : tones.includes("warning")
@@ -204,9 +221,14 @@ export function ResourcesCard() {
           testId="bar-fast"
           label={t("resources.fast")}
           value={fast}
+          tone={fastTone ?? undefined}
           detail={
             open
-              ? t("resources.fastDetail", { free: kb(internal.free), min: kb(internal.minFree) })
+              ? t("resources.fastDetail", {
+                  free: kb(internal.free),
+                  min: kb(internal.minFree),
+                  floor: kb(FAST_FLOOR_BYTES),
+                })
               : undefined
           }
         />
