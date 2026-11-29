@@ -7,6 +7,8 @@ mod auth;
 mod devices;
 pub mod drain;
 mod equipments;
+mod health;
+pub use health::format_uptime;
 pub(crate) mod input;
 mod modes;
 mod orders;
@@ -125,6 +127,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/v1/system/update"),
     ("POST", "/api/v1/system/version/check"),
     ("POST", "/api/v1/system/restart"),
+    ("GET", "/api/v1/health"),
     ("GET", "/api/v1/backup"),
     ("POST", "/api/v1/backup"),
 ];
@@ -418,6 +421,24 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
             return Reply::Whole(refusal);
         }
         return Reply::Whole(sowel::route(&mut guard, &segments, request, now, random));
+    }
+    // Sowel's `/health` is public and never 401: anonymous it answers liveness, with a live token
+    // the rest (spec 065). A wrong token degrades to the anonymous answer.
+    if segments.as_slice() == ["health"] {
+        let mut guard = lock(home);
+        guard.observe_wall(now);
+        let token = request
+            .authorization
+            .and_then(|header| header.strip_prefix("Bearer "))
+            .filter(|token| !token.is_empty());
+        let inside = !guard.setup_required() && token.is_some_and(|t| guard.access_valid(t, now));
+        if inside && request.method == "GET" {
+            // The statuses of this turn, as the other routes compute them.
+            if guard.devices.refresh_status(now) {
+                guard.recompute(now);
+            }
+        }
+        return Reply::Whole(health::answer(&guard, request.method, inside));
     }
     let mut guard = lock(home);
     if let Some(refusal) = auth::gate(&mut guard, request, now) {
@@ -814,6 +835,8 @@ fn dispatch(
             random,
         ),
         Some("system") => system::route(home, &segments, request, now, random),
+        // Past the gate (or the plain handler, which has none): the caller is inside.
+        Some("health") if segments.len() == 1 => health::answer(home, request.method, true),
         _ => error(404, "Not found"),
     };
     if request.method != "GET" && response.status < 300 {

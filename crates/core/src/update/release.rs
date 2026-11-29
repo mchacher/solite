@@ -12,7 +12,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::install::{Expected, mismatch, refuse};
-use super::{HEADER_BYTES, Refusal, SLOT_BYTES, UpdateAdapter, Updates, Version};
+use super::{HEADER_BYTES, Refusal, SLOT_BYTES, UpdateAdapter, UpdateEvents, Updates, Version};
 use crate::api::{Response, error, private_ipv4, version_response};
 use crate::backup::Pacing;
 use crate::devices::lock;
@@ -599,6 +599,8 @@ struct Inner {
 #[derive(Debug)]
 pub struct Releases {
     inner: Mutex<Inner>,
+    /// `system.update.available` goes out when a check finds a release (spec 065).
+    events: UpdateEvents,
 }
 
 impl Default for Releases {
@@ -611,6 +613,7 @@ impl Default for Releases {
                 last_catalogue_ms: None,
                 next_auto_ms: AUTO_FIRST_AFTER_MS,
             }),
+            events: UpdateEvents::default(),
         }
     }
 }
@@ -647,6 +650,11 @@ pub enum RecipeKind {
 }
 
 impl Releases {
+    /// Where the check's events go (spec 065): the home's hub.
+    pub fn events(&self) -> &UpdateEvents {
+        &self.events
+    }
+
     /// What `GET /system/version` says, from the cache and never from the network.
     pub fn info(&self, running: Version) -> Info {
         match &lock(&self.inner).cache {
@@ -892,6 +900,16 @@ impl ReleaseTicket {
                     self.manifest_url
                 );
                 lock(&self.releases.inner).cache = Some(checked.clone());
+                let running = running_version();
+                if checked.latest > running && checked.min_version.is_none_or(|min| min <= running)
+                {
+                    // At most one per check, and a check is paced (60 s, daily when automatic).
+                    self.releases.events.available(
+                        crate::VERSION,
+                        &checked.latest.to_string(),
+                        checked.release_url.as_deref(),
+                    );
+                }
                 Ok(checked)
             }
             Err(reason) => {
@@ -927,6 +945,35 @@ impl ReleaseTicket {
     /// `POST /system/update` with an empty body (R4): the manifest (cached when younger than
     /// `FRESH_MS`), its rules, the download through `Updates`' installation.
     pub fn pull(
+        self,
+        updates: &Updates,
+        fetcher: &mut dyn Fetcher,
+        adapter: &mut dyn UpdateAdapter,
+        pacing: &mut dyn Pacing,
+        check_limits: Limits,
+        download_limits: Limits,
+    ) -> Response {
+        let response = self.pull_steps(
+            updates,
+            fetcher,
+            adapter,
+            pacing,
+            check_limits,
+            download_limits,
+        );
+        // A refusal for a busy job (409), a pace (429) or an up-to-date box is not a failure.
+        let up_to_date = response.status == 400
+            && response
+                .body
+                .as_deref()
+                .is_some_and(|body| body.contains("No update available"));
+        if !matches!(response.status, 409 | 429) && !up_to_date {
+            updates.report_failure(&response);
+        }
+        response
+    }
+
+    fn pull_steps(
         self,
         updates: &Updates,
         fetcher: &mut dyn Fetcher,

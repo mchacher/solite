@@ -11,8 +11,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::{
-    CHUNK_BYTES, HEADER_BYTES, Health, Probation, Refusal, UpdateAdapter, Verdict, Version,
-    check_header, parse_public_key,
+    CHUNK_BYTES, HEADER_BYTES, Health, Probation, Refusal, UpdateAdapter, UpdateEvents, Verdict,
+    Version, check_header, parse_public_key,
 };
 use crate::api::{Response, error};
 use crate::devices::lock;
@@ -44,6 +44,7 @@ enum Watch {
 pub struct UpdateStatus {
     state: Mutex<State>,
     on_probation: AtomicBool,
+    events: UpdateEvents,
 }
 
 impl Default for UpdateStatus {
@@ -51,11 +52,17 @@ impl Default for UpdateStatus {
         UpdateStatus {
             state: Mutex::new(State::Idle),
             on_probation: AtomicBool::new(false),
+            events: UpdateEvents::default(),
         }
     }
 }
 
 impl UpdateStatus {
+    /// Where the update's events go (spec 065): the home's hub.
+    pub fn events(&self) -> &UpdateEvents {
+        &self.events
+    }
+
     /// A recipe job begins (spec 042 R3.1): 409 while an update is received or installed, or one
     /// waits for the restart. Under the same lock as `Updates::claim`, so no upload slips between.
     #[cfg_attr(not(feature = "script-recipes"), allow(dead_code))]
@@ -180,8 +187,34 @@ impl Updates {
     /// never held whole: a header, one buffer of `CHUNK_BYTES` and the hash state.
     pub fn install(&self, source: &mut dyn Read, adapter: &mut dyn UpdateAdapter) -> Response {
         match self.claim() {
-            Ok(guard) => self.install_claimed(guard, source, adapter, None),
-            Err(refusal) => refuse(&refusal),
+            Ok(guard) => {
+                let response = self.install_claimed(guard, source, adapter, None);
+                // A 409 (the running image is not confirmed yet) is a refusal, not a failure.
+                if response.status != 409 {
+                    self.report_failure(&response);
+                }
+                response
+            }
+            Err(refusal) => {
+                // A refusal of a busy install is not a failure; a build with no key is.
+                if refusal.status != 409 {
+                    self.status.events.error(&refusal.message);
+                }
+                refuse(&refusal)
+            }
+        }
+    }
+
+    /// Sends `system.update.error` for a failed installation (spec 065): the answer's text.
+    pub(crate) fn report_failure(&self, response: &Response) {
+        if response.status >= 400 {
+            let text = response
+                .body
+                .as_deref()
+                .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok())
+                .and_then(|v| v.get("error").and_then(|e| e.as_str().map(str::to_string)))
+                .unwrap_or_else(|| "Update failed".to_string());
+            self.status.events.error(&text);
         }
     }
 
@@ -262,6 +295,8 @@ impl Updates {
         let mut hash = Sha256::new();
         let mut buffer = vec![0u8; CHUNK_BYTES];
         let mut remaining = u64::from(header.length);
+        // One `system.update.progress` at each 10 % written (spec 065), 10 at most per update.
+        let mut tenth = 0u64;
         while remaining > 0 {
             let want = usize::try_from(remaining).map_or(CHUNK_BYTES, |r| r.min(CHUNK_BYTES));
             if read_full(source, &mut buffer[..want]) != Some(want) {
@@ -274,6 +309,14 @@ impl Updates {
                 return Err(failed(message));
             }
             remaining -= want as u64;
+            let written = u64::from(header.length) - remaining;
+            let done = written * 10 / u64::from(header.length);
+            if done > tenth {
+                tenth = done;
+                self.status
+                    .events
+                    .progress("writing", format!("Writing the update: {} %", done * 10));
+            }
         }
         // One byte more shows a file longer than declared; the source ends at its declared size.
         match read_full(source, &mut buffer[..1]) {
@@ -291,6 +334,9 @@ impl Updates {
             adapter.abort();
             return Err(Refusal::new(400, "Image does not match its signature"));
         }
+        self.status
+            .events
+            .progress("verifying", "Checking the image".to_string());
         if let Some(expected) = &mut expected
             && let Err(refusal) = (expected.verify)()
         {
@@ -305,6 +351,10 @@ impl Updates {
             "update: {} installed, {} KB",
             header.version,
             header.length / 1024
+        );
+        self.status.events.progress(
+            "installed",
+            format!("Installed {}, restarting", header.version),
         );
         Ok(Response {
             status: 200,

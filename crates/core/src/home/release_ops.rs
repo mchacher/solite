@@ -17,6 +17,7 @@ impl Home {
     /// The program's updates share their status with the home (spec 043), so the restart route
     /// knows of an installation and of a probation.
     pub fn set_update_status(&mut self, status: Arc<UpdateStatus>) {
+        status.events().set_live(self.live());
         self.update_status = status;
     }
 

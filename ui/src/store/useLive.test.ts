@@ -19,6 +19,7 @@ import { useDevices } from "./useDevices";
 import { useDeviceDetail } from "./useDeviceDetail";
 import { usePairing } from "./usePairing";
 import { useSowel } from "./useSowel";
+import { useUpdateEvents } from "./useUpdateEvents";
 import { fetchJSON } from "../api/client";
 
 let api: ReturnType<typeof mockApi>;
@@ -130,6 +131,32 @@ describe("live store", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(useSowel.getState().link?.attached).toBe(false);
     await expect(write()).resolves.toBeDefined();
+  });
+
+  it("the update events (spec 065) are kept for the Firmware update card", async () => {
+    connect();
+    FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWebSocket.last.receive({
+      type: "system.update.available",
+      current: "0.7.0",
+      latest: "0.8.0",
+      releaseUrl: "https://example.org/r",
+    });
+    expect(useUpdateEvents.getState().available).toBe("0.8.0");
+    FakeWebSocket.last.receive({
+      type: "system.update.progress",
+      step: "writing",
+      message: "Writing the update: 10 %",
+    });
+    expect(useUpdateEvents.getState().progress).toBe("Writing the update: 10 %");
+    FakeWebSocket.last.receive({
+      type: "system.update.error",
+      error: "Truncated update",
+      operation: "update",
+    });
+    expect(useUpdateEvents.getState().error).toBe("Truncated update");
+    expect(useUpdateEvents.getState().progress).toBeNull();
   });
 
   it("zone and equipment events read the tree and the equipments again (spec 018)", async () => {

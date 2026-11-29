@@ -2402,3 +2402,102 @@ fn a_settings_file_without_the_keys_loads_as_before() {
     assert_eq!(settings.get("update.manifestUrl"), None);
     assert_eq!(settings.get("update.autoCheck"), None);
 }
+
+// ---- Sowel's system.update.* events (spec 065) ----
+
+/// A client of the hub that listens to `system` (every client does), and what it reads.
+fn listener(world: &World) -> (solite_core::live::LiveHandle, u64) {
+    let hub = world.home.lock().unwrap().live();
+    let id = hub.connect().expect("a free slot");
+    (hub, id)
+}
+
+fn events(hub: &solite_core::live::LiveHandle, id: u64) -> Vec<Value> {
+    match hub.take_batch(id) {
+        None => Vec::new(),
+        Some(text) => serde_json::from_str::<Value>(&text)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone(),
+    }
+}
+
+#[test]
+fn a_check_that_finds_an_installable_release_sends_update_available() {
+    let mut world = World::new();
+    let (hub, id) = listener(&world);
+    world.serve_release(newer(), 2000);
+    assert_eq!(world.check().0, 200);
+    assert_eq!(
+        events(&hub, id),
+        vec![json!({
+            "type": "system.update.available",
+            "current": solite_core::VERSION,
+            "latest": "9.9.0",
+            "releaseUrl": "https://github.com/o/r/releases/tag/v9.9.0",
+        })]
+    );
+}
+
+#[test]
+fn a_check_that_finds_nothing_newer_sends_no_event() {
+    let mut world = World::new();
+    let (hub, id) = listener(&world);
+    let sup = file(&world.signing, running(), &image(2000));
+    world.serve_release_file(&running().to_string(), &sup);
+    assert_eq!(world.check().0, 200);
+    assert!(events(&hub, id).is_empty());
+}
+
+#[test]
+fn a_pull_sends_progress_at_most_every_ten_percent_then_installed() {
+    let mut world = World::new();
+    let status = world.updates.status();
+    world.home.lock().unwrap().set_update_status(status);
+    let (hub, id) = listener(&world);
+    world.serve_release(newer(), 200_000);
+    assert_eq!(world.pull().0, 200);
+    let sent = events(&hub, id);
+    let progress: Vec<&Value> = sent
+        .iter()
+        .filter(|e| e["type"] == "system.update.progress")
+        .collect();
+    let steps: Vec<&str> = progress
+        .iter()
+        .map(|e| e["step"].as_str().unwrap())
+        .collect();
+    assert_eq!(steps.first(), Some(&"writing"));
+    assert_eq!(&steps[steps.len() - 2..], ["verifying", "installed"]);
+    // 10 writing steps (10 % to 100 %), the check, the end: never more than 13 for any size.
+    assert!(progress.len() <= 12, "{} events", progress.len());
+    assert_eq!(progress[0]["message"], "Writing the update: 10 %");
+    assert!(sent.iter().all(|e| e["type"] != "system.update.error"));
+}
+
+#[test]
+fn a_failed_pull_sends_one_update_error_and_an_up_to_date_box_none() {
+    let mut world = World::new();
+    let status = world.updates.status();
+    world.home.lock().unwrap().set_update_status(status);
+    let (hub, id) = listener(&world);
+    // No manifest served: the check fails.
+    let (code, _) = world.pull();
+    assert_eq!(code, 500);
+    let sent = events(&hub, id);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["type"], "system.update.error");
+    assert_eq!(sent[0]["operation"], "update");
+    assert!(
+        sent[0]["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Update check failed")
+    );
+    // Up to date: a 400 that is not a failure.
+    world.elapse(2 * MINUTE);
+    let sup = file(&world.signing, running(), &image(2000));
+    world.serve_release_file(&running().to_string(), &sup);
+    is_error(&world.pull(), 400, "No update available");
+    assert!(events(&hub, id).is_empty());
+}

@@ -5,6 +5,7 @@ import { expect, vi } from "vitest";
 import { disconnect, useLive } from "./store/useLive";
 import { setAccessToken, setReadOnly } from "./api/client";
 import { useSowel } from "./store/useSowel";
+import { useUpdateEvents } from "./store/useUpdateEvents";
 import { useAuth } from "./store/useAuth";
 import { useEquipments } from "./store/useEquipments";
 import { useZoneAggregation } from "./store/useZoneAggregation";
@@ -287,6 +288,7 @@ export function resetStores(): void {
   setAccessToken(null);
   setReadOnly(false);
   useSowel.setState({ link: null });
+  useUpdateEvents.setState({ progress: null, error: null, available: null });
   useAuth.setState({
     user: null,
     isAuthenticated: false,

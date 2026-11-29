@@ -10,6 +10,7 @@ import {
   type Route,
 } from "../../test-utils";
 import { useAuth } from "../../store/useAuth";
+import { useUpdateEvents } from "../../store/useUpdateEvents";
 import { useZoneAggregation } from "../../store/useZoneAggregation";
 import { SettingsPage } from "./SettingsPage";
 import { App } from "../../App";
@@ -657,6 +658,49 @@ describe("SettingsPage, Update card, a release (spec 040, R4)", () => {
     expect(screen.getByText("Downloading and installing… 10 s")).toBeTruthy();
     release();
     await tick(0);
+  });
+
+  it("shows the box's own progress and failure (system.update.* events, spec 065)", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await open({
+      [PULL]: async () => {
+        await gate;
+        return { body: { message: "ok" } };
+      },
+    });
+    await screen.findByText("Version 0.2.0 is available");
+    vi.useFakeTimers();
+    await confirmUpdate();
+    await tick(0);
+    act(() => useUpdateEvents.setState({ progress: "Writing the update: 30 %" }));
+    expect(
+      screen.getByText(/Downloading and installing… 0 s · Writing the update: 30 %/),
+    ).toBeTruthy();
+    act(() => useUpdateEvents.setState({ progress: null, error: "Truncated update" }));
+    expect(screen.getByTestId("update-event-error").textContent).toBe("Truncated update");
+    release();
+    await tick(0);
+  });
+
+  it("shows a failure once (the notice wins) and drops an old event error at mount", async () => {
+    useUpdateEvents.setState({ error: "Old failure" });
+    await open({ [PULL]: { status: 500, body: { error: "Download failed: x" } } });
+    await screen.findByText("Version 0.2.0 is available");
+    expect(screen.queryByTestId("update-event-error")).toBeNull();
+    await confirmUpdate();
+    act(() => useUpdateEvents.setState({ error: "Download failed: x" }));
+    await screen.findByRole("status");
+    expect(screen.queryByTestId("update-event-error")).toBeNull();
+  });
+
+  it("reads the version again when an update is announced", async () => {
+    box.info = { ...AVAILABLE, latest: null, updateAvailable: false, releaseUrl: null };
+    await open();
+    expect(await screen.findByText("No check since the box started")).toBeTruthy();
+    box.info = AVAILABLE;
+    act(() => useUpdateEvents.setState({ available: "0.2.0" }));
+    expect(await screen.findByText("Version 0.2.0 is available")).toBeTruthy();
   });
 
   it("200, then the polling: two failed polls, then a new version: Now running", async () => {

@@ -9,6 +9,10 @@
 //! (spec 041), as `recipe-sdk/src/file::NAME`, and how the test reaches it
 //! (`every_memory_bound_is_listed_in_the_header` fails when one is missing from this list):
 //!
+//! Spec 065 adds no bound: the update events are built only when a client listens, at most about
+//! twelve per update, and each client's queue is bounded already (256 events, 8 KB); `GET /health`
+//! holds one `Instant`. The 1 MiB ceiling is unchanged.
+//!
 //! - `devices/registry.rs::MAX_DEVICES`: 64 devices; a 65th is refused at the end.
 //! - `devices/registry.rs::MAX_DATA`: 8 data on each device, keys of 32 characters.
 //! - `devices/registry.rs::MAX_ORDERS`: 4 orders on each device.

@@ -94,6 +94,9 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 | `settings.changed` | Settings routes |
 | `sunlight.changed` | Sun times on the root zone |
 | `system.sowel.changed` | The box was attached to a Sowel or detached (Solite's own, D91) |
+| `system.update.available` | A check found a release the box can install (`current`, `latest`, `releaseUrl`; D92) |
+| `system.update.progress` | A step of an update being installed, about every 10 % (`step`, `message`; D92) |
+| `system.update.error` | An update attempt failed (`error`, `operation: "update"`; D92) |
 
 ## Settings keys
 
@@ -171,6 +174,7 @@ interface's files).
 | `DELETE /api/v1/system/sowel` | Detaches: revokes Sowel's token (deviation, D91) |
 | `POST /api/v1/system/sowel/pairing-code` | The admin asks for a pairing code (deviation, D91) |
 | `POST /api/v1/system/sowel/pair` | Sowel posts the code and gets its token, no session needed (deviation, D91) |
+| `GET /api/v1/health` | Liveness, public; with a token the integration, the device counts and the version (Sowel's route, same two answers, D92) |
 | `GET /api/v1/backup` | The full backup archive (Sowel's path, Solite's file, D56, D89) |
 | `POST /api/v1/backup` | Restores the full backup archive (Sowel's path, Solite's file, D56, D89) |
 | `GET /api/v1/system/version` | The running version and the last check's latest release (Sowel's `VersionInfo`, a subset, D53, D65) |
@@ -240,14 +244,16 @@ Differences of value in the updates (D53, D65), none a new name: `POST /api/v1/s
 the signed update file as its body (`application/octet-stream`) **or** an empty body, which pulls
 the latest release; Sowel's route takes no body. It answers Sowel's `{success, message}`, its
 `{error}` shape, its 409 `Update already in progress` and its 400 `No update available`, when the
-update is installed (Sowel answers at once and reports its progress by events, which Solite does
-not have). `POST /api/v1/system/version/check` answers Sowel's `VersionInfo`, its 429 (60 s between
+update is installed (Sowel answers at once and reports its progress by events; Solite sends the
+same events, D92, and answers when the installation ends). `POST /api/v1/system/version/check` answers Sowel's `VersionInfo`, its 429 (60 s between
 two checks, Sowel 10 s, no `Retry-After` header) and its 500 `Update check failed: ...`;
 `GET /api/v1/system/version` answers `current`, `latest`, `updateAvailable` and `releaseUrl` from
 the last check (`null` and `false` before one), without Sowel's two Docker fields
 (`dockerAvailable`, `composeManaged`); `updateAvailable` is false when the release's `minVersion` is
 above the running version (Sowel has no such rule). The settings `update.manifestUrl` and
 `update.autoCheck` are Solite's own (D67).
+
+Difference of value in the health (D92), no new name: another method than `GET` on `/api/v1/health` answers 405, as every route of the box (Sowel's server answers 404); a request with a token is refused the extra fields while no account exists.
 
 Differences of value in the restart (D79), none a new name or shape: `POST /api/v1/system/restart` is Sowel's
 route (it restarts Sowel's container through docker, answers `{success, message}` and refuses with 400, 403, 409 and 503

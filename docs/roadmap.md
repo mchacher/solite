@@ -222,7 +222,7 @@ skipped: decisions are D1, D2...
 | 3 | **I2. Equipment types without rules** | Binding rules and zone counts of Sowel for `water_heater`, `heater`, `water_valve`, `vmc`, then the others (23 types accepted without rules) | As a real device needs one, not before |
 | 4 | **C1. Minimal modes** | Sowel's modes (day, night, away), their routes and events; no calendar and no triggers at first | Added to the roadmap; a prerequisite of proposals (the rest of C) and of G. In progress (spec 061): modes and their groups (Sowel's spec 219), their routes and events, a Modes page; impacts, calendar and triggers stay out |
 | 5 | **G. Link with Sowel** | The box as an annex of a full Sowel: a zone (and its sub-zones) grafted in Sowel's topology, its equipments mirrored, recipes managed from Sowel and run on the box when their equipments are all there; the box's interface read-only while attached. A Sowel core feature (not a plugin: a plugin reaches only its own settings, devices and four event types), plus the box's attached mode. Design: "G. Link with Sowel: the design" below (2026-11-28) | After the recipe form as Sowel's. In progress: the box's side is spec 064 (pairing code, token, read-only interface); mDNS and Sowel's side follow. The Sowel issues are in their table below |
-| 6 | **Monitoring finishes** | `GET /api/v1/health`, a supervisor card in the interface, Sowel's `system.update.available`, `.progress` and `.error` events | Lines of the inbox |
+| 6 | **Monitoring finishes** | `GET /api/v1/health`, a supervisor card in the interface, Sowel's `system.update.available`, `.progress` and `.error` events. Spec 065 (D92), built on the Mac, the box run pending | Lines of the inbox |
 | 7 | **H. Daily use** | 24 h history (bounded by constants), MQTT export, mini PWA, languages beyond French and English, radio firmware update, recipe logs and state kept across a restart | After the rest |
 | 8 | **Notifications** | Telegram, web push | Not a priority: stays in the inbox until the user says otherwise |
 
@@ -286,6 +286,7 @@ is the framing note, `inputs/note-de-cadrage-mini-sowel.md`.
 
 | Date | Need | Came from |
 | ---- | ---- | --------- |
+| 2026-11-29 | `crates/host/tests/measure_script.rs` (`against_a_host_the_17_requests...`) failed once under load in the commit hook ("the host stopped or stayed silent"), then passed alone twice: a start or answer deadline too tight for a loaded Mac; widen it or wait on the host's ready line | Spec 065's commit |
 | 2026-11-29 | **Modes in the backup**: `modes.json` (spec 061) is not in the `/backup` archive yet, so a restore leaves the box's modes as they were instead of the saved ones; adding a file to the archive follows D54 (an older release refuses an archive with a file it does not know). Next, as its own small spec | Spec 061 |
 | 2026-11-28 | `sh scripts/box.sh log` restarts the Dongle Max when it opens the port on macOS, though DTR and RTS are set low before the open: it is not read-only. Make it so (pyserial's open order, or `stty`), or say so in `CLAUDE.md`'s commands. | Spec 056, box run |
 | 2026-11-28 | **Recipe actions, as Sowel's**: a recipe's `actions` (for `presence-thermostat`, `set_mode`, the mode switch on its card) through the script API, the recipe routes and the interface; served without them today. | Spec 055 |
@@ -339,14 +340,11 @@ is the framing note, `inputs/note-de-cadrage-mini-sowel.md`.
 | 2026-11-25 | Zigbee2MQTT's other forms of a `color` order: `{"hex": "#RRGGBB"}` and `{"r","g","b"}` (converted to XY), the form a colour picker gives | Spec 031 |
 | 2026-11-25 | A colour and colour-temperature control on the equipment page, once Sowel's `LightControl` has one to port (Sowel issue below) | Spec 031 |
 | 2026-11-25 | Sign `SHA256SUMS` (or the manifest) with the release key, so the full-flash image's checksum is as trustworthy as the `.sup` | Spec 038, D63 |
-| 2026-11-25 | Sowel's `system.update.available`, `system.update.progress` and `system.update.error` events on `/ws` (the upload's answer carries the outcome today) | Spec 032 |
 | 2026-11-25 | ESP32 Secure Boot V2 and flash encryption (eFuses, irreversible, D52): signed bootloader and application checked by the ROM; `box.sh identify` stops on a box that has them | Spec 032, D52 |
 | 2026-11-25 | Decide what the QEMU ceiling measures: the engine without the simulator (the box's image has none) or the bench with it; if without, take the simulator's allocations out of the phase figures (`firmware/src/simulated.rs:228-259`, `measure.rs:73-86`) and set a new ceiling from the measured figure | Fix of the 363 KB peak |
 | 2026-11-25 | Stream the home's loading for real: `Storage` returns a reader and `devices.json` and `equipments.json` are parsed with `from_reader` (the texts of 94 KB and 71 KB are read whole today, `engine/storage.rs:145-195`) | Fix of the 363 KB peak |
 | 2026-11-25 | An internal-RAM floor measured on the box with Wi-Fi up and the realistic home, read in the `heap:` line (the largest block is now in it), written in `docs/memory-budget.md` | Fix of the 363 KB peak |
 | 2026-11-25 | A notification of a restart or of the safe mode (Telegram, web push, Sowel), once a notification channel exists | Spec 036, D58 |
-| 2026-11-25 | A supervisor card or a banner in the interface that shows `GET /api/v1/system/supervisor` (mode, last incident, restarts) | Spec 036, D58 |
-| 2026-11-25 | Sowel's `GET /api/v1/health` (its anonymous liveness shape, for an uptime monitor) | Spec 036, D58 |
 | 2026-11-25 | Presence counted from the last power-on across restarts, so a restore or a factory reset is a way out of the safe mode (today only the update, a power-on or a USB flash is) | Spec 036, D58 |
 | 2026-11-25 | Supervise the boot before the storage: a crash while the data partition mounts or a pending restore is applied (`firmware/src/main.rs`, `mount_storage`) happens before the supervisor boots, so it is neither counted nor stopped by the safe mode | Spec 036 review |
 | 2026-11-26 | Pull a given version, or the intermediate release a `minVersion` asks for, from the box (today the user uploads it from its GitHub page) | spec 039 |

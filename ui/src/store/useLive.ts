@@ -12,6 +12,7 @@ import { useZoneAggregation } from "./useZoneAggregation";
 import { useZones } from "./useZones";
 import { useHomeSettings } from "./useHomeSettings";
 import { useSowel } from "./useSowel";
+import { useUpdateEvents } from "./useUpdateEvents";
 import { useTimezone } from "./useTimezone";
 import { useRecipes } from "./useRecipes";
 import { useModes } from "./useModes";
@@ -72,7 +73,11 @@ type LiveEvent =
         | "recipe.instance.error";
     }
   /** Solite's own (spec 064): the box was attached to a Sowel or detached. */
-  | { type: "system.sowel.changed"; attached: boolean };
+  | { type: "system.sowel.changed"; attached: boolean }
+  /** Sowel's own (spec 065): a release found, a step of an update, an update that failed. */
+  | { type: "system.update.available"; current: string; latest: string; releaseUrl: string }
+  | { type: "system.update.progress"; step: string; message: string }
+  | { type: "system.update.error"; error: string; operation: "update" | "restart" };
 
 export const useLive = create<LiveState>(() => ({ status: "connecting" }));
 
@@ -180,6 +185,15 @@ function apply(event: LiveEvent): void {
       break;
     case "system.sowel.changed":
       void useSowel.getState().fetch();
+      break;
+    case "system.update.available":
+      useUpdateEvents.setState({ available: event.latest });
+      break;
+    case "system.update.progress":
+      useUpdateEvents.setState({ progress: event.message, error: null });
+      break;
+    case "system.update.error":
+      useUpdateEvents.setState({ error: event.error, progress: null });
       break;
   }
 }

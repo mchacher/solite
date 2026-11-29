@@ -1277,3 +1277,66 @@ fn the_plain_handler_does_not_restart() {
     );
     assert_eq!(response.status, 501);
 }
+
+// ---- Sowel's system.update.* events (spec 065) ----
+
+#[test]
+fn an_uploaded_update_sends_its_progress_and_a_bad_one_sends_one_error() {
+    let keys = keys();
+    let updates = updates(&keys);
+    let mut home = Home::new(T0);
+    home.set_update_status(updates.status());
+    let hub = home.live();
+    let client = hub.connect().unwrap();
+    let read = || -> Vec<Value> {
+        hub.take_batch(client).map_or_else(Vec::new, |text| {
+            serde_json::from_str::<Value>(&text)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .clone()
+        })
+    };
+    let bytes = file(&keys, newer(), &image(100_000));
+    let (status, _) = install(&updates, &bytes, &mut FakeAdapter::new());
+    assert_eq!(status, 200);
+    let sent = read();
+    let steps: Vec<&str> = sent.iter().map(|e| e["step"].as_str().unwrap()).collect();
+    // Ten tenths at most, then the check and the end.
+    assert_eq!(steps.len(), 12, "{steps:?}");
+    assert_eq!(steps[0], "writing");
+    assert_eq!(steps[10], "verifying");
+    assert_eq!(steps[11], "installed");
+    assert_eq!(sent[0]["message"], "Writing the update: 10 %");
+    assert!(sent.iter().all(|e| e["type"] == "system.update.progress"));
+
+    // A truncated file (on a new installation: the first waits for its restart): one error, no
+    // progress for a header that never came whole.
+    let updates = self::updates(&keys);
+    home.set_update_status(updates.status());
+    let mut adapter = FakeAdapter::new();
+    let (status, _) = install(&updates, &bytes[..HEADER_BYTES - 1], &mut adapter);
+    assert_eq!(status, 400);
+    assert_eq!(
+        read(),
+        vec![
+            json!({"type": "system.update.error", "error": "Truncated update", "operation": "update"})
+        ]
+    );
+}
+
+#[test]
+fn an_upload_refused_409_because_the_image_is_not_confirmed_sends_no_error() {
+    let keys = keys();
+    let updates = updates(&keys);
+    let mut home = Home::new(T0);
+    home.set_update_status(updates.status());
+    let hub = home.live();
+    let client = hub.connect().unwrap();
+    let mut adapter = FakeAdapter::new();
+    adapter.pending = true;
+    let bytes = file(&keys, newer(), &image(5000));
+    let (status, _) = install(&updates, &bytes, &mut adapter);
+    assert_eq!(status, 409);
+    assert!(hub.take_batch(client).is_none());
+}
