@@ -215,6 +215,18 @@ Decided with the user on 2026-11-26 after a comparison with Sowel's base feature
 themselves are a separate subject). Planned when their turn comes, in this order. The letter D is
 skipped: decisions are D1, D2...
 
+**Next, before the ranked milestones (the user, 2026-11-29): the interface exactly as Sowel's.**
+The same UI and UX everywhere it can be, strictly: the zone pages, the zone's equipments and its
+behaviours (recipes) differ from Sowel's today and are redone from Sowel's components. First part,
+Settings as Sowel's. The Settings
+page copied as closely as possible from Sowel's: its tabs (today everything is on one page), its
+badges and its update card's UX, the same. The Resources card stays (a good idea, the user) but is
+unreadable: each resource shown as a small, very clear and explicit chart (the user); an interface
+proposal made first as an artifact, approved by the user, then built.
+No middle dot and no em dash in what the interface shows (the user); Sowel's own pages use the
+middle dot as a separator, so whether the rule covers the separators ported from Sowel is asked at the
+spec.
+
 | Rank | Milestone | Content | Note |
 | ---- | --------- | ------- | ---- |
 | 1 | **F. Script recipes** | F1 (spec 041, done, its wave on the box 2026-11-27): recipes as JavaScript scripts in Sowel's script-recipe format, run by QuickJS on the host and the box, reaching only their slots, `motion-light` (the port of Sowel's recipe; the native one is gone since spec 046), measured (D73 to D77; WebAssembly measured and dropped). F2 (spec 042, done, its box check 2026-11-27: the recipe key made, `motion-light` installed from a signed file): a script downloaded from a catalogue or uploaded, signed with a key of its own, installed, updated and removed without a new firmware, admitted by the memory really free, a Resources card. F3: Sowel's recipes brought as scripts (`switch-light` built, spec 052; `motion-light-dimmable` built, spec 054; `schedule-on-off`, `state-trigger-light`, `presence-thermostat` and `state-watch` built, spec 055; the next ones...) | Raised to first place by the user. F1 built and merged (spec 041); R7's wave made on the box on 2026-11-27 |
@@ -593,3 +605,4 @@ Every change to this roadmap: date, what changed, why.
 - 2026-11-28: the host's radio test starts the program once untimed before its timed runs (a freshly linked binary waited for macOS's check, 5 s on a new Mac); the inbox line placed and done.
 - 2026-11-28: the recipe catalogue `mchacher/solite-recipes` made (its first release holds `recipes.json` and `motion-light` 1.1.2 signed; its CI secret is the recipe key); release 0.2.0 (after the box's test build 0.1.2, whose inbox line goes); I1's `contact_window` dropped: the equipment says door or window (user).
 - 2026-11-28: 0.2.0 tagged, its build failed in the release workflow (QuickJS's bindings before ESP-IDF's download), never published; fixed (#71), released as 0.2.1.
+- 2026-11-29: next feature set by the user: Settings as Sowel's (tabs, badges, the update card's UX), the Resources card redrawn from an artifact proposal first; no middle dot or em dash in the interface.
