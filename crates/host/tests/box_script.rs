@@ -1176,13 +1176,16 @@ fn log_raw_writes_the_capture_and_checks_nothing() {
 
 #[test]
 fn log_replug_waits_for_the_port_to_come_back() {
-    let env = Env::new();
+    // The script must see the port gone before it comes back: it is put back 3 s after the start,
+    // with 20 s allowed, so that a script slow to start on a loaded machine (it took over 300 ms
+    // under a load average of 42, spec 074) still sees it gone first.
+    let env = Env::new().with("SOLITE_REPLUG_SECONDS", "20");
     env.serial(&box_log());
     let port = env.path("ports/usbserial-1");
     fs::remove_file(&port).unwrap();
     let late = port.clone();
     let handle = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::thread::sleep(std::time::Duration::from_secs(3));
         fs::write(late, "").unwrap();
     });
     let p = port.display().to_string();
