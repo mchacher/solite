@@ -69,6 +69,37 @@ impl RecipeEngine {
         self.removed_unsaved = true;
     }
 
+    /// The size the file would have, in bytes, as written (escapes counted).
+    fn kept_size(&self) -> usize {
+        let mut counter = super::Counter(2);
+        for slot in &self.slots {
+            let _ = self.write_kept(&slot.instance.id, &mut counter);
+            counter.0 += 1;
+        }
+        counter.0
+    }
+
+    /// Keeps the file under `MAX_KEPT_FILE_BYTES` as it is written (escapes counted, a line full
+    /// of quotes or newlines is twice its length): while it would be over, the oldest log line of
+    /// all the instances goes (the log ids grow, so the oldest is the smallest). The file is
+    /// never written over the cap, so a start never ignores it for its size.
+    pub(crate) fn fit_kept(&mut self) {
+        let mut size = self.kept_size();
+        while size > MAX_KEPT_FILE_BYTES {
+            let oldest = self
+                .slots
+                .iter()
+                .enumerate()
+                .filter_map(|(i, slot)| slot.log.front().map(|entry| (entry.id, i)))
+                .min();
+            let Some((_, index)) = oldest else {
+                return;
+            };
+            self.slots[index].log.pop_front();
+            size = self.kept_size();
+        }
+    }
+
     /// The ids of the instances, in the order the file lists them.
     pub(crate) fn kept_ids(&self) -> Vec<Id> {
         self.slots.iter().map(|slot| slot.instance.id).collect()
@@ -113,6 +144,7 @@ impl RecipeEngine {
             }
         };
         let mut restored = 0;
+        let mut seen: Vec<Id> = Vec::new();
         for item in items {
             let Ok(kept) = serde_json::from_str::<KeptIn>(item.get()) else {
                 log::warn!("recipes: an entry of the kept state is not whole, dropped");
@@ -121,6 +153,13 @@ impl RecipeEngine {
             let Some(slot) = self.slots.iter_mut().find(|s| s.instance.id == kept.id) else {
                 continue;
             };
+            // An id seen twice keeps its last entry only, so the bounds of one instance hold.
+            if seen.contains(&kept.id) {
+                slot.log.clear();
+                slot.restored = None;
+                restored -= 1;
+            }
+            seen.push(kept.id);
             if let Some(state) = kept.state.as_deref().map(RawValue::get)
                 && state.len() <= MAX_STATE_BYTES
                 && state != NO_STATE

@@ -81,6 +81,12 @@ pub trait Storage {
     /// error, a full line naming the file (`devices: <where>: cannot read: <reason>`).
     fn read(&self, name: &str) -> Result<Option<String>, String>;
 
+    /// As `read`, but a file longer than `max` bytes is `None`, and a storage that can says so
+    /// before reading it whole (a file system's size). The default reads, then refuses.
+    fn read_capped(&self, name: &str, max: usize) -> Result<Option<String>, String> {
+        Ok(self.read(name)?.filter(|text| text.len() <= max))
+    }
+
     /// Replaces a file with what `next` gives, chunk by chunk until it gives `None` (D15): a
     /// partial file is never put in place, and one that existed is kept when `next` fails. The
     /// error is a full line naming the file (`zones: <where>: cannot write: <reason>`).
@@ -260,7 +266,7 @@ pub const RECIPE_STATE_FILE: &str = "recipe-state.json";
 /// The text of `recipe-state.json`; none when there is no file, and none, logged, when it cannot
 /// be read: the instances start with no kept state, the box is never stopped by it.
 pub fn load_recipe_state(storage: &dyn Storage) -> Option<String> {
-    match storage.read(RECIPE_STATE_FILE) {
+    match storage.read_capped(RECIPE_STATE_FILE, crate::recipes::MAX_KEPT_FILE_BYTES) {
         Ok(text) => text,
         Err(e) => {
             log::warn!("recipes: no kept state, the file cannot be read: {e}");

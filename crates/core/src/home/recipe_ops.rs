@@ -216,6 +216,7 @@ impl Home {
         if !self.recipes.kept_unsaved() {
             return None;
         }
+        self.recipes.fit_kept();
         self.recipes.take_kept();
         Some(ListCursor::saved_recipe_state(self))
     }

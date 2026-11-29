@@ -1587,7 +1587,7 @@ step_b4() {
   precheck B4 "auth (J4)" api w || return
   $API_ONLY || after B4 "auth (J4)" B3 || return
   refresh_password
-  via_saves B4 3 sh "$SELF" --group auth
+  via_saves B4 4 sh "$SELF" --group auth
   B4_LOG=$SV_LOG
   finish_group B4 "auth (J4)" "$SV_OUT" "$SV_RC"
   refresh_password
@@ -1637,7 +1637,7 @@ step_b7() {
   precheck B7 "home (026, 027, 028, 023)" api w || return
   account_usable B7 "home (026, 027, 028, 023)" || return
   refresh_password
-  via_saves B7 4 sh "$SELF" --group home
+  via_saves B7 5 sh "$SELF" --group home
   finish_group B7 "home (026, 027, 028, 023)" "$SV_OUT" "$SV_RC"
 }
 
@@ -1700,7 +1700,7 @@ step_b10() {
   precheck B10 "factory reset (J4)" api w || return
   account_usable B10 "factory reset (J4)" || return
   refresh_password
-  via_saves B10 7 sh "$SELF" --group reset
+  via_saves B10 8 sh "$SELF" --group reset
   finish_group B10 "factory reset (J4)" "$SV_OUT" "$SV_RC"
 }
 
@@ -1722,7 +1722,7 @@ step_b11() {
   precheck B11 "$_name" api w || return
   account_usable B11 "$_name" || return
   refresh_password
-  via_saves B11 5 sh "$SELF" --group script
+  via_saves B11 6 sh "$SELF" --group script
   if grep -aq 'box-session: B11.1 .*: skipped (not installed: --recipe-file)' "$SV_OUT" 2>/dev/null; then
     printf 'box-session: B11.6 serial lines: skipped (not installed: --recipe-file)\n' >>"$SV_OUT"
   elif grep -aq 'box-session: B11.2 .*: skipped (the box has no enabled motion-light instance' "$SV_OUT" 2>/dev/null; then

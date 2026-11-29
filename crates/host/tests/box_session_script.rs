@@ -1497,7 +1497,7 @@ fn the_nominal_pass_flashes_once_runs_the_groups_inside_saves_and_gives_a_verdic
         "{calls}"
     );
     assert_eq!(calls.matches("flash --image").count(), 1, "{calls}");
-    assert!(calls.contains("saves --budget 3 "), "{calls}");
+    assert!(calls.contains("saves --budget 4 "), "{calls}");
     assert!(calls.contains("saves --budget 5 "), "{calls}");
     assert!(calls.contains("saves --budget 4 "), "{calls}");
     assert!(calls.contains("log --image radio --budget 1"), "{calls}");
@@ -1589,7 +1589,7 @@ fn a_saves_over_its_budget_is_ko_with_the_count_and_the_later_box_steps_stop() {
     assert_eq!(out.code, 1, "{}", out.text);
     assert_eq!(
         out.ko("B4"),
-        "KO (flash: 9 writes since boot, over the budget of 3)",
+        "KO (flash: 9 writes since boot, over the budget of 4)",
         "{}",
         out.text
     );

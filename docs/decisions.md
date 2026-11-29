@@ -1984,5 +1984,16 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   - **How the script gets it**: a defaulted `Recipe::start_with_state` in the SDK (other recipes
     unchanged); the shim loads the keys into `api.state` before the script's `start` runs, once, at
     the first start after the restart. A later disable/enable or update starts empty, as before.
+  - **The cap holds at save** (review of 066): the 128 KiB is counted on the written text, escapes
+    included (a 200-byte line of quotes is 400 bytes); while it would be over, the oldest log lines
+    of all instances go (in RAM too), so the file is never written over the cap. The storages
+    check the file's size before reading it whole (`Storage::read_capped`: the host's and the
+    firmware's), so an oversized file is never loaded.
+  - **One entry per id**: an id seen twice in the file keeps its last entry, so the 20-line bound holds.
+  - **D39's budget**: every boot logs a line, so a `box.sh saves` flush writes one file more when
+    an instance exists (devices, zones, equipments, recipes and `recipe-state.json`: 5 at most):
+    the budgets of B4, B7, B10 and B11 in `box-session.sh` are one higher.
+  - **A rollback then a new upgrade** reads the `recipe-state.json` left before the rollback (an
+    older release does not touch it): the state and log of that moment come back.
 - **Memory**: the file is read once at the start (text and raw array, at most 2 x 128 KB, freed when
   the start ends), before any script or request; the 1 MiB ceiling is not raised.
