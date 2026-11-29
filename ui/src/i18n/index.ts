@@ -1,7 +1,8 @@
 // Solite's replacement for Sowel's ui/src/i18n/index.ts (i18next, its language detector and
 // 67 KB of locales): a `t()` over the two small dictionaries of `messages.ts`, with the same
 // default export (`i18n.language`, `i18n.t`) so that Sowel's `lib/format.ts` and `lib/api-error.ts`
-// are ported unchanged. French when `navigator.language` starts with `fr`, English otherwise.
+// are ported unchanged. The language of `localStorage["solite_language"]` first, else French when
+// `navigator.language` starts with `fr`, English otherwise.
 import { en, fr, type Messages } from "./messages";
 
 export type Language = "en" | "fr";
@@ -22,8 +23,15 @@ const DICTIONARIES: Record<Language, Messages> = { en, fr };
 
 let current: Language = "en";
 
-/** The language the browser asks for. */
+/** The language kept in `localStorage["solite_language"]`, then the one the browser asks for. */
 export function detectLanguage(): Language {
+  try {
+    const stored =
+      typeof localStorage === "undefined" ? null : localStorage.getItem("solite_language");
+    if (stored === "fr" || stored === "en") return stored;
+  } catch {
+    // storage blocked: fall back to the navigator
+  }
   const asked = typeof navigator === "undefined" ? "" : (navigator.language ?? "");
   return asked.toLowerCase().startsWith("fr") ? "fr" : "en";
 }

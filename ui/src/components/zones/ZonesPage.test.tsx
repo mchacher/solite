@@ -36,7 +36,10 @@ const buttonOf = (name: string, label: string) =>
 describe("ZonesPage", () => {
   it("shows the tree indented, with the count of zones and of child zones", () => {
     setup();
-    expect(screen.getByRole("heading", { level: 1, name: "Home Topology" })).toBeTruthy();
+    // PageHeader: the h1 is hidden below lg (the top bar names the page), the add button is primary.
+    expect(screen.getByRole("heading", { level: 1, name: "Home Topology" }).className).toContain(
+      "sr-only",
+    );
     expect(screen.getByText("3 zones")).toBeTruthy();
     expect(row("Home").style.paddingLeft).toBe("16px");
     expect(row("RDC").style.paddingLeft).toBe("40px");

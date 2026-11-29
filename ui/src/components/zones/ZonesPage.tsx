@@ -1,6 +1,6 @@
 // Ported from Sowel ui/src/pages/ZonesPage.tsx (Sowel commit 5da84dc1, UI 1.87.0). Changes (spec
 // 018): no auth (`isAdmin`) and no `useWsSubscription` (Solite's `useLive` feeds the stores for
-// every page); the header is written out (no `PageHeader`); the same form edits a zone, opened from
+// every page); the header is Sowel's `PageHeader`; the same form edits a zone, opened from
 // the tree's rows; the delete is here (Sowel's is on its zone detail page, not ported).
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,7 @@ import { Home, Loader2, Plus } from "lucide-react";
 import type { ZoneWithChildren } from "../../types";
 import { useZones } from "../../store/useZones";
 import { apiErrorStatus } from "../../lib/api-error";
+import { PageHeader, PageHeaderButton } from "../layout/PageHeader";
 import { ZoneTree } from "./ZoneTree";
 import { ZoneForm, flattenZoneTree } from "./ZoneForm";
 
@@ -41,23 +42,23 @@ export function ZonesPage() {
 
   return (
     <div>
-      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-        <div>
-          <h1 className="text-display font-semibold text-text">{t("zones.title")}</h1>
-          {zoneCount > 0 && (
-            <p className="text-small text-text-secondary">
-              {t("zones.count", { count: zoneCount })}
-            </p>
-          )}
-        </div>
-        <button
-          onClick={() => setForm({ kind: "create", parentId: null })}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-primary text-white text-small font-medium hover:bg-primary-hover"
-        >
-          <Plus size={16} strokeWidth={1.5} />
-          {t("zones.addZone")}
-        </button>
-      </div>
+      <PageHeader
+        title={t("zones.title")}
+        subtitle={zoneCount > 0 ? t("zones.count", { count: zoneCount }) : undefined}
+        actions={
+          <>
+            <PageHeaderButton
+              icon={Plus}
+              label={t("zones.addZone")}
+              onClick={() => setForm({ kind: "create", parentId: null })}
+            />
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-sm bg-primary-light text-primary">
+              <Home size={16} strokeWidth={1.5} />
+              <span className="text-small font-medium">{zoneCount}</span>
+            </div>
+          </>
+        }
+      />
 
       {/* Content */}
       {loading && tree.length === 0 ? (

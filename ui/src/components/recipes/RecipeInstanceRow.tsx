@@ -78,7 +78,10 @@ export function RecipeInstanceRow({
   };
 
   // The instance is `enabled` in the saved home but cannot run without its recipe.
-  const missing = recipe === undefined;
+  // Until the first read of the recipes has succeeded, no recipe means "not read yet", not "not installed".
+  const recipesLoaded = useRecipes((s) => s.recipesLoaded);
+  const missing = recipe === undefined && recipesLoaded;
+  const loadingRecipe = recipe === undefined && !recipesLoaded;
   const running = instance.enabled && !missing;
 
   const displayName = recipe ? recipeName(recipe, lang) : instance.recipeId;
@@ -215,7 +218,7 @@ export function RecipeInstanceRow({
     <Switch
       checked={running}
       onChange={() => void handleToggle()}
-      disabled={toggling || missing}
+      disabled={toggling || missing || loadingRecipe}
       title={
         missing ? t("recipes.notInstalled") : running ? t("recipes.disable") : t("recipes.enable")
       }

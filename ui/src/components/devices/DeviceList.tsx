@@ -79,7 +79,7 @@ function Row({
           e.preventDefault();
           window.location.hash = hashForDetail("devices", device.id);
         }}
-        className={`${error ? "" : "border-b border-border-light"} last:border-b-0 cursor-pointer hover:bg-border-light/40`}
+        className={`${error ? "" : "border-b border-border-light"} last:border-b-0 cursor-pointer hover:bg-primary-light/40 transition-colors duration-100`}
       >
         <td className="py-2.5 px-3 text-center">
           <span
@@ -148,7 +148,7 @@ export function DeviceList({ devices, newIds = [] }: { devices: Device[]; newIds
   const byDevice = useMemo(() => deviceEquipmentMap(equipments, tree), [equipments, tree]);
 
   return (
-    <div className="bg-surface border border-border rounded-md overflow-hidden">
+    <div className="card overflow-hidden">
       <table className="w-full">
         <thead>
           <tr className="border-b border-border bg-border-light/40">

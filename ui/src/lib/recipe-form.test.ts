@@ -5,6 +5,7 @@ import {
   groupSlots,
   dataKeyAliases,
   defaultValues,
+  durationFromMinutes,
   durationMinutesText,
   isSlotHidden,
   equipmentCandidates,
@@ -84,6 +85,42 @@ describe("recipe-form", () => {
     const params = paramsFromValues(recipe, values, "g", neither);
     expect(params.luxThreshold).toBe("");
     expect(params.buttons).toEqual([]);
+  });
+
+  it("a slot not shown keeps the instance's value, a slot hidden by hiddenWhen does not", () => {
+    const values = { ...defaultValues(recipe, "g"), lights: ["a"] };
+    const params = paramsFromValues(recipe, values, "g", neither, {
+      luxThreshold: 50,
+      buttons: ["b1"],
+    });
+    expect(params.luxThreshold).toBe(50);
+    expect(params.buttons).toEqual(["b1"]);
+    const gated = {
+      ...recipe,
+      slots: [
+        ...recipe.slots,
+        {
+          id: "extra",
+          name: "Extra",
+          description: "",
+          type: "text" as const,
+          required: false,
+          hiddenWhen: { slot: "timeout", equals: "10m" },
+        },
+      ],
+    };
+    expect(
+      paramsFromValues(gated, { ...values, extra: "x" }, "g", both, { extra: "old" }).extra,
+    ).toBe("");
+  });
+
+  it("a fractional number of minutes is sent as seconds, a whole number as minutes", () => {
+    expect(durationFromMinutes("0.5")).toBe("30s");
+    expect(durationFromMinutes("1.33")).toBe("80s");
+    expect(durationFromMinutes("0.004")).toBe("1s");
+    expect(durationFromMinutes("5")).toBe("5m");
+    expect(durationFromMinutes("")).toBe("");
+    expect(durationFromMinutes(durationMinutesText("20s"))).toBe("20s");
   });
 
   it("params to form: ticks, checkbox, 20s as 0.33 min, ids no longer in the room dropped", () => {

@@ -2,12 +2,12 @@
 
 ## Steps
 
-- [ ] 1. Living spec, D100
-- [ ] 2. admin-nav-items: groups and items; Sidebar and drawer
-- [ ] 3. The pages of R2; `RestartCard.tsx` split into its Restart and Factory reset parts; Settings, `settings-tab.ts` and their tests removed (tests moved to the pages); routes and redirects
-- [ ] 4. The dot and the pill's link
-- [ ] 5. Texts; docs; budget
-- [ ] 6. Box: the menu and the Version page's update
+- [x] 1. Living spec, D100
+- [x] 2. admin-nav-items: groups and items; Sidebar and drawer
+- [x] 3. The pages of R2; `RestartCard.tsx` split into its Restart and Factory reset parts; Settings, `settings-tab.ts` and their tests removed (tests moved to the pages); routes and redirects
+- [x] 4. The dot and the pill's link
+- [x] 5. Texts; docs; budget
+- [x] 6. Box: the menu and the Version page's update
 
 ## Test plan
 
@@ -36,6 +36,6 @@
 
 ## Validation
 
-- [ ] Validate command green (`--pre-merge`)
-- [ ] Agent review (Sonnet: routes, redirects, the dot), blocking findings fixed
-- [ ] Box run with the batch's release
+- [x] Validate command green (`--pre-merge`)
+- [x] Agent review (Sonnet: routes, redirects, the dot), blocking findings fixed
+- [x] Box run with the batch's release

@@ -141,3 +141,27 @@ describe("DuplicateRecipeModal", () => {
     expect(screen.getByRole("alert").textContent).toContain("At least one light is required");
   });
 });
+
+describe("DuplicateRecipeModal, an optional list slot saved empty", () => {
+  it("is neither offered nor filled: the copy gets no button the original never had", () => {
+    useZones.setState({ tree: [zone("garage", "Garage"), zone("kitchen", "Kitchen")] });
+    useEquipments.setState({
+      equipments: [
+        light("l1", "Garage light", "garage", false),
+        light("k1", "Kitchen light", "kitchen", false),
+      ],
+    });
+    render(
+      <DuplicateRecipeModal
+        instance={recipeInstance("i1", { zone: "garage", lights: ["l1"], buttons: [] })}
+        recipe={motionLightRecipe()}
+        sourceZoneId="garage"
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Target zone"), { target: { value: "kitchen" } });
+    expect(screen.getByLabelText("Lights")).toBeTruthy();
+    expect(screen.queryByLabelText("Buttons")).toBeNull();
+    expect(screen.queryByText(/No compatible equipment/)).toBeNull();
+  });
+});

@@ -53,7 +53,7 @@ describe("UpdateOverlay, the swap (spec 068, R2.5)", () => {
     act(() => useUpdateEvents.setState({ inProgress: true }));
     expect(screen.getByText("Update in progress")).toBeTruthy();
     expect(
-      screen.getByText("Solite is updating. The page will reload by itself in a few moments."),
+      screen.getByText("Solite is updating. The page will reload automatically in a few moments."),
     ).toBeTruthy();
   });
 
@@ -183,7 +183,9 @@ describe("UpdateOverlay, the failure (spec 068, R2.7)", () => {
     });
     expect(screen.getByText("Update failed")).toBeTruthy();
     expect(screen.getByText("Truncated update")).toBeTruthy();
-    expect(screen.getByText("The box still runs the previous version.")).toBeTruthy();
+    expect(
+      screen.getByText("Solite still runs the previous version; nothing was installed."),
+    ).toBeTruthy();
     expect(screen.queryByText("Update in progress")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByText("Update failed")).toBeNull();

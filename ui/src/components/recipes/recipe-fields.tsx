@@ -129,6 +129,7 @@ export function DurationInput({
         id={id}
         type="number"
         min={1}
+        step="any"
         value={durationMinutesText(value)}
         onInput={(e) => onChange(durationFromMinutes((e.target as HTMLInputElement).value))}
         placeholder={placeholder ?? "10"}

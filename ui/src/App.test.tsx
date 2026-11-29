@@ -74,9 +74,54 @@ describe("App", () => {
     expect(screen.getByText("Garage light")).toBeTruthy();
   });
 
-  it("falls back to the first zone with equipments for an unknown zone id in the hash", async () => {
+  it("shows Sowel's not-found card, not another zone, for a zone id that is gone", async () => {
     window.location.hash = "#/zone/nowhere";
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
+    expect(await screen.findByText("Zone not found")).toBeTruthy();
+    expect(screen.getByText("This zone may have been deleted.")).toBeTruthy();
+    expect(screen.queryByText("House light")).toBeNull();
+    // The way out is a link to the home page, which then picks a zone.
+    fireEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "House" })).toBeTruthy();
+    expect(screen.queryByText("Zone not found")).toBeNull();
+  });
+
+  it("does not say the zone is gone when the zones could not be read", async () => {
+    window.location.hash = "#/zone/garage";
+    const api = mockApi({
+      ...homeRoutes({ zones: [], equipments: [] }),
+      // A 500, not a 503: the client reads a 503 again after 1 s, and that second read would land in the next test.
+      "GET /api/v1/zones": { status: 500, body: { error: "Unavailable" } },
+    });
+    storeSession();
+    render(<App />);
+    await openSocket();
+    await waitFor(() => expect(api.count("GET /api/v1/zones")).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("Zone not found")).toBeNull();
+  });
+
+  it("shows a centred spinner while the zones are read, then the zone", async () => {
+    let answer: () => void = () => {};
+    const pending = new Promise<void>((resolve) => (answer = resolve));
+    const routes = homeRoutes({
+      zones: tree(),
+      equipments: [light("l", "House light", "house", false)],
+    });
+    const zonesAnswer = routes["GET /api/v1/zones"] as { body: unknown };
+    mockApi({
+      ...routes,
+      "GET /api/v1/zones": async () => {
+        await pending;
+        return zonesAnswer;
+      },
+    });
+    storeSession();
+    render(<App />);
+    expect(await screen.findByRole("status", { name: "Loading..." })).toBeTruthy();
+    expect(screen.queryByText("Zone not found")).toBeNull();
+    answer();
+    await openSocket();
     expect(await screen.findByRole("heading", { level: 1, name: "House" })).toBeTruthy();
   });
 
@@ -85,13 +130,17 @@ describe("App", () => {
     await boot({ zones: tree(), equipments: [light("l", "Garage light", "garage", false)] });
     expect(await screen.findByRole("heading", { level: 1, name: "Workshop" })).toBeTruthy();
     expect(screen.getByText("No equipments")).toBeTruthy();
-    expect(screen.getByText("Workshop has no equipments yet.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Workshop has no equipments yet. Add equipments in Administration > Equipments.",
+      ),
+    ).toBeTruthy();
   });
 
   it("selects the root and says there is no room yet when there is only the root zone", async () => {
     await boot({ zones: [zone("root", "Home")] });
     // Sowel's empty state, with a link to the Topology page.
-    expect(await screen.findByText("No zones yet")).toBeTruthy();
+    expect(await screen.findByText("Welcome to Home")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open the Topology page" }).getAttribute("href")).toBe(
       "#/zones",
     );
@@ -104,12 +153,12 @@ describe("App", () => {
       equipments: [light("l", "Root light", "root", false)],
     });
     expect(await screen.findByText("Root light")).toBeTruthy();
-    expect(screen.queryByText("No zones yet")).toBeNull();
+    expect(screen.queryByText("Welcome to Home")).toBeNull();
   });
 
   it("says there is no room when the API has no zone at all", async () => {
     await boot({ zones: [] });
-    expect(await screen.findByText("No zones yet")).toBeTruthy();
+    expect(await screen.findByText("Welcome to Home")).toBeTruthy();
   });
 
   it("sets the hash when a zone is clicked and follows hashchange", async () => {
@@ -129,7 +178,7 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Garage" })).toBeTruthy();
   });
 
-  it("goes back to the first zone when the zone shown is removed", async () => {
+  it("shows the not-found card when the zone shown is removed, and Back to Home picks the first zone", async () => {
     window.location.hash = "#/zone/house";
     const routes = homeRoutes({
       zones: tree(),
@@ -149,6 +198,8 @@ describe("App", () => {
     act(() =>
       FakeWebSocket.last.receive({ type: "zone.removed", zoneId: "house", zoneName: "House" }),
     );
+    expect(await screen.findByText("Zone not found")).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Back to Home" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Garage" })).toBeTruthy();
   });
 
@@ -216,13 +267,12 @@ describe("App", () => {
     );
   });
 
-  it("says the room shown in the top bar for an unknown zone id too", async () => {
+  it("names no room in the top bar, and marks none in the sidebar, for a zone id that is gone", async () => {
     window.location.hash = "#/zone/nowhere";
     await boot({ zones: tree(), equipments: [light("l", "Garage light", "garage", false)] });
-    await screen.findByRole("heading", { level: 1, name: "Garage" });
-    expect(screen.getByTestId("topbar-frame").querySelector(".text-micro")!.textContent).toBe(
-      "Garage",
-    );
+    await screen.findByText("Zone not found");
+    expect(screen.getByTestId("topbar-frame").textContent).not.toContain("Garage");
+    expect(within(nav()).queryByRole("link", { current: "page" })).toBeNull();
   });
 
   it("says the administration page in the top bar", async () => {
@@ -317,7 +367,7 @@ describe("App", () => {
     ["#/devices", "Devices", "Devices"],
     ["#/discovery/solite", "Discovery", "Discovery"],
     ["#/plugins", "Plugins", "Plugins"],
-    ["#/backup", "Backup and restore", "Backup"],
+    ["#/backup", "Backup / Restore", "Backup"],
     ["#/house", "Property", "Property"],
     ["#/sowel", "Sowel", "Sowel"],
     ["#/version", "Version", "Version"],
@@ -451,7 +501,9 @@ describe("App, the gate (spec 029)", () => {
   it("setupRequired: the first-start screen, no home", async () => {
     mockApi({ "GET /api/v1/auth/status": { body: { setupRequired: true } } });
     render(<App />);
-    expect(await screen.findByText("Set up your Solite")).toBeTruthy();
+    expect(
+      await screen.findByText("Create the first administrator account to get started."),
+    ).toBeTruthy();
     expect(FakeWebSocket.instances).toEqual([]);
   });
 
@@ -491,7 +543,9 @@ describe("App, the gate (spec 029)", () => {
     storeSession();
     render(<App />);
     await openSocket();
-    expect(await screen.findByText("Set up your Solite")).toBeTruthy();
+    expect(
+      await screen.findByText("Create the first administrator account to get started."),
+    ).toBeTruthy();
     expect(localStorage.getItem("sowel_refresh_token")).toBeNull();
   });
 

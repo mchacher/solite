@@ -10,6 +10,7 @@ import { ShutterIcon } from "../icons/ShutterIcons";
 import { getSensorIcon, getSensorBindings, getAllBatteryBindings } from "./sensorUtils";
 import { formatDataValue, formatDuration } from "../../lib/format";
 import { isRunning } from "./equipment-running";
+import { familyOf, tileClasses } from "../../lib/equipment-family";
 
 export function useEquipmentState(equipment: EquipmentWithDetails) {
   const isLight =
@@ -17,7 +18,8 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
     equipment.type === "light_dimmable" ||
     equipment.type === "light_color";
   const isShutter = equipment.type === "shutter";
-  const isSensor = equipment.type === "sensor";
+  // A button is shown by its readings too (its last action), as Sowel.
+  const isSensor = equipment.type === "sensor" || equipment.type === "button";
   const isThermostat = equipment.type === "thermostat";
   // A switch (smart plug) is an ON/OFF relay: the control surface of a light, kept as its own
   // flag so it is not styled with the light glow.
@@ -57,6 +59,8 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
     batteryBindings,
     iconElement,
     running: isRunning(equipment),
+    // The tile takes its family's pale at rest and its fill while the equipment runs.
+    iconColor: tileClasses(familyOf(equipment), isRunning(equipment)),
   };
 }
 

@@ -48,7 +48,7 @@ describe("HousePage (spec 073, R2)", () => {
   it("is titled Property and shows the Home card", async () => {
     await setup();
     expect(screen.getByRole("heading", { level: 1, name: "Property" })).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 2, name: "Home" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Name and location" })).toBeTruthy();
   });
 });
 

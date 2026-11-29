@@ -39,7 +39,14 @@ async function setup(
 describe("VersionPage (spec 073, R2)", () => {
   it("shows the version badge row, the Updates card and Restart, and no Factory reset", async () => {
     await setup();
-    expect(screen.getByRole("heading", { level: 1, name: "Version" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Version" }).className).toContain(
+      "sr-only",
+    );
+    // The card: Solite's title, Sowel's hint adapted, then the badge.
+    expect(screen.getByRole("heading", { level: 2, name: "Solite version" })).toBeTruthy();
+    expect(
+      screen.getByText("The version this box runs, and the update when there is one."),
+    ).toBeTruthy();
     expect(await screen.findByText("v0.1.0")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "Firmware update" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "Restart" })).toBeTruthy();

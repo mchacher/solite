@@ -41,7 +41,8 @@ async function boot(devices: Device[] = [], extra: Record<string, Route | Route[
   storeSession();
   render(<App />);
   await openSocket();
-  await screen.findByRole("heading", { level: 1, name: "Discovery" });
+  const h1 = await screen.findByRole("heading", { level: 1, name: "Discovery" });
+  expect(h1.className).toContain("sr-only"); // PageHeader: the top bar names the page below lg
   await waitFor(() => expect(api.count("GET /api/v1/devices")).toBe(1));
   return api;
 }

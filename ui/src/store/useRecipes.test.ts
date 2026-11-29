@@ -62,3 +62,43 @@ describe("useRecipes", () => {
     expect(useRecipes.getState().instances[0].enabled).toBe(false);
   });
 });
+
+describe("useRecipes, a first read that fails twice", () => {
+  it("recipesFailed once the retry fails too, and a later success clears it", async () => {
+    vi.useFakeTimers();
+    try {
+      useRecipes.setState({ recipesLoaded: false, recipesFailed: false, recipes: [] });
+      mockApi({
+        "GET /api/v1/recipes": [{ status: 500 }, { status: 500 }, { body: [motionLightRecipe()] }],
+      });
+      await useRecipes.getState().fetchRecipes();
+      expect(useRecipes.getState().recipesFailed).toBe(false);
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(useRecipes.getState().recipesLoaded).toBe(false);
+      expect(useRecipes.getState().recipesFailed).toBe(true);
+      await useRecipes.getState().fetchRecipes();
+      expect(useRecipes.getState().recipesLoaded).toBe(true);
+      expect(useRecipes.getState().recipesFailed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("useRecipes, first read", () => {
+  it("recipesLoaded: false until a read succeeds, one retry after a failed first read", async () => {
+    vi.useFakeTimers();
+    try {
+      mockApi({
+        "GET /api/v1/recipes": [{ status: 500 }, { body: [motionLightRecipe()] }],
+      });
+      await useRecipes.getState().fetchRecipes();
+      expect(useRecipes.getState().recipesLoaded).toBe(false);
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(useRecipes.getState().recipesLoaded).toBe(true);
+      expect(useRecipes.getState().recipes.map((r) => r.id)).toEqual(["motion-light"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

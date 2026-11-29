@@ -52,7 +52,7 @@ describe("RecipeJournal", () => {
   it("says the journal could not be read when the first read fails", async () => {
     mockApi({ [LOG]: { status: 500, body: { error: "boom" } } });
     render(<RecipeJournal instanceId="i1" />);
-    await waitFor(() => expect(screen.getByText("The journal could not be read")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("The log is unavailable right now")).toBeTruthy());
   });
 
   it("reads again every 5 s, and a failed refresh keeps the lines shown", async () => {
@@ -66,6 +66,6 @@ describe("RecipeJournal", () => {
     await vi.advanceTimersByTimeAsync(5000);
     await waitFor(() => expect(api.count(LOG)).toBe(2));
     expect(screen.getByText("Instance created")).toBeTruthy();
-    expect(screen.queryByText("The journal could not be read")).toBeNull();
+    expect(screen.queryByText("The log is unavailable right now")).toBeNull();
   });
 });

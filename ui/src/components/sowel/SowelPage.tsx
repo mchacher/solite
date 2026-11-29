@@ -8,9 +8,7 @@ export function SowelPage() {
   const { t } = useTranslation();
   return (
     <div>
-      <h1 className={`${TOP_LEVEL_H1} text-display font-semibold text-text mb-4`}>
-        {t("nav.sowel")}
-      </h1>
+      <h1 className={`${TOP_LEVEL_H1} mb-3 lg:mb-5`}>{t("nav.sowel")}</h1>
       <div className="space-y-6 max-w-[720px]">
         <SowelCard />
       </div>

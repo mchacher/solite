@@ -136,7 +136,7 @@ describe("DeviceSelector", () => {
 
   it("says no device is compatible when there is no device at all", async () => {
     await setup("sensor", []);
-    expect(screen.getByText("No devices found. Add a device first.")).toBeTruthy();
+    expect(screen.getByText("No devices found. Connect devices first.")).toBeTruthy();
   });
 
   it("checks and unchecks a device", async () => {

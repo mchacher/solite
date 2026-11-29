@@ -50,3 +50,19 @@ describe("DeviceNameEditor failure (#1124)", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith("New"));
   });
 });
+
+describe("DeviceNameEditor variants", () => {
+  afterEach(cleanup);
+
+  it("a row shows the name in a span, the device's page shows it as the plain h1", () => {
+    const { unmount } = render(<DeviceNameEditor name="Old" onSave={vi.fn()} />);
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    unmount();
+    render(<DeviceNameEditor name="Old" variant="title" onSave={vi.fn()} />);
+    const h1 = screen.getByRole("heading", { level: 1, name: "Old" });
+    // No size class: the h1 rule of the base styles gives it Sowel's title look.
+    expect(h1.className).toBe("min-w-0 wrap-anywhere");
+    fireEvent.click(screen.getByTitle("Edit name"));
+    expect(screen.getByRole("textbox").className).toContain("text-h1");
+  });
+});

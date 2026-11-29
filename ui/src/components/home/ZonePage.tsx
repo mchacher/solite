@@ -6,7 +6,7 @@
 // Sowel's ZoneCommands (spec 072). Cut: the Activity panel (the box has none). The "+" opens
 // Sowel's equipment form with this room chosen (spec 018).
 import { useCallback, useMemo, useState } from "react";
-import { Home, Plus } from "lucide-react";
+import { Home, Loader2, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { EquipmentWithDetails, ZoneAggregatedData, ZoneWithChildren } from "../../types";
 import { Panel } from "./Panel";
@@ -28,14 +28,49 @@ export function NoRoomState() {
       <div className="w-16 h-16 rounded-full bg-border-light flex items-center justify-center mb-4">
         <Home size={28} strokeWidth={1.5} className="text-text-tertiary" />
       </div>
-      <h3 className="text-lead font-medium text-text mb-1">{t("zones.empty.title")}</h3>
-      <p className="text-small text-text-secondary max-w-[320px]">{t("zones.empty.message")}</p>
+      <h3 className="text-lead font-medium text-text mb-1">{t("home.welcome")}</h3>
+      <p className="text-small text-text-secondary max-w-[320px]">{t("home.noZones")}</p>
       <HashLink
         href="#/zones"
         className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-small font-medium text-white bg-primary-fill rounded-sm hover:bg-primary-fill-hover transition-colors duration-150"
       >
         {t("app.openTopology")}
       </HashLink>
+    </div>
+  );
+}
+
+/** Sowel's `ZoneNotFound` (HomePage): the address names a zone that is gone. */
+export function ZoneNotFound() {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col items-center justify-center py-20 text-center">
+      <div className="w-16 h-16 rounded-full bg-error/10 flex items-center justify-center mb-4">
+        <Home size={28} strokeWidth={1.5} className="text-error" />
+      </div>
+      <h3 className="text-lead font-medium text-text mb-1">{t("home.zoneNotFound")}</h3>
+      <p className="text-small text-text-secondary max-w-[320px] mb-4">{t("home.zoneDeleted")}</p>
+      <HashLink
+        href="#/"
+        className="px-4 py-2 bg-primary-fill text-white text-small font-medium rounded-sm hover:bg-primary-fill-hover transition-colors duration-150"
+      >
+        {t("home.backToHome")}
+      </HashLink>
+    </div>
+  );
+}
+
+/** Sowel's loading state of the zone page: a centred spinner while the zones are read. */
+export function ZoneLoading() {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center justify-center py-20">
+      <Loader2
+        size={24}
+        className="animate-spin text-text-tertiary"
+        role="status"
+        aria-label={t("common.loading")}
+      />
     </div>
   );
 }

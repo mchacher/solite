@@ -92,7 +92,11 @@ describe("MissingBindingsModal (spec 030, R6)", () => {
 
   it("says nothing is missing when everything is bound", async () => {
     setup();
-    expect(await screen.findByText("Nothing missing")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Nothing to add: this equipment is bound to everything its devices publish.",
+      ),
+    ).toBeTruthy();
   });
 
   it("stops at the first refusal and shows its text, the dialog open", async () => {

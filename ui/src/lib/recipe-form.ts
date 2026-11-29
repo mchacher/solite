@@ -212,9 +212,15 @@ export function durationMinutesText(text: string): string {
   return minutes === null ? "" : String(Math.round(minutes * 100) / 100);
 }
 
-/** What the minutes field stores when the user types `minutes`: `"<n>m"`, or `""` when emptied. */
+/**
+ * What the minutes field stores when the user types `minutes`: `"<n>m"`, or `""` when emptied. The host parses whole
+ * numbers only (`^\d+(s|m|h)$`, as Sowel): a fractional number of minutes goes as seconds, at least one (`0.5` is `"30s"`, `0.004` is `"1s"`).
+ */
 export function durationFromMinutes(minutes: string): string {
-  return minutes === "" ? "" : `${minutes}m`;
+  if (minutes === "") return "";
+  const n = Number(minutes);
+  if (!Number.isFinite(n) || Number.isInteger(n)) return `${minutes}m`;
+  return `${Math.max(1, Math.round(n * 60))}s`;
 }
 
 function isEmpty(slot: RecipeSlotDef, value: FormValue | undefined): boolean {
@@ -235,22 +241,26 @@ export function missingSlots(
 }
 
 /**
- * The params to send. The zone slot is the room's id; a slot that is not shown, or hidden by its `hiddenWhen`, sends `""` (`[]` for
- * a list); a checkbox sends `true`/`false`, a number slot its number (`""` when empty), a list its array, anything else its text.
+ * The params to send. The zone slot is the room's id; a slot hidden by its `hiddenWhen` sends `""` (`[]` for a list); a slot
+ * not shown (no luminosity or no button in the room at that moment) keeps the instance's `previous` value, `""` (`[]`) when
+ * there is none, as Sowel's form keeps what it hides; a checkbox sends `true`/`false`, a number slot its number (`""` when empty), a list its array, anything else its text.
  */
 export function paramsFromValues(
   recipe: RecipeInfo,
   values: FormValues,
   zoneId: string,
   ctx: FormContext,
+  previous: Record<string, unknown> = {},
 ): Record<string, unknown> {
   const params: Record<string, unknown> = {};
   for (const slot of recipe.slots) {
     const value = values[slot.id];
     if (slot.type === "zone") {
       params[slot.id] = zoneId;
-    } else if (!isSlotShown(slot, ctx) || isSlotHidden(slot, values, recipe.slots)) {
+    } else if (isSlotHidden(slot, values, recipe.slots)) {
       params[slot.id] = slot.list ? [] : "";
+    } else if (!isSlotShown(slot, ctx)) {
+      params[slot.id] = previous[slot.id] ?? (slot.list ? [] : "");
     } else if (slot.type === "boolean") {
       params[slot.id] = value === true;
     } else if (slot.list) {

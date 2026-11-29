@@ -60,7 +60,7 @@ export function ZigbeeDiscovery() {
           <button
             type="button"
             onClick={() => void usePairing.getState().start()}
-            className="px-3 py-1.5 rounded-sm bg-primary text-white text-small font-medium hover:bg-primary-hover"
+            className="px-3 py-1.5 rounded-sm bg-primary-fill text-white text-small font-medium hover:bg-primary-fill-hover"
           >
             {t("devices.add")}
           </button>
@@ -69,7 +69,7 @@ export function ZigbeeDiscovery() {
       {pairingError && <p className="text-small text-error mb-3">{pairingError}</p>}
       {found.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="w-14 h-14 rounded-full bg-border-light flex items-center justify-center mb-4">
+          <div className="w-16 h-16 rounded-full bg-border-light flex items-center justify-center mb-4">
             <Radio size={28} strokeWidth={1.5} className="text-text-tertiary" />
           </div>
           <p className="text-small text-text-secondary max-w-[320px] mb-2">

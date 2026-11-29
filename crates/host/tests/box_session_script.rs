@@ -1492,7 +1492,7 @@ fn the_nominal_pass_flashes_once_runs_the_groups_inside_saves_and_gives_a_verdic
     let calls = session.calls();
     assert!(
         calls.contains(&format!(
-            "flash --image radio --keep-storage --backup {backup}"
+            "flash --image radio --keep-storage --no-reset --backup {backup}"
         )),
         "{calls}"
     );

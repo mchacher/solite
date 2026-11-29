@@ -10,7 +10,7 @@ import { ApiError } from "../../api/client";
 import { formErrorText } from "../../lib/form-error";
 import { TOP_LEVEL_H1 } from "../../lib/page-title";
 import { FactoryResetCard } from "../settings/RestartCard";
-import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_LABEL, Modal } from "../ui/Modal";
+import { BUTTON_SECONDARY, FIELD_LABEL, Modal } from "../ui/Modal";
 
 /** The backup password's length, in characters, as the host checks it (spec 035, R1). */
 const BACKUP_PASSWORD_MIN = 8;
@@ -34,10 +34,8 @@ export function BackupPage() {
   const { t } = useTranslation();
   return (
     <div>
-      <h1 className={`${TOP_LEVEL_H1} text-display font-semibold text-text mb-4`}>
-        {t("backup.title")}
-      </h1>
-      <div className="space-y-6 max-w-[720px]">
+      <h1 className={`${TOP_LEVEL_H1} mb-3 lg:mb-5`}>{t("backup.title")}</h1>
+      <div className="space-y-6 max-w-xl">
         <BackupSection />
         <FactoryResetCard />
       </div>
@@ -165,7 +163,11 @@ function BackupSection() {
       {reason !== null && (password !== "" || confirm !== "") && (
         <p className="text-small text-text-secondary mt-2">{reason}</p>
       )}
-      {exportMessage && <p className="text-small text-error mt-2">{exportMessage}</p>}
+      {exportMessage && (
+        <div className="mt-3 p-3 bg-error/10 border border-error/30 rounded-sm">
+          <p className="text-small text-error">{exportMessage}</p>
+        </div>
+      )}
 
       <h3 className="text-small font-semibold text-text mt-6 mb-2">
         {t("settings.backupRestore")}
@@ -217,9 +219,13 @@ function BackupSection() {
         {restoring ? t("settings.backupRestoring") : t("settings.backupRestoreAction")}
       </button>
       {restoreMessage && (
-        <p className={`text-small mt-3 ${restoreMessage.error ? "text-error" : "text-success"}`}>
-          {restoreMessage.text}
-        </p>
+        <div
+          className={`mt-3 p-3 rounded-sm border ${restoreMessage.error ? "bg-error/10 border-error/30" : "bg-success/10 border-success/30"}`}
+        >
+          <p className={`text-small ${restoreMessage.error ? "text-error" : "text-success"}`}>
+            {restoreMessage.text}
+          </p>
+        </div>
       )}
       {confirming && (
         <Modal title={t("settings.backupConfirmTitle")} onClose={() => setConfirming(false)}>
@@ -235,7 +241,11 @@ function BackupSection() {
             <button type="button" onClick={() => setConfirming(false)} className={BUTTON_SECONDARY}>
               {t("common.cancel")}
             </button>
-            <button type="button" onClick={doRestore} className={BUTTON_PRIMARY}>
+            <button
+              type="button"
+              onClick={doRestore}
+              className="px-4 py-2 text-small font-medium bg-error text-on-status rounded-sm hover:bg-error/80 transition-colors cursor-pointer"
+            >
               {t("settings.backupRestoreAction")}
             </button>
           </div>

@@ -134,6 +134,8 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
   // (`RowReadings`), and a row without a live control keeps its first one; controls never go
   // (`RowControls`): the name wraps.
   const rowState = hasRowStateIcon(equipment) ? rowStateOf(equipment, t) : null;
+  // A disabled equipment shows its icon and name only, as Sowel: no reading, no state pill, no
+  // control.
   const controls = equipment.enabled;
 
   return (
@@ -168,7 +170,7 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
         <RowSpacer />
 
         {/* Sensor values: the first value (and a battery alert) stay, the others give way. */}
-        {isSensor && (
+        {isSensor && (sensorBindings.length > 0 || batteryBindings.length > 0) && (
           <RowReadings>
             <SensorValues
               sensorBindings={sensorBindings.slice(0, 1)}
@@ -202,7 +204,7 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
         )}
 
         {/* A light with no state order (read only) shows its state as the reading. */}
-        {(isLight || isSwitch) && (
+        {(isLight || isSwitch) && controls && (
           <RowReadings>
             {isSwitch && switchPowerW !== null && (
               <span className="text-small font-semibold text-text tabular-nums">
@@ -233,7 +235,7 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
         )}
 
         {/* Shutter: the state pill gives way, the buttons (and the slider, from sm) stay. */}
-        {isShutter && (
+        {isShutter && controls && (
           <RowReadings fromSm={!rowState?.keepPill}>
             <ShutterStatePill equipment={equipment} />
           </RowReadings>
@@ -245,7 +247,7 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
         )}
 
         {/* Thermostat: the room temperature gives way, the setpoint stays (no power button). */}
-        {isThermostat && (
+        {isThermostat && controls && (
           <RowReadings>
             <ThermostatInsideTemp equipment={equipment} />
           </RowReadings>

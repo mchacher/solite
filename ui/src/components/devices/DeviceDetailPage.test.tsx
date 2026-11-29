@@ -71,7 +71,9 @@ describe("DeviceDetailPage (spec 030, R7)", () => {
     expect(screen.getByText("0x00124b0001", { selector: "span.font-mono" })).toBeTruthy();
     expect(screen.getByText("0xzb")).toBeTruthy();
     expect(screen.getByText("never")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Devices/ }).getAttribute("href")).toBe("#/devices");
+    expect(screen.getByRole("link", { name: /Back to devices/ }).getAttribute("href")).toBe(
+      "#/devices",
+    );
     const [dataTable, ordersTable] = screen.getAllByRole("table");
     // battery, humidity, temperature: categories in order.
     const keys = within(dataTable)
@@ -100,7 +102,7 @@ describe("DeviceDetailPage (spec 030, R7)", () => {
       devices: { zb: device("zb", "Relay", { manufacturer: undefined, model: undefined }) },
     });
     render(<DeviceDetailPage deviceId="zb" />);
-    await screen.findByText("No data");
+    await screen.findByText("No data points available.");
     expect(screen.queryByText("Manufacturer")).toBeNull();
     expect(screen.queryByText("Model")).toBeNull();
     expect(screen.queryByText("IEEE address")).toBeNull();
@@ -118,7 +120,9 @@ describe("DeviceDetailPage (spec 030, R7)", () => {
   it("says Device not found on a 404, with the back link", async () => {
     await setup({ [`GET ${DEV}`]: { status: 404, body: { error: "Device not found" } } });
     expect(await screen.findByText("Device not found")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Devices/ }).getAttribute("href")).toBe("#/devices");
+    expect(screen.getByRole("link", { name: /Back to devices/ }).getAttribute("href")).toBe(
+      "#/devices",
+    );
   });
 
   it("shows another failure with Retry, which reads again", async () => {

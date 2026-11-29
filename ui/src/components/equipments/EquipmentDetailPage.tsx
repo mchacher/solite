@@ -276,9 +276,7 @@ export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-display font-semibold text-text min-w-0 wrap-anywhere">
-                {equipment.name}
-              </h1>
+              <h1 className="min-w-0 wrap-anywhere">{equipment.name}</h1>
               <EquipmentStatusBadge
                 status={equipment.status}
                 reason={equipment.statusReason}

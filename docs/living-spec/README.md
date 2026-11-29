@@ -1444,7 +1444,7 @@ changed one by one, enabled or disabled) and a device's page (its data and order
 copy embedded in the radio image at build time.
 
 - **First start and login**: the interface first reads `GET /auth/status`. With no account it shows
-  the **first-start screen** (Sowel's setup page): the Solite mark, "Set up your Solite", user
+  the **first-start screen** (Sowel's setup page): the Solite mark, "Create the first administrator account to get started.", user
   name, display name, password and confirmation; "Passwords do not match" and "At least 8
   characters" (8 to 128 characters, counted as the host counts them) are checked before sending;
   the host's refusal (for example the confirmation at the box) shows under the form; on success the
@@ -1475,8 +1475,10 @@ copy embedded in the radio image at build time.
   form with the room chosen, the equipments by family in Sowel's order (the openings' icon a
   shutter's); on the right the room's Behaviours panel. A room with no equipment shows Sowel's empty
   state ("No equipments", "<room> has no equipments yet.", a "Create equipment" button that opens the
-  form); a home with no room but the root shows Sowel's empty state ("No zones yet", its message and a
-  link to the Topology page).
+  form); a home with no room but the root shows Sowel's welcome state ("Welcome to Home", its message
+  and a link to the Topology page); while the zones are read a centred spinner shows, and an address
+  naming a zone that is gone (deleted from another browser, or a stale link) shows Sowel's "Zone not
+  found" card with a "Back to Home" link, not another room.
   Under the pills, Sowel's **Global commands** toolbar (spec 072): icon buttons that send a zone order
   (above) for the room and its sub-rooms: "All lights on" and "All lights off" when the
   room's aggregation counts lights; "Open all shutters", "Stop" (only when every shutter of the room
@@ -1494,10 +1496,11 @@ copy embedded in the radio image at build time.
   **shutter** shows its state pill and has open, stop (when the shutter can stop) and close buttons
   and, from `sm`, a position slider that sends once on release. A **thermostat** shows the inside
   temperature and a setpoint stepper that sends one `set_setpoint` order after a pause between
-  clicks (no power button). A button or any other type shows its first binding's value, with no
-  control. An equipment with a device offline among several shows an icon-only badge after its name;
+  clicks (no power button). A button is read as a sensor (its readings, no control); any other type shows
+  its first binding's value, with no control. An equipment with a device offline among several shows an icon-only badge after its name;
   with every device offline it shows a minimal row (muted icon, name, badge, no reading or control);
-  a disabled one has no control, keeps its readings and is not dimmed. A refused order shows the
+  a disabled light, switch, shutter or thermostat shows its icon and name only (no reading, state
+  pill or control), a disabled sensor keeps its values, and none is dimmed. A refused order shows the
   box's text under the row for 5 s, for every control of the row.
 - **The room's modes** (spec 071, as Sowel's `ZoneModesSection`): the first slice of the Behaviours
   panel, shown when the box has a mode: "Modes" with "N active" (else the number of modes
@@ -1550,13 +1553,19 @@ copy embedded in the radio image at build time.
   run), a "Recipe not installed" label and a Delete (confirmed) in the row.
   **The form** is built from the recipe's slots, in their order, each with its name (`*` when
   required) and description: the zone is the room; an equipment list is a checkbox per equipment
-  of the room of the slot's type; a duration is a number of minutes ("min"), sent as `"<n>m"`; a
-  number, a checkbox for a boolean, a select for `select`, a text field otherwise; defaults from
+  of the room of the slot's type; a duration is a number of minutes ("min"), sent as `"<n>m"` (a
+  fractional number of minutes as seconds: 0.5 is `"30s"`); a
+  number, a checkbox for a boolean, a select for `select`, a time field (`HH:MM`) for `time`, a text field otherwise; defaults from
   the slots (the timeout 10). As Sowel's, the lux threshold shows only when the room has a
-  luminosity, the buttons only when the home has a button equipment. A required slot left empty
+  luminosity, the buttons only when the home has a button equipment; a field not shown keeps the
+  value the instance holds when it is saved again. A required slot left empty
   shows "<slot> is required" and sends nothing; a refusal shows the host's text under the form,
   which stays open. Every `recipe.instance.*` event reads the instances again (a burst read once,
-  then once more after 1 s).
+  then once more after 1 s). The recipe list is read again when a room page opens and after an
+  install, an update or a removal on the Plugins page; a first read that fails is tried once more
+  after 2 s, and until a read succeeds no "not installed" label or "No recipe is installed" line
+  shows; when that retry fails too, the panel says "The recipes could not be read" with a Retry
+  button. A duration typed as a fraction of a minute goes to the box in seconds, at least one. Duplicate leaves out an equipment slot saved empty.
 - **Devices**: `#/devices`: every device by name, with its status, name (editable), manufacturer,
   model and Equipment column ("Room › Equipment" for each equipment that binds it, the room a link
   to its page, the equipment's name a link to its own page; "None" when none); delete (confirmed; a refusal shows its text for 5 s); "Add devices" opens
@@ -1587,8 +1596,9 @@ copy embedded in the radio image at build time.
   others of the group off, a tap on the active one clears the group); the modes with no group are
   switches. "Add mode" and a pencil per mode open a form (name, group with the existing groups
   suggested, description, icon; delete, confirmed). It follows the `mode.*` events live.
-- **Equipments** (`#/equipments`): grouped by room, each with its name (a link to the equipment's
-  page), type, status and number of devices; "Add equipment" in two steps: type (light on/off,
+- **Equipments** (`#/equipments`): grouped by room, each a card with a 36 px icon tile, its name (a
+  link to the equipment's page), its type under it (", Disabled" when it is), status and number of
+  devices; "Add equipment" in two steps: type (light on/off,
   dimmable light, colour light, shutter, sensor, switch, thermostat, button), name and room, then
   the devices (those ticked first, then the compatible ones, all on demand); none is needed: with
   none ticked, "Create" makes the equipment without bindings and its page opens, the hint under the
@@ -1611,8 +1621,8 @@ copy embedded in the radio image at build time.
     and waits for its answer; a refusal shows the host's text in the row and the switch goes
     back.
   - **Devices**: closed at first, the number of devices bound; opened, each with its name (a link
-    to its page), when it was last seen ("never" when it was not) and "<n> data, <m> orders"
-    bound to it; "No device" when none. **Change devices** (or "Add" with none) opens a dialog with
+    to its page), when it was last seen ("never" when it was not) and "<n> data points, <m> orders"
+    bound to it; "No device associated." when none. **Change device** (or "Add" with none) opens a dialog with
     the creation form's device list for the equipment's type, nothing ticked at first: "Save"
     removes every binding, then writes what the type uses from the devices ticked (under Sowel's
     names, at most 8 of each kind), one request after the other. The first refusal stops it and
@@ -1632,7 +1642,7 @@ copy embedded in the radio image at build time.
     host's refusal (the 17th binding, a device item gone) shows in the dialog, which stays open.
     When the devices bound give data or orders the type uses and the equipment does not bind
     (read only once the section is opened, one device after the other, a device that cannot be
-    read skipped), a banner "<n> new data points available" has a "Review" button: a dialog lists
+    read skipped), a banner "<n> new bindings available from its devices." has a "Review" button: a dialog lists
     them all ticked (alias, data or order, device, key), "Add <n>" writes the ticked ones one after
     the other, the first refusal stops it and shows its text, and what was written leaves the list.
     Removing a binding a recipe needs disables that recipe (the core's rule: a motion light whose
@@ -1646,7 +1656,7 @@ copy embedded in the radio image at build time.
   equipment events. A malformed or empty id (`#/equipments/%`, `#/equipments/`) shows the list.
   The dialogs close on Escape and on a click outside.
 - **The administration pages** (spec 073; spec 068's Settings page and its tabs are gone): each has its
-  title as the top-level heading and its cards. **Property** (`#/house`, Sowel's `HousePage`): the **Home** card
+  title as the top-level heading and its cards. **Property** (`#/house`, Sowel's `HousePage`): the **Name and location** card
   (Sowel's): name, latitude, longitude (a typed `,`
   becomes `.`), sunrise and sunset offsets, and the time zone, picked in the list (`UTC` when
   unset); Save shows when something changed and sends the whole settings map, read just before
@@ -2263,9 +2273,11 @@ Python environment in `firmware/.embuild/`. The port is `--port`, or the only US
   update over the air cannot bring it. The radio image is read
   from `firmware/target/radio`, a build without the marker `radio: uart ` is refused with the
   build command, a radio build without the embedded interface (its ELF lacks the marker
-  `solite-ui `) is refused with the build command, and the box and sim images refuse a radio build; the box is not reset at the end
-  (`--after no_reset`): the first boot, and its pairing window, is the one `log --image radio`
-  captures.
+  `solite-ui `) is refused with the build command, and the box and sim images refuse a radio build; the box resets at the end and boots the new
+  image, or, with `--no-reset` (`--after no_reset`), is left as it is: the first boot, and its pairing
+  window, is then the one `log --image radio` captures. The write shows a progress bar for each part
+  (bootloader, partition table, application) on a terminal, a line per 25 % otherwise; `restore` shows
+  it too.
 - `log --image box|sim|radio [--seconds <n>] [--replug] [--expect-kept]` resets the box, captures its
   serial output and checks it as `scripts/qemu.sh` checks QEMU's (banner, memory, `storage:`,
   `network:`, then `radio: none` or the `engine:` and `saves:` lines); it also fails on `psram none`,

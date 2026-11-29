@@ -308,7 +308,7 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
       expect(screen.queryByText(/new data point/)).toBeNull();
       expect(api.count("GET /api/v1/devices/zb")).toBe(0);
       openRow(/Bindings/);
-      expect(await screen.findByText("1 new data point available")).toBeTruthy();
+      expect(await screen.findByText("1 new binding available from its devices.")).toBeTruthy();
       expect(api.count("GET /api/v1/devices/zb")).toBe(1);
     });
 
@@ -317,7 +317,7 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
         [`POST ${EQ}/l/data-bindings`]: { status: 201, body: {} },
       });
       openRow(/Bindings/);
-      await screen.findByText("1 new data point available");
+      await screen.findByText("1 new binding available from its devices.");
       fireEvent.click(screen.getByRole("button", { name: "Review" }));
       fireEvent.click(await screen.findByRole("button", { name: "Add 1" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -356,7 +356,9 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
       fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
       fireEvent.click(await screen.findByRole("button", { name: /^ZBMINIR2/ }));
       fireEvent.click(await screen.findByRole("button", { name: /state/ }));
-      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add" }));
+      fireEvent.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Add binding" }),
+      );
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(api.calls.find((c) => c.key === `POST ${EQ}/l/data-bindings`)!.body).toEqual({
         deviceDataId: "zb-state",
@@ -438,11 +440,11 @@ describe("DevicesSection", () => {
     openRow(/Devices/);
     expect(screen.getByText("Probe").closest("a")!.getAttribute("href")).toBe("#/devices/d1");
     expect(screen.getByText("Motion").closest("a")!.getAttribute("href")).toBe("#/devices/d2");
-    expect(screen.getByText("2 data")).toBeTruthy();
-    expect(screen.getByText("1 data, 1 order")).toBeTruthy();
+    expect(screen.getByText("2 data points")).toBeTruthy();
+    expect(screen.getByText("1 data point, 1 order")).toBeTruthy();
     expect(screen.getByText(/ago/)).toBeTruthy();
     expect(screen.getByText("never")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Change devices" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change device" })).toBeTruthy();
     // Spec 069, R5: no middle dot and no em dash in what the page shows.
     expect(document.body.textContent).not.toMatch(/[\u00b7\u2014]/);
   });
@@ -456,7 +458,7 @@ describe("DevicesSection", () => {
       />,
     );
     openRow(/Devices/);
-    expect(screen.getByText("No device")).toBeTruthy();
+    expect(screen.getByText("No device associated.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(onChange).toHaveBeenCalled();
   });
@@ -486,11 +488,7 @@ describe("ChangeDeviceModal", () => {
 
   it("deletes every old binding, then writes the plan, then closes", async () => {
     const { api, onDone } = mount();
-    expect(
-      screen.getByText(
-        "The current bindings are removed and replaced by those of the devices chosen.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("Existing bindings will be replaced.")).toBeTruthy();
     await tick("ZBMINIR2");
     fireEvent.click(save());
     await waitFor(() => expect(onDone).toHaveBeenCalled());

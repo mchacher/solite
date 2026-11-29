@@ -28,6 +28,8 @@ import {
 } from "../../api";
 import { ApiError } from "../../api/client";
 import { formErrorText } from "../../lib/form-error";
+import { useRecipes } from "../../store/useRecipes";
+import { PageHeader } from "../layout/PageHeader";
 import { noteRecipePlugins } from "../layout/useRecipeUpdates";
 import { BUTTON_SECONDARY } from "../ui/Modal";
 
@@ -102,6 +104,8 @@ export function PluginsPage() {
     setPlugins(installed);
     setStore(entries);
     noteRecipePlugins(installed);
+    // An install, an update or a removal changes the recipes the rooms offer: no event tells them.
+    void useRecipes.getState().fetchRecipes();
   }, []);
 
   const readFiles = useCallback(
@@ -361,14 +365,13 @@ export function PluginsPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6">
+    <div>
       <div className="max-w-[720px]">
-        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h1 className="text-display font-semibold text-text">{t("plugins.title")}</h1>
-            <p className="text-caption text-text-tertiary mt-1">{t("recipeStore.description")}</p>
-          </div>
-        </div>
+        <PageHeader
+          title={t("plugins.title")}
+          subtitle={t("recipeStore.description")}
+          className="mb-5"
+        />
 
         <div role="tablist" className="flex gap-1 mb-4">
           <TabButton

@@ -49,6 +49,23 @@ describe("client", () => {
     expect(useZones.getState().loading).toBe(false);
   });
 
+  it("sends a JSON Content-Type on every POST and PUT, body or not, and on no GET (the box refuses the others)", async () => {
+    const seen: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        seen.push(new Headers(init?.headers).get("Content-Type"));
+        return new Response("{}", { status: 200 });
+      }),
+    );
+    await fetchJSON("/api/v1/recipe-instances/a/disable", { method: "POST" });
+    await fetchJSON("/api/v1/zones/z", { method: "PUT" });
+    await fetchJSON("/api/v1/zones", { method: "POST", body: "{}" });
+    await fetchJSON("/api/v1/zones");
+    await fetchJSON("/api/v1/zones/z", { method: "DELETE" });
+    expect(seen).toEqual(["application/json", "application/json", "application/json", null, null]);
+  });
+
   it("sends the access token on every request, and none to a public one", async () => {
     storeSession("access-0", "refresh-0");
     const seen: (string | null)[] = [];

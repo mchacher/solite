@@ -37,7 +37,7 @@ const pickDevice = async (name: string) => {
   await screen.findByRole("button", { name: "Back" });
 };
 const alias = () => screen.getByLabelText("Alias") as HTMLInputElement;
-const add = () => screen.getByRole("button", { name: "Add" }) as HTMLButtonElement;
+const add = () => screen.getByRole("button", { name: "Add binding" }) as HTMLButtonElement;
 
 describe("AddBindingModal (spec 030, R4)", () => {
   it("reads the devices, then the device, suggests the alias, and sends {id, alias}", async () => {
@@ -122,7 +122,7 @@ describe("AddBindingModal (spec 030, R4)", () => {
 
   it("says there is no device when there is none, and goes back to the devices", async () => {
     setup({}, []);
-    expect(await screen.findByText("No device")).toBeTruthy();
+    expect(await screen.findByText("No devices available.")).toBeTruthy();
   });
 
   it("shows the error, not No device, when the devices cannot be read", async () => {

@@ -213,8 +213,12 @@ function shutter(
   });
 }
 
-function thermostat(withSetpoint = true): EquipmentWithDetails {
+function thermostat(
+  withSetpoint = true,
+  extra: Partial<EquipmentWithDetails> = {},
+): EquipmentWithDetails {
   return equipmentOf("th", "Heating", "thermostat", "z", {
+    ...extra,
     dataBindings: [
       dataBinding("temperature", "temperature", 20.5, { equipmentId: "th", unit: "°C" }),
       dataBinding("setpoint", "setpoint", 21, { equipmentId: "th", unit: "°C" }),
@@ -477,6 +481,32 @@ describe("the row's states", () => {
     const { container } = render(<CompactEquipmentCard equipment={eq} onExecuteOrder={vi.fn()} />);
     expect(screen.queryByRole("button")).toBeNull();
     expect(container.querySelector(".opacity-50")).toBeNull();
+  });
+
+  it("disabled: icon and name only, no reading, no state pill (light, shutter, thermostat)", () => {
+    const off = { enabled: false };
+    for (const eq of [
+      light("l", "Lamp", "z", true, off),
+      shutter({}, off),
+      thermostat(true, off),
+    ]) {
+      const { container, unmount } = render(
+        <CompactEquipmentCard equipment={eq} onExecuteOrder={vi.fn()} />,
+      );
+      expect(container.querySelector("[data-row-part=readings]")).toBeNull();
+      expect(container.querySelector("[data-row-part=controls]")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("disabled switch: its power reading is gone too", () => {
+    const eq = equipmentOf("sw", "Plug", "switch", "z", {
+      enabled: false,
+      dataBindings: [dataBinding("power", "power", 42, { equipmentId: "sw", unit: "W" })],
+    });
+    const { container } = render(<CompactEquipmentCard equipment={eq} onExecuteOrder={vi.fn()} />);
+    expect(container.querySelector("[data-row-part=readings]")).toBeNull();
+    expect(flat(container.textContent)).not.toContain("42");
   });
 
   it("on a narrow screen the readings give way first, the controls never", () => {

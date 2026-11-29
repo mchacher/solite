@@ -293,6 +293,7 @@ export function resetStores(): void {
     error: null,
     available: null,
     version: null,
+    versionError: null,
     inProgress: false,
     operation: "update",
     failure: null,
@@ -306,7 +307,13 @@ export function resetStores(): void {
   });
   useDevices.setState({ devices: {}, loading: false, error: null });
   useDeviceDetail.getState().clear();
-  useRecipes.setState({ recipes: [], instances: [], loading: false, error: null });
+  useRecipes.setState({
+    recipes: [],
+    recipesLoaded: false,
+    instances: [],
+    loading: false,
+    error: null,
+  });
   usePairing.setState({ open: false, remaining: 0, error: null, newIds: [], pageOpen: false });
 }
 

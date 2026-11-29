@@ -17,3 +17,113 @@
 .animate-slide-up {
   animation: slide-up 0.25s ease-out;
 }
+
+/* The drawer of the sidebar below lg (Sowel's `animate-slide-left`). */
+@keyframes slide-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-left {
+  animation: slide-left 0.2s ease-out;
+}
+
+/* ============================================================
+   Base styles, copied from Sowel's index.css (UI 1.92.0): the page's body, the page title,
+   the form inputs, the native controls' theme and the scrollbars.
+   ============================================================ */
+
+/* All monospace containers get tabular numbers: digits keep their width as values change. */
+.font-mono {
+  font-feature-settings: "tnum" 1;
+}
+
+/* Native controls follow the theme: checkboxes, radios, selects, pickers and scrollbars take the
+   primary colour and go dark with the .dark class. */
+:root {
+  color-scheme: light;
+  accent-color: var(--color-primary-fill);
+}
+.dark {
+  color-scheme: dark;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 20px;
+  color: var(--color-text);
+  background-color: var(--color-background);
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Page title: the page name, weight 600, 28 px (text-display) from lg, 22 px below. `text-h1`
+ * gives the same look to what edits or stands beside a title. Utility classes on the element
+ * still override this base rule (Tailwind layers ship after it). */
+h1 {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--color-text);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+@media (min-width: 1024px) {
+  h1 {
+    font-size: var(--text-display);
+  }
+}
+@utility text-h1 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  @media (min-width: 1024px) {
+    font-size: var(--text-display);
+  }
+}
+
+/* Form inputs: the border turns primary on focus, and a ring in the primary ink marks the field
+   without relying on that colour change alone. */
+input,
+select,
+textarea {
+  outline: none;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--color-primary);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-tertiary);
+}
