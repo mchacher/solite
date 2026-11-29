@@ -1340,6 +1340,34 @@ setup: 200 `{"status": "ok", "uptime": {"ms": <n>, "human": "2h 50m"}}`, for an 
 `"devices": {"total", "online", "offline", "unknown"}` and `"version"`. The uptime is the time since the program started
 (the home is built at start; a restart of the box starts it again). Another method: 405. The route is served in safe mode.
 
+### Keeps the last 24 hours of the numeric data
+
+The engine records, in RAM, the readings of the numeric data bound to an equipment whose alias is
+`setpoint` or `power` or whose category is `temperature`, `humidity`, `pressure`, `luminosity`,
+`power` or `current` (spec 067, decision D94): the mean of each half hour, 48 half hours (24
+hours) for each of at most 8 series, one per (equipment, alias), the first 8 to report. A
+ninth is not recorded; a series whose equipment or binding is gone is dropped when a place is
+wanted. Booleans, texts and the cumulative `energy`, `battery`, `voltage` and `shutter_position`
+are not recorded. Nothing is recorded before the clock is set. The history is lost at a restart.
+Three routes, Sowel's (`src/api/routes/history.ts`), behind the home's password:
+
+- `GET /api/v1/history/<equipmentId>`: `{"aliases": [...]}`, the aliases with data in the last 24
+  hours.
+- `GET /api/v1/history/sparkline/<equipmentId>/<alias>`: `{"values": [...]}`, the means of the
+  last 24 hours, the oldest first, at most 48.
+- `GET /api/v1/history/<equipmentId>/<alias>?from=-24h&to=&aggregation=auto`: `{"points": [{"time",
+  "value"}...], "resolution", "dataType", "category"}`. `from` and `to` are ISO 8601 or relative
+  (`-30m`, `-24h`, `-7d`); `aggregation` is `raw`, `1h`, `1d` or `auto` (Sowel's rule: `raw` up to 6
+  hours, 24 for `power`, `1h` up to 7 days, else `1d`). `raw` is the half-hour mean, with
+  `"resolution": "raw"`; `1h` and `1d` add `min` and `max` (those of the half-hour means) to each
+  point and group by hour and by UTC day. An unknown equipment is 404 `Equipment not found`, a
+  bad `aggregation` or date 400, an alias with no series `{"points": [], ...}`. Sowel's `status`,
+  `retention`, `bindings`, the `PUT` flag and the zone sparkline are not served (404).
+
+The equipment's page shows, under the values of a sensor, a "Last 24 hours" line with the
+sparkline of each recorded measure. The history is counted in the memory budget's worst case
+(8 series full, 1.9 KB): see "Stays within a memory budget".
+
 ### Shows its resources
 
 `GET /api/v1/system/resources` (a Solite route, administrator) answers `{"internal": {"free",
@@ -2380,3 +2408,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 043 | A Restart button and route (`POST /api/v1/system/restart`, allowed in safe mode, refused during a probation, 501 on the host); the update's probation confirms an image only with its PSRAM and logs why it is not healthy; the OTA thread starts without PSRAM |
 | 044 | Tighter bounds: 8 data a device, 8 data and 8 order bindings an equipment, 20 log lines a recipe instance; a home stored with the old bounds is cut at load, logged once |
 | 046 | The native `motion-light` recipe removed: no recipe is built in, `motion-light` is Sowel's 1.1.2 as a script recipe (Sowel's id, info and validation texts, at most 4 instances since spec 053), the memory ceilings measure scripts, the Mac launchers pass `--recipe-script` |
+| 067 | The last 24 hours of the numeric data: 8 series of half-hour means in RAM, Sowel's three `/history` read routes, a sparkline on the equipment page |

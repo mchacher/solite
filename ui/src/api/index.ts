@@ -3,6 +3,7 @@
 export * from "./zones";
 export * from "./modes";
 export * from "./equipments";
+export * from "./history";
 export * from "./devices";
 export * from "./pairing";
 export * from "./recipes";

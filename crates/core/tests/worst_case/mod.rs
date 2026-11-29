@@ -47,8 +47,15 @@ pub fn id(counter: &mut u32) -> Id {
 pub fn device(index: usize, counter: &mut u32) -> DeviceWithDetails {
     let data = (0..MAX_DATA)
         .map(|rank| {
+            // Spec 067: the second data of devices 16 to 24 (nine buttons' devices, each bound by an
+            // equipment) is a `temperature`, which the history records: nine series wanted for the
+            // eight it keeps. Its key must be the catalog's, so it is shorter than the 32
+            // characters of the others; `memory_worst_case.rs` adds back what that saves.
+            let temperature = rank == 1 && (16..25).contains(&index);
             let name = if rank == 0 && index < 32 {
                 Cow::Borrowed("voltage")
+            } else if temperature {
+                Cow::Borrowed("temperature")
             } else {
                 Cow::Owned(key("data", index, rank))
             };
@@ -65,7 +72,13 @@ pub fn device(index: usize, counter: &mut u32) -> DeviceWithDetails {
                 } else {
                     ValueType::Number
                 },
-                category: Cow::Borrowed(if colour { "light_color" } else { "measure" }),
+                category: Cow::Borrowed(if colour {
+                    "light_color"
+                } else if temperature {
+                    "temperature"
+                } else {
+                    "measure"
+                }),
                 value: if colour {
                     json!({"x": 0.3127, "y": 0.329, "hue": 359, "saturation": 100})
                 } else {

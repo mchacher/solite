@@ -174,6 +174,9 @@ interface's files).
 | `DELETE /api/v1/system/sowel` | Detaches: revokes Sowel's token (deviation, D91) |
 | `POST /api/v1/system/sowel/pairing-code` | The admin asks for a pairing code (deviation, D91) |
 | `POST /api/v1/system/sowel/pair` | Sowel posts the code and gets its token, no session needed (deviation, D91) |
+| `GET /api/v1/history/:id` | The aliases of an equipment with data in the last 24 hours (spec 067, D94) |
+| `GET /api/v1/history/:id/:alias` | A series of the last 24 hours, half-hour means (deviation, D94) |
+| `GET /api/v1/history/sparkline/:id/:alias` | The 24 h sparkline |
 | `GET /api/v1/health` | Liveness, public; with a token the integration, the device counts and the version (Sowel's route, same two answers, D92) |
 | `GET /api/v1/backup` | The full backup archive (Sowel's path, Solite's file, D56, D89) |
 | `POST /api/v1/backup` | Restores the full backup archive (Sowel's path, Solite's file, D56, D89) |
@@ -252,6 +255,8 @@ the last check (`null` and `false` before one), without Sowel's two Docker field
 (`dockerAvailable`, `composeManaged`); `updateAvailable` is false when the release's `minVersion` is
 above the running version (Sowel has no such rule). The settings `update.manifestUrl` and
 `update.autoCheck` are Solite's own (D67).
+
+Differences of value in the history (D94), no new name: `aggregation=raw` answers the half-hour means (`resolution` says `raw`), the `min` and `max` of an hour or a day are those of the half-hour means, days are UTC; Sowel's `status`, `retention`, `bindings`, the `PUT` flag and the zone sparkline are not served.
 
 Difference of value in the health (D92), no new name: another method than `GET` on `/api/v1/health` answers 405, as every route of the box (Sowel's server answers 404); a request with a token is refused the extra fields while no account exists.
 

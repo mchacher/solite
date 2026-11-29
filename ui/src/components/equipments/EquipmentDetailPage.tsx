@@ -1,5 +1,6 @@
 // Ported from Sowel ui/src/pages/EquipmentDetailPage.tsx (Sowel commit 5da84dc1, UI 1.87.0), with
-// its `DevicesSection` and `ChangeDeviceModal` (spec 030, R3 to R6, decision D50). Cut: the history
+// its `DevicesSection` and `ChangeDeviceModal` (spec 030, R3 to R6, decision D50). Added: the 24 h
+// sparkline of the recorded measures (spec 067). Cut: the history
 // section, the panels of the other types (shutter, thermostat, gate, energy, timed command,
 // family, button actions...), the type change on edit, the order outcome line, the admin test and
 // the router. The page takes the equipment from the store (`useEquipments`, live), not from its own
@@ -48,6 +49,7 @@ import { EquipmentForm } from "./EquipmentForm";
 import { EquipmentStatusBadge } from "./EquipmentStatusBadge";
 import { LightControl } from "./LightControl";
 import { MissingBindingsModal } from "./MissingBindingsModal";
+import { Sparkline } from "../history/Sparkline";
 import { SensorValues } from "./SensorValues";
 import {
   applyBindingPlan,
@@ -87,6 +89,19 @@ function useFlash(): [string | null, (text: string) => void] {
   };
   return [text, show];
 }
+
+/** The aliases the engine records whatever their category (`history::recorded`). */
+const HISTORY_ALIASES = new Set(["setpoint", "power"]);
+
+/** The categories the engine records (`history::recorded`): the numeric measures, not the counters. */
+const HISTORY_CATEGORIES = new Set([
+  "temperature",
+  "humidity",
+  "pressure",
+  "luminosity",
+  "power",
+  "current",
+]);
 
 export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
   const { t } = useTranslation();
@@ -237,6 +252,10 @@ export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
 
   const label = TYPE_LABELS[equipment.type];
   const sensorBindings = getSensorBindings(equipment.dataBindings);
+  // The data the box keeps 24 hours of (spec 067): the numbers of these categories.
+  const historyBindings = equipment.dataBindings.filter(
+    (b) => HISTORY_ALIASES.has(b.alias) || HISTORY_CATEGORIES.has(b.category),
+  );
   const showLight =
     SWITCHABLE.includes(equipment.type) &&
     equipment.enabled &&
@@ -312,6 +331,19 @@ export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
             batteryBindings={getAllBatteryBindings(equipment.dataBindings)}
             layout="wrap"
           />
+          {historyBindings.length > 0 && (
+            <div className="mt-4 pt-3 border-t border-border-light">
+              <p className="text-caption text-text-secondary mb-2">{t("equipments.history24h")}</p>
+              <div className="flex flex-wrap gap-x-6 gap-y-2">
+                {historyBindings.map((b) => (
+                  <div key={b.id} className="flex items-center gap-2">
+                    <span className="text-small text-text-tertiary">{b.alias}</span>
+                    <Sparkline equipmentId={equipment.id} alias={b.alias} width={120} height={28} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

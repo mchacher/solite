@@ -8,6 +8,7 @@ mod devices;
 pub mod drain;
 mod equipments;
 mod health;
+mod history;
 pub use health::format_uptime;
 pub(crate) mod input;
 mod modes;
@@ -128,6 +129,9 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/v1/system/version/check"),
     ("POST", "/api/v1/system/restart"),
     ("GET", "/api/v1/health"),
+    ("GET", "/api/v1/history/:id"),
+    ("GET", "/api/v1/history/:id/:alias"),
+    ("GET", "/api/v1/history/sparkline/:id/:alias"),
     ("GET", "/api/v1/backup"),
     ("POST", "/api/v1/backup"),
 ];
@@ -836,6 +840,7 @@ fn dispatch(
         ),
         Some("system") => system::route(home, &segments, request, now, random),
         // Past the gate (or the plain handler, which has none): the caller is inside.
+        Some("history") => history::route(home, &segments, request, query, now),
         Some("health") if segments.len() == 1 => health::answer(home, request.method, true),
         _ => error(404, "Not found"),
     };

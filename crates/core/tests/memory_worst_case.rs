@@ -29,7 +29,8 @@
 //!   devices each (which hold more, 32 data and 16 orders, so the bound is what cuts); the 8 data
 //!   bindings are bound on all 64.
 //! - `equipments/mod.rs::MAX_ALIAS_CHARS`: aliases of 32 characters (the device keys), more
-//!   distinct ones than the table that shares aliases holds, so none is shared.
+//!   distinct ones than the table that shares aliases holds, so none is shared, except the
+//!   `temperature` alias of the 9 devices the history reads (spec 067).
 //! - `equipments/extras.rs::MAX_EXTRAS_BYTES`, `equipments/extras.rs::MAX_EXTRAS_TOTAL_BYTES`,
 //!   `equipments/extras.rs::MAX_ID_CHARS`: Sowel's optional equipment fields, 64 sets of 128
 //!   bytes (8192 in all, a vehicle id of 64 characters and a padded object in each), held beside
@@ -90,6 +91,11 @@
 //! - `recipe-sdk/src/bounds.rs::MAX_PARAMS_DEPTH`: the nesting of params, checked before they are
 //!   parsed a second time; not memory of its own (the params of 2 KB nested as deep as it allows
 //!   are what `recipe_params_memory.rs` measures).
+//! - `history/mod.rs::MAX_HISTORY_SERIES`, `history/mod.rs::MAX_HISTORY_BUCKETS` (spec 067): the 24 hours,
+//!   in RAM. 8 series, each 48 half-hour means of 4 bytes packed in a ring (about 230 bytes), so
+//!   about 1.9 KB; the worst case makes 9 series wanted (the temperature of devices 16 to 24, each
+//!   bound by an equipment, the catalog's shared key `temperature`) and 50 half hours of reports,
+//!   so the 8 kept are full and the ninth refused.
 //! - `home/events.rs::MAX_EVENTS`: more reports than the queue holds, not handed over (128 kept).
 //! - `home/events.rs::MAX_TEXT_BYTES`: a second queue, held alive, of 128 events whose text is
 //!   cut at 32 bytes (no measure carries a text, so the home's own queue never holds one).
@@ -184,6 +190,7 @@ use solite_core::equipments::{
     Alias, Extras, Field, MAX_BINDINGS, MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, MAX_ID_CHARS,
     Piece, RawObject,
 };
+use solite_core::history::{BUCKET_MS, MAX_HISTORY_BUCKETS, MAX_HISTORY_SERIES};
 use solite_core::home::events::{Event, EventQueue, EventValue, MAX_EVENTS, MAX_TEXT_BYTES};
 use solite_core::home::{Home, ListCursor};
 use solite_core::live::{MAX_CLIENTS, MAX_QUEUED_BYTES};
@@ -258,6 +265,12 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     };
     let base = ALLOCATOR.current_usage();
     ALLOCATOR.reset_peak_usage();
+
+    // Spec 067: nine devices carry the catalog's short key `temperature` instead of 32 characters
+    // (the history records by category, a measure reaches a data by the catalog's key): about
+    // 600 to 1,300 bytes less (main read 1,044,022 and 1,044,792 B in two runs). This ballast,
+    // 1.5 KB, held to the end, keeps the worst case at least as heavy as it was.
+    let ballast = vec![0x55u8; 1536];
 
     // Devices: 64, each with 8 data and 4 orders.
     let mut counter = 0u32;
@@ -573,6 +586,43 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         .collect();
     let radio = vec![0xA5u8; RADIO_ESTIMATE_BYTES];
 
+    // The history (spec 067): a temperature of each of the 9 devices every half hour for 50 half
+    // hours (before the home's time), which is more than a day: 9 series wanted, the 8 kept full.
+    for step in 0..50u64 {
+        for device in 16..25 {
+            let event = MeasureEvent {
+                sender: Sender::Eui64(eui(device)),
+                endpoint: 1,
+                measures: vec![Measure {
+                    kind: "temperature",
+                    value: MeasureValue::Number(20.0 + step as f64 / 10.0),
+                    unit: "mV",
+                    device_value: None,
+                }],
+            };
+            home.measures(&event, T0 - 50 * BUCKET_MS + step * BUCKET_MS, &mut |b| {
+                b.fill(0x44);
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
+    assert_eq!(
+        home.history().len(),
+        MAX_HISTORY_SERIES,
+        "the series are full"
+    );
+    let last = T0 - BUCKET_MS;
+    let mut full = 0;
+    for item in home.equipments().list() {
+        for alias in home.history().aliases(&item.equipment.id, last) {
+            let values = home.history().sparkline(&item.equipment.id, &alias, last);
+            assert_eq!(values.len(), MAX_HISTORY_BUCKETS, "a series holds a day");
+            full += 1;
+        }
+    }
+    assert_eq!(full, MAX_HISTORY_SERIES);
+
     // Live clients: all four, listening to everything, queues full (a report from a new device
     // away from overflowing), and a batch being written by each: an event taken and held, while
     // the queue fills up again.
@@ -715,6 +765,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
 
     let measured = ALLOCATOR.peak_usage().saturating_sub(base);
     let peak = measured + RADIO_ESTIMATE_BYTES.saturating_sub(radio.len()) + INSTALL_ESTIMATE_BYTES;
+    std::hint::black_box(&ballast);
     let worst = peak + worst_log_bytes.saturating_sub(log_bytes);
 
     // One past each collection's bound: refused, and the peak does not grow.

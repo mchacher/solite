@@ -29,9 +29,10 @@ use serde::{Serialize, Serializer};
 
 use crate::auth::{Account, Attempts, PairingCode, Sessions, SowelLink};
 use crate::backup::BackupState;
-use crate::devices::{Device, Devices, Id, Random, format_iso};
+use crate::devices::{Device, Devices, Id, Random, ValueType, format_iso};
 use crate::equipments::{Alias, Equipments, MAX_BINDINGS, StatusTracker, StoredEquipment};
 use crate::failure::{Failure, Outcome};
+use crate::history::History;
 use crate::live::{EngineEvent, LiveHandle, LiveHub, Topic};
 use crate::modes::Modes;
 use crate::orders::OrderQueue;
@@ -122,6 +123,8 @@ pub struct Home {
     /// (at most `MAX_EVENTS`).
     interest: Interest,
     events: EventQueue,
+    /// The 24 hours of numeric data (spec 067), in RAM, at most `MAX_HISTORY_SERIES` series.
+    history: History,
     /// The clients of the WebSocket (spec 013): events are built for them only when one listens.
     live: LiveHandle,
     /// When this home was built: the uptime of `GET /health` (spec 065).
@@ -290,6 +293,7 @@ impl Home {
             recipes_changed: false,
             interest: Interest::new(),
             events: EventQueue::default(),
+            history: History::new(),
             started: std::time::Instant::now(),
             live,
             tracker: StatusTracker::new(),
@@ -371,6 +375,10 @@ impl Home {
     /// The hub the WebSocket's clients are connected to.
     pub fn live(&self) -> LiveHandle {
         LiveHandle::clone(&self.live)
+    }
+
+    pub fn history(&self) -> &History {
+        &self.history
     }
 
     pub fn zones(&self) -> &Zones {
@@ -563,10 +571,36 @@ impl Home {
             equipments,
             interest,
             events,
+            history,
             live,
             ..
         } = self;
         devices.measures_with(event, now, random, &mut |device, data, previous| {
+            // The history (spec 067): a number of a recorded category, once a clock is set.
+            if now >= CLOCK_SET_AFTER_MS
+                && data.value_type == ValueType::Number
+                && let Some(number) = data.value.as_f64()
+            {
+                for item in equipments.list() {
+                    for binding in &item.data_bindings {
+                        if binding.device_data_id == data.id
+                            && crate::history::recorded(&binding.alias, &data.category)
+                        {
+                            history.record(
+                                item.equipment.id,
+                                &binding.alias,
+                                number,
+                                now,
+                                &|e, a| {
+                                    equipments.get_by_id(e).is_some_and(|s| {
+                                        s.data_bindings.iter().any(|b| b.alias == *a)
+                                    })
+                                },
+                            );
+                        }
+                    }
+                }
+            }
             // The events of the clients (spec 013): built only when one listens.
             live.emit(Topic::Devices, || EngineEvent::DeviceDataUpdated {
                 device_id: device.id,

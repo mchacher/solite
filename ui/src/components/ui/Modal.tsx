@@ -32,8 +32,11 @@ export function Modal({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // The document the listener was added to: a cleanup that runs late (a test's timer after its
+    // page is gone) removes it from that one, never reaching for a global that may be gone.
+    const doc = document;
+    doc.addEventListener("keydown", onKey);
+    return () => doc.removeEventListener("keydown", onKey);
   }, [onClose]);
 
   return (
