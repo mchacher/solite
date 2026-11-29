@@ -270,3 +270,11 @@ On the Mac (`cargo run -p solite-host -- --sim scenarios/garage.json --serve`, `
 dev`): the two tabs, the badge, the Resources (the host reads no memory and no storage total: only Recipes
 shows), the Backup page. On the box after the release: the four bars with the real figures, an
 update from the badge with the overlay until the reload.
+
+Box (2026-11-29, release 0.11.0 over the air from 0.10.0, updated by the user from the old
+Settings page): `GET /system/resources` gives `internal.total` (375,499 B) and `runtime.recipes`
+(8); `/health` answers 0.11.0. The four bars read 43 % (PSRAM), 74 % (internal RAM), 62 %
+(recipes), 2 % (storage): the internal RAM's bar is orange at rest (Wi-Fi, radio and system hold
+most of it from the start), so its colour rule moves to spec 069 (a threshold of its own, from
+the free RAM the box needs). The tab bar's margin, copied wrong (`md:-mx-6`), is fixed (#122).
+The update overlay is seen with the next release, installed from the badge. Spec 068 is done.
