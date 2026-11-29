@@ -38,6 +38,9 @@ case "$cmd" in
     exit 2 ;;
 esac
 
+# A commit in another repository (the recipe catalogue, Sowel) is not Solite's to validate.
+[ -f "$dir/scripts/validate.sh" ] || exit 0
+
 if ! out=$(cd "$dir" && sh scripts/validate.sh --changed 2>&1); then
   echo "Blocked: the validate command fails. Fix the cause, never the check. Last lines:" >&2
   echo "$out" | tail -n 30 >&2

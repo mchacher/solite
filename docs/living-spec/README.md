@@ -636,8 +636,8 @@ enabled and disabled (see "Shows the home in the browser").
 - **Recipe proposals** (spec 063, D90): `GET /api/v1/zones/:id/recipe-proposals` lists the
   catalogue's entries whose `needs` the room meets: `needs` is an optional list of needs, all to be
   met, each a list of alternatives (an equipment type such as `light_onoff`, or `data:<category>`
-  such as `data:motion`), at most 4 of each of at most 32 characters, refused as a whole beyond; an
-  entry without `needs`, or for a newer firmware, is not proposed. The room is the zone's enabled
+  such as `data:motion`), at most 4 of each of at most 32 characters, the entry kept without `needs` beyond (logged); an
+  entry without `needs`, for a newer firmware, or already instantiated in the room, is not proposed. The room is the zone's enabled
   equipments (sub-zones not counted). Each item is `{recipeId, name, description, icon?, repo,
   installed, params}`; for an installed recipe `params` is the settings of an instance made from the
   room (the zone slot is the room, an equipment slot takes the room's equipments of the types its

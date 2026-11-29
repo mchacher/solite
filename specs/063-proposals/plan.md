@@ -12,7 +12,9 @@ One pull request.
 ## Test plan
 | Module | Scenario | Expected |
 | --- | --- | --- |
-| catalogue | `needs` kept; too many needs, an empty need, 5 alternatives, 33 characters, not lists | kept; refused as a whole, `needs` |
+| catalogue | `needs` kept; too many needs, an empty need, 5 alternatives, 33 characters | kept; the entry kept without `needs` |
+| core unit | `choose`: needs met or not, newer firmware, already instantiated, installed or not | as R2 |
+| ui | an install that fails | its reason shown, no instance |
 | core unit | a need met by a type, by `data:<category>`, by one of two types; an empty need | met, met, met, not met |
 | core unit | `fill`: zone, list slot, single slot, default, optional slot | as R2 |
 | core unit | `fill`: a required slot the room lacks, a required slot with no default | `None` |

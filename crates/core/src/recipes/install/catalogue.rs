@@ -77,6 +77,19 @@ pub struct Entry {
     pub needs: Vec<Vec<String>>,
 }
 
+/// True when a `needs` is within its bounds: at most `MAX_ENTRY_NEEDS` needs, each of 1 to
+/// `MAX_NEED_ALTERNATIVES` alternatives of 1 to `MAX_NEED_CHARS` characters.
+fn needs_valid(needs: &[Vec<String>]) -> bool {
+    needs.len() <= MAX_ENTRY_NEEDS
+        && needs.iter().all(|need| {
+            !need.is_empty()
+                && need.len() <= MAX_NEED_ALTERNATIVES
+                && need
+                    .iter()
+                    .all(|a| !a.is_empty() && a.chars().count() <= MAX_NEED_CHARS)
+        })
+}
+
 /// True for `owner/name` as Sowel's `REPO_FORMAT`: `[A-Za-z0-9-]+/[A-Za-z0-9._-]+`.
 pub fn repo_format(text: &str) -> bool {
     let Some((owner, name)) = text.split_once('/') else {
@@ -197,19 +210,13 @@ pub fn parse(body: &[u8]) -> Result<Vec<Entry>, String> {
         {
             return Err(bad("tags"));
         }
-        if entry.needs.len() > MAX_ENTRY_NEEDS
-            || entry.needs.iter().any(|need| {
-                need.is_empty()
-                    || need.len() > MAX_NEED_ALTERNATIVES
-                    || need
-                        .iter()
-                        .any(|a| a.is_empty() || a.chars().count() > MAX_NEED_CHARS)
-            })
-        {
-            return Err(bad("needs"));
-        }
     }
     for entry in &mut entries {
+        // A malformed `needs` costs the entry its proposals, not the catalogue its recipes.
+        if !needs_valid(&entry.needs) {
+            log::warn!("catalogue: {}: invalid needs, ignored", entry.id);
+            entry.needs.clear();
+        }
         if entry
             .category
             .as_deref()
@@ -267,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn needs_are_kept_and_bounded() {
+    fn needs_are_kept_and_a_bad_one_is_dropped_with_its_entry_kept() {
         let mut e = entry(1);
         e["needs"] = json!([["data:motion"], ["light_onoff", "light_dimmable"]]);
         let entries = parse(&body(vec![e])).unwrap();
@@ -278,11 +285,12 @@ mod tests {
             json!([[]]),
             json!([["a", "b", "c", "d", "e"]]),
             json!([["x".repeat(33)]]),
-            json!(["a"]),
         ] {
             let mut e = entry(1);
             e["needs"] = bad;
-            assert!(parse(&body(vec![e])).is_err());
+            let entries = parse(&body(vec![e, entry(2)])).unwrap();
+            assert_eq!(entries.len(), 2);
+            assert!(entries[0].needs.is_empty());
         }
     }
 

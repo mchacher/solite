@@ -96,6 +96,51 @@ describe("SetupModal (spec 063)", () => {
     });
   });
 
+  it("reuses the room it made when the creation is retried", async () => {
+    const api = open({
+      "POST /api/v1/zones": { status: 201, body: { id: "annex", name: "Annex" } },
+      "GET /api/v1/zones": { body: [] },
+      "POST /api/v1/equipments": [
+        { status: 500, body: { error: "boom" } },
+        { status: 201, body: light("new", "Garage relay", "annex", false) },
+      ],
+      "GET /api/v1/zones/annex/recipe-proposals": { body: [] },
+    });
+    await screen.findByText(/light_onoff|Light/i);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "__new__" } });
+    fireEvent.input(screen.getByLabelText("Name of the new room"), { target: { value: "Annex" } });
+    const create = () =>
+      fireEvent.click(screen.getByRole("button", { name: "Create the equipment" }));
+    create();
+    await waitFor(() =>
+      expect(api.calls.filter((c) => c.key === "POST /api/v1/equipments")).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Create the equipment" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
+    create();
+    await screen.findByText("No automation fits this room yet.");
+    expect(api.calls.filter((c) => c.key === "POST /api/v1/zones")).toHaveLength(1);
+  });
+
+  it("shows the reason of a failed install and creates no instance", async () => {
+    const api = open({
+      "GET /api/v1/zones/garage/recipe-proposals": { body: [RECIPE(false, null)] },
+      "POST /api/v1/plugins/install": {
+        status: 409,
+        body: { error: "Not enough memory for motion-light" },
+      },
+    });
+    await createInGarage();
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    await screen.findByText(/Not enough memory/);
+    expect(api.calls.some((c) => c.key === "POST /api/v1/recipe-instances")).toBe(false);
+    expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("creates a new room first when asked", async () => {
     const api = open({
       "POST /api/v1/zones": { status: 201, body: { id: "annex", name: "Annex" } },

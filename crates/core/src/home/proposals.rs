@@ -7,6 +7,8 @@ use serde_json::{Map, Value};
 
 use super::Home;
 use crate::devices::Id;
+use crate::recipes::install::catalogue::Entry;
+use crate::update::Version;
 
 /// One recipe that fits a room, as `GET /zones/:id/recipe-proposals` serves it. `params` is the
 /// body's `params` for `POST /recipe-instances`: present when the recipe is installed and the room
@@ -101,7 +103,7 @@ fn fill(info: &Value, zone: &Id, room: &Room) -> Option<Value> {
 impl Home {
     /// The recipes of the catalogue that fit a zone, in the catalogue's order; `None` for a zone
     /// that does not exist. An entry with no `needs` is never proposed; one for a newer firmware
-    /// neither. At most `MAX_ENTRIES` (the catalogue's bound).
+    /// neither, and so is a recipe that already has an instance holding this zone. At most `MAX_ENTRIES` (the catalogue's bound).
     pub fn recipe_proposals(&self, zone: &str) -> Option<Vec<RecipeProposal<'_>>> {
         let zone = self.zones.find(zone)?.id;
         let mut room = Room {
@@ -121,40 +123,71 @@ impl Home {
             }
         }
         let firmware = crate::update::Version::parse(crate::VERSION);
-        let mut out = Vec::new();
-        for entry in self.install.catalogue.entries() {
-            if entry.needs.is_empty() || !entry.needs.iter().all(|need| need_met(need, &room)) {
-                continue;
-            }
-            if let (Some(min), Some(now)) = (entry.min_version(), firmware)
-                && min > now
-            {
-                continue;
-            }
-            let info = self
-                .recipes
-                .recipe_info_text(&entry.id)
-                .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-            let params = match &info {
-                Some(info) => match fill(info, &zone, &room) {
-                    Some(params) => Some(params),
-                    // Installed, and the room does not make a whole instance: left to the form.
-                    None => continue,
-                },
-                None => None,
-            };
-            out.push(RecipeProposal {
-                recipe_id: &entry.id,
-                name: &entry.name,
-                description: &entry.description,
-                icon: entry.icon.as_deref(),
-                repo: &entry.repo,
-                installed: info.is_some(),
-                params,
-            });
-        }
-        Some(out)
+        let zone_text = zone.to_string();
+        Some(choose(
+            self.install.catalogue.entries(),
+            &zone,
+            &room,
+            firmware,
+            |id| self.recipes.recipe_info_text(id),
+            |id| {
+                self.recipes.instances().any(|instance| {
+                    instance.recipe_id == id
+                        && serde_json::from_str::<Value>(&instance.params).is_ok_and(|params| {
+                            params
+                                .as_object()
+                                .is_some_and(|o| o.values().any(|v| v.as_str() == Some(&zone_text)))
+                        })
+                })
+            },
+        ))
     }
+}
+
+/// The proposals for a room from the catalogue's entries: the rules of `recipe_proposals`, apart
+/// from what the home holds (`info_of`: an installed recipe's definition; `instantiated`: the
+/// recipe already has an instance in this zone, so it is not proposed twice).
+fn choose<'a>(
+    entries: &'a [Entry],
+    zone: &Id,
+    room: &Room,
+    firmware: Option<Version>,
+    info_of: impl Fn(&str) -> Option<String>,
+    instantiated: impl Fn(&str) -> bool,
+) -> Vec<RecipeProposal<'a>> {
+    let mut out = Vec::new();
+    for entry in entries {
+        if entry.needs.is_empty() || !entry.needs.iter().all(|need| need_met(need, room)) {
+            continue;
+        }
+        if let (Some(min), Some(now)) = (entry.min_version(), firmware)
+            && min > now
+        {
+            continue;
+        }
+        if instantiated(&entry.id) {
+            continue;
+        }
+        let info = info_of(&entry.id).and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let params = match &info {
+            Some(info) => match fill(info, zone, room) {
+                Some(params) => Some(params),
+                // Installed, and the room does not make a whole instance: left to the form.
+                None => continue,
+            },
+            None => None,
+        };
+        out.push(RecipeProposal {
+            recipe_id: &entry.id,
+            name: &entry.name,
+            description: &entry.description,
+            icon: entry.icon.as_deref(),
+            repo: &entry.repo,
+            installed: info.is_some(),
+            params,
+        });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -226,5 +259,94 @@ mod tests {
             .unwrap()
             .remove("defaultValue");
         assert!(fill(&no_default, &zone, &room(&["light_onoff"], &[])).is_none());
+    }
+
+    fn entries() -> Vec<Entry> {
+        let one = |id: &str, needs: Value, min: Option<&str>| {
+            let mut e = json!({"id": id, "version": "1.0.0", "name": id, "description": "d",
+                "size": 10, "sha256": "ab".repeat(32), "url": "https://example.com/x.srs",
+                "needs": needs});
+            if let Some(min) = min {
+                e["minVersion"] = json!(min);
+            }
+            e
+        };
+        let list = vec![
+            one("motion", json!([["data:motion"], ["light_onoff"]]), None),
+            one("switch", json!([["button"], ["light_onoff"]]), None),
+            one("future", json!([["light_onoff"]]), Some("99.0.0")),
+            json!({"id": "plain", "version": "1.0.0", "name": "p", "description": "d",
+                "size": 10, "sha256": "ab".repeat(32), "url": "https://example.com/y.srs"}),
+        ];
+        let body = serde_json::to_vec(&json!({"format": 1, "recipes": list})).unwrap();
+        crate::recipes::install::catalogue::parse(&body).unwrap()
+    }
+
+    fn ids<'a>(list: &'a [RecipeProposal<'a>]) -> Vec<&'a str> {
+        list.iter().map(|p| p.recipe_id).collect()
+    }
+
+    #[test]
+    fn the_catalogue_is_matched_against_the_room() {
+        let list = entries();
+        let zone = test_id();
+        let firmware = Version::parse("1.0.0");
+        let none = |_: &str| None;
+        let never = |_: &str| false;
+        // A light and a motion data: motion-light only (no button, a newer firmware, no needs).
+        let r = room(&["light_onoff"], &["motion"]);
+        assert_eq!(
+            ids(&choose(&list, &zone, &r, firmware, none, never)),
+            ["motion"]
+        );
+        // A button and a light, no motion: switch-light only.
+        let r = room(&["light_onoff", "button"], &[]);
+        assert_eq!(
+            ids(&choose(&list, &zone, &r, firmware, none, never)),
+            ["switch"]
+        );
+        // Nothing the needs ask for.
+        let r = room(&["sensor"], &["temperature"]);
+        assert!(choose(&list, &zone, &r, firmware, none, never).is_empty());
+        // A box newer than the entry's minimum proposes it too.
+        let r = room(&["light_onoff"], &[]);
+        let newer = Version::parse("100.0.0");
+        assert_eq!(
+            ids(&choose(&list, &zone, &r, newer, none, never)),
+            ["future"]
+        );
+    }
+
+    #[test]
+    fn a_recipe_already_instantiated_in_the_room_is_not_proposed_again() {
+        let list = entries();
+        let zone = test_id();
+        let r = room(&["light_onoff"], &["motion"]);
+        let held = |_: &str| false;
+        assert_eq!(
+            choose(&list, &zone, &r, Version::parse("1.0.0"), |_| None, held).len(),
+            1
+        );
+        let done = |id: &str| id == "motion";
+        assert!(choose(&list, &zone, &r, Version::parse("1.0.0"), |_| None, done).is_empty());
+    }
+
+    #[test]
+    fn an_installed_recipe_gets_its_params_and_a_not_installed_one_none() {
+        let list = entries();
+        let zone = test_id();
+        let r = room(&["light_onoff"], &["motion"]);
+        let held = |id: &str| (id == "motion").then(|| info().to_string());
+        let out = choose(&list, &zone, &r, Version::parse("1.0.0"), held, |_| false);
+        assert!(out[0].installed && out[0].params.is_some());
+        let out = choose(
+            &list,
+            &zone,
+            &r,
+            Version::parse("1.0.0"),
+            |_| None,
+            |_| false,
+        );
+        assert!(!out[0].installed && out[0].params.is_none());
     }
 }

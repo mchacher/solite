@@ -37,6 +37,8 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
   const zones = flattenZonesWithPath(tree);
   const [proposal, setProposal] = useState<EquipmentProposal | null>(null);
   const [none, setNone] = useState(false);
+  // The room this dialog made, kept so a retry after a failure reuses it.
+  const [made, setMade] = useState<{ id: string; name: string } | null>(null);
   const [name, setName] = useState(device.name);
   const [room, setRoom] = useState("");
   const [roomName, setRoomName] = useState("");
@@ -72,10 +74,16 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
     setError(null);
     let equipmentId: string | null = null;
     try {
-      const target =
-        room === NEW_ROOM
-          ? (await useZones.getState().createZone({ name: roomName.trim() })).id
-          : room;
+      let target = room;
+      if (room === NEW_ROOM) {
+        const wanted = roomName.trim();
+        if (made && made.name === wanted) {
+          target = made.id;
+        } else {
+          target = (await useZones.getState().createZone({ name: wanted })).id;
+          setMade({ id: target, name: wanted });
+        }
+      }
       const equipment = await createEquipment({
         name: name.trim(),
         type: proposal.type,

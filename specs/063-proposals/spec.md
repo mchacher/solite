@@ -35,13 +35,14 @@ nothing: the interface creates the equipment once the room is picked, with Sowel
 - A catalogue entry gains an optional `needs` (Solite's own): a list, at most 4, of needs that must
   all be met; a need is a list, at most 4, of alternatives of at most 32 characters, one of which
   is enough; an alternative is an equipment type (`light_onoff`) or `data:<category>`
-  (`data:motion`). The catalogue is refused as a whole on a longer list (`Invalid catalogue: <id>:
-  needs`). Decision: the hint lives in the catalogue, not in the script's info, because a
+  (`data:motion`). A `needs` past a bound keeps its entry in the catalogue, without `needs` (never proposed), and the
+  reason is logged: one bad entry never blocks the other recipes. Decision: the hint lives in the catalogue, not in the script's info, because a
   not-yet-installed recipe has no info, and Sowel's `RecipeInfo` has no such field to mirror.
 - `GET /api/v1/zones/:id/recipe-proposals` (Solite's own, D90) answers the catalogue's entries,
   in its order, whose `needs` the zone meets (its own enabled equipments, sub-zones not counted:
   their types and the categories of the data they bind), skipping an entry without `needs` and one
-  that needs a newer firmware. 404 `Zone not found`.
+  that needs a newer firmware, and a recipe that already has an instance holding this zone (so a
+  second device in the room does not duplicate it). 404 `Zone not found`.
 - Each item: `{recipeId, name, description, icon?, repo, installed, params}`. Installed: `params`
   is the body's `params` of `POST /recipe-instances`, made from the recipe's own slots: the zone
   slot is the room; each equipment slot takes the room's equipments of the types its
@@ -69,6 +70,12 @@ then the recipe proposals, each with "Add": install if needed, read the proposal
       `switch-light` (given the catalogue's `needs`); a room with a light only gets neither.
 - [ ] In the dialog, "Add" on a recipe not held installs it, then creates the instance from the room.
 - [ ] `sh scripts/validate.sh --changed` green; the worst-case memory test still under its ceiling.
+
+## Edge cases
+- A required equipment slot with no `equipmentType` constraint is not filled: the installed recipe
+  is not proposed (it is added from the room's page). None of the catalogue's recipes has one.
+- A failed creation after a new room was made keeps that room in the dialog: a retry with the same
+  name reuses it and makes no second zone.
 
 ## Open decisions (taken, for the user to read)
 1. The matching hint is in the catalogue (`needs`), not derived from the slots alone: slots say what
