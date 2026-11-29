@@ -242,6 +242,7 @@ describe("ZonePage", () => {
   });
 
   it("shows the Behaviours panel, with its instances when the host has recipes and the store link without", () => {
+    useRecipes.setState({ recipesLoaded: true });
     render(
       <ZonePage
         zone={garage}

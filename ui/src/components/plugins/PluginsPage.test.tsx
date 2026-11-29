@@ -170,6 +170,27 @@ describe("PluginsPage", () => {
     ).toBeTruthy();
   });
 
+  it("reads the recipe list again after an install, an update and a removal", async () => {
+    const api = mockApi({
+      [PLUGINS]: { body: [plugin("a", "1.0.0", { latestVersion: "1.0.1" })] },
+      [STORE]: { body: [] },
+      [REFRESH]: REFRESHED,
+      [UPDATE]: { body: { success: true } },
+      [UNINSTALL_A]: { body: { success: true } },
+      [RESOURCES]: { body: resources() },
+      "GET /api/v1/recipes": { body: [] },
+    });
+    render(<PluginsPage />);
+    const a = await screen.findByTestId("recipe-a");
+    await waitFor(() => expect(api.count("GET /api/v1/recipes")).toBe(1)); // the page's own read
+    fireEvent.click(within(a).getByRole("button", { name: "Update" }));
+    await screen.findByText("Recipe updated.");
+    await waitFor(() => expect(api.count("GET /api/v1/recipes")).toBe(2));
+    remove(screen.getByTestId("recipe-a"));
+    await screen.findByText("Recipe removed.");
+    await waitFor(() => expect(api.count("GET /api/v1/recipes")).toBe(3));
+  });
+
   it("offers Update when the catalogue has a newer version, and Remove", async () => {
     const api = mockApi({
       [PLUGINS]: { body: [plugin("a", "1.0.0", { latestVersion: "1.0.1" })] },

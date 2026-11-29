@@ -1,6 +1,6 @@
 // Ported from Sowel ui/src/components/recipes/AddRecipeForm.tsx and the form of RecipeSettings.tsx
 // (Sowel commit 5da84dc1, UI 1.87.0), as one form for create and edit (spec 024, R2). Slot groups and the equipments of other rooms are kept (spec 060). Cuts: the optional groups' add
-// buttons, the zone-first equipment pickers and the `time` picker (a text field), the
+// buttons, the zone-first equipment pickers, the
 // bottom sheet and the "changed" counters. The params logic is in `lib/recipe-form.ts`. Spec 070:
 // the dialogs of `RecipeSettings` and `AddRecipeForm` host it (`pinned`: the buttons stay under the
 // scrolling fields), and an instance's form offers Duplicate beside Delete (`onDuplicate`).
@@ -120,7 +120,7 @@ export function RecipeForm({
     }
     setError("");
     setBusy(true);
-    const params = paramsFromValues(recipe, values, zoneId, ctx);
+    const params = paramsFromValues(recipe, values, zoneId, ctx, instance?.params);
     try {
       if (instance) await useRecipes.getState().updateInstance(instance.id, params);
       else await useRecipes.getState().createInstance(recipe.id, params);
@@ -240,6 +240,18 @@ export function RecipeForm({
           min={slot.constraints?.min}
           max={slot.constraints?.max}
           step="any"
+          value={text}
+          onInput={(e) => set(slot, (e.target as HTMLInputElement).value)}
+          className={FIELD_INPUT}
+        />
+      );
+    }
+    if (slot.type === "time") {
+      // `HH:MM`, the format the host reads.
+      return (
+        <input
+          id={id}
+          type="time"
           value={text}
           onInput={(e) => set(slot, (e.target as HTMLInputElement).value)}
           className={FIELD_INPUT}

@@ -28,6 +28,7 @@ import {
 } from "../../api";
 import { ApiError } from "../../api/client";
 import { formErrorText } from "../../lib/form-error";
+import { useRecipes } from "../../store/useRecipes";
 import { noteRecipePlugins } from "../layout/useRecipeUpdates";
 import { BUTTON_SECONDARY } from "../ui/Modal";
 
@@ -102,6 +103,8 @@ export function PluginsPage() {
     setPlugins(installed);
     setStore(entries);
     noteRecipePlugins(installed);
+    // An install, an update or a removal changes the recipes the rooms offer: no event tells them.
+    void useRecipes.getState().fetchRecipes();
   }, []);
 
   const readFiles = useCallback(

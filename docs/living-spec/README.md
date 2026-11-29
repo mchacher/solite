@@ -1550,13 +1550,18 @@ copy embedded in the radio image at build time.
   run), a "Recipe not installed" label and a Delete (confirmed) in the row.
   **The form** is built from the recipe's slots, in their order, each with its name (`*` when
   required) and description: the zone is the room; an equipment list is a checkbox per equipment
-  of the room of the slot's type; a duration is a number of minutes ("min"), sent as `"<n>m"`; a
-  number, a checkbox for a boolean, a select for `select`, a text field otherwise; defaults from
+  of the room of the slot's type; a duration is a number of minutes ("min"), sent as `"<n>m"` (a
+  fractional number of minutes as seconds: 0.5 is `"30s"`); a
+  number, a checkbox for a boolean, a select for `select`, a time field (`HH:MM`) for `time`, a text field otherwise; defaults from
   the slots (the timeout 10). As Sowel's, the lux threshold shows only when the room has a
-  luminosity, the buttons only when the home has a button equipment. A required slot left empty
+  luminosity, the buttons only when the home has a button equipment; a field not shown keeps the
+  value the instance holds when it is saved again. A required slot left empty
   shows "<slot> is required" and sends nothing; a refusal shows the host's text under the form,
   which stays open. Every `recipe.instance.*` event reads the instances again (a burst read once,
-  then once more after 1 s).
+  then once more after 1 s). The recipe list is read again when a room page opens and after an
+  install, an update or a removal on the Plugins page; a first read that fails is tried once more
+  after 2 s, and until a read succeeds no "not installed" label or "No recipe is installed" line
+  shows. Duplicate leaves out an equipment slot saved empty.
 - **Devices**: `#/devices`: every device by name, with its status, name (editable), manufacturer,
   model and Equipment column ("Room › Equipment" for each equipment that binds it, the room a link
   to its page, the equipment's name a link to its own page; "None" when none); delete (confirmed; a refusal shows its text for 5 s); "Add devices" opens

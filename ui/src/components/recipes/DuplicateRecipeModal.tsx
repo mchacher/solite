@@ -41,7 +41,12 @@ export function DuplicateRecipeModal({
 
   // Equipment slots that need remapping.
   const equipmentSlots = useMemo(
-    () => recipe.slots.filter((s) => s.type === "equipment" && instance.params[s.id]),
+    () =>
+      recipe.slots.filter((s) => {
+        const value = instance.params[s.id];
+        // An optional list slot saved empty (`[]`) has nothing to remap.
+        return s.type === "equipment" && value && (!Array.isArray(value) || value.length > 0);
+      }),
     [recipe.slots, instance.params],
   );
 

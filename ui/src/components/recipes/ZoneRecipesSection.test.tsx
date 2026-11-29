@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { light, motionLightRecipe, recipeInstance, resetStores } from "../../test-utils";
+import { light, mockApi, motionLightRecipe, recipeInstance, resetStores } from "../../test-utils";
 import { useEquipments } from "../../store/useEquipments";
 import { useModes } from "../../store/useModes";
 import { useRecipes } from "../../store/useRecipes";
@@ -103,6 +103,7 @@ describe("ZoneRecipesSection", () => {
   it("no recipe installed on the host: the kept instances are rows (recipe id, stopped), deletable, and the store is pointed to", () => {
     useRecipes.setState({
       recipes: [],
+      recipesLoaded: true,
       instances: [
         recipeInstance("a", { zone: "garage" }, { enabled: false }),
         recipeInstance("b", { zone: "kitchen" }),
@@ -123,11 +124,49 @@ describe("ZoneRecipesSection", () => {
   });
 
   it("no recipe installed and no instance: only the store hint, count 0", () => {
-    useRecipes.setState({ recipes: [], instances: [] });
+    useRecipes.setState({ recipes: [], recipesLoaded: true, instances: [] });
     renderSection();
     expect(screen.queryByTestId("recipe-row")).toBeNull();
     expect(screen.getByText("No recipe is installed")).toBeTruthy();
     expect(screen.getByText("0")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Behaviors" })).toBeTruthy();
+  });
+});
+
+describe("ZoneRecipesSection, the recipes read", () => {
+  it("reads the recipes and the instances again when the room page opens", async () => {
+    const api = mockApi({
+      "GET /api/v1/recipes": { body: [motionLightRecipe()] },
+      "GET /api/v1/recipe-instances": { body: [] },
+    });
+    renderSection();
+    await waitFor(() => expect(api.count("GET /api/v1/recipes")).toBe(1));
+    expect(api.count("GET /api/v1/recipe-instances")).toBe(1);
+    // The recipe installed since the page was last read is offered.
+    expect((await screen.findAllByRole("button", { name: "Add a recipe" })).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("says nothing about a missing recipe until the recipes have been read once", () => {
+    mockApi({}); // every read fails
+    useRecipes.setState({
+      recipes: [],
+      recipesLoaded: false,
+      instances: [recipeInstance("a", { zone: "garage", lights: ["l1"] })],
+    });
+    renderSection();
+    expect(screen.queryByText("No recipe is installed")).toBeNull();
+    expect(screen.queryByText("Recipe not installed")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a recipe" })).toBeNull();
+  });
+
+  it("says `No recipe is installed` once the read succeeded with none", async () => {
+    mockApi({
+      "GET /api/v1/recipes": { body: [] },
+      "GET /api/v1/recipe-instances": { body: [] },
+    });
+    renderSection();
+    expect(await screen.findByText("No recipe is installed")).toBeTruthy();
   });
 });

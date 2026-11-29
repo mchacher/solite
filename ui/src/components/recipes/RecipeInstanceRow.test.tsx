@@ -17,7 +17,7 @@ const lights = [light("l1", "Garage light", "garage", false)];
 
 function renderRow(instance: RecipeInstance, recipe: RecipeInfo | null = motionLightRecipe()) {
   useEquipments.setState({ equipments: lights });
-  useRecipes.setState({ instances: [instance] });
+  useRecipes.setState({ instances: [instance], recipesLoaded: true });
   render(
     <RecipeInstanceRow
       instance={instance}
@@ -242,3 +242,22 @@ function phone() {
     removeEventListener: () => {},
   }));
 }
+
+describe("RecipeInstanceRow, recipes not read yet", () => {
+  it("is not labelled `not installed`, and offers no Delete, until the recipes are read", () => {
+    const instance = recipeInstance("i1", { zone: "garage", lights: ["l1"] });
+    useEquipments.setState({ equipments: lights });
+    useRecipes.setState({ instances: [instance], recipesLoaded: false });
+    render(
+      <RecipeInstanceRow
+        instance={instance}
+        recipe={undefined}
+        zoneId="garage"
+        zoneEquipments={lights}
+        aggregate={undefined}
+      />,
+    );
+    expect(screen.queryByText("Recipe not installed")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+});

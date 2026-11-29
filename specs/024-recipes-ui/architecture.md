@@ -66,7 +66,7 @@ cut down, each file's header saying what was cut:
 | `ui/src/lib/recipe-form.ts` (Solite's) | the params logic of `AddRecipeForm` and `RecipeSettings` | the form state ↔ params conversion, the slot visibility, the equipment candidates, tested alone |
 | `ui/src/components/recipes/ZoneRecipesSection.tsx` | same | no auth, no groups |
 | `ui/src/components/recipes/RecipePickerPopover.tsx` | same | plain list |
-| `ui/src/components/recipes/RecipeForm.tsx` | `AddRecipeForm` + the form of `RecipeSettings` | one form for create and edit; no slot groups, no `data-key`/`time` pickers (a text field) |
+| `ui/src/components/recipes/RecipeForm.tsx` | `AddRecipeForm` + the form of `RecipeSettings` | one form for create and edit; no slot groups, no `data-key` picker (a text field); `time` is an `input type=time` |
 | `ui/src/components/recipes/RecipeInstanceRow.tsx` | same | no bottom sheet, no duplicate, no cycle pills, no marquee |
 | `ui/src/components/recipes/RecipeJournal.tsx` | same | no day-period grouping |
 | `ui/src/components/recipes/recipe-fields.tsx` | `recipe-form-fields.tsx` | `EquipmentCheckboxList`, `DurationInput`, `CountdownTimer` only |

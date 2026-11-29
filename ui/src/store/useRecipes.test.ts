@@ -62,3 +62,21 @@ describe("useRecipes", () => {
     expect(useRecipes.getState().instances[0].enabled).toBe(false);
   });
 });
+
+describe("useRecipes, first read", () => {
+  it("recipesLoaded: false until a read succeeds, one retry after a failed first read", async () => {
+    vi.useFakeTimers();
+    try {
+      mockApi({
+        "GET /api/v1/recipes": [{ status: 500 }, { body: [motionLightRecipe()] }],
+      });
+      await useRecipes.getState().fetchRecipes();
+      expect(useRecipes.getState().recipesLoaded).toBe(false);
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(useRecipes.getState().recipesLoaded).toBe(true);
+      expect(useRecipes.getState().recipes.map((r) => r.id)).toEqual(["motion-light"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

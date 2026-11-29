@@ -16,6 +16,8 @@ import { apiErrorText } from "../lib/api-error";
 
 interface RecipesState {
   recipes: RecipeInfo[];
+  /** False until the first read of `GET /recipes` succeeds: an empty list then means "not read yet", not "none installed". */
+  recipesLoaded: boolean;
   instances: RecipeInstance[];
   loading: boolean;
   error: string | null;
@@ -33,8 +35,13 @@ interface RecipesState {
   ) => Promise<void>;
 }
 
+/** The delay before the one retry of a failed first read of the recipes. */
+const RECIPES_RETRY_MS = 2000;
+let retryScheduled = false;
+
 export const useRecipes = create<RecipesState>((set, get) => ({
   recipes: [],
+  recipesLoaded: false,
   instances: [],
   loading: false,
   error: null,
@@ -42,9 +49,17 @@ export const useRecipes = create<RecipesState>((set, get) => ({
   fetchRecipes: async () => {
     try {
       const recipes = await getRecipes();
-      set({ recipes });
+      set({ recipes, recipesLoaded: true });
     } catch {
-      // Ignore: the room page works without the panel.
+      // The room page works without the panel. A failed first read is tried once more after 2 s
+      // (the box may be busy opening the page); later reads come with the next refetch.
+      if (!get().recipesLoaded && !retryScheduled) {
+        retryScheduled = true;
+        setTimeout(() => {
+          retryScheduled = false;
+          if (!get().recipesLoaded) void get().fetchRecipes();
+        }, RECIPES_RETRY_MS);
+      }
     }
   },
 

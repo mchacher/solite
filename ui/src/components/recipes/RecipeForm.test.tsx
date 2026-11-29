@@ -128,6 +128,49 @@ describe("RecipeForm", () => {
   });
 });
 
+describe("RecipeForm, a saved instance's hidden slots and fractional minutes", () => {
+  it("Save keeps the lux threshold and the buttons the room cannot show at that moment", async () => {
+    const api = mockApi({
+      "PUT /api/v1/recipe-instances/i1": { body: recipeInstance("i1", {}) },
+      "GET /api/v1/recipe-instances": { body: [] },
+    });
+    const instance = recipeInstance("i1", {
+      zone: "garage",
+      lights: ["l2"],
+      timeout: "20m",
+      luxThreshold: 50,
+      buttons: ["b1"],
+    });
+    const onClose = renderForm(vi.fn(), instance);
+    expect(screen.queryByLabelText("Lux threshold")).toBeNull();
+    fireEvent.input(screen.getByLabelText("Timeout"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(api.calls[0].body).toEqual({
+      params: {
+        zone: "garage",
+        lights: ["l2"],
+        timeout: "5m",
+        luxThreshold: 50,
+        buttons: ["b1"],
+      },
+    });
+  });
+
+  it("half a minute is sent as 30s, which the host reads", async () => {
+    const api = mockApi({
+      "PUT /api/v1/recipe-instances/i1": { body: recipeInstance("i1", {}) },
+      "GET /api/v1/recipe-instances": { body: [] },
+    });
+    const instance = recipeInstance("i1", { zone: "garage", lights: ["l2"], timeout: "20m" });
+    const onClose = renderForm(vi.fn(), instance);
+    fireEvent.input(screen.getByLabelText("Timeout"), { target: { value: "0.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((api.calls[0].body as { params: { timeout: string } }).params.timeout).toBe("30s");
+  });
+});
+
 describe("RecipeForm, a text slot and a slot hidden by hiddenWhen", () => {
   const info = {
     id: "text-recipe",
@@ -183,7 +226,7 @@ describe("RecipeForm, a text slot and a slot hidden by hiddenWhen", () => {
     const target = screen.getByLabelText(/Target value/) as HTMLInputElement;
     expect(target.type).toBe("text");
     fireEvent.input(target, { target: { value: "open" } });
-    expect(screen.getByLabelText("Start time")).toBeTruthy();
+    expect((screen.getByLabelText("Start time") as HTMLInputElement).type).toBe("time");
     fireEvent.change(screen.getByLabelText(/^Start( \*)?$/), { target: { value: "sunrise" } });
     expect(screen.queryByLabelText("Start time")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Create" }));

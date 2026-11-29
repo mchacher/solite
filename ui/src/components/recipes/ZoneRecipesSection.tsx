@@ -2,8 +2,7 @@
 // 1.87.0; spec 070). Sowel draws the Recipes slice inside its Behaviours panel (with the Modes
 // slice, spec 071: `ZoneModesSection`, above the recipes); the panel is here. Its count adds the
 // modes configured for the room to the recipe instances, as Sowel's HomePage does. Cuts: the admin check (the box has one
-// account), the mount fetch (the live connection reads the recipes and the instances when it
-// opens). Kept: Solite's "No recipe is installed" line with its link to the Plugins page (the box
+// account). Kept: the mount fetch of the recipes and the instances (an install on the Plugins page raises no event),  Solite's "No recipe is installed" line with its link to the Plugins page (the box
 // installs its recipes, Sowel ships them), and the rows of instances whose recipe is not installed.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChefHat } from "lucide-react";
@@ -36,10 +35,18 @@ export function ZoneRecipesSection({
   const isMobile = useIsMobile();
   const recipes = useRecipes((s) => s.recipes);
   const instances = useRecipes((s) => s.instances);
+  const recipesLoaded = useRecipes((s) => s.recipesLoaded);
   const modes = useModes((s) => s.modes);
   const [showPicker, setShowPicker] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const pickerWrap = useRef<HTMLDivElement>(null);
+
+  // The recipes and the instances as the box holds them now: a recipe installed, updated or
+  // removed on the Plugins page raises no event.
+  useEffect(() => {
+    void useRecipes.getState().fetchRecipes();
+    void useRecipes.getState().fetchInstances();
+  }, []);
 
   // A click outside the list closes it (on a phone the list is a sheet with its own backdrop).
   useEffect(() => {
@@ -67,7 +74,9 @@ export function ZoneRecipesSection({
 
   // No recipe is built in (spec 046): a box with none installed says so and points to the Plugins
   // page, below the instances it kept, which show `Recipe not installed` and can be deleted.
-  const noRecipe = recipes.length === 0;
+  // While the first read of the recipes has not succeeded, an empty list means "not read yet".
+  const recipesReady = recipesLoaded || recipes.length > 0;
+  const noRecipe = recipesReady && recipes.length === 0;
   const rowProps = (recipeId: string) => ({
     recipe: recipes.find((r) => r.id === recipeId),
     zoneId,
@@ -79,14 +88,14 @@ export function ZoneRecipesSection({
     <>
       <Panel title={t("behaviors.title")} count={mine.length + zoneModes}>
         <ZoneModesSection zoneId={zoneId} />
-        {(!noRecipe || mine.length > 0) && (
+        {((recipesReady && !noRecipe) || mine.length > 0) && (
           <div>
             <SliceHeader
               icon={<ChefHat size={16} strokeWidth={1.5} />}
               label={t("recipes.title")}
               count={mine.length}
               action={
-                noRecipe ? undefined : (
+                !recipesReady || noRecipe ? undefined : (
                   <div ref={pickerWrap} className="relative">
                     <SliceAddButton
                       onClick={() => setShowPicker((open) => !open)}
@@ -132,7 +141,7 @@ export function ZoneRecipesSection({
               </div>
             )}
 
-            {!noRecipe && mine.length === 0 && (
+            {recipesReady && !noRecipe && mine.length === 0 && (
               <div className="flex items-center justify-center gap-2 px-4 py-3 text-caption text-text-tertiary">
                 <span>{t("recipes.noActiveRecipes", { name: zoneName })}</span>
                 <button

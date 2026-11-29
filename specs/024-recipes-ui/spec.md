@@ -86,12 +86,15 @@ language), a `*` when it is required and its description under it:
 | `number` | a number, `min`/`max` from the constraints | the text typed, or `""` |
 | `boolean` | a checkbox with the slot's name | `true` / `false` |
 | `select` | a select of `options` | the value |
-| other (`text`, `time`, `data-key`) | a text field | the text |
+| `time` | a time field (`input type=time`) | `HH:MM` |
+| other (`text`, `data-key`) | a text field | the text |
 
 - **Defaults**: a slot with `defaultValue` starts with it (the timeout `10m` shows `10`).
 - **As Sowel's form for motion-light**: the `luxThreshold` field is shown only when the room's
   aggregation has a `luminosity`; the `buttons` field only when the home has a `button`
-  equipment. A hidden slot sends `""` (or `[]` for a list).
+  equipment. A slot hidden by its `hiddenWhen` sends `""` (or `[]` for a list); a slot not shown
+  for lack of luminosity or button keeps the instance's own value (`""` / `[]` when creating), as
+  Sowel's form keeps what it hides (fix, 2026-11-29).
 - **Edit**: the fields start from the instance's `params` (a list as its ticks, a boolean as its
   checkbox, a duration in minutes: `"20s"` shows `0.33…`, rounded to 2 decimals in the field; a
   value the form cannot show as minutes shows empty and is sent back unchanged unless edited).
