@@ -134,6 +134,7 @@ impl Server {
             }
             Reply::Static(_) => (200, Value::Null),
             Reply::Order(_)
+            | Reply::ZoneOrder(_)
             | Reply::Update
             | Reply::UpdatePull(_)
             | Reply::VersionCheck(_)

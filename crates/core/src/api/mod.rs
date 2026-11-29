@@ -23,7 +23,7 @@ mod system;
 mod zones;
 
 pub use crate::home::{CHUNK_ITEMS, ListCursor};
-pub use orders::order_response;
+pub use orders::{WAIT_MS, order_response, zone_order_response};
 pub use slots::{MAX_WORKERS, SlotGuard, Slots};
 pub use static_files::{StaticFile, content_type};
 pub(crate) use system::version_response;
@@ -36,7 +36,7 @@ use crate::backup::BackupTicket;
 use crate::devices::{Random, lock, to_json};
 use crate::failure::Failure;
 use crate::home::Home;
-use crate::orders::OrderWait;
+use crate::orders::{OrderWait, ZoneOrderTicket};
 use crate::recipes::install::{Op, RecipeTicket};
 use crate::supervisor::Mode;
 use crate::update::release::ReleaseTicket;
@@ -71,6 +71,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/zones/aggregation"),
     ("GET", "/api/v1/zones/:id"),
     ("GET", "/api/v1/zones/:id/recipe-proposals"),
+    ("POST", "/api/v1/zones/:id/orders/:orderKey"),
     ("PUT", "/api/v1/zones/:id"),
     ("DELETE", "/api/v1/zones/:id"),
     ("GET", "/api/v1/modes"),
@@ -184,6 +185,9 @@ pub enum Reply {
     /// the radio loop's answer with `OrderWait::wait` and turns it into a response with
     /// `order_response`.
     Order(OrderWait),
+    /// A zone order checked and listed (spec 072): the caller releases the home, then runs
+    /// `zone_order_response`, which sends the orders one at a time, taking the home for each.
+    ZoneOrder(ZoneOrderTicket),
     /// A file of the interface (`/`, `/assets/<name>`): the host opens it under its `--ui` folder
     /// and streams it. The path is already checked.
     Static(StaticFile),
@@ -343,7 +347,7 @@ pub fn handle(home: &mut Home, request: &Request, now: u64, random: Random) -> R
     match dispatch(home, request, now, random, false) {
         Reply::Whole(response) => response,
         // Not reachable: without the streaming handler, an order is refused before it is queued.
-        Reply::Order(_) => error(501, ORDERS_NEED_STREAMING),
+        Reply::Order(_) | Reply::ZoneOrder(_) => error(501, ORDERS_NEED_STREAMING),
         // The interface's files are the host's to send.
         Reply::Static(_) => error(404, "Not found"),
         Reply::StaticError(response) => response,
@@ -820,6 +824,12 @@ fn dispatch(
     if let ["equipments", id, "orders", alias] = segments.as_slice() {
         if request.method == "POST" {
             return orders::route(home, id, alias, request.body, now, streaming);
+        }
+        return Reply::Whole(method_not_allowed());
+    }
+    if let ["zones", id, "orders", key] = segments.as_slice() {
+        if request.method == "POST" {
+            return orders::zone_route(home, id, key, request.body, streaming);
         }
         return Reply::Whole(method_not_allowed());
     }

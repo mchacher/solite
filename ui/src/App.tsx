@@ -170,6 +170,7 @@ function Home() {
               zone={zone}
               aggregate={aggregation[zone.id]}
               equipments={equipments.filter((e) => e.zoneId === zone.id)}
+              allEquipments={equipments}
               onExecuteOrder={(id, alias, value) =>
                 useEquipments.getState().executeOrder(id, alias, value)
               }

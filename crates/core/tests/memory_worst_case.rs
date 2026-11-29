@@ -110,6 +110,8 @@
 //!   cut at 32 bytes (no measure carries a text, so the home's own queue never holds one).
 //! - `orders/queue.rs::MAX_ORDERS`: 2 orders of the API waiting in the queue.
 //! - `orders/queue.rs::MAX_UNATTENDED`: 32 orders of the core waiting, 16 commands each.
+//! - `orders/zone.rs::MAX_ZONE_ORDER_TARGETS`: 32 targets of a zone order (an id, an alias and a value
+//!   each, about 100 bytes), held for the request only, so under the HTTP worker's transient use.
 //! - `live/mod.rs::MAX_CLIENTS`: 4 clients connected; a 5th is refused.
 //! - `live/mod.rs::MAX_QUEUED_EVENTS`: a count of 256 events; the bytes bound below is reached
 //!   first (an event is far larger than 32 bytes), so the count is never the limit.
