@@ -80,6 +80,26 @@ describe("EquipmentsPage", () => {
     setup([light("d", "Old light", "garage", false, { enabled: false }), garageLight()]);
     expect(rowOf("Old light").className).toContain("opacity-50");
     expect(rowOf("Lumière garage").className).not.toContain("opacity-50");
+    // The type line says it, as Sowel's card does.
+    expect(within(rowOf("Old light")).getByText("Light (On/Off), Disabled")).toBeTruthy();
+    expect(within(rowOf("Lumière garage")).queryByText(/Disabled/)).toBeNull();
+  });
+
+  it("a row is a Sowel card with a 36 px icon tile and the type under the name", () => {
+    setup([garageLight()]);
+    const row = rowOf("Lumière garage");
+    expect(row.className).toContain("card");
+    expect(row.querySelector(".w-9.h-9.rounded-sm")).toBeTruthy();
+    expect(within(row).getByText("Light (On/Off)").className).toContain("text-tertiary");
+  });
+
+  it("its header is the shared PageHeader: the h1 hides below lg, the add button is the primary one", () => {
+    setup([garageLight()]);
+    const h1 = screen.getByRole("heading", { level: 1, name: "Equipments" });
+    expect(h1.className).toContain("sr-only");
+    expect(screen.getByRole("button", { name: "Add equipment" }).className).toContain(
+      "bg-primary-fill",
+    );
   });
 
   it("shows Sowel's empty state with its create button", () => {

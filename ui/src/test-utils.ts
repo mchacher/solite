@@ -293,6 +293,7 @@ export function resetStores(): void {
     error: null,
     available: null,
     version: null,
+    versionError: null,
     inProgress: false,
     operation: "update",
     failure: null,

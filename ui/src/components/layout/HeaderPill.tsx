@@ -1,6 +1,5 @@
 // Ported from Sowel ui/src/components/layout/HeaderPill.tsx (Sowel commit ac08a331), spec 068.
-// Changed: no router, so `href` is a plain anchor to a hash address; the `hit-44` tap-area class
-// is cut (Solite has no such utility).
+// Changed: no router, so `href` is a plain anchor to a hash address.
 import type { ReactNode } from "react";
 
 /**
@@ -45,7 +44,7 @@ export function HeaderPill({ icon, count, label, tone, title, onClick, href }: H
 
   if (href) {
     return (
-      <a href={href} title={title} aria-label={title} className="cursor-pointer">
+      <a href={href} title={title} aria-label={title} className="hit-44 cursor-pointer">
         {content}
       </a>
     );
@@ -56,7 +55,7 @@ export function HeaderPill({ icon, count, label, tone, title, onClick, href }: H
       title={title}
       aria-label={title}
       type="button"
-      className="cursor-pointer"
+      className="hit-44 cursor-pointer"
     >
       {content}
     </button>

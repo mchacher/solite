@@ -58,6 +58,8 @@ describe("ModesPage", () => {
   it("shows a group as one choice with the active mode checked, and the others as switches", async () => {
     setup();
     await screen.findByRole("radiogroup", { name: "Time" });
+    expect(screen.getByRole("heading", { level: 1, name: "Modes" }).className).toContain("sr-only");
+    expect(screen.getByRole("button", { name: "Add mode" }).className).toContain("bg-primary-fill");
     const group = screen.getByRole("radiogroup", { name: "Time" });
     expect(within(group).getByRole("radio", { name: "Day" }).getAttribute("aria-checked")).toBe(
       "true",
@@ -111,7 +113,7 @@ describe("ModesPage", () => {
       "DELETE /api/v1/modes/id-Night": { status: 204 },
     });
     await screen.findByRole("radiogroup", { name: "Time" });
-    fireEvent.click(screen.getByRole("button", { name: "Edit Day" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit mode" })[0]!);
     let dialog = screen.getByRole("dialog");
     fireEvent.input(within(dialog).getByLabelText(/Group/), { target: { value: "" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -122,10 +124,10 @@ describe("ModesPage", () => {
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Night" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit mode" })[1]!);
     dialog = screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(window.confirm).toHaveBeenCalledWith('Delete mode "Night"? This cannot be undone.');
+    expect(window.confirm).toHaveBeenCalledWith('Delete mode "Night"?');
     await waitFor(() => expect(api.count("DELETE /api/v1/modes/id-Night")).toBe(1));
   });
 

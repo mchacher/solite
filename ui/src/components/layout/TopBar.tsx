@@ -3,8 +3,7 @@
 // switch point `lg` is `md`; no router, so the page and the zone come from the props (the page of
 // the hash, the zone `chooseZone` picked) and the parts from `top-bar-context.ts`; the menu button
 // opens Solite's drawer; the update pill (spec 068; Sowel's `HeaderPill`, a link to `#/version`), no
-// alarms or restart pills, no user block; `hit-group` dropped
-// (Solite's CSS has no such utility); the home's name comes from `useHomeSettings`; and the
+// alarms or restart pills, no user block; the home's name comes from `useHomeSettings`; and the
 // "Set the location" link (Solite's, D62) where Sowel shows no sun times.
 import { Menu, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -130,7 +129,7 @@ export function TopBar({
 
       {/* Right: the home time only when the browser is in another time zone, the sun times (or the
         link to Logement), the link only when degraded. */}
-      <div className="flex items-center gap-2 flex-shrink-0">
+      <div className="hit-group flex items-center gap-2 flex-shrink-0">
         <div className="hidden md:flex items-center gap-3 mr-1">
           <HomeTimeNote />
           {noLocation ? <SunLocationHint /> : <SunTimes data={rootAgg} />}
@@ -143,6 +142,7 @@ export function TopBar({
             <MobileSunTimes data={rootAgg} headerPills={headerPills} />
           )}
         </div>
+        <ConnectionStatus />
         {updateAvailable && (
           <HeaderPill
             icon={<RefreshCw size={14} strokeWidth={1.5} />}
@@ -152,7 +152,6 @@ export function TopBar({
             href="#/version"
           />
         )}
-        <ConnectionStatus />
       </div>
     </header>
   );

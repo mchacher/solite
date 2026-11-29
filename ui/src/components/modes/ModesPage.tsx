@@ -8,6 +8,7 @@ import { AlertCircle, Layers, Loader2, Pencil, Plus } from "lucide-react";
 import type { ModeWithDetails } from "../../types";
 import { useModes } from "../../store/useModes";
 import { apiErrorStatus } from "../../lib/api-error";
+import { PageHeader, PageHeaderButton } from "../layout/PageHeader";
 import { Switch } from "../ui/Switch";
 import { ModeForm, type ModeFormValues } from "./ModeForm";
 
@@ -80,23 +81,17 @@ export function ModesPage() {
 
   return (
     <div>
-      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-        <div>
-          <h1 className="text-display font-semibold text-text">{t("modes.title")}</h1>
-          {modes.length > 0 && (
-            <p className="text-small text-text-secondary">
-              {t("modes.count", { count: modes.length })}
-            </p>
-          )}
-        </div>
-        <button
-          onClick={() => setForm({ mode: null })}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-primary text-white text-small font-medium hover:bg-primary-hover"
-        >
-          <Plus size={16} strokeWidth={1.5} />
-          {t("modes.addMode")}
-        </button>
-      </div>
+      <PageHeader
+        title={t("modes.title")}
+        subtitle={modes.length > 0 ? t("modes.count", { count: modes.length }) : undefined}
+        actions={
+          <PageHeaderButton
+            icon={Plus}
+            label={t("modes.addMode")}
+            onClick={() => setForm({ mode: null })}
+          />
+        }
+      />
 
       {failure && <p className="text-small text-error mb-3">{failure}</p>}
 

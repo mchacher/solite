@@ -91,7 +91,7 @@ describe("ZoneRecipesSection", () => {
       instances: [recipeInstance("b", { zone: "kitchen" })],
     });
     renderSection();
-    expect(screen.getByText("No active recipe for Garage")).toBeTruthy();
+    expect(screen.getByText("No active recipes for Garage")).toBeTruthy();
     // The link opens the list of the recipes; picking one opens the form in a dialog.
     fireEvent.click(screen.getByText("Add a recipe"));
     fireEvent.click(screen.getByText("Motion Light"));

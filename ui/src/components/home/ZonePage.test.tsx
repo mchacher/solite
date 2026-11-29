@@ -131,7 +131,11 @@ describe("ZonePage", () => {
       <ZonePage zone={garage} aggregate={undefined} equipments={[]} onExecuteOrder={noOrder} />,
     );
     expect(screen.getByText("No equipments")).toBeTruthy();
-    expect(screen.getByText("Garage has no equipments yet.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Garage has no equipments yet. Add equipments in Administration > Equipments.",
+      ),
+    ).toBeTruthy();
   });
 
   it("opens the equipment form with this room chosen from the panel's +", () => {
@@ -214,9 +218,9 @@ describe("ZonePage", () => {
         empty
       />,
     );
-    expect(screen.getByText("No zones yet")).toBeTruthy();
+    expect(screen.getByText("Welcome to Home")).toBeTruthy();
     expect(
-      screen.getByText("Create your first zone to start building your home topology."),
+      screen.getByText("Create your first zone in Administration > Home Topology to get started."),
     ).toBeTruthy();
     const link = screen.getByRole("link", { name: "Open the Topology page" });
     expect(link.getAttribute("href")).toBe("#/zones");

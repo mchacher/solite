@@ -19,6 +19,8 @@ interface UpdateEventsState {
   available: string | null;
   /** `GET /system/version`, kept up to date by the badge's check and the available events. */
   version: VersionInfo | null;
+  /** Why the last read of `GET /system/version` failed, `null` when it did not (or none yet). */
+  versionError: string | null;
   /** The update overlay shows while this is true. */
   inProgress: boolean;
   /** What the overlay says: an update or a restart. */
@@ -40,6 +42,7 @@ export const useUpdateEvents = create<UpdateEventsState>((set) => ({
   error: null,
   available: null,
   version: null,
+  versionError: null,
   inProgress: false,
   operation: "update",
   failure: null,
@@ -66,8 +69,10 @@ let reading: Promise<void> | null = null;
  */
 export function refreshVersion(): Promise<void> {
   reading ??= getSystemVersion()
-    .then((info) => useUpdateEvents.setState({ version: info }))
-    .catch(() => {})
+    .then((info) => useUpdateEvents.setState({ version: info, versionError: null }))
+    .catch((err: unknown) =>
+      useUpdateEvents.setState({ versionError: err instanceof Error ? err.message : String(err) }),
+    )
     .finally(() => {
       reading = null;
     });

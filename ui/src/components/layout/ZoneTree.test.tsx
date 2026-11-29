@@ -79,3 +79,18 @@ describe("ZoneTree (spec 069, R4)", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 });
+
+describe("ZoneTree, root name and empty state", () => {
+  it("labels the root with the root zone's name", () => {
+    render(<ZoneTree zones={flattenZones([zone("root", "Annex")])} activeId={null} />);
+    expect(names()).toEqual(["Annex"]);
+  });
+
+  it("shows Sowel's caption, in tertiary text, when there is no zone", () => {
+    render(<ZoneTree zones={[]} activeId={null} />);
+    const caption = screen.getByText(/No zones yet/);
+    expect(caption.className).toContain("text-caption");
+    expect(caption.className).toContain("text-text-tertiary");
+    expect(screen.queryAllByRole("link")).toEqual([]);
+  });
+});

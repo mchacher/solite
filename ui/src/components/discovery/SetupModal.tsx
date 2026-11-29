@@ -29,7 +29,7 @@ const NEW_ROOM = "__new__";
 const INPUT =
   "w-full px-3 py-2 text-small bg-surface border border-border rounded-sm text-text focus:outline-none focus:border-primary";
 const PRIMARY =
-  "px-3 py-1.5 rounded-sm bg-primary text-white text-small font-medium hover:bg-primary-hover disabled:opacity-50";
+  "px-3 py-1.5 rounded-sm bg-primary-fill text-white text-small font-medium hover:bg-primary-fill-hover disabled:opacity-50";
 
 export function SetupModal({ device, onClose }: { device: Device; onClose: () => void }) {
   const { t } = useTranslation();

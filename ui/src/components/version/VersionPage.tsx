@@ -11,15 +11,12 @@ export function VersionPage() {
   const { t } = useTranslation();
   return (
     <div>
-      <h1 className={`${TOP_LEVEL_H1} text-display font-semibold text-text mb-4`}>
-        {t("nav.version")}
-      </h1>
+      <h1 className={`${TOP_LEVEL_H1} mb-3 lg:mb-5`}>{t("nav.version")}</h1>
       <div className="space-y-6 max-w-[720px]">
         <section className="card p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-body font-semibold text-text">{t("nav.version")}</h2>
-            <VersionBadge />
-          </div>
+          <h2 className="text-body font-semibold text-text mb-1">{t("version.card.title")}</h2>
+          <p className="text-small text-text-secondary mb-4">{t("version.card.hint")}</p>
+          <VersionBadge />
         </section>
         <UpdatesCard />
         <RestartCard />

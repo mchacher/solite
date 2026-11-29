@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, LogOut, Shield, X } from "lucide-react";
+import { LogOut, Shield, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { FlatZone } from "../../zones";
 import { groupAdminNavItems, MODES_NAV_ITEM, type AdminPage } from "./admin-nav-items";
 import { SidebarItem } from "./SidebarItem";
+import { SidebarSectionHeader } from "./SidebarSectionHeader";
+import { SidebarSeparator } from "./SidebarSeparator";
 import { SoliteLogo } from "./SoliteLogo";
 import { ZoneTree } from "./ZoneTree";
 import { useAuth } from "../../store/useAuth";
@@ -37,32 +39,24 @@ function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void
   }, [adminPage]);
   return (
     <div>
-      <button
-        type="button"
+      <SidebarSectionHeader
+        label={t("nav.administration")}
+        icon={
+          <>
+            <Shield size={16} strokeWidth={1.5} />
+            {(updateAvailable || recipeUpdateCount > 0) && (
+              <span
+                data-testid="admin-update-dot"
+                className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-error rounded-full"
+              />
+            )}
+          </>
+        }
+        active={adminPage && !expanded}
+        subActive={adminPage && expanded}
+        expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        aria-expanded={expanded}
-        className={`flex items-center gap-3 w-full px-3 py-1.5 rounded-sm text-left transition-colors duration-150 ease-out ${
-          adminPage && !expanded
-            ? "text-primary"
-            : "text-text-secondary hover:bg-background hover:text-text"
-        }`}
-      >
-        <span className="relative flex-shrink-0">
-          <Shield size={16} strokeWidth={1.5} />
-          {(updateAvailable || recipeUpdateCount > 0) && (
-            <span
-              data-testid="admin-update-dot"
-              className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-error rounded-full"
-            />
-          )}
-        </span>
-        <span className="flex-1 text-small font-medium truncate">{t("nav.administration")}</span>
-        {expanded ? (
-          <ChevronDown size={14} strokeWidth={1.5} className="flex-shrink-0" />
-        ) : (
-          <ChevronRight size={14} strokeWidth={1.5} className="flex-shrink-0" />
-        )}
-      </button>
+      />
       {expanded && (
         <div className="mt-0.5 ml-3 space-y-0.5">
           {groupAdminNavItems().map((group) => (
@@ -87,7 +81,7 @@ function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void
                         {showDot && (
                           <span
                             data-testid="version-update-dot"
-                            className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-error rounded-full"
+                            className="absolute -top-1 -right-1 w-2 h-2 bg-error rounded-full"
                           />
                         )}
                       </span>
@@ -122,10 +116,10 @@ function LogoutButton() {
     <button
       type="button"
       onClick={() => void useAuth.getState().logout()}
-      className="flex items-center gap-3 w-full px-3 py-1.5 mt-1 rounded-sm text-left text-text-secondary hover:bg-background hover:text-text transition-colors duration-150 ease-out"
+      className="flex items-center gap-2 w-full px-3 py-1.5 mt-1 rounded-sm text-left text-text-secondary hover:bg-background hover:text-text transition-colors duration-150 ease-out"
     >
       <LogOut size={16} strokeWidth={1.5} className="flex-shrink-0" />
-      <span className="text-small font-medium truncate">{t("auth.logout")}</span>
+      <span className="text-body font-medium truncate">{t("auth.logout")}</span>
     </button>
   );
 }
@@ -138,15 +132,14 @@ function Nav({ zones, activeId, page, onPick }: Zones & { onPick?: () => void })
           the bottom, as Sowel's sidebar (spec 047, spec 073). */}
       <div className="flex-1 min-h-0 overflow-y-auto py-3 px-2">
         <ZoneTree zones={zones} activeId={page ? null : activeId} onPick={onPick} />
-        <div className="mt-0.5">
-          <SidebarItem
-            to={MODES_NAV_ITEM.to}
-            label={t(MODES_NAV_ITEM.labelKey)}
-            icon={<MODES_NAV_ITEM.icon size={16} strokeWidth={1.5} />}
-            active={page === "modes"}
-            onClick={onPick}
-          />
-        </div>
+        <SidebarSeparator />
+        <SidebarSectionHeader
+          to={MODES_NAV_ITEM.to}
+          label={t(MODES_NAV_ITEM.labelKey)}
+          icon={<MODES_NAV_ITEM.icon size={16} strokeWidth={1.5} />}
+          active={page === "modes"}
+          onClick={onPick}
+        />
       </div>
       <div className="border-t border-border-light py-2 px-2 min-h-0 overflow-y-auto">
         <AdminSection page={page ?? null} onPick={onPick} />
@@ -177,11 +170,11 @@ export function MobileDrawer({ zones, activeId, page, onClose }: Zones & { onClo
   const { t } = useTranslation();
   return (
     <div className="fixed inset-0 z-50 md:hidden">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
       <div
         role="dialog"
         aria-label={t("app.menu")}
-        className="absolute inset-y-0 left-0 flex flex-col w-[320px] max-w-[85vw] bg-surface border-r border-border"
+        className="absolute inset-y-0 left-0 flex flex-col w-[280px] max-w-[85vw] bg-surface shadow-lg animate-slide-left"
       >
         <div className="flex items-center justify-between h-topbar px-4 border-b border-border-light">
           <div className="flex items-center min-w-0">

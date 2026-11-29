@@ -1,4 +1,4 @@
-// Spec 073: the root is Sowel's "Maison" entry (`nav.maison`) and opens the root zone.
+// Spec 073: the root is Sowel's home entry, labelled with the root zone's name ("Maison" on a new box).
 // Ported from Sowel ui/src/components/layout/SidebarZoneTree.tsx (Sowel commit 5da84dc1, UI
 // 1.87.0). Changes (spec 069): the zones come as props, the links are `#/zone/<id>` hash links
 // (decision D19: no router, no `NavLink`), `onPick` closes the phone's drawer, and the empty state
@@ -22,6 +22,15 @@ export function ZoneTree({
   /** Called after a zone is picked (the phone's drawer closes). */
   onPick?: () => void;
 }) {
+  const { t } = useTranslation();
+  // No zone yet (the tree not read, or an empty one): Sowel's caption, as in its sidebar.
+  if (zones.length === 0) {
+    return (
+      <div className="px-3 py-2">
+        <p className="text-caption text-text-tertiary leading-tight">{t("zones.noZonesSidebar")}</p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-0.5">
       {zones
@@ -83,7 +92,7 @@ function ZoneNode({ zone, depth, activeId, onPick }: NodeProps) {
           <span
             className={`text-body font-medium transition-colors truncate ${isActive ? "text-primary" : "text-text group-hover:text-primary"}`}
           >
-            {t("nav.maison")}
+            {zone.name}
           </span>
         </a>
         {hasChildren && <div>{children}</div>}

@@ -24,6 +24,7 @@ const NOTICE_MS = 5000;
 export function VersionBadge() {
   const { t } = useTranslation();
   const info = useUpdateEvents((s) => s.version);
+  const loadError = useUpdateEvents((s) => s.versionError);
   const available = useUpdateEvents(selectUpdateAvailable);
   const [checking, setChecking] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -38,7 +39,22 @@ export function VersionBadge() {
     };
   }, []);
 
-  if (!info) return null;
+  // The badge is the whole card: say it is loading, or why it could not be read, instead of
+  // leaving an empty card (as Sowel's VersionBadge).
+  if (!info) {
+    return loadError ? (
+      <p role="alert" className="text-small text-error">
+        {t("version.card.loadFailed", { error: loadError })}
+      </p>
+    ) : (
+      <Loader2
+        size={16}
+        className="animate-spin text-text-tertiary"
+        role="status"
+        aria-label={t("common.loading")}
+      />
+    );
+  }
 
   const show = (text: string, error: boolean) => {
     setNotice({ text, error });
@@ -145,7 +161,7 @@ export function VersionBadge() {
       {notice && (
         <p
           role="status"
-          className={`basis-full text-right text-small mb-2 ${notice.error ? "text-error" : "text-text-secondary"}`}
+          className={`mt-2 text-caption ${notice.error ? "text-error" : "text-text-secondary"}`}
         >
           {notice.text}
         </p>

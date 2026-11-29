@@ -70,7 +70,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: string }) {
 
   if (error) {
     return (
-      <div className="p-4 sm:p-6">
+      <div>
         <HashLink href="#/devices" className={BACK_LINK}>
           <ArrowLeft size={16} strokeWidth={1.5} />
           {t("devices.backToDevices")}
@@ -96,7 +96,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: string }) {
     // Our own delete went through: the page is leaving, no flash of "not found".
     if (deleting) return null;
     return (
-      <div className="p-4 sm:p-6">
+      <div>
         <HashLink href="#/devices" className={BACK_LINK}>
           <ArrowLeft size={16} strokeWidth={1.5} />
           {t("devices.backToDevices")}
@@ -119,7 +119,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: string }) {
   }
 
   return (
-    <div className="p-4 sm:p-6 max-w-[960px]">
+    <div className="max-w-[960px]">
       <HashLink href="#/devices" className={BACK_LINK}>
         <ArrowLeft size={16} strokeWidth={1.5} />
         {t("devices.backToDevices")}
@@ -132,6 +132,7 @@ export function DeviceDetailPage({ deviceId }: { deviceId: string }) {
           </div>
           <div>
             <DeviceNameEditor
+              variant="title"
               name={device.name}
               onSave={(name) => useDevices.getState().updateDeviceName(device.id, name)}
             />

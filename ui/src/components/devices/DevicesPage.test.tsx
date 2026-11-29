@@ -47,7 +47,8 @@ async function boot(
   storeSession();
   render(<App />);
   await openSocket();
-  await screen.findByRole("heading", { level: 1, name: "Devices" });
+  const h1 = await screen.findByRole("heading", { level: 1, name: "Devices" });
+  expect(h1.className).toContain("sr-only"); // PageHeader: the top bar names the page below lg
   await waitFor(() => expect(api.count("GET /api/v1/devices")).toBe(1));
   return api;
 }
@@ -107,6 +108,7 @@ describe("devices page", () => {
   it("says there is no device and where to pair one", async () => {
     await boot();
     expect(screen.getByText("No devices discovered")).toBeTruthy();
+    expect(document.querySelector(".w-16.h-16.rounded-full")).toBeTruthy();
     const link = screen.getByRole("link", { name: "Pair one in Discovery." });
     expect(link.getAttribute("href")).toBe("#/discovery/solite");
   });
@@ -120,6 +122,9 @@ describe("devices page", () => {
     });
     expect(await screen.findByText("Connection error")).toBeTruthy();
     expect(screen.getByText("disk error")).toBeTruthy();
+    // Sowel's markup: a red circle with the icon, a primary Retry button.
+    expect(document.querySelector(".w-16.h-16.rounded-full.bg-error\\/10")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" }).className).toContain("bg-primary-fill");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await screen.findByText("Relay");
     expect(api.count("GET /api/v1/devices")).toBe(2);

@@ -99,6 +99,30 @@ describe("VersionBadge (spec 068, R2.1)", () => {
   });
 });
 
+describe("VersionBadge, while the version is not known", () => {
+  it("shows a spinner while the version is read, never an empty card", async () => {
+    let answer: () => void = () => {};
+    const pending = new Promise<void>((resolve) => (answer = resolve));
+    await show({
+      [VERSION]: async () => {
+        await pending;
+        return { body: RUNNING };
+      },
+    });
+    expect(screen.getByRole("status", { name: "Loading..." })).toBeTruthy();
+    answer();
+    expect(await screen.findByText("v0.10.0")).toBeTruthy();
+    expect(screen.queryByRole("status", { name: "Loading..." })).toBeNull();
+  });
+
+  it("says why when the version cannot be read", async () => {
+    await show({ [VERSION]: { status: 500, body: { error: "Boom" } } });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not read the version:");
+    expect(screen.queryByRole("status", { name: "Loading..." })).toBeNull();
+  });
+});
+
 describe("VersionBadge, the check", () => {
   const check = async () =>
     fireEvent.click(await screen.findByRole("button", { name: "Check for updates" }));

@@ -1,6 +1,7 @@
 // Ported from Sowel ui/src/components/devices/DeviceNameEditor.tsx (Sowel commit 5da84dc1, UI 1.87.0).
 // Changed for a list of rows (spec 017): the name is a `span` of the body size, not an `h1` of the
-// page, and the input has the body size.
+// page, and the input has the body size. `title` (the device's page) is Sowel's: an `h1` and an
+// input of the `text-h1` size.
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Pencil, Check, X } from "lucide-react";
@@ -9,9 +10,12 @@ import { apiErrorStatus, apiErrorText } from "../../lib/api-error";
 interface DeviceNameEditorProps {
   name: string;
   onSave: (name: string) => Promise<void>;
+  /** `row` (default): a line of a list. `title`: the heading of the device's page. */
+  variant?: "row" | "title";
 }
 
-export function DeviceNameEditor({ name, onSave }: DeviceNameEditorProps) {
+export function DeviceNameEditor({ name, onSave, variant = "row" }: DeviceNameEditorProps) {
+  const isTitle = variant === "title";
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(name);
@@ -65,7 +69,11 @@ export function DeviceNameEditor({ name, onSave }: DeviceNameEditorProps) {
   if (!editing) {
     return (
       <div className="flex items-center gap-2 group">
-        <span className="text-small font-medium text-text truncate">{name}</span>
+        {isTitle ? (
+          <h1 className="min-w-0 wrap-anywhere">{name}</h1>
+        ) : (
+          <span className="text-small font-medium text-text truncate">{name}</span>
+        )}
         <button
           onClick={() => setEditing(true)}
           className="p-1.5 rounded-sm text-text-tertiary opacity-0 group-hover:opacity-100 hover:text-text-secondary hover:bg-border-light transition-all duration-150 ease-out"
@@ -87,7 +95,7 @@ export function DeviceNameEditor({ name, onSave }: DeviceNameEditorProps) {
           onChange={(e) => setValue((e.target as HTMLInputElement).value)}
           onKeyDown={handleKeyDown}
           disabled={saving}
-          className="text-small text-text bg-transparent border-b-2 border-primary outline-none px-0 py-0 w-auto min-w-[160px]"
+          className={`${isTitle ? "text-h1 min-w-[200px]" : "text-small min-w-[160px]"} text-text bg-transparent border-b-2 border-primary outline-none px-0 py-0 w-auto`}
         />
         <button
           onClick={handleSave}

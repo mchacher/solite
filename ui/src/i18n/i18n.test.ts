@@ -42,6 +42,33 @@ describe("t()", () => {
   });
 });
 
+describe("detectLanguage and the stored language", () => {
+  afterEach(() => localStorage.removeItem("solite_language"));
+
+  it("reads localStorage solite_language before the navigator", () => {
+    vi.spyOn(navigator, "language", "get").mockReturnValue("de-DE");
+    localStorage.setItem("solite_language", "fr");
+    expect(detectLanguage()).toBe("fr");
+    vi.spyOn(navigator, "language", "get").mockReturnValue("fr-FR");
+    localStorage.setItem("solite_language", "en");
+    expect(detectLanguage()).toBe("en");
+  });
+
+  it("ignores an unknown stored value and falls back to the navigator", () => {
+    vi.spyOn(navigator, "language", "get").mockReturnValue("fr-FR");
+    localStorage.setItem("solite_language", "xx");
+    expect(detectLanguage()).toBe("fr");
+  });
+
+  it("falls back to the navigator when the storage throws", () => {
+    vi.spyOn(navigator, "language", "get").mockReturnValue("fr-FR");
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    expect(detectLanguage()).toBe("fr");
+  });
+});
+
 describe("spec 018 keys", () => {
   it("has every key of the Topology and Equipments pages in French and in English", async () => {
     const { en, fr } = await import("./messages");

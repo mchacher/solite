@@ -347,3 +347,33 @@ describe("Sidebar, the update dot (spec 073, R3)", () => {
     expect(versionDot()).toBeNull();
   });
 });
+
+describe("Sidebar, Sowel's look of the section headers", () => {
+  it("puts a separator between the rooms and Modes, and gives Modes the header look", () => {
+    show();
+    const modes = screen.getByRole("link", { name: "Modes" });
+    expect(modes.className).toContain("gap-2");
+    expect(modes.querySelector(".text-body")).not.toBeNull();
+    const separator = modes.previousElementSibling!;
+    expect(separator.className).toContain("border-t");
+    expect(separator.className).toContain("my-2");
+  });
+
+  it("marks the Administration header as the leaf when folded on an administration page, as the parent when open", () => {
+    show("house");
+    expect(title().getAttribute("aria-expanded")).toBe("true");
+    expect(title().className).not.toContain("bg-primary-light");
+    expect(title().querySelector(".text-primary")).not.toBeNull();
+    fireEvent.click(title());
+    expect(title().className).toContain("bg-primary-light");
+  });
+
+  it("opens the drawer as a 280 px panel with a 30 % backdrop and a slide", () => {
+    render(<MobileDrawer zones={flat} activeId="garage" page={null} onClose={() => {}} />);
+    const panel = screen.getByRole("dialog");
+    expect(panel.className).toContain("w-[280px]");
+    expect(panel.className).toContain("shadow-lg");
+    expect(panel.className).toContain("animate-slide-left");
+    expect(panel.previousElementSibling!.className).toContain("bg-black/30");
+  });
+});

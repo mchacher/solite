@@ -38,10 +38,48 @@ const chooseBackup = (file = slb(), password = PASSWORD) => {
 };
 
 describe("BackupPage", () => {
-  it("is titled Backup and restore", async () => {
+  it("is titled Backup / Restore", async () => {
     await setup();
-    expect(screen.getByRole("heading", { level: 1, name: "Backup and restore" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Backup / Restore" })).toBeTruthy();
   });
+
+  it("is a max-w-xl column with a TOP_LEVEL_H1 title", async () => {
+    await setup();
+    const h1 = screen.getByRole("heading", { level: 1, name: "Backup / Restore" });
+    expect(h1.className).toContain("sr-only");
+    expect(h1.nextElementSibling!.className).toContain("max-w-xl");
+  });
+
+  it(
+    "shows a refusal and a success in bordered banners, and confirms the restore with a red button",
+    { timeout: 15000 },
+    async () => {
+      storeSession();
+      await setup({
+        [GET]: { status: 503, body: { error: "Busy saving, try again" } },
+        [POST]: { body: { success: true, message: "Backup restored", files: 1, wifi: false } },
+      });
+      fillExport();
+      fireEvent.click(exportButton());
+      // A GET answered 503 is retried once after 1 s by the client.
+      const refusal = (await screen.findByText("Busy saving, try again", {}, { timeout: 4000 }))
+        .parentElement!;
+      expect(refusal.className).toContain("bg-error/10");
+      expect(refusal.className).toContain("border-error/30");
+      chooseBackup();
+      await waitFor(() => expect(restoreButton().disabled).toBe(false));
+      fireEvent.click(restoreButton());
+      const confirmButton = within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Restore",
+      });
+      expect(confirmButton.className).toContain("bg-error");
+      expect(confirmButton.className).toContain("text-on-status");
+      fireEvent.click(confirmButton);
+      const success = (await screen.findByText("Backup restored")).parentElement!;
+      expect(success.className).toContain("bg-success/10");
+      expect(success.className).toContain("border-success/30");
+    },
+  );
 
   it("keeps Export disabled until the two passwords are equal and 8 to 128 characters, with the reason", async () => {
     await setup({ [GET]: { body: {} } });

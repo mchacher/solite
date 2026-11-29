@@ -16,11 +16,13 @@ import {
   ZONE_PATH_SEPARATOR,
 } from "../../lib/zone-path";
 import { hashForDetail } from "../layout/admin-nav-items";
+import { PageHeader, PageHeaderButton } from "../layout/PageHeader";
 import { HashLink } from "../ui/HashLink";
 import { EquipmentStatusBadge } from "./EquipmentStatusBadge";
 import { EquipmentForm } from "./EquipmentForm";
 import { NewEquipmentForm } from "./NewEquipmentForm";
-import { TYPE_ICONS, TYPE_LABELS } from "./equipment-type-meta";
+import { TYPE_LABELS } from "./equipment-type-meta";
+import { useEquipmentState } from "./useEquipmentState";
 
 /** How long a refusal stays under the row. */
 const ERROR_MS = 5000;
@@ -40,23 +42,25 @@ export function EquipmentsPage() {
 
   return (
     <div>
-      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-        <div>
-          <h1 className="text-display font-semibold text-text">{t("equipments.title")}</h1>
-          {equipments.length > 0 && (
-            <p className="text-small text-text-secondary">
-              {t("equipments.count", { count: equipments.length })}
-            </p>
-          )}
-        </div>
-        <button
-          onClick={() => setCreating(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-primary text-white text-small font-medium hover:bg-primary-hover"
-        >
-          <Plus size={16} strokeWidth={1.5} />
-          {t("equipments.addEquipment")}
-        </button>
-      </div>
+      <PageHeader
+        title={t("equipments.title")}
+        subtitle={
+          equipments.length > 0 ? t("equipments.count", { count: equipments.length }) : undefined
+        }
+        actions={
+          <>
+            <PageHeaderButton
+              icon={Plus}
+              label={t("equipments.addEquipment")}
+              onClick={() => setCreating(true)}
+            />
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-sm bg-primary-light text-primary">
+              <Box size={16} strokeWidth={1.5} />
+              <span className="text-small font-medium">{equipments.length}</span>
+            </div>
+          </>
+        }
+      />
 
       {/* Content */}
       {loading && equipments.length === 0 ? (
@@ -120,6 +124,7 @@ function EquipmentListRow({
     [...equipment.dataBindings, ...equipment.orderBindings].map((b) => b.deviceId),
   ).size;
   const label = TYPE_LABELS[equipment.type];
+  const { iconElement, iconColor } = useEquipmentState(equipment);
 
   useEffect(
     () => () => {
@@ -144,19 +149,26 @@ function EquipmentListRow({
   return (
     <div
       data-testid="equipment-row"
-      className={`bg-surface border border-border rounded-md px-4 py-3 ${equipment.enabled ? "" : "opacity-50"}`}
+      className={`card px-4 py-3 ${equipment.enabled ? "" : "opacity-50"}`}
     >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="flex-shrink-0 text-text-secondary">{TYPE_ICONS[equipment.type]}</span>
-        <HashLink
-          href={hashForDetail("equipments", equipment.id)}
-          className="flex-1 basis-40 min-w-0 text-body font-medium text-text truncate hover:text-primary"
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div
+          className={`flex-shrink-0 w-9 h-9 rounded-sm flex items-center justify-center ${iconColor}`}
         >
-          {equipment.name}
-        </HashLink>
-        <span className="text-caption text-text-secondary">
-          {label ? t(label) : equipment.type}
-        </span>
+          {iconElement}
+        </div>
+        <div className="flex-1 basis-40 min-w-0">
+          <HashLink
+            href={hashForDetail("equipments", equipment.id)}
+            className="block text-body font-medium text-text truncate hover:text-primary"
+          >
+            {equipment.name}
+          </HashLink>
+          <div className="text-caption text-text-tertiary">
+            {label ? t(label) : equipment.type}
+            {!equipment.enabled && `, ${t("common.disabled")}`}
+          </div>
+        </div>
         <EquipmentStatusBadge status={equipment.status} reason={equipment.statusReason} size="sm" />
         <span className="text-caption text-text-secondary">
           {t("equipments.deviceCount", { count: deviceCount })}

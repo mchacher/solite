@@ -102,6 +102,7 @@ describe("PluginsPage", () => {
     });
     render(<PluginsPage />);
     const a = await screen.findByTestId("recipe-a");
+    expect(screen.getByRole("heading", { level: 1 }).className).toContain("sr-only");
     expect(a.textContent).toContain("Recipe a");
     expect(a.textContent).toContain("1.0.0");
     expect(within(a).getByRole("button", { name: "Remove" })).toBeTruthy();

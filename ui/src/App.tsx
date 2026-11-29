@@ -3,7 +3,7 @@ import { MobileDrawer, Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
 import { AttachedBanner } from "./components/layout/AttachedBanner";
 import { TopBarFrame } from "./components/layout/TopBarFrame";
-import { NoRoomState, ZonePage } from "./components/home/ZonePage";
+import { NoRoomState, ZoneLoading, ZoneNotFound, ZonePage } from "./components/home/ZonePage";
 import { DevicesPage } from "./components/devices/DevicesPage";
 import { DiscoveryPage } from "./components/discovery/DiscoveryPage";
 import {
@@ -20,6 +20,7 @@ import { SowelPage } from "./components/sowel/SowelPage";
 import { VersionPage } from "./components/version/VersionPage";
 import { ResourcesPage } from "./components/resources/ResourcesPage";
 import { BackupPage } from "./components/backup/BackupPage";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UpdateOverlay } from "./components/system/UpdateOverlay";
 import { ZonesPage } from "./components/zones/ZonesPage";
 import { ModesPage } from "./components/modes/ModesPage";
@@ -132,12 +133,15 @@ function Home() {
   }, []);
 
   const flat = flattenZones(tree);
-  const zone = chooseZone(flat, equipments, hashId);
-  const onlyRoot = flat.length <= 1;
   const loaded = tree.length > 0 || (live === "open" && !zonesLoading);
+  // The address names a zone that is gone (deleted elsewhere): Sowel's not-found card, not a silent
+  // fallback to another zone.
+  const zoneGone = loaded && hashId !== null && !flat.some((f) => f.zone.id === hashId);
+  const zone = zoneGone ? null : chooseZone(flat, equipments, hashId);
+  const onlyRoot = flat.length <= 1;
 
   return (
-    <div className="flex h-screen bg-background text-text">
+    <div className="flex h-dvh overflow-hidden bg-background text-text">
       <Sidebar zones={flat} activeId={zone?.id ?? null} page={page} />
       {menuOpen && (
         <MobileDrawer
@@ -152,52 +156,60 @@ function Home() {
           <TopBar onMenu={() => setMenuOpen(true)} zoneId={zone?.id ?? null} page={page} />
         </TopBarFrame>
         <AttachedBanner />
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 min-w-0">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0">
           {error && <p className="text-body text-error">{error}</p>}
-          {page === "devices" ? (
-            deviceId ? (
-              <DeviceDetailPage key={deviceId} deviceId={deviceId} />
+          {/* A page that fails to render shows its error here, the navigation stays usable; another
+              address clears it. */}
+          <ErrorBoundary resetKey={hash}>
+            {page === "devices" ? (
+              deviceId ? (
+                <DeviceDetailPage key={deviceId} deviceId={deviceId} />
+              ) : (
+                <DevicesPage />
+              )
+            ) : page === "equipments" ? (
+              equipmentId ? (
+                <EquipmentDetailPage key={equipmentId} equipmentId={equipmentId} />
+              ) : (
+                <EquipmentsPage />
+              )
+            ) : page === "zones" ? (
+              <ZonesPage />
+            ) : page === "modes" ? (
+              <ModesPage />
+            ) : page === "discovery" ? (
+              <DiscoveryPage hash={hash} />
+            ) : page === "plugins" ? (
+              <PluginsPage />
+            ) : page === "backup" ? (
+              <BackupPage />
+            ) : page === "house" ? (
+              <HousePage />
+            ) : page === "sowel" ? (
+              <SowelPage />
+            ) : page === "version" ? (
+              <VersionPage />
+            ) : page === "resources" ? (
+              <ResourcesPage />
+            ) : zone ? (
+              <ZonePage
+                zone={zone}
+                aggregate={aggregation[zone.id]}
+                equipments={equipments.filter((e) => e.zoneId === zone.id)}
+                allEquipments={equipments}
+                onExecuteOrder={(id, alias, value) =>
+                  useEquipments.getState().executeOrder(id, alias, value)
+                }
+                empty={onlyRoot && !equipments.some((e) => e.zoneId === zone.id)}
+              />
+            ) : zoneGone ? (
+              <ZoneNotFound />
+            ) : !loaded ? (
+              !error && <ZoneLoading />
             ) : (
-              <DevicesPage />
-            )
-          ) : page === "equipments" ? (
-            equipmentId ? (
-              <EquipmentDetailPage key={equipmentId} equipmentId={equipmentId} />
-            ) : (
-              <EquipmentsPage />
-            )
-          ) : page === "zones" ? (
-            <ZonesPage />
-          ) : page === "modes" ? (
-            <ModesPage />
-          ) : page === "discovery" ? (
-            <DiscoveryPage hash={hash} />
-          ) : page === "plugins" ? (
-            <PluginsPage />
-          ) : page === "backup" ? (
-            <BackupPage />
-          ) : page === "house" ? (
-            <HousePage />
-          ) : page === "sowel" ? (
-            <SowelPage />
-          ) : page === "version" ? (
-            <VersionPage />
-          ) : page === "resources" ? (
-            <ResourcesPage />
-          ) : zone ? (
-            <ZonePage
-              zone={zone}
-              aggregate={aggregation[zone.id]}
-              equipments={equipments.filter((e) => e.zoneId === zone.id)}
-              allEquipments={equipments}
-              onExecuteOrder={(id, alias, value) =>
-                useEquipments.getState().executeOrder(id, alias, value)
-              }
-              empty={onlyRoot && !equipments.some((e) => e.zoneId === zone.id)}
-            />
-          ) : (
-            loaded && !error && <NoRoomState />
-          )}
+              !error && <NoRoomState />
+            )}
+          </ErrorBoundary>
         </main>
       </div>
     </div>

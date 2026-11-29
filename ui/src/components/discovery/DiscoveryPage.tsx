@@ -3,6 +3,7 @@
 // (with one, its name is a heading), the screen of the integration shown.
 import { useTranslation } from "react-i18next";
 import { useDevices } from "../../store/useDevices";
+import { PageHeader } from "../layout/PageHeader";
 import { TabButton } from "../ui/TabButton";
 import { INTEGRATIONS, integrationFromHash, type Integration } from "./integrations";
 
@@ -21,7 +22,7 @@ export function DiscoveryPage({
 
   return (
     <div>
-      <h1 className="text-display font-semibold text-text mb-4">{t("discovery.title")}</h1>
+      <PageHeader title={t("discovery.title")} className="mb-4" />
       {integrations.length > 1 ? (
         // overflow-y-hidden: the active tab's -mb-px would otherwise draw a vertical scrollbar.
         <div className="flex gap-1 mb-4 border-b border-border overflow-x-auto overflow-y-hidden">
