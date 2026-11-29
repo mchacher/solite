@@ -7,6 +7,15 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.8.0 (2026-11-29)
+
+Monitoring.
+
+- **The box's health**: Sowel's `/health` answers whether the box is up; a Supervisor card in
+  Settings shows its restarts and its safe mode.
+- **Updates tell their progress**: an available update, its progress and an error are announced
+  live, as in Sowel, and shown on the Firmware update card.
+
 ## 0.7.0 (2026-11-29)
 
 The box can be attached to a Sowel.
