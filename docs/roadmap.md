@@ -225,8 +225,9 @@ badges and its update card's UX, the same. The Resources card stays (a good idea
 unreadable: each resource shown as a small, very clear and explicit chart (the user); an interface
 proposal made first as an artifact, approved by the user, then built.
 No middle dot and no em dash in what the interface shows (the user); Sowel's own pages use the
-middle dot as a separator, so whether the rule covers the separators ported from Sowel is asked at the
-spec.
+middle dot as a separator: Solite drops those too (the user, 2026-11-29), and a Sowel issue
+asks Sowel to drop them, so the two stay identical. After it, E3d (Wi-Fi with no computer), in a
+session with the user present and the USB cable at hand (D54: a broken Wi-Fi image is accepted).
 
 | Rank | Milestone | Content | Note |
 | ---- | --------- | ------- | ---- |
@@ -373,6 +374,7 @@ Needs on the Sowel side, for the user to open as Sowel issues (never changed fro
 
 | Date | Issue | Came from |
 | ---- | ----- | --------- |
+| 2026-11-29 | No middle dot and no em dash in the interface (the user's rule): Sowel uses the middle dot as a separator in about 120 places (zone badges, device and key lines, the update progress); Solite drops its copies and Sowel could do the same, so the two stay identical | The interface as Sowel's |
 | 2026-11-28 | The modes page: cards with one switch each, which does not show that the modes of a group exclude each other (the user's remark). The box shows each group as one segmented choice (one tap picks the mode, a tap on the active one clears the group) and the ungrouped modes as switches, editing in a modal; Sowel could do the same | Spec 061 |
 | 2026-11-29 | Routes for what Solite's box proposes after a pairing, which Sowel could share: a device's suggested equipment (`GET /devices/:id/equipment-proposal`, the core of `equipments::propose`) and the recipes that fit a zone (`GET /zones/:id/recipe-proposals`), with an optional `needs` in a recipe's registry entry | Spec 063 |
 | 2026-11-21 | motion-light enters override when a zone event arrives between its ON and the light's echo (stale state read) | Spec 012 |
@@ -608,3 +610,4 @@ Every change to this roadmap: date, what changed, why.
 - 2026-11-28: 0.2.0 tagged, its build failed in the release workflow (QuickJS's bindings before ESP-IDF's download), never published; fixed (#71), released as 0.2.1.
 - 2026-11-29: next feature set by the user: Settings as Sowel's (tabs, badges, the update card's UX), the Resources card redrawn from an artifact proposal first; no middle dot or em dash in the interface.
 - 2026-11-29: spec 067 done (0.10.0 on the box, routes answer, nothing numeric in the garage to record); the next feature gains Sowel's update overlay.
+- 2026-11-29: the user's choices: the middle dots ported from Sowel go too (a Sowel issue to open), and E3d comes right after the interface as Sowel's, with the user present.
