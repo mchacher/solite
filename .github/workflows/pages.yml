@@ -1,0 +1,35 @@
+# The roadmap for its users (docs/roadmap.html) on GitHub Pages, at https://mchacher.github.io/solite/.
+# Deployed again by every push to main that changes it, so the page online is the one in the repository.
+name: Roadmap page
+
+on:
+  push:
+    branches: [main]
+    paths: [docs/roadmap.html, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The page as the site's index
+        run: mkdir -p site && cp docs/roadmap.html site/index.html && touch site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
