@@ -75,21 +75,21 @@ The user asked to make it as short as possible (2026-11-29, "lot B", full autono
 
 ## Acceptance criteria
 
-- [ ] The CI's QEMU run (firmware clock at the last line) about 150 s shorter than on the runs of
+- [x] The CI's QEMU run (firmware clock at the last line) about 150 s shorter than on the runs of
       spec 074's pull request (421 s on 46312747905), read on this pull request's run with the
       runner noted (the runners differ by up to 1.5 times); the qemu job about 8 min or less. The
       partition's making on the host is timed in the run's log (`wl_fatfsgen.py`, under a second
       on the Mac).
-- [ ] `engine:` the same figures as before at KB resolution (peak 297 KB, internal minimum
+- [x] `engine:` the same figures as before at KB resolution (peak 297 KB, internal minimum
       165 KB, 50 devices reported); both `script sizes:` lines within 2 KB of before, with their
       margin to the 224 KB share in `plan.md`; the eight scripts' runtime within 8 KB (a stated
       risk: that phase now starts after the 32 KB script was loaded beside four live
       `motion-light` instances, deleted only after the replay; before, they were deleted first, and
       QuickJS's collections, which follow the runtime's total, may keep a different garbage). If a
       `script sizes:` figure moves by more than 2 KB, the replays are split back.
-- [ ] The run's log has no `storage: formatted` and no `seed:` line; the box's run (`--box`) still
+- [x] The run's log has no `storage: formatted` and no `seed:` line; the box's run (`--box`) still
       formats.
-- [ ] The four instances' gate fails when its limit is set below the peak (checked once by hand).
+- [x] The four instances' gate fails when its limit is set below the peak (checked once by hand).
 
 ## Edge cases
 

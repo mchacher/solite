@@ -5,8 +5,8 @@
 - [x] 1. The prefilled partition in `qemu.sh`, run once on the Mac (mounts, no seed)
 - [x] 2. The one replay of 4 + 4 in `script_phase.rs`; the four instances' gate
 - [x] 3. Docs: architecture, D103, qemu.sh comments
-- [ ] 4. `qemu.sh` on the Mac green; the gate broken once on purpose
-- [ ] 5. Pull request, its CI run; the before/after below; merge
+- [x] 4. `qemu.sh` on the Mac green; the gate broken once on purpose
+- [x] 5. Pull request, its CI run; the before/after below; merge
 
 ## Test plan
 
@@ -23,8 +23,8 @@ The firmware has no tests (its logic is in the core); the QEMU run is the test.
 
 ## Validation
 
-- [ ] `sh scripts/qemu.sh` green on the Mac
-- [ ] `sh scripts/validate.sh --pre-merge` (the CI's run)
+- [x] `sh scripts/qemu.sh` green on the Mac
+- [x] `sh scripts/validate.sh --pre-merge` (the CI's run)
 
 ## Before / after
 
@@ -44,4 +44,19 @@ the prefilled partition only, after = the one replay of 4 + 4:
 The four instances' gate checked by hand: the saved log with the peak set to 300,000 B fails with
 "four motion-light instances peak at 300000 bytes, above the 224 KB script memory limit".
 
-On the CI: (filled at step 5)
+On the CI, run 46316413988 (this pull request, critical: every group), all green:
+
+| Figure | Before (spec 074's runs) | After |
+| --- | --- | --- |
+| Whole run | 10.6 and 8.4 min | **7.4 min** |
+| qemu job | 10.5 and 8.3 min | 7.4 min (QEMU 4.0 min of it) |
+| QEMU, firmware time at the last line | 421 s | **241 s** |
+| rust, firmware, ui jobs | 5.7, 7.1 to 7.3, 1.6 to 2.0 | 5.6, 6.6, 1.6 |
+| `engine:` peak, internal minimum | 297 KB, 165 KB | 297 KB, 165 KB |
+| `motion-light` ×3 / ×4 peaks | 126,544 / 161,532 B | 126,544 / 161,532 B |
+| 32 KB script ×4 peak | 143,912 B | 141,920 B |
+| eight scripts' runtime | 769,904 B | 769,624 B |
+
+No `storage: formatted`, no `seed:` line: the partition mounted with 200 KB used. The firmware job
+(6.6 min) and the qemu job (7.4) are now close: the next gain would be the qemu job's own build of
+the `sim,scripts` image (1.8 min) and its setup (1.6 min).
