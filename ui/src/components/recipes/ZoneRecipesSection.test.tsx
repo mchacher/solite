@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { light, motionLightRecipe, recipeInstance, resetStores } from "../../test-utils";
+import { useEquipments } from "../../store/useEquipments";
 import { useRecipes } from "../../store/useRecipes";
 import { ZoneRecipesSection } from "./ZoneRecipesSection";
 
@@ -10,12 +11,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const garageLight = light("l1", "Garage light", "garage", false);
+
 function renderSection() {
+  useEquipments.setState({ equipments: [garageLight] });
   render(
     <ZoneRecipesSection
       zoneId="garage"
       zoneName="Garage"
-      equipments={[light("l1", "Garage light", "garage", false)]}
+      equipments={[garageLight]}
       aggregate={undefined}
     />,
   );
@@ -28,25 +32,45 @@ describe("ZoneRecipesSection", () => {
       instances: [
         recipeInstance("a", { zone: "garage", lights: ["l1"] }),
         recipeInstance("b", { zone: "kitchen", lights: ["l9"] }),
-        recipeInstance("c", { zone: "garage", lights: [] }),
+        recipeInstance("c", { zone: "garage", lights: [] }, { recipeId: "other" }),
       ],
     });
     renderSection();
     expect(screen.getAllByTestId("recipe-row")).toHaveLength(2);
-    expect(screen.getByRole("heading", { name: "Recipes" })).toBeTruthy();
-    expect(screen.getByText("2")).toBeTruthy(); // the count beside the title
+    // The Behaviours panel, its count, and the Recipes slice with its own count and its "+".
+    expect(screen.getByRole("heading", { name: "Behaviors" })).toBeTruthy();
+    expect(screen.getAllByText("2")).toHaveLength(2);
+    expect(screen.getByText("Recipes")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add a recipe" })).toBeTruthy();
   });
 
-  it("an empty room says so and offers to add a recipe, which opens the form", () => {
+  it("two instances of one recipe read as one group, one of another stays a single row", () => {
+    useRecipes.setState({
+      recipes: [motionLightRecipe()],
+      instances: [
+        recipeInstance("a", { zone: "garage", lights: ["l1"] }),
+        recipeInstance("b", { zone: "garage", lights: ["l1"] }),
+        recipeInstance("c", { zone: "garage", lights: ["l1"] }, { recipeId: "other" }),
+      ],
+    });
+    renderSection();
+    const group = screen.getByRole("group", { name: "Motion Light" });
+    expect(group.querySelectorAll('[data-testid="recipe-row"]')).toHaveLength(2);
+    expect(screen.getAllByTestId("recipe-row")).toHaveLength(3);
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+  });
+
+  it("an empty room says so and offers to add a recipe, which opens the list, then the form in a dialog", () => {
     useRecipes.setState({
       recipes: [motionLightRecipe()],
       instances: [recipeInstance("b", { zone: "kitchen" })],
     });
     renderSection();
-    expect(screen.getByText("No recipe in Garage")).toBeTruthy();
-    // The link opens the list of the recipes; picking one opens the form under the panel.
+    expect(screen.getByText("No active recipe for Garage")).toBeTruthy();
+    // The link opens the list of the recipes; picking one opens the form in a dialog.
     fireEvent.click(screen.getByText("Add a recipe"));
     fireEvent.click(screen.getByText("Motion Light"));
+    expect(screen.getByRole("dialog", { name: "Motion Light" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "Garage light" })).toBeTruthy();
   });
@@ -65,7 +89,7 @@ describe("ZoneRecipesSection", () => {
     expect(screen.getByText("Recipe not installed")).toBeTruthy();
     expect((screen.getByRole("switch") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
-    expect(screen.getByText("1")).toBeTruthy(); // the count beside the title
+    expect(screen.getAllByText("1")).toHaveLength(2); // the panel's count and the slice's
     expect(screen.queryByText("Add a recipe")).toBeNull();
     expect(screen.queryByTitle("Add a recipe")).toBeNull();
     expect(screen.getByText("No recipe is installed")).toBeTruthy();
@@ -79,5 +103,6 @@ describe("ZoneRecipesSection", () => {
     expect(screen.queryByTestId("recipe-row")).toBeNull();
     expect(screen.getByText("No recipe is installed")).toBeTruthy();
     expect(screen.getByText("0")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Behaviors" })).toBeTruthy();
   });
 });

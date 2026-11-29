@@ -3,3 +3,17 @@
 @import "./styles/embedded.css";
 @import "./styles/theme.css";
 @import "./styles/utilities.css";
+
+/* The bottom sheet of a phone (Sowel's BottomSheet, spec 070). */
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-up {
+  animation: slide-up 0.25s ease-out;
+}

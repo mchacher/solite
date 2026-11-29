@@ -1,13 +1,19 @@
-// Ported from Sowel ui/src/components/recipes/ZoneRecipesSection.tsx (Sowel commit 5da84dc1,
-// UI 1.87.0). Cuts: the admin check (the box has no accounts), recipe groups, the mount fetch (the
-// live connection reads the recipes and the instances when it opens). The section is a Panel of its
-// own (the « + » in its lid) under the room's equipments, and the form to create opens under it.
-import { useEffect, useRef, useState } from "react";
+// Ported from Sowel ui/src/components/recipes/ZoneRecipesSection.tsx (Sowel commit 5da84dc1, UI
+// 1.87.0; spec 070). Sowel draws the Recipes slice inside its Behaviours panel (with the Modes
+// slice); the panel is here (no Modes slice until spec 071). Cuts: the admin check (the box has one
+// account), the mount fetch (the live connection reads the recipes and the instances when it
+// opens). Kept: Solite's "No recipe is installed" line with its link to the Plugins page (the box
+// installs its recipes, Sowel ships them), and the rows of instances whose recipe is not installed.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChefHat } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { EquipmentWithDetails, ZoneAggregatedData } from "../../types";
 import { useRecipes } from "../../store/useRecipes";
-import { Panel, SliceAddButton } from "../home/Panel";
-import { RecipeForm } from "./RecipeForm";
+import { groupZoneInstances } from "../../lib/recipe-rows";
+import { useIsMobile } from "../../hooks/useIsMobile";
+import { Panel, SliceAddButton, SliceHeader } from "../home/Panel";
+import { AddRecipeForm } from "./AddRecipeForm";
+import { RecipeGroup } from "./RecipeGroup";
 import { RecipeInstanceRow } from "./RecipeInstanceRow";
 import { RecipePickerPopover } from "./RecipePickerPopover";
 
@@ -24,70 +30,114 @@ export function ZoneRecipesSection({
   aggregate: ZoneAggregatedData | undefined;
 }) {
   const { t } = useTranslation();
+  const isMobile = useIsMobile();
   const recipes = useRecipes((s) => s.recipes);
   const instances = useRecipes((s) => s.instances);
   const [showPicker, setShowPicker] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const pickerWrap = useRef<HTMLDivElement>(null);
 
-  // A click outside the list closes it.
+  // A click outside the list closes it (on a phone the list is a sheet with its own backdrop).
   useEffect(() => {
-    if (!showPicker) return;
+    if (!showPicker || isMobile) return;
     const onDown = (e: MouseEvent) => {
       if (pickerWrap.current && !pickerWrap.current.contains(e.target as Node)) {
         setShowPicker(false);
       }
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [showPicker]);
+    const doc = document; // the one the listener was added to (a late cleanup never reaches a gone global)
+    doc.addEventListener("mousedown", onDown);
+    return () => doc.removeEventListener("mousedown", onDown);
+  }, [showPicker, isMobile]);
 
-  // No recipe is built in (spec 046): a box with none installed says so and points to the store,
-  // below the instances it kept, which show `Recipe not installed` (R10: the row decides it from the
-  // recipe id missing in the list) and can be deleted.
+  const mine = useMemo(
+    () => instances.filter((instance) => instance.params.zone === zoneId),
+    [instances, zoneId],
+  );
+  // Instances of one recipe read as one group.
+  const blocks = useMemo(() => groupZoneInstances(mine), [mine]);
+
+  // No recipe is built in (spec 046): a box with none installed says so and points to the Plugins
+  // page, below the instances it kept, which show `Recipe not installed` and can be deleted.
   const noRecipe = recipes.length === 0;
-  const mine = instances.filter((instance) => instance.params.zone === zoneId);
-  const picked = recipes.find((r) => r.id === pickedId);
+  const rowProps = (recipeId: string) => ({
+    recipe: recipes.find((r) => r.id === recipeId),
+    zoneId,
+    zoneEquipments: equipments,
+    aggregate,
+  });
 
   return (
-    <Panel
-      title={t("recipes.title")}
-      count={mine.length}
-      headerRight={
-        noRecipe ? undefined : (
-          <div ref={pickerWrap} className="relative">
-            <SliceAddButton
-              onClick={() => setShowPicker((open) => !open)}
-              title={t("recipes.addRecipe")}
+    <>
+      <Panel title={t("behaviors.title")} count={mine.length}>
+        {(!noRecipe || mine.length > 0) && (
+          <div>
+            <SliceHeader
+              icon={<ChefHat size={16} strokeWidth={1.5} />}
+              label={t("recipes.title")}
+              count={mine.length}
+              action={
+                noRecipe ? undefined : (
+                  <div ref={pickerWrap} className="relative">
+                    <SliceAddButton
+                      onClick={() => setShowPicker((open) => !open)}
+                      title={t("recipes.addRecipe")}
+                    />
+                    {showPicker && (
+                      <RecipePickerPopover
+                        recipes={recipes}
+                        zoneId={zoneId}
+                        onPick={(id) => {
+                          setShowPicker(false);
+                          setPickedId(id);
+                        }}
+                        onClose={() => setShowPicker(false)}
+                      />
+                    )}
+                  </div>
+                )
+              }
             />
-            {showPicker && (
-              <RecipePickerPopover
-                recipes={recipes}
-                onPick={(id) => {
-                  setShowPicker(false);
-                  setPickedId(id);
-                }}
-              />
+
+            {mine.length > 0 && (
+              <div className="slice-rows">
+                {blocks.map((block) =>
+                  block.kind === "group" ? (
+                    <RecipeGroup
+                      key={`group-${block.recipeId}`}
+                      recipeId={block.recipeId}
+                      instances={block.instances}
+                      recipes={recipes}
+                      zoneId={zoneId}
+                      zoneEquipments={equipments}
+                      aggregate={aggregate}
+                    />
+                  ) : (
+                    <RecipeInstanceRow
+                      key={block.instance.id}
+                      instance={block.instance}
+                      {...rowProps(block.instance.recipeId)}
+                    />
+                  ),
+                )}
+              </div>
+            )}
+
+            {!noRecipe && mine.length === 0 && (
+              <div className="flex items-center justify-center gap-2 px-4 py-3 text-caption text-text-tertiary">
+                <span>{t("recipes.noActiveRecipes", { name: zoneName })}</span>
+                <button
+                  type="button"
+                  onClick={() => setShowPicker(true)}
+                  className="text-primary hover:text-primary-hover transition-colors duration-150"
+                >
+                  {t("recipes.addRecipe")}
+                </button>
+              </div>
             )}
           </div>
-        )
-      }
-    >
-      <div>
-        {mine.length > 0 && (
-          <div className="slice-rows">
-            {mine.map((instance) => (
-              <RecipeInstanceRow
-                key={instance.id}
-                instance={instance}
-                recipe={recipes.find((r) => r.id === instance.recipeId)}
-                zoneId={zoneId}
-                zoneEquipments={equipments}
-                aggregate={aggregate}
-              />
-            ))}
-          </div>
         )}
+
         {noRecipe && (
           <div className="flex items-center justify-center gap-2 px-4 py-3 text-caption text-text-tertiary">
             <span>{t("recipes.noneInstalled")}</span>
@@ -99,31 +149,17 @@ export function ZoneRecipesSection({
             </a>
           </div>
         )}
-        {!noRecipe && mine.length === 0 && !picked && (
-          <div className="flex items-center justify-center gap-2 px-4 py-3 text-caption text-text-tertiary">
-            <span>{t("recipes.noActiveRecipes", { name: zoneName })}</span>
-            <button
-              type="button"
-              onClick={() => setShowPicker(true)}
-              className="text-primary hover:text-primary-hover transition-colors duration-150"
-            >
-              {t("recipes.addRecipe")}
-            </button>
-          </div>
-        )}
-        {picked && (
-          <div className="border-t border-border-light px-4 py-3 bg-border-light/20">
-            <RecipeForm
-              key={picked.id}
-              recipe={picked}
-              zoneId={zoneId}
-              equipments={equipments}
-              aggregate={aggregate}
-              onClose={() => setPickedId(null)}
-            />
-          </div>
-        )}
-      </div>
-    </Panel>
+      </Panel>
+      {pickedId && (
+        <AddRecipeForm
+          zoneId={zoneId}
+          recipes={recipes}
+          initialRecipeId={pickedId}
+          equipments={equipments}
+          aggregate={aggregate}
+          onClose={() => setPickedId(null)}
+        />
+      )}
+    </>
   );
 }

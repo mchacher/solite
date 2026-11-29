@@ -1,5 +1,4 @@
-// Ported from Sowel ui/src/store/useRecipes.ts (Sowel commit 5da84dc1, UI 1.87.0). Cuts: `sendAction`
-// and `getLog` (the journal reads its log through the API itself); the coalesced refetch on the
+// Ported from Sowel ui/src/store/useRecipes.ts (Sowel commit 5da84dc1, UI 1.87.0). Cuts: `getLog` (the journal reads its log through the API itself); the coalesced refetch on the
 // `recipe.instance.*` events lives in `useLive.ts`, which names the events.
 import { create } from "zustand";
 import type { RecipeInfo, RecipeInstance } from "../types";
@@ -11,6 +10,7 @@ import {
   deleteRecipeInstance,
   enableRecipeInstance,
   disableRecipeInstance,
+  sendRecipeInstanceAction,
 } from "../api";
 import { apiErrorText } from "../lib/api-error";
 
@@ -26,6 +26,11 @@ interface RecipesState {
   deleteInstance: (instanceId: string) => Promise<void>;
   enableInstance: (instanceId: string) => Promise<void>;
   disableInstance: (instanceId: string) => Promise<void>;
+  sendAction: (
+    instanceId: string,
+    action: string,
+    payload?: Record<string, unknown>,
+  ) => Promise<void>;
 }
 
 export const useRecipes = create<RecipesState>((set, get) => ({
@@ -78,5 +83,9 @@ export const useRecipes = create<RecipesState>((set, get) => ({
   disableInstance: async (instanceId) => {
     await disableRecipeInstance(instanceId);
     await get().fetchInstances();
+  },
+
+  sendAction: async (instanceId, action, payload) => {
+    await sendRecipeInstanceAction(instanceId, action, payload);
   },
 }));
