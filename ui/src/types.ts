@@ -536,8 +536,8 @@ export interface PermitJoinState {
 
 // ============================================================
 // Recipes (mirrors src/shared/types.ts, Sowel commit 5da84dc1, T:680-853, spec 024)
-// Subset: what the room's Recipes panel reads. `RecipeActionDef`, `RecipeTileDef` and
-// `RecipePublishDef` are not copied (the fields that name them are left out).
+// Subset: what the room's Behaviours panel reads. `RecipeActionDef` is copied (spec 070, the cycle
+// pills); `RecipeTileDef` and `RecipePublishDef` are not (the fields that name them are left out).
 // ============================================================
 
 export interface RecipeSlotDef {
@@ -573,6 +573,16 @@ export interface RecipeSlotDef {
   group?: string;
 }
 
+/** A recipe's action of type `cycle`: the pill of its row walks through the options (spec 070). */
+export interface RecipeActionDef {
+  id: string;
+  type: "cycle";
+  stateKey: string;
+  /** `requiresParam`: the option is offered only when that instance parameter is set. */
+  options: { value: string; label: string; requiresParam?: string }[];
+  targets?: string[];
+}
+
 export interface RecipeSlotI18n {
   name: string;
   description: string;
@@ -595,6 +605,8 @@ export interface RecipeInfo {
   i18n?: Record<string, RecipeLangPack>;
   /** Lucide icon name from the recipe's manifest; absent when it declares none. */
   icon?: string;
+  /** The actions the recipe declares (spec 070: only `cycle`). */
+  actions?: RecipeActionDef[];
 }
 
 export interface RecipeInstance {

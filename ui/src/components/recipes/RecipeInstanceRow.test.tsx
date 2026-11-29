@@ -160,4 +160,85 @@ describe("RecipeInstanceRow", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
+
+  it("an instance in alarm: the second line is red with its summary, the tile has the alarm dot", () => {
+    renderRow(
+      recipeInstance(
+        "i1",
+        { zone: "garage", lights: ["l1"] },
+        { state: { alarm: true, summary: "Door open" } },
+      ),
+    );
+    const line = screen.getByTitle("Garage light, Door open").closest("div") as HTMLElement;
+    expect(line.className).toContain("text-error");
+    expect(screen.getByRole("img", { name: "In alarm" })).toBeTruthy();
+  });
+
+  it("an alarm on a disabled instance is not red, no summary leaves the equipments alone, one instance is a single row", () => {
+    renderRow(
+      recipeInstance(
+        "i1",
+        { zone: "garage", lights: ["l1"] },
+        { enabled: false, state: { alarm: true, summary: "Door open" } },
+      ),
+    );
+    expect(screen.queryByRole("img", { name: "In alarm" })).toBeNull();
+    expect(screen.queryByText(/Door open/)).toBeNull();
+    const line = screen.getByText("Garage light").closest("div") as HTMLElement;
+    expect(line.className).not.toContain("text-error");
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.getAllByTestId("recipe-row")).toHaveLength(1);
+  });
+
+  it("a cycle action of the recipe is a pill, a click sends the next option", async () => {
+    const api = mockApi({
+      "POST /api/v1/recipe-instances/i1/actions": { body: { ok: true } },
+    });
+    const recipe: RecipeInfo = {
+      ...motionLightRecipe(),
+      actions: [
+        {
+          id: "set_mode",
+          type: "cycle",
+          stateKey: "mode",
+          options: [
+            { value: "eco", label: "Eco" },
+            { value: "comfort", label: "Comfort" },
+          ],
+        },
+      ],
+    };
+    renderRow(
+      recipeInstance("i1", { zone: "garage", lights: ["l1"] }, { state: { mode: "eco" } }),
+      recipe,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Eco" }));
+    await waitFor(() => expect(api.count("POST /api/v1/recipe-instances/i1/actions")).toBe(1));
+    expect(api.calls[0].body).toEqual({ action: "set_mode", payload: { mode: "comfort" } });
+  });
+
+  it("the name opens the journal inline on a desktop, in a bottom sheet on a phone", async () => {
+    mockApi({ "GET /api/v1/recipe-instances/i1/log?limit=50": { body: [] } });
+    renderRow(recipeInstance("i1", { zone: "garage", lights: ["l1"] }));
+    fireEvent.click(screen.getByText("Motion Light"));
+    await waitFor(() => expect(screen.getByText("No entries")).toBeTruthy());
+    expect(document.querySelector(".animate-slide-up")).toBeNull();
+    cleanup();
+    phone();
+    renderRow(recipeInstance("i1", { zone: "garage", lights: ["l1"] }));
+    fireEvent.click(screen.getByText("Motion Light"));
+    await waitFor(() => expect(screen.getByText("No entries")).toBeTruthy());
+    const sheet = document.querySelector(".animate-slide-up") as HTMLElement;
+    expect(sheet).toBeTruthy();
+    expect(sheet.textContent).toContain("No entries");
+  });
 });
+
+/** A phone: the one media query of `useIsMobile` matches. */
+function phone() {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width"),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}

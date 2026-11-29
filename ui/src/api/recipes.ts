@@ -1,5 +1,5 @@
-// Ported from Sowel ui/src/api/recipes.ts (Sowel commit 5da84dc1, UI 1.87.0). Cuts: `sendRecipeInstanceAction`
-// (Solite's one recipe has no action; the routes are those of spec 012).
+// Ported from Sowel ui/src/api/recipes.ts (Sowel commit 5da84dc1, UI 1.87.0). The routes are those of
+// spec 012; `sendRecipeInstanceAction` serves the cycle pills of a row (spec 070).
 import type { RecipeInfo, RecipeInstance, RecipeLogEntry } from "../types";
 import { fetchJSON, API_BASE } from "./client";
 
@@ -50,4 +50,15 @@ export async function getRecipeInstanceLog(
   return fetchJSON<RecipeLogEntry[]>(
     `${API_BASE}/recipe-instances/${instanceId}/log?limit=${limit}`,
   );
+}
+
+export async function sendRecipeInstanceAction(
+  instanceId: string,
+  action: string,
+  payload?: Record<string, unknown>,
+): Promise<void> {
+  return fetchJSON<void>(`${API_BASE}/recipe-instances/${instanceId}/actions`, {
+    method: "POST",
+    body: JSON.stringify({ action, payload }),
+  });
 }

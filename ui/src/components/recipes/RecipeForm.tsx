@@ -1,8 +1,11 @@
 // Ported from Sowel ui/src/components/recipes/AddRecipeForm.tsx and the form of RecipeSettings.tsx
 // (Sowel commit 5da84dc1, UI 1.87.0), as one form for create and edit (spec 024, R2). Slot groups and the equipments of other rooms are kept (spec 060). Cuts: the optional groups' add
 // buttons, the zone-first equipment pickers and the `time` picker (a text field), the
-// bottom sheet and the "changed" counters. The params logic is in `lib/recipe-form.ts`.
+// bottom sheet and the "changed" counters. The params logic is in `lib/recipe-form.ts`. Spec 070:
+// the dialogs of `RecipeSettings` and `AddRecipeForm` host it (`pinned`: the buttons stay under the
+// scrolling fields), and an instance's form offers Duplicate beside Delete (`onDuplicate`).
 import { useState } from "react";
+import { Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   EquipmentWithDetails,
@@ -45,6 +48,8 @@ export function RecipeForm({
   aggregate,
   instance,
   onClose,
+  onDuplicate,
+  pinned = false,
 }: {
   recipe: RecipeInfo;
   zoneId: string;
@@ -54,6 +59,10 @@ export function RecipeForm({
   /** Set to edit this instance; absent to create one. */
   instance?: RecipeInstance;
   onClose: () => void;
+  /** Shows Duplicate beside Delete, away from Save (the settings dialog). */
+  onDuplicate?: () => void;
+  /** In a dialog: the fields scroll, the error and the buttons stay under them. */
+  pinned?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -249,64 +258,87 @@ export function RecipeForm({
   };
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-3">
-      <p className="text-small text-text-secondary">{recipeDescription(recipe, lang)}</p>
-      {groupSlots(shownSlots(recipe, ctx, values)).map((chunk, n) => {
-        const fields = chunk.slots.map((slot) => (
-          <div key={slot.id}>
-            {slot.type !== "boolean" && (
-              <label htmlFor={`recipe-slot-${slot.id}`} className={FIELD_LABEL}>
-                {recipeSlotName(recipe, slot, lang)}
-                {slot.required && <span className="text-error"> *</span>}
-              </label>
-            )}
-            {slot.type === "boolean" && slot.required && <span className="sr-only">*</span>}
-            {field(slot)}
-            {recipeSlotDescription(recipe, slot, lang) && (
-              <p className="mt-1 text-caption text-text-tertiary">
-                {recipeSlotDescription(recipe, slot, lang)}
-              </p>
-            )}
-          </div>
-        ));
-        if (chunk.group === null) return fields;
-        return (
-          <div
-            key={`${chunk.group}-${n}`}
-            role="group"
-            aria-label={recipeGroupLabel(recipe, chunk.group, lang)}
-            className="space-y-3 pl-2 border-l-2 border-border"
-          >
-            <span className="block text-small font-medium text-text-secondary">
-              {recipeGroupLabel(recipe, chunk.group, lang)}
-            </span>
-            {fields}
-          </div>
-        );
-      })}
-      {error && (
-        <p role="alert" className="text-small text-error">
-          {error}
-        </p>
-      )}
-      <div className="flex items-center gap-2 pt-1">
-        {instance && (
-          <button
-            type="button"
-            onClick={() => void remove()}
-            disabled={busy}
-            className="px-4 py-2 text-small font-medium text-error border border-border rounded-sm hover:bg-border-light transition-colors duration-150 disabled:opacity-50"
-          >
-            {t("common.delete")}
-          </button>
+    <form
+      onSubmit={(e) => void submit(e)}
+      noValidate
+      className={pinned ? "flex flex-col flex-1 min-h-0" : "space-y-3"}
+    >
+      <div className={pinned ? "flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3" : "space-y-3"}>
+        <p className="text-small text-text-secondary">{recipeDescription(recipe, lang)}</p>
+        {groupSlots(shownSlots(recipe, ctx, values)).map((chunk, n) => {
+          const fields = chunk.slots.map((slot) => (
+            <div key={slot.id}>
+              {slot.type !== "boolean" && (
+                <label htmlFor={`recipe-slot-${slot.id}`} className={FIELD_LABEL}>
+                  {recipeSlotName(recipe, slot, lang)}
+                  {slot.required && <span className="text-error"> *</span>}
+                </label>
+              )}
+              {slot.type === "boolean" && slot.required && <span className="sr-only">*</span>}
+              {field(slot)}
+              {recipeSlotDescription(recipe, slot, lang) && (
+                <p className="mt-1 text-caption text-text-tertiary">
+                  {recipeSlotDescription(recipe, slot, lang)}
+                </p>
+              )}
+            </div>
+          ));
+          if (chunk.group === null) return fields;
+          return (
+            <div
+              key={`${chunk.group}-${n}`}
+              role="group"
+              aria-label={recipeGroupLabel(recipe, chunk.group, lang)}
+              className="space-y-3 pl-2 border-l-2 border-border"
+            >
+              <span className="block text-small font-medium text-text-secondary">
+                {recipeGroupLabel(recipe, chunk.group, lang)}
+              </span>
+              {fields}
+            </div>
+          );
+        })}
+      </div>
+      <div
+        className={
+          pinned ? "border-t border-border-light px-5 py-3 space-y-2 flex-shrink-0" : "space-y-3"
+        }
+      >
+        {error && (
+          <p role="alert" className="text-small text-error">
+            {error}
+          </p>
         )}
-        <div className="ml-auto flex items-center gap-2">
-          <button type="button" onClick={onClose} className={BUTTON_SECONDARY}>
-            {t("common.cancel")}
-          </button>
-          <button type="submit" disabled={busy} className={BUTTON_PRIMARY}>
-            {instance ? t("common.save") : t("common.create")}
-          </button>
+        <div className="flex items-center gap-2 pt-1">
+          {instance && onDuplicate && (
+            <button
+              type="button"
+              onClick={onDuplicate}
+              disabled={busy}
+              className="inline-flex items-center gap-1 px-2 py-2 text-small font-medium text-text-secondary rounded-sm hover:text-primary hover:bg-primary/5 transition-colors duration-150 disabled:opacity-50"
+            >
+              <Copy size={14} strokeWidth={1.5} aria-hidden="true" />
+              {t("recipes.duplicateAction")}
+            </button>
+          )}
+          {instance && (
+            <button
+              type="button"
+              onClick={() => void remove()}
+              disabled={busy}
+              className="px-4 py-2 text-small font-medium text-error border border-border rounded-sm hover:bg-border-light transition-colors duration-150 disabled:opacity-50"
+            >
+              {t("common.delete")}
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <button type="button" onClick={onClose} className={BUTTON_SECONDARY}>
+              {t("common.cancel")}
+            </button>
+            <button type="submit" disabled={busy} className={BUTTON_PRIMARY}>
+              {instance ? t("common.save") : t("common.create")}
+            </button>
+          </div>
         </div>
       </div>
     </form>

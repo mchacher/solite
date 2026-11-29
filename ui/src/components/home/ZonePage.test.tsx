@@ -168,7 +168,7 @@ describe("ZonePage", () => {
     expect((screen.getByLabelText("Zone") as HTMLSelectElement).value).toBe("garage");
   });
 
-  it("lays the page out in two columns: Equipments left, Recipes right", () => {
+  it("lays the page out in two columns: Equipments left, Behaviours right", () => {
     const { container } = render(
       <ZonePage
         zone={garage}
@@ -184,8 +184,8 @@ describe("ZonePage", () => {
     const [left, right] = Array.from(grid.children) as HTMLElement[];
     expect(within(left).getByRole("heading", { name: "Equipments" })).toBeTruthy();
     expect(within(left).getByText("Garage light")).toBeTruthy();
-    expect(within(right).getByRole("heading", { name: "Recipes" })).toBeTruthy();
-    expect(within(left).queryByRole("heading", { name: "Recipes" })).toBeNull();
+    expect(within(right).getByRole("heading", { name: "Behaviors" })).toBeTruthy();
+    expect(within(left).queryByRole("heading", { name: "Behaviors" })).toBeNull();
   });
 
   it("the header: the name from lg, the lead from sm, and no Add equipment button", () => {
@@ -241,7 +241,7 @@ describe("ZonePage", () => {
     expect(create.disabled).toBe(false);
   });
 
-  it("shows the Recipes panel, with its instances when the host has recipes and the store link without", () => {
+  it("shows the Behaviours panel, with its instances when the host has recipes and the store link without", () => {
     render(
       <ZonePage
         zone={garage}
@@ -265,7 +265,8 @@ describe("ZonePage", () => {
         onExecuteOrder={noOrder}
       />,
     );
-    expect(screen.getByRole("heading", { name: "Recipes" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Behaviors" })).toBeTruthy();
+    expect(screen.getByText("Recipes")).toBeTruthy();
     expect(screen.getByText("Motion Light")).toBeTruthy();
   });
 });

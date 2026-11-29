@@ -80,3 +80,19 @@ describe("every message", () => {
     }
   });
 });
+
+// Spec 070, R6: the texts of a zone's recipes (the Behaviours panel, the rows, the settings).
+describe("messages of a zone's recipes", () => {
+  for (const [name, messages] of [
+    ["English", en],
+    ["French", fr],
+  ] as const) {
+    it(`${name} has no middle dot and no em dash in the recipes, behaviors and recipeSettings keys`, () => {
+      const keys = Object.keys(messages).filter((key) =>
+        ["recipes.", "behaviors.", "recipeSettings."].some((prefix) => key.startsWith(prefix)),
+      );
+      expect(keys.length).toBeGreaterThan(25);
+      expect(keys.filter((key) => /[\u00b7\u2014]/.test(messages[key]!))).toEqual([]);
+    });
+  }
+});

@@ -2082,3 +2082,28 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   64 KB, red under), not by its % (Wi-Fi, the radio and the system hold about 74 % of it at rest).
 - **Budget**: the first load went from about 90 KB to 100 KB gzip (budget 170 KB, lazy split above
   110 KB); no lazy chunk.
+
+## D97: A zone's recipes as Sowel's: the Behaviours panel, the groups, the settings dialog (spec 070)
+
+- **Date**: 2026-11-29. The user asked for it: the same UI and UX as Sowel everywhere it can be.
+- **Context**: the room's Recipes panel was Solite's own (spec 024): a panel of its own with no
+  group, no alarm, no summary, no cycle pill, the settings and the add form as Solite's forms, a
+  plain list for the picker, and the journal inline on a phone.
+- **Choice**: Sowel's `ZoneRecipesSection` in a Behaviours panel (its Recipes slice), the rows
+  (`RecipeInstanceRow`, `RecipeGroup`, `RecipeIconTile`, the second line of `recipe-rows`, the
+  cycle pills of `recipe-cycle`), the journal in `BottomSheet` on a phone (`useIsMobile`), the
+  settings (`RecipeSettings`: a dialog, a full page on a phone) with `DuplicateRecipeModal` and
+  Delete, `RecipePickerPopover` filtered by what the room's own equipments can serve
+  (`matchesEquipmentType`), `AddRecipeForm` in a dialog; ported through `preact/compat`. The
+  fields inside the dialogs stay Solite's `RecipeForm` (spec 060).
+- **Divergences from Sowel**: the "Recipe not installed" row and the "No recipe is installed"
+  line stay (the box installs its recipes, Sowel ships them); no Modes slice in the panel until
+  spec 071, and no Activity panel; every user is treated as an administrator (the box has one
+  account); the recipe icons are the two Solite knows (a lightbulb and the chef hat), not Sowel's
+  closed set of twenty; the settings keep Solite's form (no rail of sections, no changed-field
+  marks) and the picker does not hide a recipe whose only light another instance drives (Sowel's
+  `usedLightIds`; the spec asks for the equipments the room holds only); Duplicate leaves an equipment slot the target room cannot
+  fill empty (Sowel keeps the source's equipment) and lets the box refuse a required one; the
+  texts have no middle dot or em dash.
+- **Budget**: the first load went from 100.4 KB to 105.2 KB gzip (budget 170 KB, lazy split above
+  110 KB); no lazy chunk.

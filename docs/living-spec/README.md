@@ -1396,7 +1396,7 @@ still answers, `/` answers 404 `Interface not built: run npm run build in ui/`, 
 prints `interface: <folder> not found, run npm run build in ui/`. `cd ui && npm run dev` serves
 it on `http://localhost:5173` with the API of a host running on port 8080. The interface pairs
 the devices (Discovery), makes the rooms (Topology) and the equipments (Equipments, the "+" of
-a room's Equipments panel), sets the recipes (a room's Recipes panel) and the home's location and time zone (Settings), as well
+a room's Equipments panel), sets the recipes (a room's Behaviours panel) and the home's location and time zone (Settings), as well
 as showing them. It also shows an equipment's page (its values, devices and bindings, completed or
 changed one by one, enabled or disabled) and a device's page (its data and orders). The interface also opens at
 `http://<box address>/` or `http://solite-xxxxxx/` (when the router resolves DHCP names), from the
@@ -1433,7 +1433,7 @@ copy embedded in the radio image at build time.
   with a comma); then two columns from `lg` (one on a phone), in a 1,200 px wide block:
   on the left Sowel's **Equipments** panel with its count and a "+" button that opens the equipment
   form with the room chosen, the equipments by family in Sowel's order (the openings' icon a
-  shutter's); on the right the room's Recipes panel. A room with no equipment shows Sowel's empty
+  shutter's); on the right the room's Behaviours panel. A room with no equipment shows Sowel's empty
   state ("No equipments", "<room> has no equipments yet.", a "Create equipment" button that opens the
   form); a home with no room but the root shows Sowel's empty state ("No zones yet", its message and a
   link to the Topology page).
@@ -1453,21 +1453,41 @@ copy embedded in the radio image at build time.
   with every device offline it shows a minimal row (muted icon, name, badge, no reading or control);
   a disabled one has no control, keeps its readings and is not dimmed. A refused order shows the
   box's text under the row for 5 s, for every control of the row.
-- **The room's recipes**: in the right column, the **Recipes** panel with the number of instances whose zone is the room and a "+" that lists the recipes
-  (name, description); picking one opens the form under the panel. Each instance is a row: the
-  recipe's icon and name (French from the recipe's `i18n.fr`), the names of its lights (three,
-  then `+N`), a timer pill counting down to the off timer and an "Override" pill while enabled,
-  and a switch that enables or disables it (dimmed when disabled; a refusal shows its text for
-  5 s). A click on its name opens its journal: the log newest first, `HH:MM` and message, errors
-  and warnings in their colours, read again every 5 s while open ("No entries"; "The journal could
-  not be read" when the first read fails), with a **Settings** button (none for a recipe the
-  host does not know). Settings opens the form in a dialog, filled from the instance, with Save
-  and Delete (confirmed). The form follows Sowel's slots: the consecutive slots of one `group` sit
-  together under its title (the recipe's `i18n.<lang>.groups`, else the key; every group is shown,
-  none is added or removed by a button); an `equipment` slot offers the room's equipments, those of
-  the room and its sub-rooms with `includeDescendants`, those of every room with `crossZone`
-  (a name from another room is followed by its room's name), as the box's check accepts them. "No recipe in <room>" and an "Add a recipe" link when the room has none. With no recipe installed on the host the panel
-  has no "+" and says "No recipe is installed" with a link to the Plugins page of Administration.
+- **The room's recipes** (spec 070, as Sowel's `ZoneRecipesSection`): in the right column, Sowel's
+  **Behaviours** panel ("Comportements") with the number of the room's recipe instances (the box
+  has no modes slice), and inside it the **Recipes** slice (the chef hat, its count, a "+"). The
+  slice is shown when the box has at least one recipe installed or the room holds an instance.
+  Each instance is a row as Sowel's: the recipe's icon tile (a red dot when it is in alarm), its
+  name (French from the recipe's `i18n.fr`) as a button that opens the journal, a second line with
+  the names of its equipments (three, then `+N`) then the summary the recipe publishes
+  (`state.summary`) after a comma, in red while the instance is enabled and in alarm
+  (`state.alarm`); a countdown to the off timer and an "Override" pill while enabled, a pill per
+  cycle action the recipe declares (a click sends the action, the next option of the cycle); a
+  switch that enables or disables it (dimmed when disabled; a refusal shows its text for 5 s).
+  Two or more instances of one recipe in the room read as a group: the recipe's name and the
+  number of instances once, then one line per instance, the group where its first instance was.
+  A click on the name opens the journal: inline under the row on a desktop, in a bottom sheet on a
+  phone; the log newest first, `HH:MM` and message, errors and warnings in their colours, read
+  again every 5 s while open ("No entries"; "The journal could not be read" when the first read
+  fails), with a **Settings** button (none for a recipe the host does not know). Settings opens
+  a dialog on a desktop, a full page on a phone, with the form filled from the instance, Save,
+  and at its foot, away from Save, **Duplicate** and **Delete** (confirmed). Duplicate picks
+  another room, and an equipment of the instance's slots among the compatible ones of that room
+  (the only one is chosen), then makes the same instance there: the zone slot is the chosen room,
+  an equipment slot the target room cannot fill is left empty, and the box's refusal (a required
+  slot left empty, for example) shows in the dialog. The form follows Sowel's slots: the
+  consecutive slots of one `group` sit together under its title (the recipe's `i18n.<lang>.groups`,
+  else the key; every group is shown, none is added or removed by a button); an `equipment` slot
+  offers the room's equipments, those of the room and its sub-rooms with `includeDescendants`,
+  those of every room with `crossZone` (a name from another room is followed by its room's name),
+  as the box's check accepts them. The "+" of the slice lists the installed recipes the room's own
+  equipments can serve (a recipe whose required equipment slot has no equipment of its type in the
+  room is not listed; one with no equipment slot always is; the room's sub-rooms are not looked
+  at), each with its name and description (a bottom sheet on a phone); picking one opens the same
+  form in a dialog, with Create, and a refusal stays in the dialog. A room with no instance says
+  "No active recipe for <room>" and an "Add a recipe" link that opens the list. With no recipe
+  installed on the host there is no "+": the panel says "No recipe is installed" with a link to
+  the Plugins page of Administration, below the instances the room still holds.
   An instance whose recipe id is absent from the recipe list (a home restored on another box, or
   saved with a recipe since uninstalled) shows itself as it is, in the room whether or not another
   recipe is installed: named by its recipe id, dimmed, its switch off and disabled (it cannot
@@ -1561,7 +1581,7 @@ copy embedded in the radio image at build time.
     the other, the first refusal stops it and shows its text, and what was written leaves the list.
     Removing a binding a recipe needs disables that recipe (the core's rule: a motion light whose
     light loses its `state` order binding is disabled), and putting the binding back does not
-    enable it again: it is enabled again from the room's Recipes panel.
+    enable it again: it is enabled again from the room's Behaviours panel.
   - **Delete equipment** (confirmed): goes back to the list; a refusal shows its text.
 
   An id the equipments do not hold shows "Equipment not found" with the back link (nothing before
