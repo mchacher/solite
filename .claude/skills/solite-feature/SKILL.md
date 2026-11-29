@@ -43,7 +43,7 @@ whatever the permission mode, Auto included. Do NOT combine phases.
 | `docs/living-spec/README.md`, then only the pages it points to that the idea touches | What the tool does today: the feature must fit in it |
 | `docs/specs-index.md` | A past spec may already cover part of the idea |
 | `docs/decisions.md` | Choices already made, and why: do not reopen one silently |
-| `docs/roadmap.md` | Where this feature sits, and what comes after it |
+| `docs/roadmap.html` (the table, then the work notes below it) | Where this feature sits, and what comes after it |
 | `docs/architecture.md` | The blocks the feature will touch |
 | `crates/core/src/` (start at `lib.rs`), and the adapter traits it defines | The model and the engine: the feature's logic goes here |
 | The block the feature touches: `crates/host/src/`, `firmware/src/`, `ui/src/` | How the core is wired to the Mac, the ESP32, the browser |
@@ -248,7 +248,7 @@ cd ui && npx vitest run src/<path>/<Name>.test.tsx              # one UI test fi
 | Changes what the tool does | `docs/living-spec/` (done in 3.2.1) |
 | Changes the structure, adds a block or a dependency | `docs/architecture.md` |
 | Involves a choice someone could question later | `docs/decisions.md`: a new decision |
-| Was on the roadmap, or reveals new items | `docs/roadmap.md` and `docs/roadmap.html` |
+| Was on the roadmap, or reveals new items | `docs/roadmap.html` (its row, and the notes below it) |
 | Changes how to install, run or use the tool | `README.md` |
 | Changes a command or a rule Claude must know | `CLAUDE.md` |
 | Adds a colour, a token or a component, or changes the interface's budget | `docs/design-system.md`, and the token or theme file in `ui/src/styles/` |

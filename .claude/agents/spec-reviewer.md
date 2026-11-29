@@ -15,7 +15,7 @@ what a spec forgets: you look for it, so that the code is not built on a guess.
 
 The caller gives you the spec folder (`specs/NNN-*/`). Read `CLAUDE.md` (the true north), the
 three files of the spec, `docs/living-spec/README.md` and the pages the spec touches,
-`docs/roadmap.md`, and any document of `inputs/` the spec cites.
+`docs/roadmap.html`, and any document of `inputs/` the spec cites.
 
 ## Checklist
 

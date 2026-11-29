@@ -52,9 +52,14 @@ gitdir=$(git rev-parse --git-dir 2>/dev/null) || exit 0
 # The git hooks must be on, even after a fresh clone: git does not keep that setting.
 [ -d .githooks ] && [ "$(git config core.hooksPath)" != ".githooks" ] && git config core.hooksPath .githooks
 
-# On main, a commit is allowed only for a trivial fix: the user is asked to confirm.
+# On main, a commit is allowed only for a trivial fix: the user is asked to confirm. The roadmap
+# page (docs/roadmap.html) is the exception: when it is the only file changed, it is committed and
+# pushed to main directly (CLAUDE.md, decision D101).
 branch=$(git -C "$dir" branch --show-current 2>/dev/null)
-if [ "$branch" = "main" ] && git rev-parse --verify -q HEAD >/dev/null && [ ! -f "$gitdir/SQUASH_MSG" ]; then
+changes=$(git -C "$dir" status --porcelain 2>/dev/null)
+roadmap_only=false
+if [ -n "$changes" ] && ! printf '%s\n' "$changes" | grep -qv ' docs/roadmap\.html$'; then roadmap_only=true; fi
+if [ "$branch" = "main" ] && ! $roadmap_only && git rev-parse --verify -q HEAD >/dev/null && [ ! -f "$gitdir/SQUASH_MSG" ]; then
   cat <<'EOF'
 {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "Commit on main: only for a trivial fix (typo, one-line doc). Anything else goes on a branch (feat/, fix/, docs/, chore/), see CLAUDE.md."}}
 EOF

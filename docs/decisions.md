@@ -2188,3 +2188,11 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   took the request (the script thread only builds the ticket): a zone order holds one of the four
   workers for its time, about a second for a room of a few lights, 30 s at worst; accepted.
 
+
+## D101: The roadmap is one page, `docs/roadmap.html`, pushed to `main` directly
+
+- **Date**: 2026-11-29. The user asked for it: `roadmap.md` was updated and `roadmap.html` was not (the local users milestone had no row on the page), and a second file doubled the upkeep.
+- **Context**: `docs/roadmap.md` (621 lines) held the working roadmap, the inbox and a log; `docs/roadmap.html` (191 lines) held the table for users. Most of the Markdown was history (the log, the finished milestones E and J, the tables of what was done), which git keeps.
+- **Choice**: `docs/roadmap.html` is the only roadmap. The table for users stays on top; below it, the work notes as `<details>` sections: the later milestones in detail, the design of the link with Sowel, the inbox, the Sowel issues to open, the tests to run with the box in hand. No log and no `roadmap.md` (their history is in git). The skills `solite-roadmap` and `solite-feature`, `CLAUDE.md`, `README.md`, the spec reviewer and `scripts/check-docs.sh` name the page.
+- **Git**: the page is committed on `main` and pushed directly when it is the only file changed: no branch, no pull request. The commit hook no longer asks on `main` in that case, and the CI ignores a push that touches only this file (`paths-ignore` in `ci.yml`), because a page builds nothing. `pages.yml` still deploys it on every such push. Anything else on `main` keeps its rules (a branch, a pull request, the user's yes).
+- **Supersedes**: the earlier decisions that name `docs/roadmap.md` stay as written: they record what was true then.

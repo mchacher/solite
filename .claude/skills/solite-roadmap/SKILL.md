@@ -29,24 +29,30 @@ The user decides **what** comes next and in which order; you propose, with your 
 the user's language, plainly; files in English. Gates marked **STOP** wait for the user's explicit
 yes, whatever the permission mode.
 
-The file is `docs/roadmap.md`: the current milestone and its increments, the next milestones in
-one line each, the **inbox** of new needs not yet placed, what is done, and a log of every change.
-Its view for users is `docs/roadmap.html`: one table, a row per feature in the words of an end
-user (what they can do), its status (done, in progress, next, later) and its specs; past and
-future, short, no jargon. It is online at https://mchacher.github.io/solite/, deployed by
-`.github/workflows/pages.yml` on every push to main that changes it. It follows `docs/roadmap.md` in every change of it, and its
-`Updated <date>` line is not older than the last spec of the index. `scripts/check-docs.sh` also
-refuses it when a spec of the index is in no row's Specs cell (from the day the spec is written),
-or when the done rows are not in build order (by the first spec of each row).
+The file is `docs/roadmap.html`, the only roadmap (D101: there is no `roadmap.md` and no log, git
+is the history). It is online at https://mchacher.github.io/solite/, deployed by
+`.github/workflows/pages.yml` on every push to main that changes it. It holds, in this order:
+
+- **the table for users**: a row per feature in the words of an end user (what they can do), its
+  status (done, in progress, next, later) and its specs; past and future, short, no jargon, its
+  rows grouped Done, Next, Later in this order, Goal. Its `Updated <date>` line is not older than
+  the last spec of the index. `scripts/check-docs.sh` refuses it when a spec of the index is in no
+  row's Specs cell (from the day the spec is written), when a row's status disagrees with its specs',
+  or when the done rows are not in build order (by the first spec of each row);
+- **the work notes** (`<section class="notes">`, one `<details>` each): the later milestones in
+  detail, the design of the link with Sowel, the **inbox** of new needs not yet placed, the Sowel
+  issues to open, the tests to run with the box in hand.
+
 It is the place for the future and for how far the work has got: a planned block or capability
 is written here, never in the docs that describe the tool (rule in `CLAUDE.md`, "Docs say what is
-true today").
+true today"). It is the one file committed and pushed to `main` directly, when it is the only file
+changed (no branch, no pull request; the CI does not run for it).
 
 ---
 
 ## Phase 1: Read and Choose the Mode
 
-Read, in this order: `CLAUDE.md` (the true north), `docs/roadmap.md`, `docs/living-spec/`,
+Read, in this order: `CLAUDE.md` (the true north), `docs/roadmap.html`, `docs/living-spec/`,
 `docs/specs-index.md`, `docs/decisions.md`, `inputs/README.md`, and the "Steps" and "Risks and
 unknowns" sections of `inputs/note-de-cadrage-mini-sowel.md`. Add the new need given with the
 command, if any, to the inbox.
@@ -129,17 +135,18 @@ If the increments have ids (`B3`), set `PROJECT_FUTURE` at the top of `scripts/c
 match them, with only the milestones' letters (for example `'[A-C][0-9]+'` for milestones A to
 C), so that "available in B3" is refused outside the roadmap.
 
-Write `docs/roadmap.md` and add a line to its log (date, what changed, why), on a branch:
+Write `docs/roadmap.html` (the table and the notes; `scripts/check-docs.sh` too when the ids change),
+then, with nothing else changed:
 
 ```bash
-git checkout main && git checkout -b docs/roadmap-<milestone>
-git add docs/roadmap.md docs/roadmap.html scripts/check-docs.sh && git commit -m "docs(roadmap): <milestone>"
+git checkout main && git pull
+git add docs/roadmap.html && git commit -m "docs(roadmap): <milestone>
+Living-Spec: none — roadmap page only" && git push
 ```
 
-Ask "Shall I merge the roadmap into main?" Only after an explicit yes:
-`git checkout main && git merge --squash docs/roadmap-<milestone> && git commit -m "docs(roadmap):
-<milestone>"`, then delete the branch. Every feature starts from `main`: the roadmap must be there.
-Then Phase 4.
+No branch and no pull request for the roadmap alone (D101). If `scripts/check-docs.sh` changed too,
+use a `docs/roadmap-<milestone>` branch and ask "Shall I merge into main?" as for any change.
+Every feature starts from `main`: the roadmap must be there. Then Phase 4.
 
 ---
 
@@ -149,7 +156,7 @@ Called at the end of every feature (before its commit, so the roadmap is updated
 change), or when the user brings a new need. Keep it short.
 
 1. **Done**: mark the increment just built as done, with its spec number.
-   Update `docs/roadmap.html` the same way (the row, its status, its spec, the `Updated` date).
+   Update its row in `docs/roadmap.html` (status, spec, the `Updated` date).
 2. **Ask**, in one message, at most two questions:
    - "Did this feature give you a new need, or change one?" (the demo often does);
    - "Is the next increment still the right one, and are we still heading toward the true
