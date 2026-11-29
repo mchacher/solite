@@ -286,7 +286,6 @@ is the framing note, `inputs/note-de-cadrage-mini-sowel.md`.
 
 | Date | Need | Came from |
 | ---- | ---- | --------- |
-| 2026-11-29 | `crates/host/tests/measure_script.rs` (`against_a_host_the_17_requests...`) failed once under load in the commit hook ("the host stopped or stayed silent"), then passed alone twice: a start or answer deadline too tight for a loaded Mac; widen it or wait on the host's ready line | Spec 065's commit |
 | 2026-11-29 | **Modes in the backup**: `modes.json` (spec 061) is not in the `/backup` archive yet, so a restore leaves the box's modes as they were instead of the saved ones; adding a file to the archive follows D54 (an older release refuses an archive with a file it does not know). Next, as its own small spec | Spec 061 |
 | 2026-11-28 | `sh scripts/box.sh log` restarts the Dongle Max when it opens the port on macOS, though DTR and RTS are set low before the open: it is not read-only. Make it so (pyserial's open order, or `stty`), or say so in `CLAUDE.md`'s commands. | Spec 056, box run |
 | 2026-11-28 | **Recipe actions, as Sowel's**: a recipe's `actions` (for `presence-thermostat`, `set_mode`, the mode switch on its card) through the script API, the recipe routes and the interface; served without them today. | Spec 055 |
@@ -353,7 +352,6 @@ is the framing note, `inputs/note-de-cadrage-mini-sowel.md`.
 | 2026-11-26 | Revisit the default of `update.autoCheck` (off, D67) once the TLS session's memory is measured on the box | spec 039 |
 | 2026-11-28 | **Schneider Electric devices** (Wiser, Odace: plugs, switches, dimmers, thermostats and radiator valves): measure first what the generic ZCL recognition (I1) already covers with `tools/z2m-coverage`, then add only the manufacturer-specific parts (their own clusters and quirks) | User, 2026-11-28 |
 | 2026-11-28 | **A script call of 306 ms on the box** (`GET /system/resources`: `motion-light`, `maxUs` 306,251, against the 200 ms call limit), seen after spec 045's box check (two recipes, 5 install cycles of the second). Measured again on 2026-11-28 after a restart: an instance's start 32 to 41 ms, 8 instances on one recipe 53 ms at the most (average 13 to 27 ms), so neither the load nor the PSRAM stack makes it; the call's time includes its wait, so the likely cause is a call of `motion-light` waiting while the other recipe's install or uninstall held the home. To check: time a call during an install, and whether the 200 ms limit (which counts the script's own run) should count that wait | Box, 2026-11-28 |
-| 2026-11-28 | **A flaky host test under load**: `wifi_ctrl_c_at_the_password_prompt_restores_the_echo_and_sends_nothing` (`crates/host/tests/box_script.rs`) failed twice in `sh scripts/validate.sh` (the terminal's echo still off after Ctrl-C), passes alone and in other validate runs | Session, 2026-11-28 |
 
 ## Sowel issues to open
 
