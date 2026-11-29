@@ -7,10 +7,10 @@ name: CI
 on:
   pull_request:
     # The roadmap page (docs/roadmap.html) builds nothing: a change that touches only it runs no job.
-    paths-ignore: [docs/roadmap.html]
+    paths-ignore: [docs/roadmap.html, .github/workflows/pages.yml]
   push:
     branches: [main]
-    paths-ignore: [docs/roadmap.html]
+    paths-ignore: [docs/roadmap.html, .github/workflows/pages.yml]
   schedule:
     - cron: "0 2 * * *"
   workflow_dispatch:
