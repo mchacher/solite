@@ -47,7 +47,7 @@ history is therefore **small and bounded by constants**, in RAM.
   hour: at most `MAX_HISTORY_BUCKETS` = 48 closed buckets (24 hours) plus the one being filled.
   A series is packed: 48 `f32` means in a ring (the slot of bucket `n` is `n % 48`), the number of
   the last bucket and a count for its running mean: about 230 bytes, so about 1.9 KB for the 8
-  series, counted in `memory_worst_case.rs`, which has 2.2 KB left under its ceiling.
+  series, counted in `memory_worst_case.rs`, which has 1.7 KB left under its ceiling.
 - Why 30 minutes: it is Sowel's sparkline window (`aggregateWindow(every: 30m, fn: mean)`, 48
   points), so the sparkline route is exact; 48 buckets per series fit the budget. Why the mean
   only (no min and max kept): 4 bytes per bucket instead of 8; the minimum and maximum of an

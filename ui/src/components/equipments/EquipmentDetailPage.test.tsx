@@ -141,6 +141,26 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     expect(api.count("GET /api/v1/history/sparkline/s/humidity")).toBe(1);
   });
 
+  it("draws a sparkline for a `power` or `setpoint` alias whatever its category, as the engine records them (spec 067)", async () => {
+    visible = true;
+    const plug = sensor("p", "Plug", "garage", {
+      dataBindings: [
+        dataBinding("temperature", "temperature", 21, { equipmentId: "p", unit: "°C" }),
+        dataBinding("power", "voltage", 42, { equipmentId: "p", unit: "W" }),
+        dataBinding("setpoint", "voltage", 19, { equipmentId: "p", unit: "°C" }),
+        dataBinding("battery", "battery", 80, { equipmentId: "p", unit: "%" }),
+      ],
+    });
+    const api = setup([plug], {
+      "GET /api/v1/history/sparkline/p/power": { body: { values: [40, 42] } },
+      "GET /api/v1/history/sparkline/p/setpoint": { body: { values: [19, 19] } },
+      "GET /api/v1/history/sparkline/p/temperature": { body: { values: [21, 21] } },
+    });
+    await waitFor(() => expect(api.count("GET /api/v1/history/sparkline/p/power")).toBe(1));
+    expect(api.count("GET /api/v1/history/sparkline/p/setpoint")).toBe(1);
+    expect(api.count("GET /api/v1/history/sparkline/p/battery")).toBe(0);
+  });
+
   it("shows a refused order's text for 5 s under the control", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     setup([boundLight()], {

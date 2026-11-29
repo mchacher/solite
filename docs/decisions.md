@@ -2028,7 +2028,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **The interface**: Sowel's `Sparkline` (pure SVG, 60 lines) unchanged in the equipment page's
   Values card; no chart library (recharts is far over the 170 KB first-load budget).
 - **Memory**: the worst case counts the 8 full series (16 wanted, 50 half hours of reports):
-  1,046,370 bytes against 1,048,576, **2.2 KB left** (a first version with 8-byte buckets and
+  1,046,882 bytes against 1,048,576, **1.7 KB left** (a first version with 8-byte buckets and
   an `f64` sum left 1.6 KB, so the series were packed; the fixture's nine `temperature` devices
   have the catalog's short key, which saves about 600 bytes, added back by a 1 KB ballast so the
   worst case is never lighter than before). The next feature that needs memory in the
