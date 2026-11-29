@@ -106,7 +106,7 @@ export function SettingsPage() {
         <VersionBadge />
       </div>
 
-      <div className="-mx-4 md:-mx-6 sm:mx-0 mb-6 border-b border-border">
+      <div className="-mx-4 sm:mx-0 mb-6 border-b border-border">
         <div
           role="tablist"
           ref={tabBarRef}
