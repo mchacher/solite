@@ -1279,15 +1279,17 @@ fn a_version_not_newer_is_400_no_update_available() {
 #[test]
 fn a_min_version_too_high_is_400() {
     let mut world = World::new();
-    let sup = file(&world.signing, Version::new(0, 9, 0), &image(2000));
-    let mut manifest = manifest_for(&sup, "0.9.0", ASSET);
-    manifest["minVersion"] = json!("0.5.0");
+    // Far above any version this tree will carry: a pinned "0.5.0" stopped being "too high" the
+    // day the workspace reached 0.5.0.
+    let sup = file(&world.signing, Version::new(99, 9, 0), &image(2000));
+    let mut manifest = manifest_for(&sup, "99.9.0", ASSET);
+    manifest["minVersion"] = json!("99.0.0");
     world.serve_manifest(&manifest);
     is_error(
         &world.pull(),
         400,
         &format!(
-            "Version 0.9.0 needs 0.5.0 or later first (running {}): install 0.5.0 before it",
+            "Version 99.9.0 needs 99.0.0 or later first (running {}): install 99.0.0 before it",
             solite_core::VERSION
         ),
     );

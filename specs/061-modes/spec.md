@@ -89,3 +89,8 @@ events.
 
 ## Test plan
 See `plan.md`.
+
+Box (2026-11-29, release 0.5.0 over the air from 0.4.0): two modes created in one group, the first
+activated then the second: the first is deactivated, the second active (Sowel's spec 219 rule);
+both deleted (204). The 7 recipes still installed, the shared runtime at 564 KB, the internal
+RAM's lowest 90 KB, the devices' data arrive. Spec 061 is done.
