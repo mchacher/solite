@@ -286,6 +286,7 @@ is the framing note, `inputs/note-de-cadrage-mini-sowel.md`.
 
 | Date | Need | Came from |
 | ---- | ---- | --------- |
+| 2026-11-29 | **The shim's compile is near QuickJS's 16 KB stack limit on Linux's debug build**: spec 066's few nested lines in `start` overflowed it in the CI ("Maximum call stack size exceeded" when the shim loads; the Mac and QEMU passed); flattened, it passes. Measure the shim's compile depth on each platform and give the trusted shim's load its own margin (or a test that fails before the CI does) | Spec 066's CI |
 | 2026-11-29 | **Modes in the backup**: `modes.json` (spec 061) is not in the `/backup` archive yet, so a restore leaves the box's modes as they were instead of the saved ones; adding a file to the archive follows D54 (an older release refuses an archive with a file it does not know). Next, as its own small spec | Spec 061 |
 | 2026-11-28 | `sh scripts/box.sh log` restarts the Dongle Max when it opens the port on macOS, though DTR and RTS are set low before the open: it is not read-only. Make it so (pyserial's open order, or `stty`), or say so in `CLAUDE.md`'s commands. | Spec 056, box run |
 | 2026-11-28 | **Recipe actions, as Sowel's**: a recipe's `actions` (for `presence-thermostat`, `set_mode`, the mode switch on its card) through the script API, the recipe routes and the interface; served without them today. | Spec 055 |
