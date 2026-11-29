@@ -143,7 +143,9 @@ async function request<T>(
   const headers: Record<string, string> = {};
   const used = mode.token ? accessToken : null;
   if (used) headers["Authorization"] = `Bearer ${used}`;
-  if (options?.body) {
+  // The box refuses a POST or PUT whose Content-Type is not JSON (a guard against requests from another
+  // site), body or not: enable, disable and the other bodiless POSTs carry the type too.
+  if (options?.body || asked === "POST" || asked === "PUT") {
     headers["Content-Type"] = "application/json";
   }
 
