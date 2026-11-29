@@ -7,6 +7,14 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.7.0 (2026-11-29)
+
+The box can be attached to a Sowel.
+
+- **Attach to Sowel**: Settings shows a pairing code; Sowel exchanges it once for its own access.
+  While attached, the box's pages read only (Sowel manages it); Detach in Settings ends the link at
+  once. Sowel's side of the link comes with a coming Sowel version.
+
 ## 0.6.0 (2026-11-29)
 
 The box proposes.
