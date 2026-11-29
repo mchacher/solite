@@ -18,6 +18,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
+    setupFiles: ["src/test-setup.ts"],
     // zustand and lucide-react import `react`: handled by Vite, not left to Node, it is aliased to preact/compat.
     server: { deps: { inline: ["zustand", "lucide-react"] } },
   },
