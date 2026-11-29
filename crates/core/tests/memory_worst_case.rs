@@ -90,6 +90,11 @@
 //! - `recipe-sdk/src/bounds.rs::MAX_PARAMS_DEPTH`: the nesting of params, checked before they are
 //!   parsed a second time; not memory of its own (the params of 2 KB nested as deep as it allows
 //!   are what `recipe_params_memory.rs` measures).
+//! - `history/mod.rs::MAX_HISTORY_SERIES`, `history/mod.rs::MAX_HISTORY_BUCKETS` (spec 067): the 24 hours,
+//!   in RAM. 8 series of 48 half-hour buckets of 8 bytes, about 3.8 KB measured; the worst case
+//!   makes 16 series wanted (the temperature of the 16 buttons' devices, each bound by an
+//!   equipment), 50 half hours of reports, so the 8 kept are full and the 8 others refused. The
+//!   bound is small on purpose: the worst case had 4.5 KB under the ceiling, which is not raised.
 //! - `home/events.rs::MAX_EVENTS`: more reports than the queue holds, not handed over (128 kept).
 //! - `home/events.rs::MAX_TEXT_BYTES`: a second queue, held alive, of 128 events whose text is
 //!   cut at 32 bytes (no measure carries a text, so the home's own queue never holds one).
@@ -184,6 +189,7 @@ use solite_core::equipments::{
     Alias, Extras, Field, MAX_BINDINGS, MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, MAX_ID_CHARS,
     Piece, RawObject,
 };
+use solite_core::history::{BUCKET_MS, MAX_HISTORY_BUCKETS, MAX_HISTORY_SERIES};
 use solite_core::home::events::{Event, EventQueue, EventValue, MAX_EVENTS, MAX_TEXT_BYTES};
 use solite_core::home::{Home, ListCursor};
 use solite_core::live::{MAX_CLIENTS, MAX_QUEUED_BYTES};
@@ -572,6 +578,47 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         .map(|_| vec![b' '; solite_core::api::MAX_BODY_BYTES])
         .collect();
     let radio = vec![0xA5u8; RADIO_ESTIMATE_BYTES];
+
+    // The history (spec 067): a temperature of each of the 8 sensors every half hour for 50
+    // half hours before the home's time, which is more than a day: the 8 series (32 are wanted) full at 48 buckets.
+    let temperature = |device: usize, value: f64| MeasureEvent {
+        sender: Sender::Eui64(eui(device)),
+        endpoint: 1,
+        measures: vec![Measure {
+            kind: "temperature",
+            value: MeasureValue::Number(value),
+            unit: "C",
+            device_value: None,
+        }],
+    };
+    for step in 0..50u64 {
+        for device in 16..32 {
+            home.measures(
+                &temperature(device, 20.0 + step as f64 / 10.0),
+                T0 - 50 * BUCKET_MS + step * BUCKET_MS,
+                &mut |b| {
+                    b.fill(0x44);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(
+        home.history().len(),
+        MAX_HISTORY_SERIES,
+        "the series are full"
+    );
+    let last = T0 - BUCKET_MS;
+    let mut full = 0;
+    for item in home.equipments().list() {
+        for alias in home.history().aliases(&item.equipment.id, last) {
+            let values = home.history().sparkline(&item.equipment.id, &alias, last);
+            assert_eq!(values.len(), MAX_HISTORY_BUCKETS, "a series holds a day");
+            full += 1;
+        }
+    }
+    assert_eq!(full, MAX_HISTORY_SERIES);
 
     // Live clients: all four, listening to everything, queues full (a report from a new device
     // away from overflowing), and a batch being written by each: an event taken and held, while

@@ -1997,3 +1997,37 @@ Newest last. A decision is never edited: a new one replaces it and says so.
     older release does not touch it): the state and log of that moment come back.
 - **Memory**: the file is read once at the start (text and raw array, at most 2 x 128 KB, freed when
   the start ends), before any script or request; the 1 MiB ceiling is not raised.
+
+## D94: The last 24 hours of the numeric data, in RAM: 8 series of half-hour means (spec 067)
+
+- **Date**: 2026-11-29. The user was asleep: the session decided, each point with its reason.
+- **Context**: the roadmap's "24 h history (bounded by constants)". Sowel keeps its history in
+  InfluxDB and serves it on `/history` (`src/api/routes/history.ts`, `src/history/history-query.ts`).
+  The box's engine worst case sat 4.5 KB under the 1 MiB ceiling, which is not raised (D23).
+- **Choice**: the numeric data of the categories `temperature`, `humidity`, `pressure`,
+  `luminosity`, `power`, `current` and the aliases `setpoint` and `power` (Sowel's defaults ON that the
+  box has, without the cumulative `energy` and the slow `battery`, `voltage`, `shutter_position`)
+  are recorded as the **mean of each half hour**, in a ring of 48 buckets (24 hours), for **8
+  series** at most (`MAX_HISTORY_SERIES`, `MAX_HISTORY_BUCKETS`): 8 bytes a bucket, 3.8 KB measured
+  in the worst case, the first 8 (equipment, alias) to report keep their place, stale ones are
+  dropped when a place is wanted. Three of Sowel's routes are served in Sowel's shapes (the aliases
+  of an equipment, the 24 h sparkline, the series with `from`, `to`, `aggregation`); `status`,
+  `retention`, `bindings`, the `PUT` flag and the zone sparkline are not.
+- **Why 30 minutes and the mean**: Sowel's sparkline is `aggregateWindow(every: 30m, fn: mean)`, 48
+  points: the box's bucket is exactly it. Min and max per bucket would double the bytes; the min
+  and max of an hour or a day are those of its half-hour means.
+- **Deviations from Sowel, written**: (1) `aggregation=raw` (and `auto` up to 6 h) answers the
+  half-hour buckets, with `resolution: "raw"`: Sowel's raw is every reading, the box keeps none;
+  (2) a `1h` or `1d` point's `value` is the mean of the half-hour means, its `min` and `max` are
+  those of the means, not of the readings; (3) days are UTC, not the server's zone; (4) booleans
+  and texts are not recorded, an alias with no series answers an empty list, as Sowel does for an
+  unrecorded one.
+- **RAM only**: a 4 KB file every half hour is 48 flash writes a day (D39) and a loader and a
+  repair for a chart that fills again within a day; spec 066's state, which cannot be rebuilt, is
+  written every 10 minutes. A restart empties the chart. To revisit if it is a nuisance.
+- **The interface**: Sowel's `Sparkline` (pure SVG, 60 lines) unchanged in the equipment page's
+  Values card; no chart library (recharts is far over the 170 KB first-load budget).
+- **Memory**: the worst case counts the 8 full series (16 wanted, 50 half hours of reports):
+  1,046,918 bytes against 1,048,576, **1.6 KB left**. The next feature that needs memory in the
+  worst case must free some first.
+

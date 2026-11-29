@@ -28,6 +28,7 @@ pub mod devices;
 pub mod engine;
 pub mod equipments;
 pub mod failure;
+pub mod history;
 pub mod home;
 pub mod live;
 pub mod modes;

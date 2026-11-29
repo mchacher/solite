@@ -22,7 +22,24 @@ import { ChangeDeviceModal, DevicesSection, EquipmentDetailPage } from "./Equipm
 const EQ = "/api/v1/equipments";
 const tree = () => [zone("root", "Home", [zone("garage", "Garage", [], "root")])];
 
+/** Whether the sparklines are on screen: Sowel's `Sparkline` fetches once it is. */
+let visible = false;
+
 beforeEach(() => {
+  visible = false;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      callback: (entries: { isIntersecting: boolean }[]) => void;
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        this.callback = callback;
+      }
+      observe() {
+        if (visible) this.callback([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    },
+  );
   window.location.hash = "";
   vi.spyOn(window, "confirm").mockReturnValue(true);
 });
@@ -110,6 +127,18 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     setup([sensor("s", "Climate", "garage", { enabled: false })]);
     expect(screen.getByText(/12\.6/)).toBeTruthy();
     expect(screen.getByRole("heading", { level: 3, name: "Values" })).toBeTruthy();
+  });
+
+  it("draws the 24 hour sparkline of a recorded measure, from the history route (spec 067)", async () => {
+    visible = true;
+    const api = setup([sensor("s", "Garage sensor", "garage")], {
+      "GET /api/v1/history/sparkline/s/temperature": { body: { values: [12, 14, 13, 15] } },
+      "GET /api/v1/history/sparkline/s/humidity": { body: { values: [] } },
+    });
+    expect(screen.getByText("Last 24 hours")).toBeTruthy();
+    await waitFor(() => expect(document.querySelectorAll("svg path").length).toBeGreaterThan(1));
+    expect(api.count("GET /api/v1/history/sparkline/s/temperature")).toBe(1);
+    expect(api.count("GET /api/v1/history/sparkline/s/humidity")).toBe(1);
   });
 
   it("shows a refused order's text for 5 s under the control", async () => {
