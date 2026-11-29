@@ -87,7 +87,7 @@ A release (the GitHub Releases page) holds `solite-<version>-flash.bin` (the who
   original firmware: optionally back it up first (`sh scripts/box.sh backup --out <folder>`).
   Details: [docs/release.md](docs/release.md).
 - **A box already running Solite**: never flashed this way (it would lose its home); upload the
-  `.sup` in Settings (the version badge or the System tab's Updates card), or let the box pull the latest release itself:
+  `.sup` in Administration, Version (the version badge or the Updates card), or let the box pull the latest release itself:
   the same card's "Check for updates" then "Update to vX" (it reads the release's `manifest.json`),
   or through the API `POST /api/v1/system/version/check` then `POST /api/v1/system/update` with an
   empty body. A download cut by a network blip resumes from the byte written. The box checks the signature either way; the manifest's address is the setting `update.manifestUrl`

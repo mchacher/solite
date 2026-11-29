@@ -25,12 +25,12 @@ const confirm = () =>
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restart" }));
 
 describe("RestartCard", () => {
-  it("is titled Restart and reset and holds both buttons", () => {
+  it("is titled Restart and holds the Restart button only (the Factory reset is the Backup page's)", () => {
     box();
     render(<RestartCard />);
-    expect(screen.getByRole("heading", { level: 2, name: "Restart and reset" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Restart" })).toBeTruthy();
     expect(restartButton()).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Factory reset" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Factory reset" })).toBeNull();
   });
 
   it("Cancel sends nothing", () => {

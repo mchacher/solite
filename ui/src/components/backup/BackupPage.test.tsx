@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockApi, resetStores, storeSession, type Route } from "../../test-utils";
+import { useAuth } from "../../store/useAuth";
 import { BackupPage } from "./BackupPage";
 
 afterEach(async () => {
@@ -224,5 +225,55 @@ describe("BackupPage", () => {
       within(await screen.findByRole("dialog")).getByRole("button", { name: "Restore" }),
     );
     expect(await screen.findByText("Press the button on the box, then try again")).toBeTruthy();
+  });
+});
+
+describe("BackupPage, Factory reset (spec 073, R2)", () => {
+  const RESET = "POST /api/v1/system/factory-reset";
+  const open = () => fireEvent.click(screen.getByRole("button", { name: "Factory reset" }));
+
+  it("shows the Backup card, then the Factory reset card", async () => {
+    await setup();
+    const cards = Array.from(document.querySelectorAll("section")).map(
+      (c) => c.querySelector("h2")!.textContent,
+    );
+    expect(cards).toEqual(["Backup", "Factory reset"]);
+  });
+
+  it("asks for a confirmation first, and Cancel sends nothing", async () => {
+    const api = await setup();
+    open();
+    const dialog = screen.getByRole("dialog", { name: "Erase everything?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.count(RESET)).toBe(0);
+  });
+
+  it("success: sends {} as JSON, clears the tokens and shows the first-start state", async () => {
+    storeSession();
+    useAuth.setState({ isAuthenticated: true, loading: false, setupRequired: false });
+    const api = await setup({ [RESET]: { status: 204 } });
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Erase everything" }));
+    await waitFor(() => expect(useAuth.getState().setupRequired).toBe(true));
+    expect(api.calls.find((c) => c.key === RESET)!.body).toEqual({});
+    expect(useAuth.getState().isAuthenticated).toBe(false);
+    expect(localStorage.getItem("sowel_refresh_token")).toBeNull();
+  });
+
+  it("refusal: shows the host's text and keeps the session", async () => {
+    storeSession();
+    useAuth.setState({ isAuthenticated: true, loading: false, setupRequired: false });
+    await setup({
+      [RESET]: {
+        status: 403,
+        body: { error: "Press the button on the box, then try again", confirmRequired: true },
+      },
+    });
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Erase everything" }));
+    expect(await screen.findByText("Press the button on the box, then try again")).toBeTruthy();
+    expect(useAuth.getState().isAuthenticated).toBe(true);
+    expect(localStorage.getItem("sowel_refresh_token")).toBe("refresh-0");
   });
 });

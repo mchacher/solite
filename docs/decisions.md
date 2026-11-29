@@ -2054,6 +2054,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   not change).
 - **Out**: Sowel's Account, Energy, Solar and Administration tabs, its local backups, its RestartToast
   and its UpdatesSheet: the box lacks what they serve.
+- **Superseded in part** by D100 (spec 073): the tabs, the Settings page and the dot on its icon.
 - **Texts**: no middle dot and no em dash in these pages (a test checks the messages).
 
 
@@ -2139,6 +2140,28 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   existence check of an equipment or an instance at `PUT` (skipped when run, as Sowel's).
 - **Memory**: the worst case did not move (1,046,882 bytes): the test fills the file to its cap on
   the disk and reads, lists, replaces, refuses and runs it with everything else alive.
+
+## D100: The menu, Administration and Settings as Sowel's v1.92.0, without My account (spec 073)
+
+- **Date**: 2026-11-29. The user asked for it (Sowel spec 220, issue #1345).
+- **Context**: Sowel split its menu: the daily pages on top (Home with the zone tree, Modes), an
+  Administration block in four captioned groups, and "My account" for what concerns the person.
+  Solite's sidebar still held Settings and Modes in Administration, and its Settings page had two
+  tabs (spec 068, D95).
+- **Choice**: Sowel's `Sidebar` and `ADMIN_NAV_GROUPS` with the box's items (Property, Connections,
+  System); Home heading the tree and Modes out of Administration; the Settings page and its tabs
+  removed, each card on its page (Property, Sowel, Version, Resources, Backup); Sowel's dot rules
+  (Version item, Administration title) and the pill linking to Version; `#/settings` lands on
+  Property, `?tab=system` on Version.
+- **Divergences from Sowel**: no My account entry and no Settings page (one account, no profile,
+  no preferences, no push, no password change, no two-factor, no API token; Log out stays at the
+  bottom); no Energy group and none of the pages of features the box lacks (Calendar,
+  Integrations, MQTT and notification publishers, Users, Logs); Solite's own items in Sowel's groups
+  (Discovery and Sowel under Connections, Resources under System); the Factory reset on the Backup
+  page, and the Restart, the manifest address and the signed file on the Version page (Sowel's holds
+  the version card only); no collapsed sidebar (Solite has none), so the Administration title does
+  not link to Property.
+- **Texts**: no middle dot and no em dash (a test checks the messages).
 ## D99: A zone's orders served, sent one at a time (spec 072)
 
 - **Date**: 2026-11-29. The user asked for it: the same UI and UX as Sowel everywhere it can be.

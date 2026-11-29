@@ -236,4 +236,4 @@ firmware is replaced). Download two assets of the release into one folder:
    the interface then asks for a password at the first start.
 
 A box that already runs Solite is **never** flashed this way: it would lose its home and its
-network. It takes the `.sup`: Settings, the version badge or the System tab's Updates card (or `POST /api/v1/system/update`).
+network. It takes the `.sup`: Administration, Version (the version badge or the Updates card) (or `POST /api/v1/system/update`).

@@ -9,6 +9,7 @@ import { exportBackup, restoreBackup } from "../../api";
 import { ApiError } from "../../api/client";
 import { formErrorText } from "../../lib/form-error";
 import { TOP_LEVEL_H1 } from "../../lib/page-title";
+import { FactoryResetCard } from "../settings/RestartCard";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_LABEL, Modal } from "../ui/Modal";
 
 /** The backup password's length, in characters, as the host checks it (spec 035, R1). */
@@ -38,6 +39,7 @@ export function BackupPage() {
       </h1>
       <div className="space-y-6 max-w-[720px]">
         <BackupSection />
+        <FactoryResetCard />
       </div>
     </div>
   );

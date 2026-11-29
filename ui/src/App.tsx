@@ -6,12 +6,19 @@ import { TopBarFrame } from "./components/layout/TopBarFrame";
 import { NoRoomState, ZonePage } from "./components/home/ZonePage";
 import { DevicesPage } from "./components/devices/DevicesPage";
 import { DiscoveryPage } from "./components/discovery/DiscoveryPage";
-import { adminPageFromHash, detailIdFromHash } from "./components/layout/admin-nav-items";
+import {
+  adminPageFromHash,
+  detailIdFromHash,
+  legacyRedirect,
+} from "./components/layout/admin-nav-items";
 import { DeviceDetailPage } from "./components/devices/DeviceDetailPage";
 import { EquipmentDetailPage } from "./components/equipments/EquipmentDetailPage";
 import { EquipmentsPage } from "./components/equipments/EquipmentsPage";
 import { PluginsPage } from "./components/plugins/PluginsPage";
-import { SettingsPage } from "./components/settings/SettingsPage";
+import { HousePage } from "./components/house/HousePage";
+import { SowelPage } from "./components/sowel/SowelPage";
+import { VersionPage } from "./components/version/VersionPage";
+import { ResourcesPage } from "./components/resources/ResourcesPage";
 import { BackupPage } from "./components/backup/BackupPage";
 import { UpdateOverlay } from "./components/system/UpdateOverlay";
 import { ZonesPage } from "./components/zones/ZonesPage";
@@ -99,7 +106,13 @@ function Home() {
   const equipments = useEquipments((s) => s.equipments);
   const aggregation = useZoneAggregation((s) => s.data);
   const live = useLive((s) => s.status);
-  const hash = useHash();
+  const rawHash = useHash();
+  // An old `#/settings` link lands on its new page (spec 073, R4).
+  const redirect = legacyRedirect(rawHash);
+  const hash = redirect ?? rawHash;
+  useEffect(() => {
+    if (redirect !== null) window.location.replace(redirect);
+  }, [redirect]);
   const hashId = zoneIdFromHash(hash);
   const page = adminPageFromHash(hash);
   // An equipment's or a device's page when the address carries an id; the list otherwise.
@@ -163,8 +176,14 @@ function Home() {
             <PluginsPage />
           ) : page === "backup" ? (
             <BackupPage />
-          ) : page === "settings" ? (
-            <SettingsPage />
+          ) : page === "house" ? (
+            <HousePage />
+          ) : page === "sowel" ? (
+            <SowelPage />
+          ) : page === "version" ? (
+            <VersionPage />
+          ) : page === "resources" ? (
+            <ResourcesPage />
           ) : zone ? (
             <ZonePage
               zone={zone}

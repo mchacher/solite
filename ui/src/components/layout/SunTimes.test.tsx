@@ -58,10 +58,10 @@ describe("MobileSunTimes", () => {
 });
 
 describe("SunLocationHint", () => {
-  it("links to Settings, named by the words, in a 44 px tap area on a phone", () => {
+  it("links to Logement, named by the words, in a 44 px tap area on a phone", () => {
     render(<SunLocationHint />);
     const link = screen.getByRole("link", { name: "Set the location" });
-    expect(link.getAttribute("href")).toBe("#/settings");
+    expect(link.getAttribute("href")).toBe("#/house");
     expect(link.className).toContain("min-h-11");
     expect(link.className).toContain("min-w-11");
     // The words from sm up, the sun alone below.

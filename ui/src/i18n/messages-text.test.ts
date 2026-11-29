@@ -29,10 +29,15 @@ describe("messages of the Settings pages", () => {
     });
   }
 
-  it("has the tabs, the pill and the overlay in both languages", () => {
+  it("has the menu, the pill and the overlay in both languages", () => {
     for (const key of [
-      "settings.tabs.general",
-      "settings.tabs.system",
+      "nav.house",
+      "nav.sowel",
+      "nav.version",
+      "nav.resources",
+      "nav.group.property",
+      "nav.group.connections",
+      "nav.group.system",
       "update.pill.title",
       "update.overlayTitle",
       "update.failedTitle",

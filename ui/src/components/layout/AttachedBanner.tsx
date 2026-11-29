@@ -15,7 +15,7 @@ export function AttachedBanner() {
     >
       <Link2 size={16} aria-hidden="true" />
       <span>{t("attached.banner", { name: who })}</span>
-      <a href="#/settings" className="ml-auto text-primary underline">
+      <a href="#/sowel" className="ml-auto text-primary underline">
         {t("attached.manage")}
       </a>
     </div>

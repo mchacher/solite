@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, LogOut, Shield, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { FlatZone } from "../../zones";
-import { ADMIN_NAV_ITEMS, type AdminPage } from "./admin-nav-items";
+import { groupAdminNavItems, MODES_NAV_ITEM, type AdminPage } from "./admin-nav-items";
 import { SidebarItem } from "./SidebarItem";
 import { SoliteLogo } from "./SoliteLogo";
 import { ZoneTree } from "./ZoneTree";
@@ -20,18 +20,21 @@ function Brand() {
 }
 
 /**
- * The Administration block of Sowel's sidebar: its title (Shield, chevron) toggles the list of
- * entries; the list is open whenever an administration page is shown, and closed on a room's page
- * until the title is pressed.
+ * The Administration block of Sowel's sidebar (spec 220): its title (Shield, chevron) toggles the
+ * list of entries, under their group captions; the list is open whenever an administration page is
+ * shown, and closed on a room's page until the title is pressed. The red dot (spec 073, R3): on
+ * Version while a release can be installed, on the title while that or a recipe's newer version is
+ * there; the Plugins entry keeps its count badge.
  */
 function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void }) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(page !== null);
+  const [expanded, setExpanded] = useState(page !== null && page !== "modes");
   const recipeUpdateCount = useRecipeUpdates();
   const updateAvailable = useUpdateAvailable();
+  const adminPage = page !== null && page !== "modes";
   useEffect(() => {
-    if (page !== null) setExpanded(true);
-  }, [page]);
+    if (adminPage) setExpanded(true);
+  }, [adminPage]);
   return (
     <div>
       <button
@@ -39,12 +42,20 @@ function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
         className={`flex items-center gap-3 w-full px-3 py-1.5 rounded-sm text-left transition-colors duration-150 ease-out ${
-          page !== null && !expanded
+          adminPage && !expanded
             ? "text-primary"
             : "text-text-secondary hover:bg-background hover:text-text"
         }`}
       >
-        <Shield size={16} strokeWidth={1.5} className="flex-shrink-0" />
+        <span className="relative flex-shrink-0">
+          <Shield size={16} strokeWidth={1.5} />
+          {(updateAvailable || recipeUpdateCount > 0) && (
+            <span
+              data-testid="admin-update-dot"
+              className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-error rounded-full"
+            />
+          )}
+        </span>
         <span className="flex-1 text-small font-medium truncate">{t("nav.administration")}</span>
         {expanded ? (
           <ChevronDown size={14} strokeWidth={1.5} className="flex-shrink-0" />
@@ -54,44 +65,50 @@ function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void
       </button>
       {expanded && (
         <div className="mt-0.5 ml-3 space-y-0.5">
-          {ADMIN_NAV_ITEMS.map(({ to, page: entry, labelKey, icon: Icon }) => {
-            const showBadge = entry === "plugins" && recipeUpdateCount > 0;
-            // Sowel's red dot on the Settings icon while a release can be installed (spec 068).
-            const showDot = entry === "settings" && updateAvailable;
-            return (
-              <SidebarItem
-                key={entry}
-                to={to}
-                label={t(labelKey)}
-                icon={
-                  <span className="relative">
-                    <Icon size={16} strokeWidth={1.5} />
-                    {showBadge && (
-                      <span className="absolute -top-1 -right-1 w-2 h-2 bg-error rounded-full" />
-                    )}
-                    {showDot && (
-                      <span
-                        data-testid="settings-update-dot"
-                        className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-error rounded-full"
-                      />
-                    )}
-                  </span>
-                }
-                badge={
-                  showBadge ? (
-                    <span
-                      data-testid="plugins-badge"
-                      className="text-micro font-medium text-error bg-error/10 px-1.5 py-0.5 rounded-full"
-                    >
-                      {recipeUpdateCount}
-                    </span>
-                  ) : undefined
-                }
-                active={page === entry}
-                onClick={onPick}
-              />
-            );
-          })}
+          {groupAdminNavItems().map((group) => (
+            <div key={group.id}>
+              <div className="px-3 pt-2 pb-0.5 text-micro font-semibold text-text-tertiary">
+                {t(group.labelKey)}
+              </div>
+              {group.items.map(({ to, page: entry, labelKey, icon: Icon }) => {
+                const showBadge = entry === "plugins" && recipeUpdateCount > 0;
+                const showDot = entry === "version" && updateAvailable;
+                return (
+                  <SidebarItem
+                    key={entry}
+                    to={to}
+                    label={t(labelKey)}
+                    icon={
+                      <span className="relative">
+                        <Icon size={16} strokeWidth={1.5} />
+                        {showBadge && (
+                          <span className="absolute -top-1 -right-1 w-2 h-2 bg-error rounded-full" />
+                        )}
+                        {showDot && (
+                          <span
+                            data-testid="version-update-dot"
+                            className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-error rounded-full"
+                          />
+                        )}
+                      </span>
+                    }
+                    badge={
+                      showBadge ? (
+                        <span
+                          data-testid="plugins-badge"
+                          className="text-micro font-medium text-error bg-error/10 px-1.5 py-0.5 rounded-full"
+                        >
+                          {recipeUpdateCount}
+                        </span>
+                      ) : undefined
+                    }
+                    active={page === entry}
+                    onClick={onPick}
+                  />
+                );
+              })}
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -117,10 +134,19 @@ function Nav({ zones, activeId, page, onPick }: Zones & { onPick?: () => void })
   const { t } = useTranslation();
   return (
     <nav aria-label={t("app.mainNav")} className="flex-1 min-h-0 flex flex-col">
-      {/* The rooms scroll alone; Administration and Log out stay pinned at the bottom, as Sowel's
-          sidebar (spec 047). */}
+      {/* Maison with its rooms, then Modes, scroll alone; Administration and Log out stay pinned at
+          the bottom, as Sowel's sidebar (spec 047, spec 073). */}
       <div className="flex-1 min-h-0 overflow-y-auto py-3 px-2">
         <ZoneTree zones={zones} activeId={page ? null : activeId} onPick={onPick} />
+        <div className="mt-0.5">
+          <SidebarItem
+            to={MODES_NAV_ITEM.to}
+            label={t(MODES_NAV_ITEM.labelKey)}
+            icon={<MODES_NAV_ITEM.icon size={16} strokeWidth={1.5} />}
+            active={page === "modes"}
+            onClick={onPick}
+          />
+        </div>
       </div>
       <div className="border-t border-border-light py-2 px-2 min-h-0 overflow-y-auto">
         <AdminSection page={page ?? null} onPick={onPick} />

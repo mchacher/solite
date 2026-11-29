@@ -600,7 +600,7 @@ A box becomes an annex of a Sowel: Sowel is then its master and the box's own in
   Sowel` when it is not).
 - **The box's own admin keeps its writes through the API**: only the interface reads only, so a box
   whose Sowel is gone stays recoverable by a script.
-- **The interface** (Settings, "Link with Sowel"): "Attach to Sowel" shows the code and its
+- **The interface** (the Sowel page, "Link with Sowel"): "Attach to Sowel" shows the code and its
   remaining time; attached, the card names the Sowel and the date and offers "Detach" (with a
   confirmation). While attached, a banner under the top bar says so, and the interface's client
   refuses every write but the orders, the recipe actions, the login, the detach, the update, its
@@ -1425,7 +1425,7 @@ script given by `--recipe-script`; a refused file has `held` 0. The Mac answers 
 figures are never read by the request (a worker's stack is in PSRAM and must not touch the flash):
 they are read at start and after each write or removal, by the thread that did it, and kept.
 `internal.total` is read once by the box (`heap_caps_get_total_size`); the host and a box that does not give it answer `internal` `null`.
-Settings' System tab has a "Resources" card (four bars in %: the two memories, the recipes, the storage; the detail
+The Resources page of Administration has a "Resources" card (four bars in %: the two memories, the recipes, the storage; the detail
 one click away, a bar per script recipe); the Plugins page of Administration lists
 the recipes (see "Shows the home in the browser").
 
@@ -1437,7 +1437,7 @@ still answers, `/` answers 404 `Interface not built: run npm run build in ui/`, 
 prints `interface: <folder> not found, run npm run build in ui/`. `cd ui && npm run dev` serves
 it on `http://localhost:5173` with the API of a host running on port 8080. The interface pairs
 the devices (Discovery), makes the rooms (Topology) and the equipments (Equipments, the "+" of
-a room's Equipments panel), sets the recipes (a room's Behaviours panel) and the home's location and time zone (Settings), as well
+a room's Equipments panel), sets the recipes (a room's Behaviours panel) and the home's location and time zone (Property), as well
 as showing them. It also shows an equipment's page (its values, devices and bindings, completed or
 changed one by one, enabled or disabled) and a device's page (its data and orders). The interface also opens at
 `http://<box address>/` or `http://solite-xxxxxx/` (when the router resolves DHCP names), from the
@@ -1456,18 +1456,17 @@ copy embedded in the radio image at build time.
   first-start screen. `/ws` offers `bearer.none` and `bearer.<access>`; a close 4001 refreshes the
   token and reconnects.
 - **Sidebar**: on a phone, behind the top bar's menu button, in a drawer that closes when a room is
-  picked; the Solite mark (Sowel's smiling house with an antenna) and the wordmark "solite" above the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then, pinned at the bottom of the column under a line, the Administration section: Devices, Equipments,
-  Topology, Discovery, Plugins (with the count of installed recipes the catalogue has newer, as a badge), Settings; open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
+  picked; the Solite mark (Sowel's smiling house with an antenna) and the wordmark "solite" above the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then Modes, then, pinned at the bottom of the column under a line, the Administration section (spec 073, as Sowel's, v1.92.0): its title (a shield; its red dot below), then three captioned groups, **Property** (Property, Home Topology, Equipments, Devices), **Connections** (Discovery, Plugins with the count of installed recipes the catalogue has newer as a badge, Sowel) and **System** (Version, Resources, Backup), in French Logement, Connexions, Système; Sowel's Energy group and the pages of features the box lacks are not there, and there is no Settings or My account entry (the box has one account); open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title (Modes, on top, does not open it); the root of the tree is Sowel's "Home" entry (the Home icon), which opens the root zone; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
   (`#/zone/<id>`); at first the first room with equipments. The Solite mark is in the sidebar and the drawer, not in the phone's top bar.
-- **Top bar**: on every page of the home, the home's name (the Settings' name, "Home" when none, a
+- **Top bar**: on every page of the home, the home's name (the Property page's name, "Home" when none, a
   grey placeholder while it loads) and where you are (the room's path, or the administration
   page); on the right the home's time when the browser sits in another time zone, the sunrise and
   sunset of the root zone with a sun by day and a moon by night ("Set the location", a link to
-  Settings, when no location is set; nothing while the box's clock is not set), and the link
+  `#/house`, when no location is set; nothing while the box's clock is not set), and the link
   indicator: nothing while connected and for 3 s after, then "Connecting..." or "Disconnected". On
   a phone the bar holds the menu button, the home's name with the page under it, and the
   indicators as icons. The name and the time zone are read again when the connection opens and
-  after Settings saves.
+  after the Property page saves.
 - **The room** (spec 069, as Sowel's home page): the room's name as the title from `lg` (below it the top
   bar names the room) and Sowel's lights line ("1 light on") from `sm`; Sowel's pills (temperature,
   humidity, luminosity, motion, lights, and for a room with shutters "<open>/<total>, <position>"
@@ -1646,19 +1645,21 @@ copy embedded in the radio image at build time.
   while its page is open shows the same. Values, status, bindings and the enabled state follow the
   equipment events. A malformed or empty id (`#/equipments/%`, `#/equipments/`) shows the list.
   The dialogs close on Escape and on a click outside.
-- **Settings** (`#/settings`, spec 068, Sowel's page cut to two tabs): the title "Settings" with the
-  version badge on the right (below), then Sowel's tab bar, **General** and **System**; the tab
-  opened is read from `?tab=` in the hash (`#/settings?tab=system`) when the page opens and at each
-  change of the hash, an unknown value opens General, a click changes the tab and does not write the
-  URL. **General**: the **Home** card (Sowel's): name, latitude, longitude (a typed `,`
+- **The administration pages** (spec 073; spec 068's Settings page and its tabs are gone): each has its
+  title as the top-level heading and its cards. **Property** (`#/house`, Sowel's `HousePage`): the **Home** card
+  (Sowel's): name, latitude, longitude (a typed `,`
   becomes `.`), sunrise and sunset offsets, and the time zone, picked in the list (`UTC` when
   unset); Save shows when something changed and sends the whole settings map, read just before
   (`GET /api/v1/settings`) with its own six keys changed, so no other key is dropped (every save of
-  the page does the same, D71); a refusal shows the host's text. Under it, **Today**: "Sunrise 08:12,
+  these pages does the same, D71); a refusal shows the host's text. Under it, **Today**: "Sunrise 08:12,
   sunset 16:58, day" (commas), live from the root zone; "Set the location to get the sun times" when
-  unknown. Then the **Link with Sowel** card. **System**: the **Resources** card, the **Health**
-  card, the **Updates** card, and the **Restart and reset** card.
-  The **version badge** (Sowel's, in the header): nothing until `GET /api/v1/system/version`
+  unknown. **Sowel** (`#/sowel`): the **Link with Sowel** card. **Version** (`#/version`, Sowel's
+  `VersionPage` and its version card): the card holds the **version badge** (below), then the
+  **Updates** card and the **Restart** card. **Resources** (`#/resources`): the **Resources** card and the
+  **Health** card. **Backup** (`#/backup`): the Backup card, then the **Factory reset** card in the
+  error colour. An old `#/settings` or `#/settings?tab=general` link lands on `#/house`,
+  `#/settings?tab=system` on `#/version`.
+  The **version badge** (Sowel's, in the Version page's card): nothing until `GET /api/v1/system/version`
   answers; then the pill `vx.y.z`, a check button (`POST /api/v1/system/version/check`, a spinner,
   then the version read again; one line for 5 s, "Up to date" when nothing newer is found, or the
   server's text for a refusal: 429, 503, 500, 409) and, when `updateAvailable` and `latest`, the red
@@ -1683,18 +1684,20 @@ copy embedded in the radio image at build time.
   which is a restart too, and the badge shows the old version. A `system.update.error` event, or the
   update request's 500 after the overlay opened, shows the failed overlay: "Update failed", the text,
   "The box still runs the previous version.", and Close. The top bar shows Sowel's pill (the refresh
-  icon and "1", "1 update available", linking to `#/settings?tab=system`) and the sidebar's Settings
-  icon a red dot while an installable release is available (`GET /api/v1/system/version` at start
-  and `system.update.available` events); a box that cannot be read shows neither.
-  The **Updates** card (System): a checkbox "Check for a new version once a day" is
+  icon and "1", "1 update available", linking to `#/version`), the Version item of the sidebar a red dot while an installable release is
+  available (`GET /api/v1/system/version` at start and `system.update.available` events), and the
+  Administration title (open or closed) the same dot while a release is available or an installed
+  recipe has a newer version in the catalogue (Sowel's `updateAvailable || pluginUpdateCount > 0`);
+  a box that cannot be read shows no pill and no Version dot.
+  The **Updates** card (Version): a checkbox "Check for a new version once a day" is
   `update.autoCheck`, saved at once; under "Advanced", a field for `update.manifestUrl` (the default
   GitHub address as placeholder, `""` returns to it) with its Save; the refusals show. Under its own
   heading, "Install from a file": a file input (`.sup`), an "Install" button, disabled until a file
   is chosen and during the upload ("Installing..."); the upload opens the overlay, a refusal (400,
   413, ...) closes it and shows the server's text under the input. The file goes as the body,
   `Content-Type: application/octet-stream`, with the bearer token. French and English labels.
-  The **Resources** card (System) shows `GET /api/v1/system/resources` as four bars in % of their
-  total, read once when the tab opens: Memory (the PSRAM used), Fast memory (the internal RAM used,
+  The **Resources** card (Resources page) shows `GET /api/v1/system/resources` as four bars in % of their
+  total, read once when the page opens: Memory (the PSRAM used), Fast memory (the internal RAM used,
   from `internal.total`; its colour comes from its free RAM, not its %: green from 80 KB free,
   orange from 64 KB (the floor the box keeps), red under, and the detail line says "Safety floor:
   64 KB"), Recipes (the script runtime held against its limit; "7 recipes installed
@@ -1707,18 +1710,18 @@ copy embedded in the radio image at build time.
   "Each recipe": one bar per script recipe with its name (its id when the plugins list has none) and
   the % of its own limit, no version; a refused or failed recipe shows its state and reason in the
   error colour; the catalogue's last read and why a read failed at the foot. French and English.
-  The **Health** card (System, spec 065) shows `GET /api/v1/system/supervisor`:
+  The **Health** card (Resources page, spec 065) shows `GET /api/v1/system/supervisor`:
   the mode (a safe mode in the error colour, with a line saying the engine is stopped, the interface and the updates still work, and the
   box tries again by itself), why the box last started, the last incident (`None` when there is none; a reason the interface does not
   know is shown as the box wrote it) and the restarts counted in the last hour and the last day. French and English.
-  The **Restart and reset** card (System): a "Restart" button, a confirmation ("Restart the box? It
+  The **Restart** card (Version): a "Restart" button, a confirmation ("Restart the box? It
   is back in about a minute."; Cancel sends nothing), then `POST /api/v1/system/restart`, whose 200
   opens the update overlay titled "Restarting" ("The box is restarting. The page will reload by
   itself in a few moments."); a refusal (409, 501, ...) shows the server's text under the button and
-  no overlay. Under it, the **Factory reset** button: what is erased, a confirmation dialog (what is
+  no overlay. The **Factory reset** card (Backup page, under the Backup card, in the error colour): a button: what is erased, a confirmation dialog (what is
   erased, "Erase everything"); success clears the tokens and shows the first-start screen, a refusal
   (the confirmation's text, "Pairing in progress") shows the host's text. French and English.
-  The **Backup** page (`#/backup`, Administration, after Plugins; Sowel's `/backup`, "Backup and
+  The **Backup** page (`#/backup`, Administration, System group; Sowel's `/backup`, "Backup and
   restore"): under "Export", a password and its confirmation (8 to 128 characters, the two
   equal; else the button stays disabled and the reason shows under it) and an "Export" button
   ("Exporting..." while it runs, a few seconds on the box), which downloads
@@ -1729,7 +1732,7 @@ copy embedded in the radio image at build time.
   the box restarts; one more line when the Wi-Fi box is ticked), then "Restoring..." during the
   upload, and the answer's message or the host's refusal ("Wrong backup password", the
   confirmation's hint). French and English.
-  The **Plugins** page (`#/plugins`, Administration, after Discovery; Sowel's page cut to script
+  The **Plugins** page (`#/plugins`, Administration, Connections group, after Discovery; Sowel's page cut to script
   recipes, with no category filter): two tabs with their counts, **Installed** (each installed
   recipe of `GET /api/v1/plugins` with its name and version, Update when it names a `latestVersion`, Remove (two
   clicks: "Confirm?"; the recipe's instances stay, stopped, as Sowel's uninstall keeps them; no Remove for a recipe of the host's own `--recipe-script`, read from the resources' `builtIn` rows; the
@@ -2183,8 +2186,8 @@ The steps a maintainer follows are in `docs/release.md` (the `/solite-release` s
    "size", "sha256" (of the `.sup`), "url"}}`, two spaces of indent. Solite's own JSON, not
    Sowel's (decision D63). A running box reads it (see "Updates itself from a signed file", "From a
    release").
-6. **Install** from the version badge of Settings (Update to x.y.z), or a `.sup` chosen in the System
-   tab's Updates card (see "Shows the home in the browser"),
+6. **Install** from the version badge of the Version page (Update to x.y.z), or a `.sup` chosen in its
+   Updates card (see "Shows the home in the browser"),
    or `POST` the `.sup` to `/api/v1/system/update` with the token. A box never flashed with Solite
    takes the full-flash image over USB (`docs/release.md`).
 7. **A bridging release** rotates the signing key (D70; the steps are in `docs/release.md`). It is
@@ -2523,3 +2526,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 046 | The native `motion-light` recipe removed: no recipe is built in, `motion-light` is Sowel's 1.1.2 as a script recipe (Sowel's id, info and validation texts, at most 4 instances since spec 053), the memory ceilings measure scripts, the Mac launchers pass `--recipe-script` |
 | 067 | The last 24 hours of the numeric data: 8 series of half-hour means in RAM, Sowel's three `/history` read routes, a sparkline on the equipment page |
 | 068 | Settings as Sowel's: two tabs (General, System), the version badge, the update pill and dot, the update overlay, the Resources as four bars, the Backup on its own page |
+| 073 | The menu, Administration and Settings as Sowel's v1.92.0: Home and Modes on top, Administration in captioned groups (Property, Connections, System), the Settings page and its tabs replaced by the pages Property, Sowel, Version, Resources and Backup, the update dot on Version and the Administration title, old `#/settings` links redirected |

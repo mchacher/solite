@@ -1,5 +1,6 @@
-// The "Restart and reset" card (System tab, spec 068, R2.6): the Restart button of spec 043 (D79)
-// with its confirmation, and the Factory reset button of spec 029 (R9.7) with its own. Restart is
+// The Restart card (Version page, spec 073, R2) and the Factory reset card (Backup page, in its danger
+// style): the Restart button of spec 043 (D79) with its confirmation, and the Factory reset button of
+// spec 029 (R9.7) with its own, formerly two parts of one card (spec 068, R2.6). Restart is
 // Sowel's route (Sowel's `triggerSystemRestart` calls it to restart its container); its 200 opens
 // the update overlay, which waits for the box and reloads the page. Sowel's `card` and tokens.
 import { useState } from "react";
@@ -10,9 +11,13 @@ import { useAuth } from "../../store/useAuth";
 import { useUpdateEvents } from "../../store/useUpdateEvents";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, Modal } from "../ui/Modal";
 
+/** The danger style of the Factory reset (Sowel's `error` token). */
+const BUTTON_DANGER =
+  "px-4 py-2 text-small font-medium text-error border border-error/30 rounded-sm hover:bg-error/10 transition-colors cursor-pointer disabled:opacity-50";
+
 type Phase = "idle" | "confirming" | "restarting";
 
-function RestartPart() {
+export function RestartCard() {
   const { t } = useTranslation();
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -34,8 +39,8 @@ function RestartPart() {
   };
 
   return (
-    <div>
-      <h3 className="text-small font-semibold text-text mb-1">{t("settings.restart")}</h3>
+    <section className="card p-5">
+      <h2 className="text-body font-semibold text-text mb-1">{t("settings.restart")}</h2>
       <p className="text-caption text-text-tertiary mb-3">{t("settings.restartDescription")}</p>
       <button
         type="button"
@@ -61,12 +66,12 @@ function RestartPart() {
           </div>
         </Modal>
       )}
-    </div>
+    </section>
   );
 }
 
 /** Solite's own (spec 029, R9.7): erases the home and the password; the host may ask for the box's button. */
-function FactoryResetPart() {
+export function FactoryResetCard() {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -86,8 +91,8 @@ function FactoryResetPart() {
   };
 
   return (
-    <div className="pt-4 border-t border-border-light">
-      <h3 className="text-small font-semibold text-text mb-1">{t("settings.factoryReset")}</h3>
+    <section className="card p-5 border-error/30">
+      <h2 className="text-body font-semibold text-error mb-1">{t("settings.factoryReset")}</h2>
       <p className="text-caption text-text-tertiary mb-3">
         {t("settings.factoryResetDescription")}
       </p>
@@ -95,7 +100,7 @@ function FactoryResetPart() {
         type="button"
         disabled={busy}
         onClick={() => setConfirming(true)}
-        className={BUTTON_SECONDARY}
+        className={BUTTON_DANGER}
       >
         {t("settings.factoryReset")}
       </button>
@@ -115,19 +120,6 @@ function FactoryResetPart() {
           </div>
         </Modal>
       )}
-    </div>
-  );
-}
-
-export function RestartCard() {
-  const { t } = useTranslation();
-  return (
-    <section className="card p-5">
-      <h2 className="text-body font-semibold text-text mb-4">{t("settings.restartReset")}</h2>
-      <div className="space-y-4">
-        <RestartPart />
-        <FactoryResetPart />
-      </div>
     </section>
   );
 }

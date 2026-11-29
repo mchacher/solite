@@ -32,7 +32,7 @@ describe("Sidebar, Administration section", () => {
   it("is closed on a room page, with the room marked and no entry", () => {
     show();
     expect(title().getAttribute("aria-expanded")).toBe("false");
-    expect(entries()).toEqual(["Home", "Garage", "House"]);
+    expect(entries()).toEqual(["Home", "Garage", "House", "Modes"]);
     const marked = screen.getAllByRole("link").filter((a) => a.getAttribute("aria-current"));
     expect(marked.map((a) => a.textContent)).toEqual(["Garage"]);
   });
@@ -40,19 +40,58 @@ describe("Sidebar, Administration section", () => {
   it("opens and closes on a click of its title, entries in order", () => {
     show();
     fireEvent.click(title());
-    expect(entries().slice(-8)).toEqual([
-      "Devices",
+    expect(entries().slice(-10)).toEqual([
+      "Property",
+      "Home Topology",
       "Equipments",
-      "Topology",
-      "Modes",
+      "Devices",
       "Discovery",
       "Plugins",
+      "Sowel",
+      "Version",
+      "Resources",
       "Backup",
-      "Settings",
     ]);
     expect(title().getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(title());
-    expect(entries()).toEqual(["Home", "Garage", "House"]);
+    expect(entries()).toEqual(["Home", "Garage", "House", "Modes"]);
+  });
+
+  it("shows Home with the tree, Modes, then Administration under its three captions, then Log out; no Settings, no Energy", () => {
+    show();
+    fireEvent.click(title());
+    const nav = screen.getByRole("navigation");
+    const text = nav.textContent!;
+    const order = [
+      "Home",
+      "Garage",
+      "Modes",
+      "Administration",
+      "Property",
+      "Connections",
+      "System",
+      "Log out",
+    ].map((word, i, all) => text.indexOf(word, i === 0 ? 0 : text.indexOf(all[i - 1])));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(text).not.toContain("Settings");
+    expect(text).not.toContain("Energy");
+    const captions = Array.from(nav.querySelectorAll("div.text-micro")).map((d) => d.textContent);
+    expect(captions).toEqual(["Property", "Connections", "System"]);
+  });
+
+  it("the Home entry opens the root zone", () => {
+    show();
+    fireEvent.click(within(screen.getByRole("navigation")).getByRole("link", { name: "Home" }));
+    expect(window.location.hash).toBe("#/zone/root");
+  });
+
+  it("marks Modes on #/modes, the Administration block staying closed", () => {
+    show("modes");
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    const marked = screen.getAllByRole("link").filter((a) => a.getAttribute("aria-current"));
+    expect(marked.map((a) => a.textContent)).toEqual(["Modes"]);
+    expect(marked[0].getAttribute("href")).toBe("#/modes");
   });
 
   it("sits in a bottom block under the scrolling room tree, as Sowel's (spec 047)", () => {
@@ -110,14 +149,16 @@ describe("Sidebar, Administration section", () => {
   });
 
   it.each([
+    ["house", "Property"],
     ["devices", "Devices"],
     ["equipments", "Equipments"],
-    ["zones", "Topology"],
-    ["modes", "Modes"],
+    ["zones", "Home Topology"],
     ["discovery", "Discovery"],
     ["plugins", "Plugins"],
+    ["sowel", "Sowel"],
+    ["version", "Version"],
+    ["resources", "Resources"],
     ["backup", "Backup"],
-    ["settings", "Settings"],
   ] as const)(
     "is open at %s with its entry marked, no room, and one mark in all",
     (page, label) => {
@@ -135,10 +176,13 @@ describe("Sidebar, Administration section", () => {
     );
     expect(hrefs.Devices).toBe("#/devices");
     expect(hrefs.Equipments).toBe("#/equipments");
-    expect(hrefs.Topology).toBe("#/zones");
+    expect(hrefs["Home Topology"]).toBe("#/zones");
+    expect(hrefs.Property).toBe("#/house");
+    expect(hrefs.Sowel).toBe("#/sowel");
+    expect(hrefs.Version).toBe("#/version");
+    expect(hrefs.Resources).toBe("#/resources");
     expect(hrefs.Discovery).toBe("#/discovery/solite");
     expect(hrefs.Backup).toBe("#/backup");
-    expect(hrefs.Settings).toBe("#/settings");
   });
 
   it("closes the drawer when an entry is picked, after setting the hash", () => {
@@ -226,48 +270,80 @@ describe("Sidebar, Log out", () => {
   });
 });
 
-describe("Sidebar, the update dot (spec 068, R2.8)", () => {
+describe("Sidebar, the update dot (spec 073, R3)", () => {
   const VERSION = "GET /api/v1/system/version";
-  const dot = () => screen.queryByTestId("settings-update-dot");
+  const PLUGINS = "GET /api/v1/plugins";
+  const adminDot = () => screen.queryByTestId("admin-update-dot");
+  const versionDot = () => screen.queryByTestId("version-update-dot");
+  const update = { current: "0.10.0", latest: "0.11.0", updateAvailable: true, releaseUrl: null };
+  const none = { current: "0.10.0", latest: null, updateAvailable: false, releaseUrl: null };
+  const newerRecipe = {
+    manifest: {
+      id: "a",
+      name: "a",
+      version: "1.0.0",
+      description: "",
+      repo: "x/a",
+      type: "recipe",
+    },
+    enabled: true,
+    installedAt: null,
+    status: "connected",
+    deviceCount: 0,
+    offlineDeviceCount: 0,
+    latestVersion: "2.0.0",
+    source: "registry",
+  };
 
-  it("shows Sowel's red dot on the Settings icon while an installable update is available", async () => {
-    mockApi({
-      [VERSION]: {
-        body: { current: "0.10.0", latest: "0.11.0", updateAvailable: true, releaseUrl: null },
-      },
-    });
-    show("settings");
-    await waitFor(() => expect(dot()).toBeTruthy());
+  it("shows the dot on Version and on the Administration header while an installable update is available", async () => {
+    mockApi({ [VERSION]: { body: update } });
+    show("version");
+    await waitFor(() => expect(versionDot()).toBeTruthy());
     expect(
-      within(screen.getByRole("link", { name: "Settings" })).getByTestId("settings-update-dot"),
+      within(screen.getByRole("link", { name: "Version" })).getByTestId("version-update-dot"),
     ).toBeTruthy();
+    expect(within(title()).getByTestId("admin-update-dot")).toBeTruthy();
   });
 
-  it("shows no dot with no update, with a release that cannot be installed, or with an unreadable version", async () => {
-    const api = mockApi({
-      [VERSION]: {
-        body: { current: "0.10.0", latest: null, updateAvailable: false, releaseUrl: null },
-      },
-    });
-    show("settings");
+  it("shows the dot on the header when the block is closed on a room page", async () => {
+    mockApi({ [VERSION]: { body: update } });
+    show();
+    await waitFor(() => expect(adminDot()).toBeTruthy());
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("a recipe update only: the dot on the header and Plugins' badge, none on Version", async () => {
+    mockApi({ [VERSION]: { body: none }, [PLUGINS]: { body: [newerRecipe] } });
+    show("version");
+    await waitFor(() => expect(adminDot()).toBeTruthy());
+    expect(screen.getByTestId("plugins-badge").textContent).toBe("1");
+    expect(versionDot()).toBeNull();
+  });
+
+  it("host with no update: no dot anywhere", async () => {
+    const api = mockApi({ [VERSION]: { body: none }, [PLUGINS]: { body: [] } });
+    show("version");
     await waitFor(() => expect(api.count(VERSION)).toBe(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(dot()).toBeNull();
-    cleanup();
-    resetStores();
+    expect(adminDot()).toBeNull();
+    expect(versionDot()).toBeNull();
+  });
+
+  it("shows no dot with a release that cannot be installed, or an unreadable version", async () => {
     mockApi({
       [VERSION]: {
         body: { current: "0.10.0", latest: "0.12.0", updateAvailable: false, releaseUrl: null },
       },
     });
-    show("settings");
+    show("version");
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(dot()).toBeNull();
+    expect(adminDot()).toBeNull();
     cleanup();
     resetStores();
     mockApi({ [VERSION]: { status: 500, body: { error: "Busy" } } });
-    show("settings");
+    show("version");
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(dot()).toBeNull();
+    expect(adminDot()).toBeNull();
+    expect(versionDot()).toBeNull();
   });
 });
