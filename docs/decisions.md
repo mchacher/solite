@@ -2139,3 +2139,29 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   existence check of an equipment or an instance at `PUT` (skipped when run, as Sowel's).
 - **Memory**: the worst case did not move (1,046,882 bytes): the test fills the file to its cap on
   the disk and reads, lists, replaces, refuses and runs it with everything else alive.
+## D99: A zone's orders served, sent one at a time (spec 072)
+
+- **Date**: 2026-11-29. The user asked for it: the same UI and UX as Sowel everywhere it can be.
+- **Context**: Sowel's zone page has a Global commands toolbar that calls `POST
+  /zones/:id/orders/:orderKey`. D38 left zone orders out; the box's order path validates under the
+  home's lock, queues at most `MAX_ORDERS` (2) orders of the API and waits for the radio's answer
+  without the lock.
+- **Choice**: the route and its keys as Sowel's `ZONE_ORDERS` and `executeZoneOrder`, answering
+  `{executed, errors}`; the targets listed under the lock (the zone and every zone under it, each
+  enabled equipment of the key's types, its bindings of the key's category: every alias for the
+  lights' on and off, the first otherwise), then each sent as an equipment's order is, one at a time:
+  the home's lock taken only to prepare and queue it, released while its answer is awaited. The
+  toolbar is Sowel's `ZoneCommands`, a failure silent as Sowel's.
+- **Divergences from Sowel**: the orders go one after the other (Sowel's run in turn too, but the
+  box's queue holds two), at most 32 per request (the extra ones count in `errors`) and 30 s for the
+  whole request (an order not sent by then counts in `errors`); an alias is sent once, so a
+  two-device equipment under one alias counts one; the keys of types the box lacks (`allAwnings*`,
+  `allThermostatsPowerOn|Off`, `allHeatersMode`) are accepted and reach nothing, so a heater mode is
+  checked and sent to no one; the toolbar has no heaters' mode menu.
+- **Supersedes**: D38's "no zone orders", for the route.
+- **Busy queue and workers** (the review, 2026-11-29): a target that meets a full queue (another
+  request's order holds a slot) is tried again every 50 ms for up to 1.5 s within the deadline, so
+  two clients' commands do not count each other as failures. The wait runs on the HTTP worker that
+  took the request (the script thread only builds the ticket): a zone order holds one of the four
+  workers for its time, about a second for a room of a few lights, 30 s at worst; accepted.
+

@@ -36,6 +36,7 @@ use solite_core::api::static_files::{STATIC_HEADERS, cache_control, find};
 use solite_core::api::{
     HTTPD_RECV_WAIT_SECS, MAX_BODY_BYTES, MAX_WORKERS, Reach, Reply, Request, Response, SlotGuard,
     Slots, handle_guarded, is_streamed_request, is_update_request, order_response, static_reply,
+    zone_order_response,
 };
 use solite_core::backup::{BackupTicket, CHUNK_BYTES};
 use solite_core::devices::lock;
@@ -617,6 +618,7 @@ extern "C" fn static_entry(request: *mut httpd_req_t) -> esp_err_t {
         Some(
             Reply::List(_)
             | Reply::Order(_)
+            | Reply::ZoneOrder(_)
             | Reply::Update
             | Reply::UpdatePull(_)
             | Reply::VersionCheck(_)
@@ -1003,6 +1005,7 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
     // An order waits for the radio loop's answer, without the lock.
     let reply = match reply {
         Reply::Order(wait) => Reply::Whole(order_response(wait)),
+        Reply::ZoneOrder(ticket) => Reply::Whole(zone_order_response(&api.home, ticket, wall_ms())),
         other => other,
     };
     // The gate answered first; then a declared length above the maximum is refused (no body read).
@@ -1075,7 +1078,7 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
             );
             restart = after_job_thread(&raw, "backup", ran).unwrap_or(false);
         }
-        Reply::Order(_) | Reply::Static(_) => {
+        Reply::Order(_) | Reply::ZoneOrder(_) | Reply::Static(_) => {
             raw.answer(&error_body(500, "Internal error"), &[]);
         }
         // The restart (spec 043): Sowel's answer, then as after an update, once whatever the number

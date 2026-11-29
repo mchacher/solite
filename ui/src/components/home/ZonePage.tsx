@@ -2,9 +2,10 @@
 // modules, the 11-store WebSocket and a router; spec 069): the header (the name from `lg`, Sowel's
 // ZoneHeroLead from `sm`), Sowel's ZoneAggregationPills, then two columns: Sowel's Panel with its
 // "+" and the equipments grouped by family (ZoneEquipmentsView) on the left, the room's Behaviours
-// panel (the modes slice, spec 071, and the recipes slice, spec 024) on the right. Cut: the zone
-// commands and the Activity panel (the box has neither). The "+" opens Sowel's equipment form with this room chosen (spec 018).
-import { useState } from "react";
+// panel (the modes slice, spec 071, and the recipes slice, spec 024) on the right; under the pills
+// Sowel's ZoneCommands (spec 072). Cut: the Activity panel (the box has none). The "+" opens
+// Sowel's equipment form with this room chosen (spec 018).
+import { useCallback, useMemo, useState } from "react";
 import { Home, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { EquipmentWithDetails, ZoneAggregatedData, ZoneWithChildren } from "../../types";
@@ -13,6 +14,9 @@ import { ZoneAggregationPills } from "./ZoneAggregationPills";
 import { ZoneHeroLead } from "./ZoneHeroLead";
 import { ZoneEquipmentsView } from "./ZoneEquipmentsView";
 import { NewEquipmentForm } from "../equipments/NewEquipmentForm";
+import { ZoneCommands, type ZoneOrder } from "./ZoneCommands";
+import { executeZoneOrder } from "../../api/zones";
+import { allSupportStop } from "../equipments/bindingUtils";
 import { ZoneRecipesSection } from "../recipes/ZoneRecipesSection";
 import { HashLink } from "../ui/HashLink";
 
@@ -36,10 +40,16 @@ export function NoRoomState() {
   );
 }
 
+/** The ids of a zone and of every zone under it (Sowel's `collectZoneAndDescendantIds`). */
+function collectZoneAndDescendantIds(zone: ZoneWithChildren): string[] {
+  return [zone.id, ...zone.children.flatMap(collectZoneAndDescendantIds)];
+}
+
 export function ZonePage({
   zone,
   aggregate,
   equipments,
+  allEquipments,
   onExecuteOrder,
   empty,
 }: {
@@ -47,12 +57,38 @@ export function ZonePage({
   aggregate: ZoneAggregatedData | undefined;
   /** The equipments of this zone, not of its sub-zones. */
   equipments: EquipmentWithDetails[];
+  /** Every equipment of the home: the Stop button of the commands looks at the shutters of the
+   *  zone and of its sub-zones. Defaults to `equipments`. */
+  allEquipments?: EquipmentWithDetails[];
   onExecuteOrder: (equipmentId: string, alias: string, value: unknown) => Promise<void>;
   /** True when the tool has no room yet (only the root zone). */
   empty?: boolean;
 }) {
   const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
+  const [commandLoading, setCommandLoading] = useState<ZoneOrder | null>(null);
+  const scope = allEquipments ?? equipments;
+
+  // Stop is hidden when a shutter of the zone or its sub-zones cannot really stop (Sowel's rule).
+  const hasStoppableShutters = useMemo(() => {
+    const ids = new Set(collectZoneAndDescendantIds(zone));
+    return allSupportStop(scope.filter((e) => e.type === "shutter" && ids.has(e.zoneId)));
+  }, [zone, scope]);
+
+  // A failure is silent, as Sowel's: the devices' states show what happened.
+  const handleCommand = useCallback(
+    async (order: ZoneOrder) => {
+      setCommandLoading(order);
+      try {
+        await executeZoneOrder(zone.id, order);
+      } catch {
+        // Silently handle: the user sees the result through the live updates.
+      } finally {
+        setCommandLoading(null);
+      }
+    },
+    [zone.id],
+  );
 
   if (empty) return <NoRoomState />;
 
@@ -67,6 +103,17 @@ export function ZonePage({
 
       <div className="max-w-[1200px] mb-5">
         {aggregate && <ZoneAggregationPills data={aggregate} zoneId={zone.id} />}
+        {aggregate && (aggregate.lightsTotal > 0 || aggregate.shuttersTotal > 0) && (
+          <div className="mt-3">
+            <ZoneCommands
+              hasLights={aggregate.lightsTotal > 0}
+              hasShutters={aggregate.shuttersTotal > 0}
+              hasStoppableShutters={hasStoppableShutters}
+              loading={commandLoading}
+              onCommand={handleCommand}
+            />
+          </div>
+        )}
       </div>
 
       {/* Equipments (left) and the Recipes panel (right): two columns on a desktop, stacked on a

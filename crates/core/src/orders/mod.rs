@@ -6,6 +6,7 @@
 mod queue;
 mod resolve;
 mod runner;
+mod zone;
 
 pub use queue::{
     Busy, Clock, DEADLINE_MS, MAX_ORDERS, MAX_UNATTENDED, OrderQueue, OrderReply, OrderResult,
@@ -14,6 +15,10 @@ pub use queue::{
 pub(crate) use resolve::{DEFAULT_ENDPOINT, parse_eui64};
 pub use resolve::{commands_for, prepare};
 pub use runner::OrderRunner;
+pub use zone::{
+    MAX_ZONE_ORDER_TARGETS, ZONE_ORDER_DEADLINE_MS, ZoneOrderCount, ZoneOrderTicket,
+    ticket as zone_order_ticket,
+};
 
 use std::sync::Arc;
 

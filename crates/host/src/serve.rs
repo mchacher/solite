@@ -24,7 +24,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use solite_core::NoProbe;
 use solite_core::api::{
     ListCursor, MAX_BODY_BYTES, MAX_WORKERS, Reach, Reply, Request, Slots, handle_guarded,
-    is_streamed_request, order_response,
+    is_streamed_request, order_response, zone_order_response,
 };
 use solite_core::auth::AlwaysConfirmed;
 use solite_core::backup::{ArchiveReader, MAX_ARCHIVE_BYTES};
@@ -292,6 +292,7 @@ fn answer(
     // An order waits for the radio loop's answer, without the lock.
     let reply = match reply {
         Reply::Order(wait) => Reply::Whole(order_response(wait)),
+        Reply::ZoneOrder(ticket) => Reply::Whole(zone_order_response(home, ticket, now_ms())),
         other => other,
     };
     // The client may have gone: nothing to do about it.
@@ -315,6 +316,7 @@ fn answer(
                 .with_header(content_type.clone()),
         ),
         Reply::Order(_)
+        | Reply::ZoneOrder(_)
         | Reply::Static(_)
         | Reply::StaticError(_)
         | Reply::Update
@@ -482,10 +484,12 @@ fn answer_streamed(
             status: 501,
             body: Some(HOST_NO_RESTART.to_string()),
         },
-        Reply::List(_) | Reply::Order(_) | Reply::Static(_) => solite_core::api::Response {
-            status: 500,
-            body: Some(r#"{"error":"Internal error"}"#.to_string()),
-        },
+        Reply::List(_) | Reply::Order(_) | Reply::ZoneOrder(_) | Reply::Static(_) => {
+            solite_core::api::Response {
+                status: 500,
+                body: Some(r#"{"error":"Internal error"}"#.to_string()),
+            }
+        }
     };
     let answer = match response.body {
         Some(text) => Response::from_string(text)

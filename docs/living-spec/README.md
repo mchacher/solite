@@ -414,6 +414,7 @@ recipes"). The routes:
 | `POST /api/v1/system/restart` | restarts the box (an empty body; see "Restarts on request" under "Updates itself from a signed file") |
 | `GET /api/v1/backup`, `POST /api/v1/backup` | the full backup file, with the password in `X-Backup-Password`; its restore (see "Backs up and restores the whole box") |
 | `POST /api/v1/equipments/:id/orders/:alias` `{"value": ...}` | sends the order to the bound devices (see "Organises the home") |
+| `POST /api/v1/zones/:id/orders/:orderKey` `{"value"?: ...}` | sends a zone order to the equipments of the zone and its sub-zones (see "Organises the home") |
 | `GET /ws` (WebSocket) | live events (see "Live events" below) |
 | `GET /`, `GET /assets/<file>` | the interface (see "Shows the home in the browser") |
 | `/api/v1/recipes`, `/api/v1/recipe-instances` | the recipe and its instances (see "Runs the motion-light recipe") |
@@ -731,6 +732,23 @@ enabled and disabled (see "Shows the home in the browser").
   Each device's last network address and endpoint are kept, so a relay is reachable after a
   restart before it speaks. Orders also come from recipes (below): those are never waited for,
   have their own bound (32), and an order from the API is sent before them.
+- **Zone orders** (spec 072): `POST /api/v1/zones/:id/orders/:orderKey {"value"?: ...}` sends one
+  order to every enabled equipment of the zone and of the zones under it, as Sowel's
+  `executeZoneOrder`, and answers 200 `{"executed": n, "errors": n}`. The keys and what they send:
+  `allLightsOn` / `allLightsOff` (lights; `ON` / `OFF` on every `light_toggle` binding),
+  `allLightsBrightness` (dimmable and colour lights; `set_brightness`, the value from the body),
+  `allShuttersOpen` / `allShuttersStop` / `allShuttersClose` (shutters; the first `shutter_move`;
+  `OPEN`, `STOP`, `CLOSE`) and `allThermostatsSetpoint` (thermostats; `set_setpoint`, the value from
+  the body); the keys of types the box has no equipment for (`allAwnings*`,
+  `allThermostatsPowerOn|Off`, `allHeatersMode`) are accepted and reach nothing (`executed: 0`).
+  Checks, in order: 404 `Zone not found`, 400 `Invalid zone order key: <key>`, 400 `Zone order
+  '<key>' requires a value in the request body`, 400 `Zone order 'allHeatersMode' requires a heater
+  mode`. A disabled equipment, or one with no binding of the category, is skipped. Each order goes
+  as an equipment's order does (same value rules, same radio path), **one at a time**, the home
+  free while the radio answers (the order queue holds two): an order whose answer is a success
+  counts in `executed`, a refused or unanswered one in `errors` (the others go on). At most 32
+  orders per request (the extra ones count in `errors`) and 30 s for the whole request (an order
+  not sent by then counts in `errors`); a device that does not answer costs its 12.5 s at most.
 - **Zone aggregation** (`GET /api/v1/zones/aggregation`), as Sowel computes it, over each zone and
   its sub-zones: average `temperature` (1 decimal), `humidity`, `luminosity`; `motion`, the
   number of motion sensors and `motionSince` (none while the clock is not set, that is before
@@ -1460,6 +1478,12 @@ copy embedded in the radio image at build time.
   state ("No equipments", "<room> has no equipments yet.", a "Create equipment" button that opens the
   form); a home with no room but the root shows Sowel's empty state ("No zones yet", its message and a
   link to the Topology page).
+  Under the pills, Sowel's **Global commands** toolbar (spec 072): icon buttons that send a zone order
+  (above) for the room and its sub-rooms: "All lights on" and "All lights off" when the
+  room's aggregation counts lights; "Open all shutters", "Stop" (only when every shutter of the room
+  and its sub-rooms can stop) and "Close all shutters" when it counts shutters; no toolbar with
+  neither. The pressed button spins and every button is disabled until the answer; a failure shows
+  nothing, as Sowel's, the devices' states showing what happened.
   Each equipment is a row as Sowel's `CompactEquipmentCard` for the types the box has: an icon tile in the colour of its family (a lit
   light glows, a shutter's tile draws its position), the name over the whole row as a link to the
   equipment's page (two lines, scrolling when cut), then readings that give way first on a narrow

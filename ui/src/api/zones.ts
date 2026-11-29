@@ -1,4 +1,4 @@
-// Ported from Sowel ui/src/api/zones.ts (Sowel commit 5da84dc1, UI 1.87.0). Cuts: everything but `getZones`, `getZoneAggregation`, `createZone`, `updateZone` and `deleteZone`.
+// Ported from Sowel ui/src/api/zones.ts (Sowel commit 5da84dc1, UI 1.87.0). Cuts: everything but `getZones`, `getZoneAggregation`, `createZone`, `updateZone`, `deleteZone` and `executeZoneOrder`.
 import type { Zone, ZoneWithChildren, ZoneAggregatedData } from "../types";
 import { fetchJSON, API_BASE } from "./client";
 
@@ -32,4 +32,19 @@ export async function updateZone(id: string, data: Partial<ZoneInput>): Promise<
 
 export async function deleteZone(id: string): Promise<void> {
   return fetchJSON<void>(`${API_BASE}/zones/${id}`, { method: "DELETE" });
+}
+
+/** Sowel's `executeZoneOrder` (spec 072): a zone order for the zone and its sub-zones; `value` for the keys that take one. */
+export async function executeZoneOrder(
+  zoneId: string,
+  orderKey: string,
+  value?: unknown,
+): Promise<{ executed: number; errors: number }> {
+  return fetchJSON<{ executed: number; errors: number }>(
+    `${API_BASE}/zones/${zoneId}/orders/${orderKey}`,
+    {
+      method: "POST",
+      ...(value !== undefined && { body: JSON.stringify({ value }) }),
+    },
+  );
 }

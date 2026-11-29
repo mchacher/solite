@@ -152,6 +152,7 @@ interface's files).
 | `POST /api/v1/equipments/:id/order-bindings` | Bindings |
 | `DELETE /api/v1/equipments/:id/order-bindings/:bindingId` | Bindings |
 | `POST /api/v1/equipments/:id/orders/:alias` | Orders |
+| `POST /api/v1/zones/:id/orders/:orderKey` | A zone's orders (deviation, D99) |
 | `GET /api/v1/recipes` | Recipes |
 | `GET /api/v1/recipes/:id` | Recipes |
 | `GET /api/v1/recipe-instances` | Recipe instances |
@@ -217,7 +218,7 @@ The types with Sowel's binding rules (`equipments::rules`) and proposed by recog
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
