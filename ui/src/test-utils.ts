@@ -288,7 +288,15 @@ export function resetStores(): void {
   setAccessToken(null);
   setReadOnly(false);
   useSowel.setState({ link: null });
-  useUpdateEvents.setState({ progress: null, error: null, available: null });
+  useUpdateEvents.setState({
+    progress: null,
+    error: null,
+    available: null,
+    version: null,
+    inProgress: false,
+    operation: "update",
+    failure: null,
+  });
   useAuth.setState({
     user: null,
     isAuthenticated: false,

@@ -2,10 +2,11 @@
 // (lines 178-262), `TopbarBreadcrumb`, `MobileTopbarTitle` and `HomeNameSkeleton`. Changed: the
 // switch point `lg` is `md`; no router, so the page and the zone come from the props (the page of
 // the hash, the zone `chooseZone` picked) and the parts from `top-bar-context.ts`; the menu button
-// opens Solite's drawer; no alarms, updates or restart pills, no user block; `hit-group` dropped
+// opens Solite's drawer; the update pill (spec 068; Sowel's `HeaderPill`, a link to `#/settings?tab=system`), no
+// alarms or restart pills, no user block; `hit-group` dropped
 // (Solite's CSS has no such utility); the home's name comes from `useHomeSettings`; and the
 // "Set the location" link (Solite's, D62) where Sowel shows no sun times.
-import { Menu } from "lucide-react";
+import { Menu, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useHomeTimeShown, useLinkDegraded } from "../../hooks/useTopBarState";
 import { useHomeSettings } from "../../store/useHomeSettings";
@@ -13,7 +14,9 @@ import { useZoneAggregation } from "../../store/useZoneAggregation";
 import { useZones } from "../../store/useZones";
 import { ROOT_ZONE_ID } from "../../zones";
 import { ZONE_PATH_SEPARATOR } from "../../lib/zone-path";
+import { useUpdateAvailable } from "../../hooks/useUpdateAvailable";
 import { ConnectionStatus } from "./ConnectionStatus";
+import { HeaderPill } from "./HeaderPill";
 import { HomeTimeNote } from "./HomeTimeNote";
 import type { Page } from "./Sidebar";
 import { MobileSunLocationHint, MobileSunTimes, SunLocationHint, SunTimes } from "./SunTimes";
@@ -95,9 +98,10 @@ export function TopBar({
   const hasLocation = useHomeSettings((s) => s.hasLocation);
   const rootAgg = useZoneAggregation((s) => s.data[ROOT_ZONE_ID]);
   // What shares the bar with the title below md: the sun gives way to it on phones (#1133).
+  const updateAvailable = useUpdateAvailable();
   const homeTime = useHomeTimeShown().shown;
   const linkDegraded = useLinkDegraded().shown;
-  const headerPills = [homeTime, linkDegraded].filter(Boolean).length;
+  const headerPills = [homeTime, linkDegraded, updateAvailable].filter(Boolean).length;
 
   const homeLabel = homeName === null ? <HomeNameSkeleton /> : homeName || t("nav.maison");
   const parts = topBarContext({ page, zoneId, tree, t });
@@ -139,6 +143,15 @@ export function TopBar({
             <MobileSunTimes data={rootAgg} headerPills={headerPills} />
           )}
         </div>
+        {updateAvailable && (
+          <HeaderPill
+            icon={<RefreshCw size={14} strokeWidth={1.5} />}
+            count={1}
+            tone="info"
+            title={t("update.pill.title")}
+            href="#/settings?tab=system"
+          />
+        )}
         <ConnectionStatus />
       </div>
     </header>

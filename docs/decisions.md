@@ -2034,3 +2034,23 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   worst case is never lighter than before). The next feature that needs memory in the
   worst case must free some first.
 
+
+## D95: Settings as Sowel's: two tabs, the version badge and the update overlay, the Resources as four bars (spec 068)
+
+- **Date**: 2026-11-29. The user asked for it and approved a mock-up the same day.
+- **Context**: Settings mixed every card on one page and drifted from Sowel's (tabs, badges, the
+  update's UX); the Resources card was too technical to read.
+- **Choice**: Sowel's tab bar and `?tab=` with two tabs only, General and System; Sowel's version
+  badge, update pill, sidebar dot, confirmation and full-screen update overlay, ported through
+  `preact/compat`; the Backup on its own page `#/backup`.
+- **Divergences from Sowel**: a System tab of Solite's own (Resources, Health, Updates, Restart and
+  reset; Sowel has none); the Resources as four bars in % (green below 70, orange up to 85, red
+  above) with a summary badge and the detail one click away; the overlay opens at the click because
+  the box's update request blocks until the image is installed; a restart overlay and its strings;
+  `minVersion` (Sowel has none); an "Up to date" line after a check; the failure text shown to
+  everyone (one account, no roles); `internal.total` and `runtime.recipes` in `/system/resources`
+  (Solite's route; the total is read once from ESP-IDF, nothing stored, the memory worst case does
+  not change).
+- **Out**: Sowel's Account, Energy, Solar and Administration tabs, its local backups, its RestartToast
+  and its UpdatesSheet: the box lacks what they serve.
+- **Texts**: no middle dot and no em dash in these pages (a test checks the messages).

@@ -40,13 +40,14 @@ describe("Sidebar, Administration section", () => {
   it("opens and closes on a click of its title, entries in order", () => {
     show();
     fireEvent.click(title());
-    expect(entries().slice(-7)).toEqual([
+    expect(entries().slice(-8)).toEqual([
       "Devices",
       "Equipments",
       "Topology",
       "Modes",
       "Discovery",
       "Plugins",
+      "Backup",
       "Settings",
     ]);
     expect(title().getAttribute("aria-expanded")).toBe("true");
@@ -115,6 +116,7 @@ describe("Sidebar, Administration section", () => {
     ["modes", "Modes"],
     ["discovery", "Discovery"],
     ["plugins", "Plugins"],
+    ["backup", "Backup"],
     ["settings", "Settings"],
   ] as const)(
     "is open at %s with its entry marked, no room, and one mark in all",
@@ -135,6 +137,7 @@ describe("Sidebar, Administration section", () => {
     expect(hrefs.Equipments).toBe("#/equipments");
     expect(hrefs.Topology).toBe("#/zones");
     expect(hrefs.Discovery).toBe("#/discovery/solite");
+    expect(hrefs.Backup).toBe("#/backup");
     expect(hrefs.Settings).toBe("#/settings");
   });
 
@@ -220,5 +223,51 @@ describe("Sidebar, Log out", () => {
     });
     expect(localStorage.getItem("sowel_access_token")).toBeNull();
     expect(localStorage.getItem("sowel_refresh_token")).toBeNull();
+  });
+});
+
+describe("Sidebar, the update dot (spec 068, R2.8)", () => {
+  const VERSION = "GET /api/v1/system/version";
+  const dot = () => screen.queryByTestId("settings-update-dot");
+
+  it("shows Sowel's red dot on the Settings icon while an installable update is available", async () => {
+    mockApi({
+      [VERSION]: {
+        body: { current: "0.10.0", latest: "0.11.0", updateAvailable: true, releaseUrl: null },
+      },
+    });
+    show("settings");
+    await waitFor(() => expect(dot()).toBeTruthy());
+    expect(
+      within(screen.getByRole("link", { name: "Settings" })).getByTestId("settings-update-dot"),
+    ).toBeTruthy();
+  });
+
+  it("shows no dot with no update, with a release that cannot be installed, or with an unreadable version", async () => {
+    const api = mockApi({
+      [VERSION]: {
+        body: { current: "0.10.0", latest: null, updateAvailable: false, releaseUrl: null },
+      },
+    });
+    show("settings");
+    await waitFor(() => expect(api.count(VERSION)).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(dot()).toBeNull();
+    cleanup();
+    resetStores();
+    mockApi({
+      [VERSION]: {
+        body: { current: "0.10.0", latest: "0.12.0", updateAvailable: false, releaseUrl: null },
+      },
+    });
+    show("settings");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(dot()).toBeNull();
+    cleanup();
+    resetStores();
+    mockApi({ [VERSION]: { status: 500, body: { error: "Busy" } } });
+    show("settings");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(dot()).toBeNull();
   });
 });

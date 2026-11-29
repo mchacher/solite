@@ -12,6 +12,8 @@ import { EquipmentDetailPage } from "./components/equipments/EquipmentDetailPage
 import { EquipmentsPage } from "./components/equipments/EquipmentsPage";
 import { PluginsPage } from "./components/plugins/PluginsPage";
 import { SettingsPage } from "./components/settings/SettingsPage";
+import { BackupPage } from "./components/backup/BackupPage";
+import { UpdateOverlay } from "./components/system/UpdateOverlay";
 import { ZonesPage } from "./components/zones/ZonesPage";
 import { ModesPage } from "./components/modes/ModesPage";
 import { useTranslation } from "react-i18next";
@@ -45,6 +47,16 @@ function useHash(): string {
  * screen when the host has no account, the login screen without a session, else the home.
  */
 export function App() {
+  return (
+    <>
+      <Screen />
+      {/* Above every page and the login screen: an update ends the session (spec 068, R2.5). */}
+      <UpdateOverlay />
+    </>
+  );
+}
+
+function Screen() {
   const { t } = useTranslation();
   const loading = useAuth((s) => s.loading);
   const setupRequired = useAuth((s) => s.setupRequired);
@@ -150,6 +162,8 @@ function Home() {
             <DiscoveryPage hash={hash} />
           ) : page === "plugins" ? (
             <PluginsPage />
+          ) : page === "backup" ? (
+            <BackupPage />
           ) : page === "settings" ? (
             <SettingsPage />
           ) : zone ? (

@@ -270,6 +270,7 @@ impl FakeProbe {
             },
             internal_min: 90 * 1024,
             psram_min: psram_free.min(1_500_000),
+            internal_total: Some(300 * 1024),
         });
     }
 }
@@ -3148,7 +3149,7 @@ fn the_resources_answer_with_a_fake_probe_in_camel_case_with_the_scripts_rows() 
     assert_eq!(status, 200, "{body}");
     assert_eq!(
         body["internal"],
-        json!({ "free": 153600, "minFree": 92160, "largestBlock": 81920 })
+        json!({ "free": 153600, "minFree": 92160, "largestBlock": 81920, "total": 307200 })
     );
     assert_eq!(
         body["psram"],
@@ -3183,6 +3184,23 @@ fn the_resources_of_a_platform_that_reads_no_memory_have_no_internal_and_no_psra
     assert_eq!(body["storage"]["total"], Value::Null);
     assert_eq!(body["scripts"][0]["source"], "builtIn");
     assert_eq!(body["scripts"][0]["id"], "local");
+    assert_eq!(body["runtime"]["recipes"], MAX_SCRIPT_RECIPES);
+}
+
+#[test]
+fn a_reading_without_the_internal_total_leaves_internal_null() {
+    let mut world = World::new();
+    world.probe.set(80 * 1024, 1_900_000);
+    {
+        let mut reading = world.probe.reading.lock().unwrap();
+        if let Some(r) = reading.as_mut() {
+            r.internal_total = None;
+        }
+    }
+    let (status, body) = world.get("/api/v1/system/resources");
+    assert_eq!(status, 200);
+    assert_eq!(body["internal"], Value::Null);
+    assert_ne!(body["psram"], Value::Null);
 }
 
 #[test]

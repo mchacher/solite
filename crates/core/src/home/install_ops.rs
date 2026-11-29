@@ -14,7 +14,7 @@ use crate::recipes::install::{
     CatalogueState, FETCH_STACK_BYTES, MAX_REFUSED, RECIPE_INTERNAL_MARGIN, RecipeInstalls,
     Refused, SCRIPT_PSRAM_RESERVE,
 };
-use crate::recipes::{SCRIPT_ADMISSION_ROOM, SHARED_MEMORY_LIMIT};
+use crate::recipes::{MAX_SCRIPT_RECIPES, SCRIPT_ADMISSION_ROOM, SHARED_MEMORY_LIMIT};
 use crate::settings;
 
 /// The manifest of a package, Sowel's `PluginManifest` (`src/shared/types.ts`), as a recipe has it.
@@ -421,10 +421,13 @@ impl Home {
 
     pub fn resources(&self) -> Resources {
         let reading = self.install.installs.probe().read();
-        let internal = reading.map(|r| InternalResources {
-            free: r.stats.internal_free,
-            min_free: r.internal_min,
-            largest_block: r.stats.internal_largest,
+        let internal = reading.and_then(|r| {
+            r.internal_total.map(|total| InternalResources {
+                free: r.stats.internal_free,
+                min_free: r.internal_min,
+                largest_block: r.stats.internal_largest,
+                total,
+            })
         });
         let psram = reading.and_then(|r| {
             r.stats.psram.map(|p| PsramResources {
@@ -441,7 +444,11 @@ impl Home {
             scripts: self.script_resources(),
             runtime: self
                 .script_runtime_figures()
-                .map(|(held, limit)| RuntimeResources { held, limit }),
+                .map(|(held, limit)| RuntimeResources {
+                    held,
+                    limit,
+                    recipes: MAX_SCRIPT_RECIPES,
+                }),
             catalogue: {
                 let (read_at, error) = self.catalogue_report();
                 CatalogueResources {

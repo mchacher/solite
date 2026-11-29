@@ -4,13 +4,25 @@
 // shows; `adminOnly` is cut (every Solite user is an administrator until J4). Added (spec 030): the
 // addresses of an equipment's page (`#/equipments/<id>`) and a device's page (`#/devices/<id>`),
 // which keep their list marked in the sidebar. Added (spec 042, R5.4): Sowel's "Plugins" entry
-// (`nav.plugins`, icon `Package`) after Discovery, for the script recipes. Cut from Sowel's list:
-// Calendar, Integrations, the publishers, Logs and Backup (not in Solite).
-import { Box, Layers, Map, Package, Radar, Radio, Settings, type LucideIcon } from "lucide-react";
+// (`nav.plugins`, icon `Package`) after Discovery, for the script recipes. Added (spec 068): Sowel's
+// "Backup" entry (`nav.backup`, icon `DatabaseBackup`) after Plugins, and `?tab=` ignored when a
+// page is looked up. Cut from Sowel's list: Calendar, Integrations, the publishers and Logs (not in
+// Solite).
+import {
+  DatabaseBackup,
+  Box,
+  Layers,
+  Map,
+  Package,
+  Radar,
+  Radio,
+  Settings,
+  type LucideIcon,
+} from "lucide-react";
 
 /** The administration pages, as `App` shows them. */
 export type AdminPage =
-  "devices" | "equipments" | "zones" | "modes" | "discovery" | "plugins" | "settings";
+  "devices" | "equipments" | "zones" | "modes" | "discovery" | "plugins" | "backup" | "settings";
 
 export interface AdminNavItem {
   to: string;
@@ -27,6 +39,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { to: "#/modes", page: "modes", labelKey: "nav.modes", icon: Layers },
   { to: "#/discovery/solite", page: "discovery", labelKey: "nav.discovery", icon: Radar },
   { to: "#/plugins", page: "plugins", labelKey: "nav.plugins", icon: Package },
+  { to: "#/backup", page: "backup", labelKey: "nav.backup", icon: DatabaseBackup },
   { to: "#/settings", page: "settings", labelKey: "nav.settings", icon: Settings },
 ];
 
@@ -59,5 +72,7 @@ export function adminPageFromHash(hash: string): AdminPage | null {
   if (hash === "#/discovery" || hash.startsWith("#/discovery/")) return "discovery";
   if (hash.startsWith("#/equipments/")) return "equipments";
   if (hash.startsWith("#/devices/")) return "devices";
-  return ADMIN_NAV_ITEMS.find((item) => item.to === hash)?.page ?? null;
+  // `#/settings?tab=system`: the query is the page's own (spec 068).
+  const address = hash.split("?")[0];
+  return ADMIN_NAV_ITEMS.find((item) => item.to === address)?.page ?? null;
 }

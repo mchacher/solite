@@ -200,6 +200,8 @@ pub struct MemoryReading {
     pub internal_min: usize,
     /// The lowest PSRAM free since boot.
     pub psram_min: usize,
+    /// The internal RAM's total size, read once by the platform (`None`: it does not give it).
+    pub internal_total: Option<usize>,
 }
 
 /// Reads the heap for the admission of a recipe install (R4.4): the firmware reads ESP-IDF's, the
@@ -226,6 +228,8 @@ pub struct InternalResources {
     pub free: usize,
     pub min_free: usize,
     pub largest_block: usize,
+    /// The internal RAM's total size.
+    pub total: usize,
 }
 
 /// The PSRAM of `GET /system/resources`, in bytes; `reserve` is what an install leaves free.
@@ -271,6 +275,8 @@ pub struct ScriptResources {
 pub struct RuntimeResources {
     pub held: usize,
     pub limit: usize,
+    /// The number of script recipes the engine holds at most (spec 068).
+    pub recipes: usize,
 }
 
 /// The answer of `GET /api/v1/system/resources` (a Solite route).

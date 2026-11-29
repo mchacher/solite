@@ -1,43 +1,29 @@
-// Ported from Sowel ui/src/pages/SettingsPage.tsx, `HomeSettingsSection` (Sowel commit 5da84dc1,
-// UI 1.87.0), spec 026. Changes: the page holds the Home card, a Backup card and a factory reset card (spec 029); the time zone
-// is a select over `GET /api/v1/settings/timezones` (D41) in place of Sowel's read-only source line;
-// no restart toast (the box applies a new location at once); a "Today" line from the root zone's
-// aggregation; the backup is Solite's own (D56): a password, an encrypted file, a restore at the box's restart.
+// Ported from Sowel ui/src/pages/SettingsPage.tsx (Sowel commit ac08a331), spec 068: the title with
+// the version badge, the tab bar (`?tab=`, scrolled to the open tab on a phone) and the tab's cards,
+// cut to two tabs (General, System). `HomeSettingsSection` is Sowel's Home card (spec 026). Changes:
+// the time zone is a select over `GET /api/v1/settings/timezones` (D41) in place of Sowel's
+// read-only source line; no restart toast (the box applies a new location at once); a "Today" line
+// from the root zone's aggregation. The Updates card holds what the box has and Sowel's header does
+// not: the daily check, the manifest address and the signed `.sup` file (spec 032, R9).
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
-import { ArrowUpCircle, ExternalLink, Loader2, RefreshCw } from "lucide-react";
-import {
-  checkSystemVersion,
-  exportBackup,
-  getSettings,
-  getSystemVersion,
-  getTimezones,
-  installUpdate,
-  restoreBackup,
-  saveSettings,
-  triggerSystemUpdate,
-  type Settings,
-  type VersionInfo,
-} from "../../api";
-import { useAuth } from "../../store/useAuth";
+import { Loader2 } from "lucide-react";
+import { getSettings, getTimezones, installUpdate, saveSettings, type Settings } from "../../api";
+import { ApiError } from "../../api/client";
 import { useUpdateEvents } from "../../store/useUpdateEvents";
 import { useZoneAggregation } from "../../store/useZoneAggregation";
 import { useHomeSettings } from "../../store/useHomeSettings";
 import { useTimezone } from "../../store/useTimezone";
 import { ROOT_ZONE_ID } from "../../zones";
-import { ApiError } from "../../api/client";
-import { formErrorText } from "../../lib/form-error";
-import { compareVersions } from "../../lib/version";
-import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_LABEL, Modal } from "../ui/Modal";
+import { formErrorText, serverErrorText } from "../../lib/form-error";
+import { TOP_LEVEL_H1 } from "../../lib/page-title";
+import { initialSettingsTab, revealScrollLeft, type SettingsTab } from "../../lib/settings-tab";
+import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_LABEL } from "../ui/Modal";
 import { ResourcesCard } from "./ResourcesCard";
 import { RestartCard } from "./RestartCard";
 import { SowelCard } from "./SowelCard";
 import { SupervisorCard } from "./SupervisorCard";
-
-/** The backup password's length, in characters, as the host checks it (spec 035, R1). */
-const BACKUP_PASSWORD_MIN = 8;
-const BACKUP_PASSWORD_MAX = 128;
+import { VersionBadge } from "./VersionBadge";
 
 const INPUT =
   "w-full px-3 py-2 text-body bg-background border border-border rounded-sm text-text placeholder:text-text-tertiary focus:outline-none focus:border-primary";
@@ -71,43 +57,100 @@ function formOf(all: Record<string, string>): Form {
   };
 }
 
-/**
- * The text a backup call shows (spec 035, R10): the server's own words for a 5xx (`Busy saving, try
- * again`, `Restore failed: <reason>`), which the generic text would hide.
- */
-function backupErrorText(err: unknown, t: TFunction): string {
-  if (err instanceof ApiError && err.fromServer && err.status >= 500 && err.message) {
-    return err.message;
-  }
-  return formErrorText(err, t);
-}
-
-/**
- * The text an update call shows (spec 040 R4.3): the server's own words for a 4xx or a 5xx
- * (`Please wait 12s before checking again`, `Download failed: <reason>`); the client's own text
- * only when the server gave none.
- */
-function serverErrorText(err: unknown, t: TFunction): string {
-  if (err instanceof ApiError && err.fromServer && err.status >= 400 && err.message) {
-    return err.message;
-  }
-  return formErrorText(err, t);
+/** The `?tab=` of the page's hash (`#/settings?tab=system`), `null` when there is none. */
+function tabParam(): string | null {
+  const query = window.location.hash.split("?")[1];
+  return query === undefined ? null : new URLSearchParams(query).get("tab");
 }
 
 export function SettingsPage() {
   const { t } = useTranslation();
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => initialSettingsTab(tabParam()));
+  // The tab follows the hash: the top bar's update pill opens System from Settings too. A click
+  // changes the tab and does not write the URL (as Sowel's).
+  useEffect(() => {
+    const onHash = () => setActiveTab(initialSettingsTab(tabParam()));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  // On a phone the bar may overflow: scroll the bar (and only the bar) to the open tab.
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  const activeTabRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const bar = tabBarRef.current;
+    const tab = activeTabRef.current;
+    if (!bar || !tab) return;
+    const pad = parseFloat(getComputedStyle(bar).paddingRight) || 0;
+    const next = revealScrollLeft(
+      bar.scrollLeft,
+      bar.clientWidth,
+      tab.offsetLeft,
+      tab.offsetWidth,
+      pad,
+    );
+    if (next !== null) bar.scrollLeft = next;
+  }, [activeTab]);
+
+  const tabs: { id: SettingsTab; label: string }[] = [
+    { id: "general", label: t("settings.tabs.general") },
+    { id: "system", label: t("settings.tabs.system") },
+  ];
+
   return (
     <div>
-      <h1 className="text-display font-semibold text-text mb-4">{t("settings.title")}</h1>
-      <div className="space-y-6 max-w-[640px]">
-        <SowelCard />
-        <HomeSettingsSection />
-        <BackupSection />
-        <UpdateSection />
-        <RestartCard />
-        <SupervisorCard />
-        <ResourcesCard />
-        <FactoryResetSection />
+      <div className="flex flex-wrap items-center justify-between mb-3 lg:mb-5">
+        <h1 className={`${TOP_LEVEL_H1} text-display font-semibold text-text`}>
+          {t("settings.title")}
+        </h1>
+        <VersionBadge />
+      </div>
+
+      <div className="-mx-4 md:-mx-6 sm:mx-0 mb-6 border-b border-border">
+        <div
+          role="tablist"
+          ref={tabBarRef}
+          className="relative -mb-px flex items-center gap-1 px-4 sm:px-0 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              ref={activeTab === tab.id ? activeTabRef : undefined}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`
+              shrink-0 px-3 py-2 text-small font-medium transition-colors duration-150
+              border-b-2 cursor-pointer
+              ${
+                activeTab === tab.id
+                  ? "border-primary text-primary"
+                  : "border-transparent text-text-tertiary hover:text-text-secondary hover:border-border"
+              }
+            `}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="max-w-[720px]">
+        {activeTab === "general" && (
+          <div className="space-y-6">
+            <HomeSettingsSection />
+            <SowelCard />
+          </div>
+        )}
+        {activeTab === "system" && (
+          <div className="space-y-6">
+            <ResourcesCard />
+            <SupervisorCard />
+            <UpdatesCard />
+            <RestartCard />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -278,8 +321,10 @@ function HomeSettingsSection() {
           <h3 className="text-small font-medium text-text-secondary mb-1">{t("settings.today")}</h3>
           {hasSun ? (
             <p className="text-small text-text">
-              {t("settings.sunrise")} {root.sunrise} · {t("settings.sunset")} {root.sunset} ·{" "}
-              {root.isDaylight ? t("settings.day") : t("settings.night")}
+              {t(root.isDaylight ? "settings.sunLineDay" : "settings.sunLineNight", {
+                sunrise: root.sunrise,
+                sunset: root.sunset,
+              })}
             </p>
           ) : (
             <p className="text-caption text-text-tertiary">{t("settings.sunHint")}</p>
@@ -296,478 +341,71 @@ function HomeSettingsSection() {
   );
 }
 
-/** `YYYY-MM-DD`, the local date, for the name of the exported file. */
-function today(): string {
-  const d = new Date();
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-}
-
-/** Spec 035, R10: the full backup, exported with a password and restored with it. */
-function BackupSection() {
-  const { t } = useTranslation();
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [exporting, setExporting] = useState(false);
-  const [exportMessage, setExportMessage] = useState<string | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [restorePassword, setRestorePassword] = useState("");
-  const [wifi, setWifi] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [restoring, setRestoring] = useState(false);
-  const [restoreMessage, setRestoreMessage] = useState<{ text: string; error: boolean } | null>(
-    null,
-  );
-
-  const length = [...password].length;
-  const reason =
-    length < BACKUP_PASSWORD_MIN
-      ? t("auth.passwordTooShort")
-      : length > BACKUP_PASSWORD_MAX
-        ? t("auth.passwordTooLong")
-        : password !== confirm
-          ? t("auth.passwordMismatch")
-          : null;
-
-  const doExport = async () => {
-    setExporting(true);
-    setExportMessage(null);
-    try {
-      const blob = await exportBackup(password);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `solite-backup-${today()}.slb`;
-      // In the page while clicked, and revoked later: Safari may abort a download otherwise.
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setPassword("");
-      setConfirm("");
-    } catch (err) {
-      setExportMessage(backupErrorText(err, t));
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const doRestore = async () => {
-    if (!file) return;
-    setConfirming(false);
-    setRestoring(true);
-    setRestoreMessage(null);
-    try {
-      const r = await restoreBackup(file, restorePassword, wifi);
-      setRestoreMessage({ text: r.message, error: false });
-      setRestorePassword("");
-    } catch (err) {
-      setRestoreMessage({ text: backupErrorText(err, t), error: true });
-    } finally {
-      setRestoring(false);
-    }
-  };
-
-  return (
-    <section className="card p-5">
-      <h2 className="text-body font-semibold text-text mb-1">{t("settings.backup")}</h2>
-      <p className="text-caption text-text-tertiary mb-4">{t("settings.backupDescription")}</p>
-
-      <h3 className="text-small font-semibold text-text mb-2">{t("settings.backupExport")}</h3>
-      <div className="grid gap-3 sm:grid-cols-2 mb-2">
-        <div>
-          <label htmlFor="backup-password" className={FIELD_LABEL}>
-            {t("settings.backupPassword")}
-          </label>
-          <input
-            id="backup-password"
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            disabled={exporting}
-            className={INPUT}
-            onInput={(e) => setPassword((e.currentTarget as HTMLInputElement).value)}
-          />
-        </div>
-        <div>
-          <label htmlFor="backup-confirm" className={FIELD_LABEL}>
-            {t("settings.backupPasswordConfirm")}
-          </label>
-          <input
-            id="backup-confirm"
-            type="password"
-            autoComplete="new-password"
-            value={confirm}
-            disabled={exporting}
-            className={INPUT}
-            onInput={(e) => setConfirm((e.currentTarget as HTMLInputElement).value)}
-          />
-        </div>
-      </div>
-      <p className="text-caption text-text-tertiary mb-2">{t("settings.backupPasswordHint")}</p>
-      <button
-        type="button"
-        disabled={reason !== null || exporting}
-        onClick={doExport}
-        className={BUTTON_SECONDARY}
-      >
-        {exporting ? t("settings.backupExporting") : t("settings.export")}
-      </button>
-      {reason !== null && (password !== "" || confirm !== "") && (
-        <p className="text-small text-text-secondary mt-2">{reason}</p>
-      )}
-      {exportMessage && <p className="text-small text-error mt-2">{exportMessage}</p>}
-
-      <h3 className="text-small font-semibold text-text mt-6 mb-2">
-        {t("settings.backupRestore")}
-      </h3>
-      <div className="grid gap-3 sm:grid-cols-2 mb-3">
-        <div>
-          <label htmlFor="backup-file" className={FIELD_LABEL}>
-            {t("settings.backupFile")}
-          </label>
-          <input
-            id="backup-file"
-            type="file"
-            accept=".slb"
-            disabled={restoring}
-            className="text-small text-text-secondary"
-            onChange={(e) => setFile((e.currentTarget as HTMLInputElement).files?.[0] ?? null)}
-          />
-        </div>
-        <div>
-          <label htmlFor="backup-restore-password" className={FIELD_LABEL}>
-            {t("settings.backupRestorePassword")}
-          </label>
-          <input
-            id="backup-restore-password"
-            type="password"
-            autoComplete="off"
-            value={restorePassword}
-            disabled={restoring}
-            className={INPUT}
-            onInput={(e) => setRestorePassword((e.currentTarget as HTMLInputElement).value)}
-          />
-        </div>
-      </div>
-      <label className="flex items-center gap-2 text-small text-text mb-3">
-        <input
-          type="checkbox"
-          checked={wifi}
-          disabled={restoring}
-          onChange={(e) => setWifi((e.currentTarget as HTMLInputElement).checked)}
-        />
-        {t("settings.backupWifi")}
-      </label>
-      <button
-        type="button"
-        disabled={!file || restorePassword === "" || restoring}
-        onClick={() => setConfirming(true)}
-        className={BUTTON_SECONDARY}
-      >
-        {restoring ? t("settings.backupRestoring") : t("settings.backupRestoreAction")}
-      </button>
-      {restoreMessage && (
-        <p className={`text-small mt-3 ${restoreMessage.error ? "text-error" : "text-success"}`}>
-          {restoreMessage.text}
-        </p>
-      )}
-      {confirming && (
-        <Modal title={t("settings.backupConfirmTitle")} onClose={() => setConfirming(false)}>
-          <div className="px-6 py-4">
-            <p className="text-body text-text-secondary">{t("settings.backupConfirm")}</p>
-            {wifi && (
-              <p className="text-body text-text-secondary mt-2">
-                {t("settings.backupConfirmWifi")}
-              </p>
-            )}
-          </div>
-          <div className="flex justify-end gap-2 px-6 py-4 border-t border-border-light">
-            <button type="button" onClick={() => setConfirming(false)} className={BUTTON_SECONDARY}>
-              {t("common.cancel")}
-            </button>
-            <button type="button" onClick={doRestore} className={BUTTON_PRIMARY}>
-              {t("settings.backupRestoreAction")}
-            </button>
-          </div>
-        </Modal>
-      )}
-    </section>
-  );
-}
-
-/** The polling of the update card (spec 040, R4.6): 3 s between two polls, 5 s for one, 3 min or 11 min in all. */
-const POLL_GAP_MS = 3000;
-const POLL_TIMEOUT_MS = 5000;
-const WAIT_AFTER_ANSWER_MS = 3 * 60 * 1000;
-const WAIT_AFTER_LOST_MS = 11 * 60 * 1000;
-
-type Notice = { text: string; error: boolean };
-
 /**
- * Spec 040, R4: the version, the check, the pull of a release and the install of a signed `.sup`
- * file (spec 032, R9). Modelled on Sowel's `VersionBadge` and `UpdateOverlay`.
+ * The Updates card (System tab, spec 068, R3): what the box has and Sowel's header does not. The
+ * version, the check and the update are the badge's and the overlay's.
  */
-function UpdateSection() {
+function UpdatesCard() {
   const { t } = useTranslation();
-  const [info, setInfo] = useState<VersionInfo | null>(null);
   const [settings, setSettings] = useState<Settings>({});
   const [manifest, setManifest] = useState("");
-  const [settingsNotice, setSettingsNotice] = useState<Notice | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [phase, setPhase] = useState<"idle" | "pulling" | "waiting">("idle");
-  const [elapsed, setElapsed] = useState(0);
-  const [confirming, setConfirming] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [message, setMessage] = useState<Notice | null>(null);
-  const [installed, setInstalled] = useState(false);
-  const alive = useRef(true);
-  const poll = useRef<AbortController | null>(null);
-  // Sowel's `system.update.*` events (spec 065): the step the box reports, its failure, and a
-  // release a check found (the version line is read again).
-  const { progress: boxProgress, error: boxError, available } = useUpdateEvents();
+  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (available === null) return;
-    getSystemVersion()
-      .then((v) => alive.current && setInfo(v))
-      .catch(() => {});
-  }, [available]);
-
-  useEffect(() => {
-    alive.current = true;
-    // An old error (another client's, an earlier visit) is not this card's to show.
-    useUpdateEvents.getState().clear();
-    getSystemVersion()
-      .then((v) => alive.current && setInfo(v))
-      .catch(() => {});
+    let alive = true;
     getSettings()
       .then((all) => {
-        if (!alive.current) return;
+        if (!alive) return;
         setSettings(all);
         setManifest(all["update.manifestUrl"] ?? "");
       })
       .catch(() => {});
-    // The card leaves (the 401 after the restart sends to the login screen): no further poll.
     return () => {
-      alive.current = false;
-      poll.current?.abort();
+      alive = false;
     };
   }, []);
 
-  // The elapsed count of the install: seconds since the click, not a countdown.
-  useEffect(() => {
-    if (phase !== "pulling") return;
-    const started = Date.now();
-    setElapsed(0);
-    const id = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
-    return () => clearInterval(id);
-  }, [phase]);
-
-  const pulling = phase !== "idle";
-  const locked = pulling || uploading;
-
-  const check = async () => {
-    setNotice(null);
-    useUpdateEvents.getState().clear();
-    setChecking(true);
-    try {
-      setInfo(await checkSystemVersion());
-    } catch (err) {
-      setNotice({ text: serverErrorText(err, t), error: true });
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  /** Polls the version until it changes or the time is up; the ending is chosen from the last poll. */
-  const watch = async (before: string, limitMs: number, minutes: number, endKey: string) => {
-    const started = Date.now();
-    let lastSame: boolean;
-    for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, POLL_GAP_MS));
-      if (!alive.current) return;
-      const controller = new AbortController();
-      poll.current = controller;
-      const timer = setTimeout(() => controller.abort(), POLL_TIMEOUT_MS);
-      try {
-        const v = await getSystemVersion(controller.signal);
-        if (!alive.current) return;
-        setInfo(v);
-        if (v.current !== before) {
-          setNotice({ text: t("settings.updateNowRunning", { version: v.current }), error: false });
-          setPhase("idle");
-          return;
-        }
-        lastSame = true;
-      } catch {
-        if (!alive.current) return;
-        lastSame = false; // a network error, a timeout or a 5xx: the box is down or busy
-      } finally {
-        clearTimeout(timer);
-      }
-      if (Date.now() - started >= limitMs) {
-        const text = lastSame
-          ? t(endKey, { version: before })
-          : t("settings.updateNoAnswer", { minutes });
-        setNotice({ text, error: true });
-        setPhase("idle");
-        return;
-      }
-    }
-  };
-
-  const pull = async () => {
-    if (!info) return;
-    setConfirming(false);
-    setNotice(null);
-    useUpdateEvents.getState().clear();
-    setPhase("pulling");
-    const before = info.current;
-    try {
-      await triggerSystemUpdate();
-    } catch (err) {
-      if (!alive.current) return;
-      if (err instanceof ApiError && err.status === 0) {
-        // The connection dropped; the pull may still run in the box (up to 600 s) and restart it.
-        setNotice({ text: t("settings.updateLost"), error: false });
-        setPhase("waiting");
-        await watch(before, WAIT_AFTER_LOST_MS, 11, "settings.updateNotComplete");
-      } else {
-        setNotice({ text: serverErrorText(err, t), error: true });
-        setPhase("idle");
-      }
-      return;
-    }
-    if (!alive.current) return;
-    setNotice({
-      text: t("settings.updateInstalledWait", { version: info.latest ?? "" }),
-      error: false,
-    });
-    setPhase("waiting");
-    await watch(before, WAIT_AFTER_ANSWER_MS, 3, "settings.updateNotKept");
-  };
-
   const saveSetting = async (changes: Settings) => {
-    setSettingsNotice(null);
+    setSettingsError(null);
     try {
       await saveSettings(changes);
       setSettings((s) => ({ ...s, ...changes }));
     } catch (err) {
-      setSettingsNotice({ text: serverErrorText(err, t), error: true });
+      setSettingsError(serverErrorText(err, t));
     }
   };
 
   const install = async () => {
     if (!file) return;
     setUploading(true);
-    useUpdateEvents.getState().clear();
     setMessage(null);
-    setInstalled(false);
+    // The overlay opens at the start of the upload: the box restarts after it.
+    useUpdateEvents.getState().begin("update");
     try {
-      const r = await installUpdate(file);
-      setMessage({ text: r.message, error: false });
-      setInstalled(true);
+      await installUpdate(file);
     } catch (err) {
-      setMessage({ text: formErrorText(err, t), error: true });
+      if (err instanceof ApiError && err.fromServer && err.status >= 400) {
+        if (err.status === 500) {
+          useUpdateEvents.getState().setFailure({ message: err.message, operation: "update" });
+          return;
+        }
+        useUpdateEvents.getState().abort();
+        setMessage(formErrorText(err, t));
+      }
+      // A lost connection: the box may be restarting, the overlay's polling decides.
     } finally {
       setUploading(false);
     }
   };
 
-  const newer = info?.latest != null && compareVersions(info.latest, info.current) > 0;
-  const notes = info?.releaseUrl ? (
-    <a
-      href={info.releaseUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-small text-primary hover:underline"
-    >
-      {t("settings.updateNotes")}
-      <ExternalLink size={14} strokeWidth={1.5} />
-    </a>
-  ) : null;
-
   return (
     <section className="card p-5">
       <h2 className="text-body font-semibold text-text mb-1">{t("settings.update")}</h2>
       <p className="text-caption text-text-tertiary mb-4">{t("settings.updateDescription")}</p>
-      {info && (
-        <div className="mb-3 space-y-1">
-          <p className="text-small text-text">
-            {t("settings.updateVersion")} {info.current}
-          </p>
-          {info.latest === null ? (
-            <p className="text-small text-text-secondary">{t("settings.updateNoCheck")}</p>
-          ) : info.updateAvailable ? (
-            <p className="text-small text-text-secondary flex flex-wrap items-center gap-x-3">
-              <span className="inline-flex items-center gap-1">
-                <ArrowUpCircle size={14} strokeWidth={1.5} className="text-primary" />
-                {t("settings.updateAvailable", { version: info.latest })}
-              </span>
-              {notes}
-            </p>
-          ) : newer ? (
-            <p className="text-small text-text-secondary flex flex-wrap items-center gap-x-3">
-              <span>{t("settings.updateBlocked", { version: info.latest })}</span>
-              {notes}
-            </p>
-          ) : (
-            <p className="text-small text-text-secondary">
-              {t("settings.updateUpToDate", { version: info.latest })}
-            </p>
-          )}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        {info?.updateAvailable && info.latest && (
-          <button
-            type="button"
-            disabled={locked || checking}
-            onClick={() => setConfirming(true)}
-            className={BUTTON_PRIMARY}
-          >
-            {t("settings.updateTo", { version: info.latest })}
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={locked || checking}
-          onClick={check}
-          className={`${BUTTON_SECONDARY} inline-flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed`}
-        >
-          {checking ? (
-            <Loader2 size={16} className="animate-spin" />
-          ) : (
-            <RefreshCw size={16} strokeWidth={1.5} />
-          )}
-          {t("update.checkNow")}
-        </button>
-      </div>
-      {phase === "pulling" && (
-        <p className="text-small text-text-secondary mt-3 flex items-center gap-2" role="status">
-          <Loader2 size={16} className="animate-spin text-text-tertiary" />
-          {t("settings.updateProgress", { seconds: elapsed })}
-          {boxProgress && ` · ${boxProgress}`}
-        </p>
-      )}
-      {boxError && !notice && (
-        <p data-testid="update-event-error" className="text-small text-error mt-3" role="status">
-          {boxError}
-        </p>
-      )}
-      {notice && (
-        <p
-          className={`text-small mt-3 flex items-center gap-2 ${notice.error ? "text-error" : "text-text-secondary"}`}
-          role="status"
-        >
-          {phase === "waiting" && <Loader2 size={16} className="animate-spin text-text-tertiary" />}
-          {notice.text}
-        </p>
-      )}
-      <label className="flex items-center gap-2 mt-4 text-small text-text">
+      <label className="flex items-center gap-2 text-small text-text">
         <input
           type="checkbox"
           checked={settings["update.autoCheck"] === "true"}
@@ -809,7 +447,7 @@ function UpdateSection() {
           <p className="text-caption text-text-tertiary mt-1">{t("settings.updateManifestHelp")}</p>
         </div>
       </details>
-      {settingsNotice && <p className="text-small text-error mt-3">{settingsNotice.text}</p>}
+      {settingsError && <p className="text-small text-error mt-3">{settingsError}</p>}
       <h3 className="text-small font-semibold text-text mt-5 mb-2">
         {t("settings.updateFileHeading")}
       </h3>
@@ -818,101 +456,20 @@ function UpdateSection() {
           type="file"
           accept=".sup"
           aria-label={t("settings.updateFile")}
-          disabled={locked}
+          disabled={uploading}
           className="text-small text-text-secondary"
           onChange={(e) => setFile((e.currentTarget as HTMLInputElement).files?.[0] ?? null)}
         />
         <button
           type="button"
-          disabled={!file || locked}
+          disabled={!file || uploading}
           onClick={install}
           className={BUTTON_SECONDARY}
         >
           {uploading ? t("settings.updateInstalling") : t("settings.updateInstall")}
         </button>
       </div>
-      {message && (
-        <p className={`text-small mt-3 ${message.error ? "text-error" : "text-success"}`}>
-          {message.text}
-        </p>
-      )}
-      {installed && (
-        <p className="text-small text-text-secondary mt-1">{t("settings.updateRestart")}</p>
-      )}
-      {confirming && info?.latest && (
-        <Modal
-          title={t("update.confirmTitle", { version: info.latest })}
-          onClose={() => setConfirming(false)}
-        >
-          <div className="px-6 py-4">
-            <p className="text-body text-text-secondary">
-              {t("settings.updateConfirm", { version: info.latest })}
-            </p>
-          </div>
-          <div className="flex justify-end gap-2 px-6 py-4 border-t border-border-light">
-            <button type="button" onClick={() => setConfirming(false)} className={BUTTON_SECONDARY}>
-              {t("common.cancel")}
-            </button>
-            <button type="button" onClick={pull} className={BUTTON_PRIMARY}>
-              {t("update.confirmAction")}
-            </button>
-          </div>
-        </Modal>
-      )}
-    </section>
-  );
-}
-
-/** Solite's own (spec 029, R9.7): erases the home and the password; the host may ask for the box's button. */
-function FactoryResetSection() {
-  const { t } = useTranslation();
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const reset = async () => {
-    setConfirming(false);
-    setBusy(true);
-    setError(null);
-    try {
-      // Success: the store clears the tokens and the App shows the first-start screen.
-      await useAuth.getState().factoryReset();
-    } catch (err) {
-      setError(formErrorText(err, t));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section className="card p-5">
-      <h2 className="text-body font-semibold text-text mb-1">{t("settings.factoryReset")}</h2>
-      <p className="text-caption text-text-tertiary mb-4">
-        {t("settings.factoryResetDescription")}
-      </p>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => setConfirming(true)}
-        className={BUTTON_SECONDARY}
-      >
-        {t("settings.factoryReset")}
-      </button>
-      {error && <p className="text-small text-error mt-3">{error}</p>}
-      {confirming && (
-        <Modal title={t("settings.factoryResetConfirmTitle")} onClose={() => setConfirming(false)}>
-          <div className="px-6 py-4">
-            <p className="text-body text-text-secondary">{t("settings.factoryResetConfirm")}</p>
-          </div>
-          <div className="flex justify-end gap-2 px-6 py-4 border-t border-border-light">
-            <button type="button" onClick={() => setConfirming(false)} className={BUTTON_SECONDARY}>
-              {t("common.cancel")}
-            </button>
-            <button type="button" onClick={reset} className={BUTTON_PRIMARY}>
-              {t("settings.factoryResetAction")}
-            </button>
-          </div>
-        </Modal>
-      )}
+      {message && <p className="text-small text-error mt-3">{message}</p>}
     </section>
   );
 }

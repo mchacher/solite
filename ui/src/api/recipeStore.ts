@@ -93,12 +93,12 @@ export interface ScriptResource {
 
 /** `GET /system/resources`, bytes and microseconds as numbers; `null` where the platform reads none. */
 export interface Resources {
-  internal: { free: number; minFree: number; largestBlock: number } | null;
+  internal: { free: number; minFree: number; largestBlock: number; total?: number } | null;
   psram: { free: number; minFree: number; total: number; reserve: number } | null;
   storage: { used: number; total: number | null };
   scripts: ScriptResource[];
   /** The script engine's one runtime, once a script recipe is loaded. */
-  runtime?: { held: number; limit: number };
+  runtime?: { held: number; limit: number; recipes?: number };
   /** The recipe catalogue's last read: when (ISO 8601, `null` before any) and why it failed. */
   catalogue: { readAt: string | null; error: string | null };
 }

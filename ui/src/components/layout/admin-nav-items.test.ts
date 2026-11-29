@@ -32,5 +32,11 @@ describe("admin-nav-items addresses (spec 030, R1)", () => {
     expect(adminPageFromHash("#/settings")).toBe("settings");
     expect(adminPageFromHash("#/plugins")).toBe("plugins");
     expect(adminPageFromHash("#/modes")).toBe("modes");
+    expect(adminPageFromHash("#/backup")).toBe("backup");
+  });
+
+  it("ignores a page's own ?tab= (spec 068)", () => {
+    expect(adminPageFromHash("#/settings?tab=system")).toBe("settings");
+    expect(adminPageFromHash("#/settings?tab=nonsense")).toBe("settings");
   });
 });

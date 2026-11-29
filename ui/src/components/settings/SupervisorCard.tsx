@@ -1,4 +1,4 @@
-// The Supervisor card (spec 065): `GET /system/supervisor` (spec 036, D58), shown as the Resources
+// The Health card (titled Supervisor before spec 068; spec 065): `GET /system/supervisor` (spec 036, D58), shown as the Resources
 // card shows its figures. Solite's own (Sowel has no such card): Sowel's `card` and tokens. The mode
 // first (a safe mode is the one thing to act on), then why the box last started, its last incident
 // and its restarts.

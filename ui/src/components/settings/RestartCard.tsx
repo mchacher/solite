@@ -1,70 +1,21 @@
-// The Restart card (spec 043, D79): a button, a confirmation, then a wait while the box is away.
-// Sowel's route (Sowel's `triggerSystemRestart` calls it to restart its container); Sowel's `card` and tokens, the Modal of the other cards.
-import { useEffect, useRef, useState } from "react";
+// The "Restart and reset" card (System tab, spec 068, R2.6): the Restart button of spec 043 (D79)
+// with its confirmation, and the Factory reset button of spec 029 (R9.7) with its own. Restart is
+// Sowel's route (Sowel's `triggerSystemRestart` calls it to restart its container); its 200 opens
+// the update overlay, which waits for the box and reloads the page. Sowel's `card` and tokens.
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { getSystemVersion, restartBox } from "../../api";
-import { ApiError } from "../../api/client";
-import { formErrorText } from "../../lib/form-error";
+import { restartBox } from "../../api";
+import { formErrorText, serverErrorText } from "../../lib/form-error";
+import { useAuth } from "../../store/useAuth";
+import { useUpdateEvents } from "../../store/useUpdateEvents";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, Modal } from "../ui/Modal";
 
-/** The version is read this often while the box is away (never two at once). */
-const POLL_GAP_MS = 2000;
-/** A poll that hangs is given up after this long. */
-const POLL_TIMEOUT_MS = 5000;
-/** Without an answer after this long, the card asks to reload by hand. */
-const GIVE_UP_MS = 90_000;
+type Phase = "idle" | "confirming" | "restarting";
 
-type Phase = "idle" | "confirming" | "restarting" | "lost";
-
-interface Props {
-  /** The page's reload; replaced in tests. */
-  reload?: () => void;
-}
-
-export function RestartCard({ reload = () => window.location.reload() }: Props) {
+function RestartPart() {
   const { t } = useTranslation();
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const alive = useRef(true);
-  const poll = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      poll.current?.abort();
-    };
-  }, []);
-
-  /**
-   * Polls until the box answers again, then reloads. The session ends with the restart, so a 401
-   * is an answer. The box still answers while it stops its engine (up to 10 s): only an answer
-   * after a poll that failed counts, or the page would reload onto a box about to go away.
-   */
-  const waitForBox = async () => {
-    const started = Date.now();
-    let wasAway = false;
-    while (Date.now() - started < GIVE_UP_MS) {
-      await new Promise((resolve) => setTimeout(resolve, POLL_GAP_MS));
-      if (!alive.current) return;
-      const controller = new AbortController();
-      poll.current = controller;
-      const timer = setTimeout(() => controller.abort(), POLL_TIMEOUT_MS);
-      // A 401 is the box, back, with no session; anything else is the box still away or busy.
-      const answered = await getSystemVersion(controller.signal).then(
-        () => true,
-        (err: unknown) => err instanceof ApiError && err.status === 401,
-      );
-      clearTimeout(timer);
-      if (!alive.current) return;
-      if (answered && wasAway) {
-        reload();
-        return;
-      }
-      if (!answered) wasAway = true;
-    }
-    setPhase("lost");
-  };
 
   const restart = async () => {
     setPhase("restarting");
@@ -72,40 +23,28 @@ export function RestartCard({ reload = () => window.location.reload() }: Props) 
     try {
       await restartBox();
     } catch (err) {
-      if (!alive.current) return;
       // The server's own text (409: an update, a backup or a probation; 501: the Mac's host).
-      setError(
-        err instanceof ApiError && err.fromServer && err.status >= 400 && err.message
-          ? err.message
-          : formErrorText(err, t),
-      );
+      setError(serverErrorText(err, t));
       setPhase("idle");
       return;
     }
-    if (!alive.current) return;
-    await waitForBox();
+    // The box accepted: the overlay waits for it and reloads the page.
+    useUpdateEvents.getState().begin("restart");
+    setPhase("idle");
   };
 
-  const busy = phase === "restarting";
-
   return (
-    <section className="card p-5">
-      <h2 className="text-body font-semibold text-text mb-1">{t("settings.restart")}</h2>
-      <p className="text-caption text-text-tertiary mb-4">{t("settings.restartDescription")}</p>
+    <div>
+      <h3 className="text-small font-semibold text-text mb-1">{t("settings.restart")}</h3>
+      <p className="text-caption text-text-tertiary mb-3">{t("settings.restartDescription")}</p>
       <button
         type="button"
-        disabled={busy}
+        disabled={phase === "restarting"}
         onClick={() => setPhase("confirming")}
         className={BUTTON_SECONDARY}
       >
         {t("settings.restart")}
       </button>
-      {busy && (
-        <p className="text-small text-text-secondary mt-3">{t("settings.restartWaiting")}</p>
-      )}
-      {phase === "lost" && (
-        <p className="text-small text-error mt-3">{t("settings.restartNoAnswer")}</p>
-      )}
       {error && <p className="text-small text-error mt-3">{error}</p>}
       {phase === "confirming" && (
         <Modal title={t("settings.restartConfirmTitle")} onClose={() => setPhase("idle")}>
@@ -122,6 +61,73 @@ export function RestartCard({ reload = () => window.location.reload() }: Props) 
           </div>
         </Modal>
       )}
+    </div>
+  );
+}
+
+/** Solite's own (spec 029, R9.7): erases the home and the password; the host may ask for the box's button. */
+function FactoryResetPart() {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const reset = async () => {
+    setConfirming(false);
+    setBusy(true);
+    setError(null);
+    try {
+      // Success: the store clears the tokens and the App shows the first-start screen.
+      await useAuth.getState().factoryReset();
+    } catch (err) {
+      setError(formErrorText(err, t));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pt-4 border-t border-border-light">
+      <h3 className="text-small font-semibold text-text mb-1">{t("settings.factoryReset")}</h3>
+      <p className="text-caption text-text-tertiary mb-3">
+        {t("settings.factoryResetDescription")}
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => setConfirming(true)}
+        className={BUTTON_SECONDARY}
+      >
+        {t("settings.factoryReset")}
+      </button>
+      {error && <p className="text-small text-error mt-3">{error}</p>}
+      {confirming && (
+        <Modal title={t("settings.factoryResetConfirmTitle")} onClose={() => setConfirming(false)}>
+          <div className="px-6 py-4">
+            <p className="text-body text-text-secondary">{t("settings.factoryResetConfirm")}</p>
+          </div>
+          <div className="flex justify-end gap-2 px-6 py-4 border-t border-border-light">
+            <button type="button" onClick={() => setConfirming(false)} className={BUTTON_SECONDARY}>
+              {t("common.cancel")}
+            </button>
+            <button type="button" onClick={reset} className={BUTTON_PRIMARY}>
+              {t("settings.factoryResetAction")}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+export function RestartCard() {
+  const { t } = useTranslation();
+  return (
+    <section className="card p-5">
+      <h2 className="text-body font-semibold text-text mb-4">{t("settings.restartReset")}</h2>
+      <div className="space-y-4">
+        <RestartPart />
+        <FactoryResetPart />
+      </div>
     </section>
   );
 }

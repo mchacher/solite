@@ -1,93 +1,111 @@
-// The Resources card (spec 042, R5.3): the box's two memories as a bar each, the storage, and a row
-// per script recipe. Solite's own (Sowel has no such card): Sowel's `card` and tokens. A row is
-// hidden when its figure is `null` (the Mac's host reads no memory).
+// The Resources card (spec 042, R5.3; four bars in spec 068, R4): the box's memories, its recipes
+// and its storage as bars in % of their total, green, orange or red, a summary badge, and the
+// detail one click away (the figures, a bar per script recipe). Solite's own (Sowel has no such
+// card): Sowel's `card` and tokens. A bar whose figures are missing is not shown (the Mac's host
+// reads no memory).
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { getResources, type Resources, type ScriptResource } from "../../api";
+import { getPlugins, getResources, type Resources, type ScriptResource } from "../../api";
 import { formErrorText } from "../../lib/form-error";
+import { formatNumber, formatPercent } from "../../lib/format";
 
-const kb = (bytes: number) => Math.round(bytes / 1024);
-const percent = (part: number, whole: number) =>
-  whole <= 0 ? 0 : Math.min(100, Math.max(0, (part / whole) * 100));
+/** The colours of a bar: green below 70 %, orange from 70 % to 85 % included, red above. */
+type Tone = "success" | "warning" | "error";
+const WARNING_AT = 70;
+const ERROR_ABOVE = 85;
 
-/** A bar: the filled part, and a marker for each line worth reading on it. */
+const kb = (bytes: number) => formatNumber(Math.round(bytes / 1024));
+
+/** `part` of `whole` in %, held between 0 and 100; `null` when there is no whole to hold it to. */
+export function percentOf(part: number, whole: number | null | undefined): number | null {
+  if (whole === null || whole === undefined || !(whole > 0)) return null;
+  return Math.min(100, Math.max(0, (part * 100) / whole));
+}
+
+/** The colour of the exact value (69.6 % is green and reads "70 %"). */
+export function toneOf(value: number): Tone {
+  if (value > ERROR_ABOVE) return "error";
+  if (value >= WARNING_AT) return "warning";
+  return "success";
+}
+
+const FILL: Record<Tone, string> = {
+  success: "bg-success",
+  warning: "bg-warning",
+  error: "bg-error",
+};
+const INK: Record<Tone, string> = {
+  success: "text-success",
+  warning: "text-warning-ink",
+  error: "text-error",
+};
+const BADGE: Record<Tone, string> = {
+  success: "bg-success/10 text-success",
+  warning: "bg-warning/10 text-warning-ink",
+  error: "bg-error/10 text-error",
+};
+const BADGE_KEY: Record<Tone, string> = {
+  success: "resources.badge.ok",
+  warning: "resources.badge.watch",
+  error: "resources.badge.critical",
+};
+
+/** A bar: its label and % on one line, the filled part under, the detail line when open. */
 function Bar({
-  label,
-  fill,
-  markers,
-  summary,
   testId,
+  label,
+  value,
+  detail,
 }: {
-  label: string;
-  fill: number;
-  markers: { at: number; label: string }[];
-  summary: string;
   testId: string;
+  label: string;
+  value: number;
+  detail?: string;
 }) {
+  const tone = toneOf(value);
   return (
-    <div data-testid={testId} className="mb-3">
-      <div className="flex justify-between text-small text-text-secondary mb-1">
-        <span>{label}</span>
-        <span>{summary}</span>
+    <div data-testid={testId} data-tone={tone} className="mb-4">
+      <div className="flex justify-between text-small mb-1">
+        <span className="text-text-secondary">{label}</span>
+        <span className={`font-medium ${INK[tone]}`}>{formatPercent(value)}</span>
       </div>
-      <div className="relative h-2 rounded-full bg-border-light overflow-hidden">
+      <div className="h-2 rounded-full bg-border-light overflow-hidden">
         <div
           role="progressbar"
           aria-label={label}
-          aria-valuenow={Math.round(fill)}
+          aria-valuenow={Math.round(value)}
           aria-valuemin={0}
           aria-valuemax={100}
-          className="h-full bg-primary"
-          style={{ width: `${fill}%` }}
+          className={`h-full ${FILL[tone]}`}
+          style={{ width: `${value}%` }}
         />
-        {markers.map((marker) => (
-          <span
-            key={marker.label}
-            title={marker.label}
-            data-marker={marker.label}
-            className="absolute top-0 h-full w-0.5 bg-error"
-            style={{ left: `${marker.at}%` }}
-          />
-        ))}
       </div>
+      {detail && <p className="text-caption text-text-tertiary mt-1">{detail}</p>}
     </div>
   );
 }
 
-function Row({ script }: { script: ScriptResource }) {
+/** One script recipe of the detail: a bar of its own limit, or its state and reason. */
+function RecipeRow({ script, name }: { script: ScriptResource; name: string }) {
   const { t } = useTranslation();
-  const state =
-    script.state === "ready"
-      ? t("resources.ready")
-      : script.state === "failed"
-        ? t("resources.failed")
-        : t("resources.refused");
+  if (script.state !== "ready") {
+    return (
+      <li data-testid={`script-${script.id}`} className="py-1.5">
+        <div className="flex justify-between gap-2 text-small">
+          <span className="text-text-secondary">{name}</span>
+          <span className="text-error">
+            {script.state === "failed" ? t("resources.failed") : t("resources.refused")}
+          </span>
+        </div>
+        {script.reason && <p className="text-caption text-error">{script.reason}</p>}
+      </li>
+    );
+  }
+  const value = percentOf(script.held, script.limit);
+  if (value === null) return null;
   return (
-    <li data-testid={`script-${script.id}`} className="py-2 border-t border-border-light">
-      <div className="flex justify-between gap-2">
-        <span className="text-body text-text">
-          {script.id}
-          {script.version ? ` ${script.version}` : ""}
-        </span>
-        <span
-          className={`text-small ${script.state === "ready" ? "text-text-secondary" : "text-error"}`}
-        >
-          {state}
-        </span>
-      </div>
-      <p className="text-small text-text-tertiary">
-        {script.source === "installed" ? t("resources.installed") : t("resources.builtIn")}
-        {script.state !== "refused" &&
-          ` · ${t("resources.memory", { held: kb(script.held), limit: kb(script.limit) })}`}
-        {` · ${t("resources.instances", { count: script.instances })}`}
-        {script.state !== "refused" &&
-          ` · ${t("resources.calls", {
-            count: script.calls,
-            average: script.averageUs,
-            max: script.maxUs,
-          })}`}
-      </p>
-      {script.reason && <p className="text-small text-error">{script.reason}</p>}
+    <li data-testid={`script-${script.id}`}>
+      <Bar testId={`script-bar-${script.id}`} label={name} value={value} />
     </li>
   );
 }
@@ -95,13 +113,21 @@ function Row({ script }: { script: ScriptResource }) {
 export function ResourcesCard() {
   const { t } = useTranslation();
   const [resources, setResources] = useState<Resources | null>(null);
+  const [names, setNames] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
     getResources().then(
       (r) => alive && setResources(r),
       (err: unknown) => alive && setError(formErrorText(err, t)),
+    );
+    // The recipes' names, for the detail; the ids stand in when the list cannot be read.
+    getPlugins().then(
+      (plugins) =>
+        alive && setNames(Object.fromEntries(plugins.map((p) => [p.manifest.id, p.manifest.name]))),
+      () => {},
     );
     return () => {
       alive = false;
@@ -117,78 +143,152 @@ export function ResourcesCard() {
     catalogue: null,
   };
 
+  const memory = psram ? percentOf(psram.total - psram.free, psram.total) : null;
+  const fast =
+    internal && internal.total !== undefined
+      ? percentOf(internal.total - internal.free, internal.total)
+      : null;
+  const recipes = runtime ? percentOf(runtime.held, runtime.limit) : null;
+  const disk = storage ? percentOf(storage.used, storage.total) : null;
+  const installed = scripts.filter((s) => s.source === "installed").length;
+
+  const shown = [memory, fast, recipes, disk].filter((v): v is number => v !== null);
+  const tones = shown.map(toneOf);
+  const worst: Tone | null = tones.includes("error")
+    ? "error"
+    : tones.includes("warning")
+      ? "warning"
+      : tones.length > 0
+        ? "success"
+        : null;
+
+  const line = (...parts: (string | null)[]) => parts.filter((p) => p).join(". ");
+
   return (
     <section className="card p-5">
-      <h2 className="text-body font-semibold text-text mb-1">{t("resources.title")}</h2>
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <h2 className="text-body font-semibold text-text">{t("resources.title")}</h2>
+        {worst && (
+          <span
+            data-testid="resources-badge"
+            className={`px-2.5 py-0.5 rounded-full text-caption font-semibold ${BADGE[worst]}`}
+          >
+            {t(BADGE_KEY[worst])}
+          </span>
+        )}
+      </div>
       <p className="text-caption text-text-tertiary mb-4">{t("resources.description")}</p>
       {error && <p className="text-small text-error">{error}</p>}
-      {psram && (
+      {memory !== null && psram && (
         <Bar
-          testId="psram"
-          label={t("resources.psram")}
-          fill={percent(psram.total - psram.free, psram.total)}
-          markers={[
-            {
-              at: percent(psram.total - psram.minFree, psram.total),
-              label: t("resources.lowest"),
-            },
-            {
-              at: percent(psram.total - psram.reserve, psram.total),
-              label: t("resources.reserve"),
-            },
-          ]}
-          summary={t("resources.psramSummary", {
-            free: kb(psram.free),
-            total: kb(psram.total),
-            min: kb(psram.minFree),
-            reserve: kb(psram.reserve),
-          })}
+          testId="bar-memory"
+          label={t("resources.memory")}
+          value={memory}
+          detail={
+            open
+              ? line(
+                  t("resources.usedOf", {
+                    used: kb(psram.total - psram.free),
+                    total: kb(psram.total),
+                  }),
+                  t("resources.peak", {
+                    percent: formatPercent(percentOf(psram.total - psram.minFree, psram.total)),
+                  }),
+                )
+              : undefined
+          }
         />
       )}
-      {internal && (
+      {fast !== null && internal && (
         <Bar
-          testId="internal"
-          label={t("resources.internal")}
-          fill={percent(internal.largestBlock, internal.free)}
-          markers={[{ at: percent(internal.minFree, internal.free), label: t("resources.lowest") }]}
-          summary={t("resources.internalSummary", {
-            free: kb(internal.free),
-            min: kb(internal.minFree),
-            block: kb(internal.largestBlock),
-          })}
+          testId="bar-fast"
+          label={t("resources.fast")}
+          value={fast}
+          detail={
+            open
+              ? t("resources.fastDetail", { free: kb(internal.free), min: kb(internal.minFree) })
+              : undefined
+          }
         />
       )}
-      {storage && (
-        <p data-testid="storage" className="text-small text-text-secondary mb-3">
-          {storage.total !== null
-            ? t("resources.storageOf", { used: kb(storage.used), total: kb(storage.total) })
-            : t("resources.storage", { used: kb(storage.used) })}
-        </p>
+      {recipes !== null && runtime && (
+        <Bar
+          testId="bar-recipes"
+          label={t("resources.recipes")}
+          value={recipes}
+          detail={
+            open
+              ? line(
+                  t("resources.usedOf", { used: kb(runtime.held), total: kb(runtime.limit) }),
+                  runtime.recipes !== undefined
+                    ? t("resources.recipesInstalled", {
+                        count: installed,
+                        max: runtime.recipes,
+                      })
+                    : null,
+                )
+              : undefined
+          }
+        />
       )}
-      {catalogue?.readAt && (
-        <p data-testid="catalogue-read" className="text-small text-text-secondary mb-3">
-          {t("resources.catalogueRead", { date: new Date(catalogue.readAt).toLocaleString() })}
-        </p>
+      {disk !== null && storage && storage.total !== null && (
+        <Bar
+          testId="bar-storage"
+          label={t("resources.storage")}
+          value={disk}
+          detail={
+            open
+              ? t("resources.usedOf", { used: kb(storage.used), total: kb(storage.total) })
+              : undefined
+          }
+        />
       )}
-      {catalogue?.error && (
-        <p data-testid="catalogue-error" className="text-small text-error mb-3">
-          {t("recipeStore.readError", { reason: catalogue.error })}
-        </p>
+      {shown.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-text-tertiary">
+          <ul
+            className="flex flex-wrap items-center gap-x-3 gap-y-1"
+            aria-label={t("resources.legend")}
+          >
+            {(["success", "warning", "error"] as Tone[]).map((tone) => (
+              <li key={tone} className="flex items-center gap-1.5">
+                <span aria-hidden="true" className={`w-2 h-2 rounded-full ${FILL[tone]}`} />
+                {t(`resources.legend.${tone}`)}
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="text-small text-primary hover:underline cursor-pointer"
+          >
+            {open ? t("resources.hideDetail") : t("resources.showDetail")}
+          </button>
+        </div>
       )}
-      {scripts.length === 0 && resources && (
-        <p className="text-small text-text-tertiary">{t("resources.noScripts")}</p>
-      )}
-      {runtime && (
-        <p data-testid="runtime" className="text-small text-text-secondary mb-3">
-          {t("resources.runtime", { held: kb(runtime.held), limit: kb(runtime.limit) })}
-        </p>
-      )}
-      {scripts.length > 0 && (
-        <ul>
-          {scripts.map((script) => (
-            <Row key={script.id} script={script} />
-          ))}
-        </ul>
+      {open && (
+        <div className="mt-4 pt-4 border-t border-border-light">
+          <h3 className="text-small font-semibold text-text mb-2">{t("resources.eachRecipe")}</h3>
+          {scripts.length === 0 ? (
+            <p className="text-small text-text-tertiary">{t("resources.noScripts")}</p>
+          ) : (
+            <ul>
+              {scripts.map((script) => (
+                <RecipeRow key={script.id} script={script} name={names[script.id] ?? script.id} />
+              ))}
+            </ul>
+          )}
+          {catalogue?.readAt && (
+            <p data-testid="catalogue-read" className="text-small text-text-secondary mt-3">
+              {t("resources.catalogueRead", { date: new Date(catalogue.readAt).toLocaleString() })}
+            </p>
+          )}
+          {catalogue?.error && (
+            <p data-testid="catalogue-error" className="text-small text-error mt-3">
+              {t("recipeStore.readError", { reason: catalogue.error })}
+            </p>
+          )}
+        </div>
       )}
     </section>
   );

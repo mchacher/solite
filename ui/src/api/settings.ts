@@ -113,3 +113,15 @@ export async function installUpdate(file: File): Promise<UpdateResult> {
     body: file,
   });
 }
+
+/**
+ * Sowel's `GET /health` (spec 068, Sowel ui/src/api/system.ts `getHealth`): anonymous it answers
+ * liveness and the uptime; with a live token the version too. The update overlay polls it.
+ */
+export async function getHealth(signal?: AbortSignal): Promise<{
+  status: string;
+  uptime: { ms: number; human: string };
+  version?: string;
+}> {
+  return fetchJSON(`${API_BASE}/health`, signal ? { signal } : undefined);
+}
