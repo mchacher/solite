@@ -24,6 +24,11 @@ pub const MAX_ENTRY_TAGS: usize = 8;
 pub const MAX_ENTRY_TAG_CHARS: usize = 32;
 /// The longest `category` and `author` of an entry, in characters.
 pub const MAX_ENTRY_LABEL_CHARS: usize = 64;
+/// An entry's `needs`: at most this many needs, each with at most this many alternatives of at
+/// most this many characters (spec 063).
+pub const MAX_ENTRY_NEEDS: usize = 4;
+pub const MAX_NEED_ALTERNATIVES: usize = 4;
+pub const MAX_NEED_CHARS: usize = 32;
 /// Sowel's recipe categories (`RECIPE_CATEGORIES`, `src/packages/registry-types.ts`): any other
 /// `category` of an entry is dropped, as Sowel treats it as absent.
 pub const RECIPE_CATEGORIES: [&str; 6] = [
@@ -64,6 +69,25 @@ pub struct Entry {
     pub author: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// What a room must hold for the box to propose the recipe (spec 063, Solite's own): a list
+    /// of needs that must all be met, each a list of alternatives, one of which is enough; an
+    /// alternative is an equipment type (`light_onoff`) or `data:<category>` (`data:motion`).
+    /// Absent: never proposed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<Vec<String>>,
+}
+
+/// True when a `needs` is within its bounds: at most `MAX_ENTRY_NEEDS` needs, each of 1 to
+/// `MAX_NEED_ALTERNATIVES` alternatives of 1 to `MAX_NEED_CHARS` characters.
+fn needs_valid(needs: &[Vec<String>]) -> bool {
+    needs.len() <= MAX_ENTRY_NEEDS
+        && needs.iter().all(|need| {
+            !need.is_empty()
+                && need.len() <= MAX_NEED_ALTERNATIVES
+                && need
+                    .iter()
+                    .all(|a| !a.is_empty() && a.chars().count() <= MAX_NEED_CHARS)
+        })
 }
 
 /// True for `owner/name` as Sowel's `REPO_FORMAT`: `[A-Za-z0-9-]+/[A-Za-z0-9._-]+`.
@@ -188,6 +212,11 @@ pub fn parse(body: &[u8]) -> Result<Vec<Entry>, String> {
         }
     }
     for entry in &mut entries {
+        // A malformed `needs` costs the entry its proposals, not the catalogue its recipes.
+        if !needs_valid(&entry.needs) {
+            log::warn!("catalogue: {}: invalid needs, ignored", entry.id);
+            entry.needs.clear();
+        }
         if entry
             .category
             .as_deref()
@@ -242,6 +271,27 @@ mod tests {
         assert_eq!(entries[0].tags, ["a", "b"]);
         assert_eq!(entries[1].repo, "solite-recipes/r2");
         assert!(entries[1].tags.is_empty());
+    }
+
+    #[test]
+    fn needs_are_kept_and_a_bad_one_is_dropped_with_its_entry_kept() {
+        let mut e = entry(1);
+        e["needs"] = json!([["data:motion"], ["light_onoff", "light_dimmable"]]);
+        let entries = parse(&body(vec![e])).unwrap();
+        assert_eq!(entries[0].needs.len(), 2);
+        assert!(parse(&body(vec![entry(2)])).unwrap()[0].needs.is_empty());
+        for bad in [
+            json!([["a"], ["a"], ["a"], ["a"], ["a"]]),
+            json!([[]]),
+            json!([["a", "b", "c", "d", "e"]]),
+            json!([["x".repeat(33)]]),
+        ] {
+            let mut e = entry(1);
+            e["needs"] = bad;
+            let entries = parse(&body(vec![e, entry(2)])).unwrap();
+            assert_eq!(entries.len(), 2);
+            assert!(entries[0].needs.is_empty());
+        }
     }
 
     #[test]

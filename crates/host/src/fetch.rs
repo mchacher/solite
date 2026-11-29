@@ -1043,13 +1043,14 @@ mod tests {
     #[test]
     fn a_min_version_too_high_and_a_manifest_too_large_are_refused() {
         let mut rig = Rig::new();
-        let sup = rig.sup(Version::new(0, 9, 0), &image(20_000));
-        let mut manifest = rig.manifest(&sup, "0.9.0");
-        manifest["minVersion"] = json!("0.5.0");
+        // Far above any version this tree will carry (a pinned 0.5.0 broke at 0.5.0).
+        let sup = rig.sup(Version::new(99, 9, 0), &image(20_000));
+        let mut manifest = rig.manifest(&sup, "99.9.0");
+        manifest["minVersion"] = json!("99.0.0");
         rig.serve(&manifest, &sup);
         let answer = rig.quick();
         assert_eq!(answer.0, 400, "{}", answer.1);
-        assert!(answer.1["error"].as_str().unwrap().contains("needs 0.5.0"));
+        assert!(answer.1["error"].as_str().unwrap().contains("needs 99.0.0"));
         rig.untouched();
 
         let mut rig = Rig::new();

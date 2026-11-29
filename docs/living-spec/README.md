@@ -630,8 +630,22 @@ enabled and disabled (see "Shows the home in the browser").
   ZBMINIR2), a colour bulb (cluster `0x0300`) being `light_color` with `state`, `brightness`,
   `color_temp` and `color` bound both ways, `shutter`, `thermostat`, `button`, `sensor` (a measure of Sowel's sensor
   categories), or none (battery only); bindings under Sowel's aliases, `state_2` for a second
-  `state`, at most 8 of each kind. Not exposed by the API (Sowel has no such route); nothing
-  computes it per measure.
+  `state`, at most 8 of each kind. Served by `GET /api/v1/devices/:id/equipment-proposal`
+  (`{type, name, dataBindings, orderBindings}`, creating nothing; 404 for a device that is none),
+  Solite's own route (D90); nothing computes it per measure.
+- **Recipe proposals** (spec 063, D90): `GET /api/v1/zones/:id/recipe-proposals` lists the
+  catalogue's entries whose `needs` the room meets: `needs` is an optional list of needs, all to be
+  met, each a list of alternatives (an equipment type such as `light_onoff`, or `data:<category>`
+  such as `data:motion`), at most 4 of each of at most 32 characters, the entry kept without `needs` beyond (logged); an
+  entry without `needs`, for a newer firmware, or already instantiated in the room, is not proposed. The room is the zone's enabled
+  equipments (sub-zones not counted). Each item is `{recipeId, name, description, icon?, repo,
+  installed, params}`; for an installed recipe `params` is the settings of an instance made from the
+  room (the zone slot is the room, an equipment slot takes the room's equipments of the types its
+  constraint names, all for a list slot, a required slot takes its default), and a recipe whose
+  required slot the room cannot fill is left out; `null` for one not installed. In Discovery, a
+  "Set up" button on each device found opens a dialog: the proposed equipment (name editable), the
+  room (an existing zone, or a new one), then the recipes that fit it, each added with one click
+  (installed from the catalogue first when the box does not hold it).
 - **Orders**: `POST /api/v1/equipments/:id/orders/:alias {"value": ...}` sends the order bound
   under that alias to its devices, as Sowel: `state` takes `true`/`false`, `"on"`/`"off"`,
   `"true"`/`"false"`, `1`/`0` (any case, spaces ignored; empty means on) or `"toggle"`;

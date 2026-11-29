@@ -5,12 +5,15 @@ use serde_json::Value;
 use super::input::{self, Fields};
 use super::{Request, Response, error, failure, json, method_not_allowed, no_content};
 use crate::devices::MAX_NAME_CHARS;
+use crate::equipments::propose;
 use crate::home::Home;
 
 pub fn route(home: &mut Home, segments: &[&str], request: &Request, now: u64) -> Response {
     match (segments, request.method) {
         (["devices"], _) => method_not_allowed(),
         (["devices", id], "GET") => get(home, id),
+        (["devices", id, "equipment-proposal"], "GET") => proposal(home, id),
+        (["devices", _, "equipment-proposal"], _) => method_not_allowed(),
         (["devices", id], "PUT") => update(home, id, request.body, now),
         (["devices", id], "DELETE") => delete(home, id, now),
         (["devices", _], _) => method_not_allowed(),
@@ -26,6 +29,36 @@ fn get(home: &Home, id: &str) -> Response {
     home.devices
         .get(id)
         .map_or_else(not_found, |device| json(200, device))
+}
+
+/// `GET /devices/:id/equipment-proposal` (Solite's own, spec 063): the equipment a paired device
+/// suggests, for the interface to create once the room is picked. Nothing is created here.
+fn proposal(home: &Home, id: &str) -> Response {
+    let Some(device) = home.devices.get(id) else {
+        return not_found();
+    };
+    let Some(found) = propose(device) else {
+        return error(404, "No equipment to propose");
+    };
+    let data: Vec<Value> = found
+        .data
+        .iter()
+        .map(|(id, alias)| serde_json::json!({"deviceDataId": id.to_string(), "alias": &**alias}))
+        .collect();
+    let orders: Vec<Value> = found
+        .orders
+        .iter()
+        .map(|(id, alias)| serde_json::json!({"deviceOrderId": id.to_string(), "alias": &**alias}))
+        .collect();
+    json(
+        200,
+        &serde_json::json!({
+            "type": found.kind.as_str(),
+            "name": &*device.device.name,
+            "dataBindings": data,
+            "orderBindings": orders,
+        }),
+    )
 }
 
 fn delete(home: &mut Home, id: &str, now: u64) -> Response {

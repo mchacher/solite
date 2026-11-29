@@ -114,6 +114,8 @@
 //!   `recipes/install/catalogue.rs::MAX_ENTRY_URL_CHARS`,
 //!   `recipes/install/catalogue.rs::MAX_ENTRY_REPO_CHARS`, `recipes/install/catalogue.rs::MAX_ENTRY_TAGS`,
 //!   `recipes/install/catalogue.rs::MAX_ENTRY_TAG_CHARS`,
+//!   `recipes/install/catalogue.rs::MAX_ENTRY_NEEDS`, `recipes/install/catalogue.rs::MAX_NEED_ALTERNATIVES`,
+//!   `recipes/install/catalogue.rs::MAX_NEED_CHARS` (spec 063: an entry's `needs`, inside the same 32 KB),
 //!   `recipes/install/catalogue.rs::MAX_ENTRY_LABEL_CHARS` (spec 059: an entry's `repo`, tags,
 //!   `category` and `author`, inside the same 32 KB of the catalogue), `recipes/install/file.rs::MAX_FILE_BYTES`,
 //!   `recipes/install/file.rs::MAX_SOURCE_BYTES`, `recipes/install/mod.rs::MAX_REFUSED`,

@@ -1,0 +1,241 @@
+// Solite's own (spec 063): the flow after a pairing, in one dialog. Step 1: the equipment the box
+// proposes for the device, and the room to put it in (an existing one, or a new one). Step 2: the
+// recipes of the catalogue that fit that room, each added in one click (the box installs the
+// recipe first when it does not hold it yet).
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  addDataBinding,
+  addOrderBinding,
+  createEquipment,
+  createRecipeInstance,
+  deleteEquipment,
+  getEquipmentProposal,
+  getRecipeProposals,
+  installRecipe,
+  type EquipmentProposal,
+  type RecipeProposal,
+} from "../../api";
+import { apiErrorStatus, apiErrorText } from "../../lib/api-error";
+import { flattenZonesWithPath } from "../../lib/zone-path";
+import { useEquipments } from "../../store/useEquipments";
+import { useRecipes } from "../../store/useRecipes";
+import { useZones } from "../../store/useZones";
+import type { Device } from "../../types";
+import { TYPE_LABELS } from "../equipments/equipment-type-meta";
+import { Modal } from "../ui/Modal";
+
+const NEW_ROOM = "__new__";
+const INPUT =
+  "w-full px-3 py-2 text-small bg-surface border border-border rounded-sm text-text focus:outline-none focus:border-primary";
+const PRIMARY =
+  "px-3 py-1.5 rounded-sm bg-primary text-white text-small font-medium hover:bg-primary-hover disabled:opacity-50";
+
+export function SetupModal({ device, onClose }: { device: Device; onClose: () => void }) {
+  const { t } = useTranslation();
+  const tree = useZones((s) => s.tree);
+  const zones = flattenZonesWithPath(tree);
+  const [proposal, setProposal] = useState<EquipmentProposal | null>(null);
+  const [none, setNone] = useState(false);
+  // The room this dialog made, kept so a retry after a failure reuses it.
+  const [made, setMade] = useState<{ id: string; name: string } | null>(null);
+  const [name, setName] = useState(device.name);
+  const [room, setRoom] = useState("");
+  const [roomName, setRoomName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [zoneId, setZoneId] = useState<string | null>(null);
+  const [recipes, setRecipes] = useState<RecipeProposal[]>([]);
+  const [added, setAdded] = useState<string[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    getEquipmentProposal(device.id)
+      .then((p) => {
+        if (!live) return;
+        setProposal(p);
+        setName(p.name);
+      })
+      .catch((err) => {
+        if (!live) return;
+        if (apiErrorStatus(err) === 404) setNone(true);
+        else setError(apiErrorText(err));
+      });
+    return () => {
+      live = false;
+    };
+  }, [device.id]);
+
+  const roomReady = room === NEW_ROOM ? roomName.trim() !== "" : room !== "";
+
+  const create = async () => {
+    if (!proposal || !roomReady) return;
+    setBusy(true);
+    setError(null);
+    let equipmentId: string | null = null;
+    try {
+      let target = room;
+      if (room === NEW_ROOM) {
+        const wanted = roomName.trim();
+        if (made && made.name === wanted) {
+          target = made.id;
+        } else {
+          target = (await useZones.getState().createZone({ name: wanted })).id;
+          setMade({ id: target, name: wanted });
+        }
+      }
+      const equipment = await createEquipment({
+        name: name.trim(),
+        type: proposal.type,
+        zoneId: target,
+      });
+      equipmentId = equipment.id;
+      for (const b of proposal.dataBindings) await addDataBinding(equipment.id, b);
+      for (const b of proposal.orderBindings) await addOrderBinding(equipment.id, b);
+      await useEquipments.getState().fetchEquipments();
+      setZoneId(target);
+      setRecipes(await getRecipeProposals(target));
+    } catch (err) {
+      // A refused binding leaves no half-made equipment behind.
+      if (equipmentId) await deleteEquipment(equipmentId).catch(() => undefined);
+      setError(apiErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const add = async (proposed: RecipeProposal) => {
+    if (!zoneId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      let params = proposed.params;
+      if (!proposed.installed) {
+        await installRecipe(proposed.repo);
+        await useRecipes.getState().fetchRecipes();
+        // The room's settings are made once the recipe is held: ask again.
+        params =
+          (await getRecipeProposals(zoneId)).find((r) => r.recipeId === proposed.recipeId)
+            ?.params ?? null;
+      }
+      if (!params) {
+        setError(t("setup.needsSettings"));
+        return;
+      }
+      await createRecipeInstance(proposed.recipeId, params);
+      await useRecipes.getState().fetchInstances();
+      setAdded((list) => [...list, proposed.recipeId]);
+      setRecipes(await getRecipeProposals(zoneId));
+    } catch (err) {
+      setError(apiErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={t("setup.title", { name: device.name })} onClose={onClose}>
+      <div className="px-6 py-4 flex flex-col gap-4 overflow-y-auto">
+        {zoneId === null ? (
+          none ? (
+            <p className="text-small text-text-secondary">{t("setup.nothing")}</p>
+          ) : proposal === null ? (
+            error ? null : (
+              <p className="text-small text-text-secondary">{t("setup.loading")}</p>
+            )
+          ) : (
+            <>
+              <p className="text-small text-text-secondary">
+                {t("setup.proposed", {
+                  type: TYPE_LABELS[proposal.type] ?? proposal.type,
+                  count: proposal.dataBindings.length + proposal.orderBindings.length,
+                })}
+              </p>
+              <label className="flex flex-col gap-1 text-small text-text">
+                {t("setup.name")}
+                <input
+                  className={INPUT}
+                  value={name}
+                  onInput={(e) => setName(e.currentTarget.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-small text-text">
+                {t("setup.room")}
+                <select
+                  className={INPUT}
+                  value={room}
+                  onChange={(e) => setRoom(e.currentTarget.value)}
+                >
+                  <option value="">{t("setup.pickRoom")}</option>
+                  {zones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.label}
+                    </option>
+                  ))}
+                  <option value={NEW_ROOM}>{t("setup.newRoom")}</option>
+                </select>
+              </label>
+              {room === NEW_ROOM && (
+                <input
+                  className={INPUT}
+                  aria-label={t("setup.newRoomName")}
+                  placeholder={t("setup.newRoomName")}
+                  value={roomName}
+                  onInput={(e) => setRoomName(e.currentTarget.value)}
+                />
+              )}
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  className={PRIMARY}
+                  disabled={busy || !roomReady || name.trim() === ""}
+                  onClick={() => void create()}
+                >
+                  {t("setup.create")}
+                </button>
+              </div>
+            </>
+          )
+        ) : (
+          <>
+            <p className="text-small text-text-secondary">{t("setup.created")}</p>
+            {recipes.length === 0 && added.length === 0 && (
+              <p className="text-small text-text-secondary">{t("setup.noRecipe")}</p>
+            )}
+            {added.length > 0 && (
+              <p className="text-small text-success">{t("setup.added", { count: added.length })}</p>
+            )}
+            {recipes.map((r) => (
+              <div
+                key={r.recipeId}
+                className="flex items-start justify-between gap-3 border border-border-light rounded-sm p-3"
+              >
+                <div>
+                  <p className="text-small font-medium text-text">{r.name}</p>
+                  <p className="text-small text-text-secondary">{r.description}</p>
+                  {!r.installed && (
+                    <p className="text-small text-text-tertiary">{t("setup.willInstall")}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className={PRIMARY}
+                  disabled={busy}
+                  onClick={() => void add(r)}
+                >
+                  {t("setup.add")}
+                </button>
+              </div>
+            ))}
+            <div className="flex justify-end">
+              <button type="button" className={PRIMARY} onClick={onClose}>
+                {t("setup.done")}
+              </button>
+            </div>
+          </>
+        )}
+        {error && <p className="text-small text-error">{error}</p>}
+      </div>
+    </Modal>
+  );
+}

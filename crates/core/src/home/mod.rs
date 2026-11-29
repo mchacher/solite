@@ -11,6 +11,7 @@ pub mod events;
 mod install_ops;
 mod modes_ops;
 pub mod pairing;
+mod proposals;
 mod recipe_ops;
 mod release_ops;
 #[cfg(feature = "script-recipes")]

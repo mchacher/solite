@@ -117,12 +117,14 @@ interface's files).
 | ----- | --- |
 | `GET /api/v1/devices` | Devices |
 | `GET /api/v1/devices/:id` | Devices |
+| `GET /api/v1/devices/:id/equipment-proposal` | The equipment a device suggests (deviation, D90) |
 | `PUT /api/v1/devices/:id` | Devices |
 | `DELETE /api/v1/devices/:id` | Devices |
 | `GET /api/v1/zones` | Zones |
 | `POST /api/v1/zones` | Zones |
 | `GET /api/v1/zones/aggregation` | Zone aggregation |
 | `GET /api/v1/zones/:id` | Zones |
+| `GET /api/v1/zones/:id/recipe-proposals` | The recipes that fit a room (deviation, D90) |
 | `PUT /api/v1/zones/:id` | Zones |
 | `DELETE /api/v1/zones/:id` | Zones |
 | `GET /api/v1/modes` | Modes |
@@ -199,11 +201,13 @@ The types with Sowel's binding rules (`equipments::rules`) and proposed by recog
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89, D90).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
 | route | `GET /api/v1/settings/timezones` | D41 |
+| route | `GET /api/v1/devices/:/equipment-proposal` | D90 |
+| route | `GET /api/v1/zones/:/recipe-proposals` | D90 |
 | route | `GET /api/v1/integrations/solite/permit-join` | D28 |
 | route | `POST /api/v1/integrations/solite/permit-join` | D28 |
 | route | `POST /api/v1/system/factory-reset` | D48 |
@@ -351,3 +355,7 @@ store. Differences of value, none a new name:
 The setting `recipes.catalogue` is Solite's, as `update.manifestUrl` (D67). The file format
 (`SOLITERS`, a header of 128 bytes signed with the recipe key) and the catalogue's (`recipes.json`)
 are Solite's; a Sowel issue proposes them as a common format.
+
+Proposals (spec 063, D90): `GET /api/v1/devices/:id/equipment-proposal` and `GET
+/api/v1/zones/:id/recipe-proposals` are Solite's own, read-only; the catalogue's optional `needs`
+(what a room must hold for an entry to be proposed) is Solite's own field of `recipes.json`.
