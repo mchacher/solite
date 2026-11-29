@@ -7,6 +7,16 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.12.0 (2026-11-29)
+
+The room's page as Sowel's.
+
+- **Two columns**, as in Sowel: a room's equipments on the left, its recipes on the right.
+- **Every equipment works from its row**: switch and dim a light, switch a plug and see its power, open, stop, close or position a shutter, step a thermostat's setpoint. A click anywhere else on the row opens the equipment.
+- **The rooms' tree folds and unfolds**, the room you are in always open.
+- **The fast memory's bar** of Settings is green while the box keeps a comfortable margin above its 64 KB floor.
+- **Settings' tabs** no longer touch the edge of the page.
+
 ## 0.11.0 (2026-11-29)
 
 Settings as Sowel's.
