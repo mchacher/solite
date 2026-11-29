@@ -216,17 +216,19 @@ themselves are a separate subject). Planned when their turn comes, in this order
 skipped: decisions are D1, D2...
 
 **Next, before the ranked milestones (the user, 2026-11-29): the interface exactly as Sowel's.**
-The same UI and UX everywhere it can be, strictly: the zone pages, the zone's equipments and its
-behaviours (recipes) differ from Sowel's today and are redone from Sowel's components. The update
-shows Sowel's overlay (`UpdateOverlay`, `RestartToast`) over the page until the box is back. First part,
-Settings as Sowel's. The Settings
-page copied as closely as possible from Sowel's: its tabs (today everything is on one page), its
-badges and its update card's UX, the same. The Resources card stays (a good idea, the user) but is
-unreadable: each resource shown as a small, very clear and explicit chart (the user); an interface
-proposal made first as an artifact, approved by the user, then built.
-No middle dot and no em dash in what the interface shows (the user); Sowel's own pages use the
-middle dot as a separator: Solite drops those too (the user, 2026-11-29), and a Sowel issue
-asks Sowel to drop them, so the two stay identical. After it, E3d (Wi-Fi with no computer), in a
+The same UI and UX everywhere it can be, strictly, from Sowel's own components. Three parts, in
+this order (the mock-up of the first one, an artifact, approved by the user on 2026-11-29):
+
+| Part | Content |
+| ---- | ------- |
+| 1. Settings as Sowel's | Two tabs, General (Home, Link with Sowel) and System (Resources, Health, Updates, Restart, Factory reset); the version badge, the check button and the new version beside the title; an update pill in the top bar and a red dot on the Settings icon; Sowel's update overlay over the page until the box is back; the Resources as four simple bars in % (green under 70, orange to 85, red above), their detail one level down (each recipe as a bar, no version); the backup moves to its own page in the Administration block, as Sowel's `/backup` |
+| 2. The zone page as Sowel's | Sowel's two columns; the equipment rows of Sowel with their controls for every type (dimmable and colour lights, switch, shutter, thermostat); a Behaviours panel holding the Recipes as Sowel's (grouped, alarm in red, summary, settings in a dialog, Duplicate); the zone tree with its chevrons |
+| 3. A zone's modes | The Modes slice of the Behaviours panel: what a mode does in a zone (Sowel's mode impacts: their routes, their running when a mode activates). Core work, not only interface: it holds memory, so memory is freed first (the worst case has 1.7 KB left) |
+
+The zone commands (all lights, all shutters: zone orders) and the Activity panel need features
+the box lacks; they come after, each its own spec. No middle dot and no em dash in what the
+interface shows (the user); Sowel's own pages use the middle dot as a separator: Solite drops
+those too (the user, 2026-11-29; Sowel issue #1343). After it, E3d (Wi-Fi with no computer), in a
 session with the user present and the USB cable at hand (D54: a broken Wi-Fi image is accepted).
 
 | Rank | Milestone | Content | Note |
@@ -374,7 +376,7 @@ Needs on the Sowel side, for the user to open as Sowel issues (never changed fro
 
 | Date | Issue | Came from |
 | ---- | ----- | --------- |
-| 2026-11-29 | No middle dot and no em dash in the interface (the user's rule): Sowel uses the middle dot as a separator in about 120 places (zone badges, device and key lines, the update progress); Solite drops its copies and Sowel could do the same, so the two stay identical | The interface as Sowel's |
+| 2026-11-29 | (opened: Sowel #1343) No middle dot and no em dash in the interface (the user's rule): Sowel uses the middle dot as a separator in about 120 places (zone badges, device and key lines, the update progress); Solite drops its copies and Sowel could do the same, so the two stay identical | The interface as Sowel's |
 | 2026-11-28 | The modes page: cards with one switch each, which does not show that the modes of a group exclude each other (the user's remark). The box shows each group as one segmented choice (one tap picks the mode, a tap on the active one clears the group) and the ungrouped modes as switches, editing in a modal; Sowel could do the same | Spec 061 |
 | 2026-11-29 | Routes for what Solite's box proposes after a pairing, which Sowel could share: a device's suggested equipment (`GET /devices/:id/equipment-proposal`, the core of `equipments::propose`) and the recipes that fit a zone (`GET /zones/:id/recipe-proposals`), with an optional `needs` in a recipe's registry entry | Spec 063 |
 | 2026-11-21 | motion-light enters override when a zone event arrives between its ON and the light's echo (stale state read) | Spec 012 |
@@ -611,3 +613,4 @@ Every change to this roadmap: date, what changed, why.
 - 2026-11-29: next feature set by the user: Settings as Sowel's (tabs, badges, the update card's UX), the Resources card redrawn from an artifact proposal first; no middle dot or em dash in the interface.
 - 2026-11-29: spec 067 done (0.10.0 on the box, routes answer, nothing numeric in the garage to record); the next feature gains Sowel's update overlay.
 - 2026-11-29: the user's choices: the middle dots ported from Sowel go too (a Sowel issue to open), and E3d comes right after the interface as Sowel's, with the user present.
+- 2026-11-29: the interface as Sowel's cut into three parts (Settings, the zone page, a zone's modes), the Settings mock-up approved; the Sowel issue on middle dots opened (#1343).
