@@ -90,7 +90,8 @@ describe("App", () => {
     window.location.hash = "#/zone/garage";
     const api = mockApi({
       ...homeRoutes({ zones: [], equipments: [] }),
-      "GET /api/v1/zones": { status: 503, body: { error: "Unavailable" } },
+      // A 500, not a 503: the client reads a 503 again after 1 s, and that second read would land in the next test.
+      "GET /api/v1/zones": { status: 500, body: { error: "Unavailable" } },
     });
     storeSession();
     render(<App />);
