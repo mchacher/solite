@@ -217,7 +217,8 @@ skipped: decisions are D1, D2...
 
 **Next, before the ranked milestones (the user, 2026-11-29): the interface exactly as Sowel's.**
 The same UI and UX everywhere it can be, strictly: the zone pages, the zone's equipments and its
-behaviours (recipes) differ from Sowel's today and are redone from Sowel's components. First part,
+behaviours (recipes) differ from Sowel's today and are redone from Sowel's components. The update
+shows Sowel's overlay (`UpdateOverlay`, `RestartToast`) over the page until the box is back. First part,
 Settings as Sowel's. The Settings
 page copied as closely as possible from Sowel's: its tabs (today everything is on one page), its
 badges and its update card's UX, the same. The Resources card stays (a good idea, the user) but is
@@ -235,7 +236,7 @@ spec.
 | 4 | **C1. Minimal modes** | Sowel's modes (day, night, away), their routes and events; no calendar and no triggers at first | Added to the roadmap; a prerequisite of proposals (the rest of C) and of G. In progress (spec 061): modes and their groups (Sowel's spec 219), their routes and events, a Modes page; impacts, calendar and triggers stay out |
 | 5 | **G. Link with Sowel** | The box as an annex of a full Sowel: a zone (and its sub-zones) grafted in Sowel's topology, its equipments mirrored, recipes managed from Sowel and run on the box when their equipments are all there; the box's interface read-only while attached. A Sowel core feature (not a plugin: a plugin reaches only its own settings, devices and four event types), plus the box's attached mode. Design: "G. Link with Sowel: the design" below (2026-11-28) | After the recipe form as Sowel's. In progress: the box's side is spec 064 (pairing code, token, read-only interface); mDNS and Sowel's side follow. The Sowel issues are in their table below |
 | 6 | **Monitoring finishes** | `GET /api/v1/health`, a supervisor card in the interface, Sowel's `system.update.available`, `.progress` and `.error` events. Spec 065 (D92), built on the Mac, the box run pending | Lines of the inbox |
-| 7 | **H. Daily use** | 24 h history (spec 067, D94: 8 series of half-hour means in RAM, built on the Mac; more series or a persisted history need memory the worst case does not have), MQTT export, mini PWA, languages beyond French and English, radio firmware update (recipe logs and state kept across a restart: spec 066, built on the Mac, D93) | After the rest |
+| 7 | **H. Daily use** | 24 h history (spec 067, D94, done: 8 series of half-hour means in RAM; more series or a persisted history need memory the worst case does not have), MQTT export, mini PWA, languages beyond French and English, radio firmware update (recipe logs and state kept across a restart: spec 066, built on the Mac, D93) | After the rest |
 | 8 | **Notifications** | Telegram, web push | Not a priority: stays in the inbox until the user says otherwise |
 
 ### G. Link with Sowel: the design (discussed with the user, 2026-11-28)
@@ -606,3 +607,4 @@ Every change to this roadmap: date, what changed, why.
 - 2026-11-28: the recipe catalogue `mchacher/solite-recipes` made (its first release holds `recipes.json` and `motion-light` 1.1.2 signed; its CI secret is the recipe key); release 0.2.0 (after the box's test build 0.1.2, whose inbox line goes); I1's `contact_window` dropped: the equipment says door or window (user).
 - 2026-11-28: 0.2.0 tagged, its build failed in the release workflow (QuickJS's bindings before ESP-IDF's download), never published; fixed (#71), released as 0.2.1.
 - 2026-11-29: next feature set by the user: Settings as Sowel's (tabs, badges, the update card's UX), the Resources card redrawn from an artifact proposal first; no middle dot or em dash in the interface.
+- 2026-11-29: spec 067 done (0.10.0 on the box, routes answer, nothing numeric in the garage to record); the next feature gains Sowel's update overlay.
