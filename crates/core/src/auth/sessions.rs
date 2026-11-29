@@ -1,8 +1,10 @@
 //! The sessions (R2) and the attempts (R3.6), both in RAM only and both bounded.
 
 use super::{
-    ACCESS_TTL_S, ATTEMPT_WINDOW_MS, MAX_ATTEMPTS, MAX_SESSIONS, REFRESH_TTL_S, ct_eq, hex, unhex,
+    ACCESS_TTL_S, ATTEMPT_WINDOW_MS, MAX_ATTEMPTS, MAX_SESSIONS, REFRESH_TTL_S, Role, ct_eq, hex,
+    unhex,
 };
+use crate::devices::Id;
 use crate::home::CLOCK_SET_AFTER_MS;
 
 /// A token as the API writes it: 32 lowercase hexadecimal characters.
@@ -10,15 +12,37 @@ pub fn token_hex(bytes: &[u8; 16]) -> String {
     hex(bytes)
 }
 
-/// One login: an access token and a refresh token, each 16 random bytes.
+/// Who a request is: an account (its id and role), or the Sowel the box is attached to (D91),
+/// which keeps every right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Identity {
+    Sowel,
+    Account { id: Id, role: Role },
+}
+
+/// One login: an access token and a refresh token, each 16 random bytes, and the account it
+/// belongs to (spec 077): its id and role, 17 bytes more in each of the 8 sessions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     access: [u8; 16],
     refresh: [u8; 16],
+    account: Id,
+    role: Role,
     /// Milliseconds since 1970, on the wall clock the home is given.
     opened_at: u64,
-    access_until: u64,
-    refresh_until: u64,
+}
+
+impl Session {
+    /// The end of the access token: its lifetime after the opening (not stored: 16 bytes less in
+    /// each of the 8 sessions).
+    fn access_until(&self) -> u64 {
+        self.opened_at.saturating_add(ACCESS_TTL_S * 1000)
+    }
+
+    /// The end of the refresh token, likewise.
+    fn refresh_until(&self) -> u64 {
+        self.opened_at.saturating_add(REFRESH_TTL_S * 1000)
+    }
 }
 
 /// The open sessions, oldest first: at most `MAX_SESSIONS`.
@@ -52,43 +76,69 @@ impl Sessions {
         self.items.is_empty()
     }
 
-    /// Opens a session at `now`; the ninth drops the one opened first.
+    /// Opens a session of no account, an administrator's, at `now` (what the sessions were before
+    /// spec 077; no account's revocation reaches it): the home opens with `open_as`.
     pub fn open(&mut self, access: [u8; 16], refresh: [u8; 16], now: u64) {
+        self.open_as(access, refresh, Id::NIL, Role::Admin, now);
+    }
+
+    /// Opens a session of an account at `now`; the ninth drops the one opened first, whoever's it
+    /// is.
+    pub fn open_as(
+        &mut self,
+        access: [u8; 16],
+        refresh: [u8; 16],
+        account: Id,
+        role: Role,
+        now: u64,
+    ) {
         if self.items.len() >= MAX_SESSIONS {
             self.items.remove(0);
         }
         self.items.push(Session {
             access,
             refresh,
+            account,
+            role,
             opened_at: now,
-            access_until: now.saturating_add(ACCESS_TTL_S * 1000),
-            refresh_until: now.saturating_add(REFRESH_TTL_S * 1000),
         });
     }
 
     /// True when `token` is the access token of a live session: opened by `now` and not past its
     /// end (the last millisecond of the lifetime is still valid).
     pub fn access_valid(&self, token: &str, now: u64) -> bool {
-        let Some(bytes) = unhex::<16>(token) else {
-            return false;
-        };
+        self.who(token, now).is_some()
+    }
+
+    /// The account and role of the live session whose access token this is.
+    pub fn who(&self, token: &str, now: u64) -> Option<(Id, Role)> {
+        let bytes = unhex::<16>(token)?;
         find(&self.items, &bytes, |s| &s.access)
             .map(|i| &self.items[i])
-            .is_some_and(|s| s.opened_at <= now && now <= s.access_until)
+            .filter(|s| s.opened_at <= now && now <= s.access_until())
+            .map(|s| (s.account, s.role))
     }
 
     /// Closes the session of this refresh token and says whether it was live (opened by `now`,
     /// not past its end): the caller then opens the next one (rotation). A token that is past its
     /// end is closed too.
     pub fn take_refresh(&mut self, token: &str, now: u64) -> bool {
-        let Some(bytes) = unhex::<16>(token) else {
-            return false;
-        };
-        let Some(index) = find(&self.items, &bytes, |s| &s.refresh) else {
-            return false;
-        };
+        self.take_refresh_of(token, now).is_some()
+    }
+
+    /// As `take_refresh`, and the account and role of the session closed when it was live.
+    pub fn take_refresh_of(&mut self, token: &str, now: u64) -> Option<(Id, Role)> {
+        let bytes = unhex::<16>(token)?;
+        let index = find(&self.items, &bytes, |s| &s.refresh)?;
         let session = self.items.remove(index);
-        session.opened_at <= now && now <= session.refresh_until
+        (session.opened_at <= now && now <= session.refresh_until())
+            .then_some((session.account, session.role))
+    }
+
+    /// Closes every session of an account (its role or `enabled` changed, it was deleted, its
+    /// password changed: Sowel's revocation).
+    pub fn close_account(&mut self, account: &Id) {
+        self.items.retain(|s| s.account != *account);
     }
 
     /// Closes the session of this refresh token, if any.
@@ -111,8 +161,6 @@ impl Sessions {
         for session in &mut self.items {
             if session.opened_at < CLOCK_SET_AFTER_MS {
                 session.opened_at = session.opened_at.saturating_add(jump);
-                session.access_until = session.access_until.saturating_add(jump);
-                session.refresh_until = session.refresh_until.saturating_add(jump);
             }
         }
     }
@@ -124,7 +172,7 @@ impl Sessions {
 
     /// The sessions whose refresh token ended are dropped (what no token can use anymore).
     pub fn drop_ended(&mut self, now: u64) {
-        self.items.retain(|s| now <= s.refresh_until);
+        self.items.retain(|s| now <= s.refresh_until());
     }
 }
 
@@ -156,6 +204,10 @@ impl Attempts {
             .retain(|&t| t <= now && now - t < ATTEMPT_WINDOW_MS);
         if self.times.len() >= MAX_ATTEMPTS {
             return false;
+        }
+        // Room for exactly the bound, not the doubling's 16 (80 bytes, not 128).
+        if self.times.capacity() == 0 {
+            self.times.reserve_exact(MAX_ATTEMPTS);
         }
         self.times.push(now);
         true

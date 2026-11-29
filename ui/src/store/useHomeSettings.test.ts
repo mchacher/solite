@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mockApi } from "../test-utils";
+import { asStandardUser, mockApi } from "../test-utils";
 import { useHomeSettings } from "./useHomeSettings";
 
 afterEach(() => {
@@ -28,6 +28,14 @@ describe("useHomeSettings", () => {
     const s = await read({ "home.latitude": "48.8566" });
     expect(s.name).toBe("");
     expect(s.hasLocation).toBe(false);
+  });
+
+  it("a standard user (spec 077): no request, Sowel's fallback name, the location unknown", async () => {
+    asStandardUser();
+    const api = mockApi({ "GET /api/v1/settings": { body: { "home.name": "Annex" } } });
+    await useHomeSettings.getState().fetch();
+    expect(api.calls).toEqual([]);
+    expect(useHomeSettings.getState()).toMatchObject({ name: "", hasLocation: null });
   });
 
   it("falls back to the empty name, the location unknown, when the first read fails", async () => {

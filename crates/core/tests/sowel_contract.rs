@@ -28,7 +28,7 @@ use solite_core::settings;
 // ---------------------------------------------------------------- the snapshot and its extractor
 
 /// The string unions taken from Sowel, with the file each is in.
-const UNIONS: [(&str, &str); 9] = [
+const UNIONS: [(&str, &str); 10] = [
     ("EquipmentType", "src/shared/types.ts"),
     ("EquipmentFamily", "src/shared/types.ts"),
     ("DataType", "src/shared/types.ts"),
@@ -38,10 +38,11 @@ const UNIONS: [(&str, &str); 9] = [
     ("PowerSource", "src/shared/types.ts"),
     ("DeviceSource", "src/shared/types.ts"),
     ("TimezoneSource", "src/core/timezone.ts"),
+    ("UserRole", "src/shared/types.ts"),
 ];
 
 /// The interfaces whose fields are taken from Sowel's `types.ts` (with those they extend).
-const INTERFACES: [&str; 21] = [
+const INTERFACES: [&str; 23] = [
     "Device",
     "DeviceWithDetails",
     "DeviceData",
@@ -63,6 +64,8 @@ const INTERFACES: [&str; 21] = [
     "RecipeSlotDef",
     "RecipeInstance",
     "RecipeLogEntry",
+    "User",
+    "UserPreferences",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -535,8 +538,8 @@ fn name(kind: &str, name: &str) -> Name {
     }
 }
 
-/// The files in memory, for the impacts of a mode and the dashboard's widgets (the home keeps a
-/// handle on its storage).
+/// The files in memory, for the impacts of a mode, the dashboard's widgets and the accounts (the
+/// home keeps a handle on its storage).
 #[derive(Default)]
 struct OneFile(std::sync::Mutex<BTreeMap<String, String>>);
 
@@ -747,6 +750,30 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
         add("DashboardWidget", widget);
     }
 
+    // Spec 077: the accounts, through the routes (the storage is set above): the first account's
+    // `User` and one made through `POST /users`, as `GET /users` and `GET /me` answer them.
+    home.load_auth(Some(solite_core::auth::Account {
+        id: solite_core::devices::Id::from_random([0x11; 16]),
+        username: "admin".into(),
+        display_name: "Owner".into(),
+        language: solite_core::auth::Language::En,
+        created_at: T0,
+        password: solite_core::auth::PasswordHash::new("correct horse battery", [7; 16]),
+    }));
+    let body = r#"{"username":"lea","password":"correct horse battery","displayName":"Lea"}"#;
+    let made = call(&mut home, "POST", "/api/v1/users", body);
+    assert_eq!(made.status, 201, "{:?}", made.body);
+    let made = json(made);
+    add("User", &made);
+    add("UserPreferences", &made["preferences"]);
+    let users = json(call(&mut home, "GET", "/api/v1/users", ""));
+    for user in users.as_array().expect("users") {
+        add("User", user);
+        add("UserPreferences", &user["preferences"]);
+    }
+    let me = json(call(&mut home, "GET", "/api/v1/me", ""));
+    add("User", &me);
+
     let aggregation = json(call(&mut home, "GET", "/api/v1/zones/aggregation", ""));
     for (_, data) in aggregation.as_object().expect("a map") {
         add("ZoneAggregatedData", data);
@@ -815,6 +842,12 @@ fn solite_names() -> Vec<Name> {
     }
     for source in PowerSource::ALL {
         names.push(name("union PowerSource", source.as_str()));
+    }
+    for role in [
+        solite_core::auth::Role::Admin,
+        solite_core::auth::Role::Standard,
+    ] {
+        names.push(name("union UserRole", role.as_str()));
     }
     for category in data_categories() {
         names.push(name("union DataCategory", &category));

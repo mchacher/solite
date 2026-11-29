@@ -21,6 +21,7 @@ mod slots;
 mod sowel;
 pub mod static_files;
 mod system;
+mod users;
 mod zones;
 
 pub use crate::home::{CHUNK_ITEMS, ListCursor};
@@ -145,6 +146,14 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/history/sparkline/:id/:alias"),
     ("GET", "/api/v1/backup"),
     ("POST", "/api/v1/backup"),
+    ("GET", "/api/v1/users"),
+    ("POST", "/api/v1/users"),
+    ("PUT", "/api/v1/users/:id"),
+    ("DELETE", "/api/v1/users/:id"),
+    ("GET", "/api/v1/me"),
+    ("PUT", "/api/v1/me"),
+    ("PUT", "/api/v1/me/preferences"),
+    ("PUT", "/api/v1/me/password"),
 ];
 
 /// Who can reach the server: it decides which `Host` headers are accepted (spec 022, D33).
@@ -459,7 +468,13 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
         return Reply::Whole(health::answer(&guard, request.method, inside));
     }
     let mut guard = lock(home);
-    if let Some(refusal) = auth::gate(&mut guard, request, now) {
+    let identity = match auth::gate(&mut guard, request, now) {
+        Ok(identity) => identity,
+        Err(refusal) => return Reply::Whole(refusal),
+    };
+    // Sowel's role gate (spec 077): what a `standard` session may write or read, before any body
+    // is read.
+    if let Some(refusal) = users::standard_refusal(&identity, request) {
         return Reply::Whole(refusal);
     }
     // In safe mode nothing is accepted that would never run or never be saved (spec 036 R5); the
@@ -513,6 +528,22 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
     // the lock, before any body is read (spec 035, R1).
     if is_backup_path(request.path) && matches!(request.method, "GET" | "POST") {
         return backup_reply(&mut guard, request);
+    }
+    // The accounts' routes know who asks, and hash outside the lock (spec 077): the guard is let go
+    // and the route takes the lock phase by phase.
+    if users::is_users_path(&segments) {
+        if let Some(refusal) = body_refusal(request) {
+            return Reply::Whole(refusal);
+        }
+        drop(guard);
+        return Reply::Whole(users::route(
+            &mut auth::Access::Shared(home),
+            Some(&identity),
+            &segments,
+            request,
+            now,
+            random,
+        ));
     }
     dispatch(&mut guard, request, now, random, true)
 }
@@ -741,6 +772,19 @@ fn json_content_type(value: Option<&str>) -> bool {
     })
 }
 
+/// The refusal of a body that is too long (413) or, for a POST or a PUT, not declared JSON (415):
+/// every POST and PUT of the API takes a JSON body (the only routes without one are GET and
+/// DELETE).
+fn body_refusal(request: &Request) -> Option<Response> {
+    if request.body.len() > MAX_BODY_BYTES {
+        return Some(error(413, "Body too large"));
+    }
+    if matches!(request.method, "POST" | "PUT") && !json_content_type(request.content_type) {
+        return Some(error(415, "Unsupported Media Type"));
+    }
+    None
+}
+
 fn dispatch(
     home: &mut Home,
     request: &Request,
@@ -786,13 +830,8 @@ fn dispatch(
     if is_backup_path(request.path) && matches!(request.method, "GET" | "POST") {
         return Reply::Whole(error(501, BACKUPS_NEED_STREAMING));
     }
-    if request.body.len() > MAX_BODY_BYTES {
-        return Reply::Whole(error(413, "Body too large"));
-    }
-    // Every POST and PUT of the API takes a JSON body (the only routes without one are GET and
-    // DELETE).
-    if matches!(request.method, "POST" | "PUT") && !json_content_type(request.content_type) {
-        return Reply::Whole(error(415, "Unsupported Media Type"));
+    if let Some(refusal) = body_refusal(request) {
+        return Reply::Whole(refusal);
     }
     let (path, query) = match request.path.split_once('?') {
         Some((path, query)) => (path, query),
@@ -860,6 +899,15 @@ fn dispatch(
             random,
         ),
         Some("system") => system::route(home, &segments, request, now, random),
+        // The plain handler has no gate and no session: it acts as the first account.
+        Some("users" | "me") => users::route(
+            &mut auth::Access::Direct(home),
+            None,
+            &segments,
+            request,
+            now,
+            random,
+        ),
         // Past the gate (or the plain handler, which has none): the caller is inside.
         Some("history") => history::route(home, &segments, request, query, now),
         Some("health") if segments.len() == 1 => health::answer(home, request.method, true),

@@ -228,6 +228,11 @@ impl Storage for FatStorage {
         Ok(self.read(name)?.filter(|text| text.len() <= max))
     }
 
+    fn over_cap(&self, name: &str, max: usize) -> Result<bool, String> {
+        flash_allowed()?;
+        Ok(fs::metadata(self.dir.join(name)).is_ok_and(|meta| meta.len() > max as u64))
+    }
+
     fn write(
         &self,
         name: &str,
@@ -425,6 +430,11 @@ impl Storage for JobStorage {
         on_internal_stack(c"impacts", move || {
             FatStorage::new().read_capped(&name, max)
         })
+    }
+
+    fn over_cap(&self, name: &str, max: usize) -> Result<bool, String> {
+        let name = name.to_string();
+        on_internal_stack(c"impacts", move || FatStorage::new().over_cap(&name, max))
     }
 
     fn write(

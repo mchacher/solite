@@ -1,6 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { light, mockApi, motionLightRecipe, recipeInstance, resetStores } from "../../test-utils";
+import {
+  asStandardUser,
+  light,
+  mockApi,
+  motionLightRecipe,
+  recipeInstance,
+  resetStores,
+} from "../../test-utils";
 import { useEquipments } from "../../store/useEquipments";
 import { useRecipes } from "../../store/useRecipes";
 import type { RecipeInfo, RecipeInstance } from "../../types";
@@ -148,6 +155,20 @@ describe("RecipeInstanceRow", () => {
     fireEvent.click(screen.getByText("old-recipe"));
     await waitFor(() => expect(screen.getByText("No entries")).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+  });
+
+  it("a standard user (spec 077): no enable switch, no Settings in the journal, no Delete of a missing recipe; the journal stays", async () => {
+    asStandardUser();
+    mockApi({ "GET /api/v1/recipe-instances/i1/log?limit=50": { body: [] } });
+    renderRow(recipeInstance("i1", { zone: "garage", lights: ["l1"] }));
+    expect(screen.queryByRole("switch")).toBeNull();
+    fireEvent.click(screen.getByText("Motion Light"));
+    await waitFor(() => expect(screen.getByText("No entries")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+    cleanup();
+    renderRow(recipeInstance("i2", { zone: "garage" }, { recipeId: "old-recipe" }), null);
+    expect(screen.getByText("Recipe not installed")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
   it("the journal's Settings button opens the form in a dialog, filled with the instance", async () => {

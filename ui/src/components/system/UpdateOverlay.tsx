@@ -1,6 +1,6 @@
 // Ported from Sowel ui/src/components/system/UpdateOverlay.tsx (Sowel commit ac08a331), spec 068.
 // Changed: the state is `useUpdateEvents` and `useLive` (Sowel's `useWebSocket`); the failure text
-// is always shown (one account, no roles); `reload` is replaced in tests; a restart has its own title and text; the box's last
+// is shown to administrators only, as Sowel's `showReason`; `reload` is replaced in tests; a restart has its own title and text; the box's last
 // `system.update.progress` message shows under the text; a poll never runs while another does and
 // gives up after 5 s (the box's update request blocks, and a restarting box may hang a request).
 import { useEffect, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import { useUpdateEvents, type UpdateFailure } from "../../store/useUpdateEvents";
 import { useLive } from "../../store/useLive";
+import { useAuth } from "../../store/useAuth";
 import { getHealth } from "../../api";
 import { isSwapDone, type Baseline } from "../../lib/update-swap";
 
@@ -29,12 +30,14 @@ export function UpdateOverlay({
 }) {
   const inProgress = useUpdateEvents((s) => s.inProgress);
   const failure = useUpdateEvents((s) => s.failure);
-  if (failure) return <FailedOverlay failure={failure} />;
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
+  if (failure) return <FailedOverlay failure={failure} showReason={isAdmin} />;
   if (!inProgress) return null;
   return <ActiveOverlay reload={reload} />;
 }
 
-function FailedOverlay({ failure }: { failure: UpdateFailure }) {
+/** Every role is told how it ended; only an administrator gets the reason (Sowel redacts it). */
+function FailedOverlay({ failure, showReason }: { failure: UpdateFailure; showReason: boolean }) {
   const { t } = useTranslation();
   const dismiss = useUpdateEvents((s) => s.dismissFailure);
   const isRestart = failure.operation === "restart";
@@ -46,9 +49,11 @@ function FailedOverlay({ failure }: { failure: UpdateFailure }) {
         <h2 className="text-title font-semibold text-text mb-3">
           {t(isRestart ? "update.restartFailedTitle" : "update.failedTitle")}
         </h2>
-        <p className="text-small font-mono text-text-secondary leading-relaxed break-words text-left bg-background rounded-md p-3">
-          {failure.message}
-        </p>
+        {showReason && (
+          <p className="text-small font-mono text-text-secondary leading-relaxed break-words text-left bg-background rounded-md p-3">
+            {failure.message}
+          </p>
+        )}
         <p className="mt-3 text-small text-text-secondary leading-relaxed">
           {t(isRestart ? "update.restartFailedHint" : "update.failedHint")}
         </p>

@@ -2,15 +2,15 @@
 
 ## Steps
 
-- [ ] 1. Living spec updated (the delta of `spec.md`)
-- [ ] 2. Core types: `Role`, `LocalUser`, `users.json`'s text and bounds, sessions with account and role
-- [ ] 3. Core operations: login over both files, revocation, `/users` and `/me`, factory reset, owner check at load
-- [ ] 4. Adapters: not applicable (the impacts' storage handle is reused)
-- [ ] 5. API: the gate's `Identity`, the allow-list, the admin reads, the routes, safe mode; contract, snapshot, `docs/sowel-subset.md`
-- [ ] 6. Memory worst case: 8 accounts (the file at its cap), 8 sessions with their account; `docs/memory-budget.md`
-- [ ] 7. Interface: `useAuth`'s user and role, the Users page, My account, `AdminRoute`, the sidebar, the controls hidden, the admin reads skipped
-- [ ] 8. Docs: architecture, design system (budget), decision D105, "No longer true" search
-- [ ] 9. Screenshots: Users page, My account, the dashboard and a room for a standard user, Hybrid and Dark
+- [x] 1. Living spec updated (the delta of `spec.md`)
+- [x] 2. Core types: `Role`, `LocalUser`, `users.json`'s text and bounds, sessions with account and role
+- [x] 3. Core operations: login over both files, revocation, `/users` and `/me`, factory reset, owner check at load
+- [x] 4. Adapters: not applicable (the impacts' storage handle is reused)
+- [x] 5. API: the gate's `Identity`, the allow-list, the admin reads, the routes, safe mode; contract, snapshot, `docs/sowel-subset.md`
+- [x] 6. Memory worst case: 8 accounts (the file at its cap), 8 sessions with their account; `docs/memory-budget.md`
+- [x] 7. Interface: `useAuth`'s user and role, the Users page, My account, `AdminRoute`, the sidebar, the controls hidden, the admin reads skipped
+- [x] 8. Docs: architecture, design system (budget), decision D105, "No longer true" search
+- [x] 9. Screenshots: Users page, My account, the dashboard and a room for a standard user, Hybrid and Dark
 
 ## Test plan
 
@@ -46,13 +46,13 @@
 | `UsersPage.test.tsx` | List, create (8-character check), role select, enabled pill, delete confirm; own row and first account's row | Calls sent; controls disabled |
 | `SettingsPage.test.tsx` | Profile edit; password change (mismatch, 7 characters, success) | `PUT /me`; Sowel's errors; tokens stored |
 | `AdminRoute.test.tsx`, `App.test.tsx` | Standard user on each admin address; `#/settings?tab=` legacy links | `#/dashboard`; Sowel's targets |
-| `Sidebar.test.tsx` | Standard user | Topology and Equipments only; no dots; Settings entry |
+| `Sidebar.test.tsx` | Standard user | No Administration block on a desktop, Topology and Equipments as plain links in the drawer; no dots; Settings entry |
 | `DashboardPage`, `ZonePage`, `ZoneRecipesSection`, `RecipeInstanceRow`, `ModesPage`, `ZonesPage`, `ZoneTree`, equipment page tests | Standard user | Each control of R6 hidden; orders still sent |
 | `useLive.test.ts` | Standard user's start and reconnection | No admin read sent |
 | Bundle | `npm run check:bundle` | Under 170 KB; figure recorded |
 
 ## Validation
 
-- [ ] Validate command green
-- [ ] Agent review done, blocking findings fixed
-- [ ] Demo seen and approved by the user
+- [x] Validate command green
+- [x] Agent review done, blocking findings fixed
+- [x] Demo seen and approved by the user

@@ -1,12 +1,14 @@
-//! The home's account, its password and its sessions (spec 029, decisions D47 to D49). One account
-//! (Sowel's admin), a PBKDF2-HMAC-SHA256 hash, opaque tokens kept in RAM, a rate limit on the
-//! attempts, and the `Presence` adapter that says whether a person at the box confirmed. No I/O, no
-//! clock and no random source of its own: the caller gives them.
+//! The home's accounts, their passwords and their sessions (spec 029, decisions D47 to D49, spec
+//! 076, D105). A first account (Sowel's admin, in `auth.json`) and up to seven more in `users.json`
+//! (`users.rs`), two roles, a PBKDF2-HMAC-SHA256 hash, opaque tokens kept in RAM, each with its
+//! account, a rate limit on the attempts, and the `Presence` adapter that says whether a person at
+//! the box confirmed. No I/O, no clock and no random source of its own: the caller gives them.
 
 mod file;
 mod presence;
 mod sessions;
 mod sowel;
+mod users;
 
 use std::cell::{Cell, RefCell};
 
@@ -21,10 +23,13 @@ pub use presence::{
     AlwaysConfirmed, BOOT_CONFIRM_MS, BootPresence, ButtonPresence, CONFIRM_WINDOW_MS,
     NeverConfirmed, Presence,
 };
-pub use sessions::{Attempts, Session, Sessions, token_hex};
+pub use sessions::{Attempts, Identity, Session, Sessions, token_hex};
 pub use sowel::{
     CODE_DIGITS, CODE_TTL_MS, MAX_LINK_NAME_CHARS, MAX_LINK_URL_CHARS, PairingCode, SowelLink,
     TOKEN_PREFIX, hash_token, link_file_json, link_text_ok, parse_link_file, token_text,
+};
+pub use users::{
+    LocalUser, MAX_ACCOUNTS, MAX_USERS_FILE_BYTES, UsersFile, parse_users_file, users_parts,
 };
 
 /// PBKDF2 iterations of a new hash (D47): a login takes 1.1 to 1.4 s on the box (timed 2026-11-25).
@@ -190,12 +195,38 @@ pub fn username_ok(name: &str) -> bool {
     (1..=MAX_USERNAME_CHARS).contains(&chars) && !name.chars().any(char::is_control)
 }
 
-/// True for 1 to 64 characters.
+/// True for 1 to 64 characters without a control character (spec 077).
 pub fn display_name_ok(name: &str) -> bool {
     (1..=MAX_DISPLAY_NAME_CHARS).contains(&name.chars().count())
+        && !name.chars().any(char::is_control)
 }
 
-/// The home's one account. Its role is always `admin`.
+/// Sowel's `UserRole` (`src/shared/types.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Admin,
+    Standard,
+}
+
+impl Role {
+    pub fn parse(text: &str) -> Option<Role> {
+        match text {
+            "admin" => Some(Role::Admin),
+            "standard" => Some(Role::Standard),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Admin => "admin",
+            Role::Standard => "standard",
+        }
+    }
+}
+
+/// The home's first account. Its role is always `admin` (the others are in `users.json`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     pub id: Id,
@@ -219,7 +250,7 @@ pub struct User {
     pub id: Id,
     pub username: String,
     pub display_name: String,
-    pub role: &'static str,
+    pub role: Role,
     pub preferences: Preferences,
     pub enabled: bool,
     #[serde(with = "iso_option")]
@@ -235,7 +266,7 @@ impl Account {
             id: self.id,
             username: self.username.clone(),
             display_name: self.display_name.clone(),
-            role: "admin",
+            role: Role::Admin,
             preferences: Preferences {
                 language: self.language,
             },
@@ -282,6 +313,14 @@ mod tests {
     }
 
     #[test]
+    fn the_roles_are_sowels_two_and_read_back() {
+        assert_eq!(Role::parse("admin"), Some(Role::Admin));
+        assert_eq!(Role::parse("standard"), Some(Role::Standard));
+        assert_eq!(Role::parse("user"), None);
+        assert_eq!(Role::Standard.as_str(), "standard");
+    }
+
+    #[test]
     fn the_password_and_name_rules_count_characters() {
         assert!(!password_ok("1234567"));
         assert!(password_ok("12345678"));
@@ -296,5 +335,6 @@ mod tests {
         assert!(!username_ok(&"x".repeat(65)));
         assert!(display_name_ok(&"x".repeat(64)));
         assert!(!display_name_ok(""));
+        assert!(!display_name_ok("Lea\n"));
     }
 }

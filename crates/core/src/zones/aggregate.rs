@@ -117,19 +117,18 @@ impl Sum {
         }
     }
 
-    fn data(&self) -> ZoneAggregatedData {
+    fn data(self) -> ZoneAggregatedData {
         let mean = |sum: f64, count: u32| (count > 0).then(|| sum / f64::from(count));
         let names: BTreeMap<String, Vec<String>> = self
             .unavailable
-            .iter()
-            .map(|(category, names)| {
-                let mut names = names.clone();
+            .into_iter()
+            .map(|(category, mut names)| {
                 names.sort_by(
                     |a, b| // JavaScript's `localeCompare`: letters regardless of case, and for the same letters
                     // the lowercase first ("a" < "A" < "b").
                     a.to_lowercase().cmp(&b.to_lowercase()).then(b.cmp(a)),
                 );
-                (category.clone(), names)
+                (category, names)
             })
             .collect();
         ZoneAggregatedData {

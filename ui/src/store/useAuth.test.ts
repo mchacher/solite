@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { authTokens, mockApi, resetStores, storeSession } from "../test-utils";
+import { authTokens, mockApi, resetStores, standardTokens, storeSession } from "../test-utils";
 import { useAuth } from "./useAuth";
 
 afterEach(() => {
@@ -101,5 +101,34 @@ describe("auth store", () => {
     await useAuth.getState().logout();
     expect(localStorage.getItem("sowel_refresh_token")).toBeNull();
     expect(useAuth.getState().isAuthenticated).toBe(false);
+  });
+
+  it("the user comes from the login, the refresh and the password change answers (spec 077)", async () => {
+    mockApi({
+      "POST /api/v1/auth/login": { body: standardTokens() },
+      "POST /api/v1/auth/refresh": { body: authTokens("a2", "r2") },
+      "PUT /api/v1/me/password": { body: { success: true, ...authTokens("a3", "r3", "standard") } },
+    });
+    await useAuth.getState().login("lea", "12345678");
+    expect(useAuth.getState().user).toMatchObject({ username: "lea", role: "standard" });
+    storeSession("a1", "r1");
+    await useAuth.getState().refreshSession();
+    expect(useAuth.getState().user).toMatchObject({ username: "admin", role: "admin" });
+    await useAuth.getState().changePassword("12345678", "87654321");
+    expect(useAuth.getState().user?.role).toBe("standard");
+    expect(localStorage.getItem("sowel_access_token")).toBe("a3");
+    expect(localStorage.getItem("sowel_refresh_token")).toBe("r3");
+  });
+
+  it("fetchMe and updatePreferences replace the user with the host's answer (spec 077)", async () => {
+    const lea = standardTokens().user;
+    mockApi({
+      "GET /api/v1/me": { body: { ...lea, displayName: "Lea M" } },
+      "PUT /api/v1/me/preferences": { body: { ...lea, preferences: { language: "fr" } } },
+    });
+    await useAuth.getState().fetchMe();
+    expect(useAuth.getState().user?.displayName).toBe("Lea M");
+    await useAuth.getState().updatePreferences({ language: "fr" });
+    expect(useAuth.getState().user?.preferences.language).toBe("fr");
   });
 });

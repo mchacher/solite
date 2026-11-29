@@ -142,6 +142,10 @@ impl Storage for FileStore {
         self.read(name)
     }
 
+    fn over_cap(&self, name: &str, max: usize) -> Result<bool, String> {
+        Ok(fs::metadata(self.dir.join(name)).is_ok_and(|meta| meta.len() > max as u64))
+    }
+
     fn write(
         &self,
         name: &str,

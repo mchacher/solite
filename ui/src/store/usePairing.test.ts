@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { advance, mockApi, resetStores } from "../test-utils";
+import { advance, asStandardUser, mockApi, resetStores } from "../test-utils";
 import { usePairing } from "./usePairing";
 
 const ROUTE = "/api/v1/integrations/solite/permit-join";
@@ -12,6 +12,14 @@ afterEach(() => {
 });
 
 describe("pairing store", () => {
+  it("a standard user (spec 077): refresh sends no request", async () => {
+    asStandardUser();
+    const api = mockApi({ [`GET ${ROUTE}`]: { body: { permitJoin: true, remaining: 100 } } });
+    await usePairing.getState().refresh();
+    expect(api.calls).toEqual([]);
+    expect(usePairing.getState().open).toBe(false);
+  });
+
   it("start opens the window from the answer and counts down each second", async () => {
     const api = mockApi({
       [`POST ${ROUTE}`]: { status: 202, body: { permitJoin: true, remaining: 180 } },

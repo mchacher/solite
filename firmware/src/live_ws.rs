@@ -151,8 +151,9 @@ fn handshake_headers(request: *mut httpd_req_t) -> Handshake {
 }
 
 /// The close to send when the handshake carries no live access token: `None` when it does. The
-/// wall clock is observed first, as every request does. Checked once, here: a session that ends
-/// later does not close the socket (Sowel's rule).
+/// wall clock is observed first, as every request does. Checked once, here: a session that
+/// merely expires later does not close the socket; the end of the account's sessions does
+/// (`mark_account`).
 fn token_refusal(live: &Live, handshake: &Handshake) -> Option<&'static str> {
     let token = bearer_token(
         handshake.protocols.iter().map(String::as_str),
@@ -247,16 +248,20 @@ extern "C" fn after_handshake(request: *mut httpd_req_t) -> esp_err_t {
         refuse(request, live.server, fd, 1013, close_reason(1013));
         return ESP_OK;
     };
-    // Sowel's token (spec 064, D91): noted before it is checked, as the host does, so that a
-    // detach between the two closes the socket (here, or later through the hub's close request,
-    // read by `live_loop`).
-    if bearer_token(
+    // Sowel's token (spec 064, D91) or the account of a session's token (spec 077): noted before
+    // it is checked, as the host does, so that a detach or the end of the account's sessions
+    // between the two closes the socket (here, or later through the hub's close request, read by
+    // `live_loop`).
+    if let Some(token) = bearer_token(
         handshake.protocols.iter().map(String::as_str),
         handshake.authorization.as_deref(),
-    )
-    .is_some_and(|token| lock(&live.home).is_sowel_token(&token))
-    {
-        live.hub.mark_via_sowel(client);
+    ) {
+        let home = lock(&live.home);
+        if home.is_sowel_token(&token) {
+            live.hub.mark_via_sowel(client);
+        } else if let Some(account) = home.session_account(&token, crate::radio_engine::wall_ms()) {
+            live.hub.mark_account(client, account);
+        }
     }
     if let Some(reason) = token_refusal(live, &handshake) {
         live.hub.disconnect(client);

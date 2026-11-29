@@ -15,6 +15,7 @@ import {
   mockApi,
   resetStores,
   sensor,
+  standardTokens,
   zone,
   type Route,
 } from "./test-utils";
@@ -47,6 +48,14 @@ async function boot(home: Parameters<typeof homeRoutes>[0], extra: Record<string
   await openSocket();
   await waitFor(() => expect(api.count("GET /api/v1/zones")).toBe(1));
   return api;
+}
+
+/** The home as a standard user sees it: the host's refresh answers a `standard` user. */
+async function bootStandard() {
+  return boot(
+    { zones: tree(), equipments: [light("l", "House light", "house", false)] },
+    { "POST /api/v1/auth/refresh": { body: standardTokens() } },
+  );
 }
 
 describe("App", () => {
@@ -235,7 +244,7 @@ describe("App", () => {
       within(drawer)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["Dashboard", "Home", "Garage", "House", "Modes"]); // Garage is folded: the active room is House
+    ).toEqual(["Dashboard", "Home", "Garage", "House", "Modes", "My account"]); // Garage is folded: the active room is House
     fireEvent.click(within(drawer).getByRole("button", { name: "Close the menu" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -435,6 +444,8 @@ describe("App", () => {
     ["#/sowel", "Sowel", "Sowel"],
     ["#/version", "Version", "Version"],
     ["#/resources", "Resources", "Resources"],
+    ["#/users", "Users", "Users"],
+    ["#/settings", "My account", "My account"],
   ])(
     "shows the page at %s with its sidebar entry marked and no room",
     async (hash, title, entry) => {
@@ -451,15 +462,66 @@ describe("App", () => {
     },
   );
 
+  // Spec 077, R6: Sowel's `legacySettingsTarget`; an old link of a standard user stays on My account.
   it.each([
-    ["#/settings", "#/house", "Property"],
     ["#/settings?tab=general", "#/house", "Property"],
     ["#/settings?tab=system", "#/version", "Version"],
-  ])("lands an old %s link on %s", async (old, hash, title) => {
+    ["#/settings?tab=admin", "#/users", "Users"],
+  ])("sends the old %s link of an administrator to %s", async (old, hash, title) => {
     window.location.hash = old;
     await boot({ zones: tree(), equipments: [] });
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeTruthy();
     expect(window.location.hash).toBe(hash);
+  });
+
+  it("keeps an old ?tab= link of a standard user on My account", async () => {
+    window.location.hash = "#/settings?tab=general";
+    await bootStandard();
+    expect(await screen.findByRole("heading", { level: 1, name: "My account" })).toBeTruthy();
+    expect(window.location.hash).toBe("#/settings?tab=general");
+  });
+
+  it.each([
+    "#/house",
+    "#/devices",
+    "#/devices/dev-1",
+    "#/discovery/solite",
+    "#/plugins",
+    "#/sowel",
+  ])("sends a standard user from %s to the dashboard", async (address) => {
+    window.location.hash = address;
+    await bootStandard();
+    await waitFor(() => expect(window.location.hash).toBe("#/dashboard"));
+    expect(
+      within(nav()).getByRole("link", { name: "Dashboard" }).getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  it.each(["#/version", "#/resources", "#/backup", "#/users"])(
+    "sends a standard user from %s to the dashboard",
+    async (address) => {
+      window.location.hash = address;
+      await bootStandard();
+      await waitFor(() => expect(window.location.hash).toBe("#/dashboard"));
+    },
+  );
+
+  it("does not read what is the administrator's when a standard user starts the home", async () => {
+    window.location.hash = "#/zone/house";
+    const api = await bootStandard();
+    await screen.findByRole("heading", { level: 1, name: "House" });
+    for (const key of [
+      "GET /api/v1/settings",
+      "GET /api/v1/integrations/solite/permit-join",
+      "GET /api/v1/plugins",
+      "GET /api/v1/system/version",
+      "GET /api/v1/system/resources",
+      "GET /api/v1/system/supervisor",
+    ]) {
+      expect(api.count(key), key).toBe(0);
+    }
+    // Sowel's fallback name, no skeleton.
+    expect(screen.queryByTestId("home-name-skeleton")).toBeNull();
   });
 
   it("shows the equipment's page at #/equipments/<id>, Equipments marked in the sidebar", async () => {
@@ -523,7 +585,7 @@ describe("App", () => {
     expect(
       within(nav())
         .getAllByRole("link")
-        .slice(-10)
+        .slice(-12, -1)
         .map((l) => l.textContent),
     ).toEqual([
       "Property",
@@ -533,6 +595,7 @@ describe("App", () => {
       "Discovery",
       "Plugins",
       "Sowel",
+      "Users",
       "Version",
       "Resources",
       "Backup",

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flattenZones } from "../../zones";
-import { mockApi, resetStores, storeSession, zone } from "../../test-utils";
+import { asStandardUser, mockApi, resetStores, storeSession, zone } from "../../test-utils";
 import { useAuth } from "../../store/useAuth";
 import { resetRecipeUpdates } from "./useRecipeUpdates";
 import { MobileDrawer, Sidebar, type Page } from "./Sidebar";
@@ -32,7 +32,7 @@ describe("Sidebar, Administration section", () => {
   it("is closed on a room page, with the room marked and no entry", () => {
     show();
     expect(title().getAttribute("aria-expanded")).toBe("false");
-    expect(entries()).toEqual(["Dashboard", "Home", "Garage", "House", "Modes"]);
+    expect(entries()).toEqual(["Dashboard", "Home", "Garage", "House", "Modes", "My account"]);
     const marked = screen.getAllByRole("link").filter((a) => a.getAttribute("aria-current"));
     expect(marked.map((a) => a.textContent)).toEqual(["Garage"]);
   });
@@ -40,7 +40,7 @@ describe("Sidebar, Administration section", () => {
   it("opens and closes on a click of its title, entries in order", () => {
     show();
     fireEvent.click(title());
-    expect(entries().slice(-10)).toEqual([
+    expect(entries().slice(-12, -1)).toEqual([
       "Property",
       "Home Topology",
       "Equipments",
@@ -48,16 +48,17 @@ describe("Sidebar, Administration section", () => {
       "Discovery",
       "Plugins",
       "Sowel",
+      "Users",
       "Version",
       "Resources",
       "Backup",
     ]);
     expect(title().getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(title());
-    expect(entries()).toEqual(["Dashboard", "Home", "Garage", "House", "Modes"]);
+    expect(entries()).toEqual(["Dashboard", "Home", "Garage", "House", "Modes", "My account"]);
   });
 
-  it("shows Home with the tree, Modes, then Administration under its three captions, then Log out; no Settings, no Energy", () => {
+  it("shows Home with the tree, Modes, then Administration under its three captions, then My account and Log out; no Energy", () => {
     show();
     fireEvent.click(title());
     const nav = screen.getByRole("navigation");
@@ -70,11 +71,11 @@ describe("Sidebar, Administration section", () => {
       "Property",
       "Connections",
       "System",
+      "My account",
       "Log out",
     ].map((word, i, all) => text.indexOf(word, i === 0 ? 0 : text.indexOf(all[i - 1])));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(text).not.toContain("Settings");
     expect(text).not.toContain("Energy");
     const captions = Array.from(nav.querySelectorAll("div.text-micro")).map((d) => d.textContent);
     expect(captions).toEqual(["Property", "Connections", "System"]);
@@ -115,9 +116,12 @@ describe("Sidebar, Administration section", () => {
     const section = title().parentElement!;
     expect(section.parentElement).toBe(bottom);
     expect(section.className).not.toContain("border-t");
-    // Log out follows, and nothing after it.
-    expect(section.nextElementSibling?.textContent).toBe("Log out");
-    expect(section.nextElementSibling?.nextElementSibling).toBeNull();
+    // Sowel's Settings entry (My account) follows, then Log out, and nothing after it.
+    const account = section.nextElementSibling!;
+    expect(account.textContent).toBe("My account");
+    expect(account.getAttribute("href")).toBe("#/settings");
+    expect(account.nextElementSibling?.textContent).toBe("Log out");
+    expect(account.nextElementSibling?.nextElementSibling).toBeNull();
   });
 
   it("has the same bottom block in the phone's drawer", () => {
@@ -250,6 +254,53 @@ describe("Sidebar, Plugins entry (spec 042, R5.4)", () => {
     await waitFor(() => expect(failing.count("GET /api/v1/plugins")).toBe(1));
     expect(screen.getByRole("link", { name: "Plugins" })).toBeTruthy();
     expect(screen.queryByTestId("plugins-badge")).toBeNull();
+  });
+});
+
+describe("Sidebar, a standard user (spec 077)", () => {
+  it("hides the whole Administration block on a desktop, as Sowel's sidebar: My account and Log out stay", () => {
+    asStandardUser();
+    show();
+    expect(screen.queryByRole("button", { name: "Administration" })).toBeNull();
+    expect(entries()).toEqual(["Dashboard", "Home", "Garage", "House", "Modes", "My account"]);
+    const nav = screen.getByRole("navigation");
+    expect(nav.querySelectorAll("div.text-micro")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Log out" })).toBeTruthy();
+  });
+
+  it("lists Topology and Equipments as plain links in the phone's drawer, with no Administration title or caption", () => {
+    asStandardUser();
+    render(<MobileDrawer zones={flat} activeId="garage" page={null} onClose={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Administration" })).toBeNull();
+    expect(entries().slice(-3)).toEqual(["My account", "Home Topology", "Equipments"]);
+    const nav = screen.getByRole("navigation");
+    expect(nav.querySelectorAll("div.text-micro")).toHaveLength(0);
+    expect(screen.getByRole("link", { name: "Equipments" }).getAttribute("href")).toBe(
+      "#/equipments",
+    );
+  });
+
+  it("has no dot and sends no read of the version or the plugins, whatever an update", async () => {
+    asStandardUser();
+    const api = mockApi({
+      "GET /api/v1/system/version": {
+        body: { current: "0.10.0", latest: "0.11.0", updateAvailable: true, releaseUrl: null },
+      },
+      "GET /api/v1/plugins": { body: [] },
+    });
+    show("zones");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(api.count("GET /api/v1/system/version")).toBe(0);
+    expect(api.count("GET /api/v1/plugins")).toBe(0);
+    expect(screen.queryByTestId("admin-update-dot")).toBeNull();
+    expect(screen.queryByTestId("version-update-dot")).toBeNull();
+  });
+
+  it("marks My account on #/settings, the Administration block staying closed", () => {
+    show("settings");
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    const marked = screen.getAllByRole("link").filter((a) => a.getAttribute("aria-current"));
+    expect(marked.map((a) => a.textContent)).toEqual(["My account"]);
   });
 });
 

@@ -4,6 +4,7 @@
 // `latestVersion` (spec 059); the Plugins page gives it the list it already has instead of asking again.
 import { useEffect } from "react";
 import { create } from "zustand";
+import { useAuth } from "../../store/useAuth";
 import { getPlugins, type PluginInfo } from "../../api";
 
 /** The installed recipes the held catalogue has a newer version of. */
@@ -25,14 +26,19 @@ const useRecipeUpdateStore = create<RecipeUpdateState>((set) => ({
   },
 }));
 
-/** The number of installed recipes with an update; read once when the sidebar opens. */
+/**
+ * The number of installed recipes with an update; read once when the sidebar opens. Only for an
+ * administrator (spec 077, Sowel's `usePluginUpdates(isAdmin)`): a standard user's interface does
+ * not read it and has no count.
+ */
 export function useRecipeUpdates(): number {
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
   const count = useRecipeUpdateStore((s) => s.count);
   const refresh = useRecipeUpdateStore((s) => s.refresh);
   useEffect(() => {
-    refresh();
-  }, [refresh]);
-  return count;
+    if (isAdmin) refresh();
+  }, [isAdmin, refresh]);
+  return isAdmin ? count : 0;
 }
 
 /** The Plugins page, after it read or changed the list: the count everywhere follows. */

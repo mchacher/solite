@@ -173,9 +173,20 @@
 //! - `update/release.rs::MAX_ETAG_CHARS` (spec 040): the first answer's `ETag` is kept for a
 //!   resume, at most 256 characters (a longer one is dropped); 256 bytes for the length of a
 //!   pull, no more than the manifest's share, not driven here (`tests/release.rs`).
-//! - `auth/mod.rs::MAX_SESSIONS`, `auth/mod.rs::MAX_ATTEMPTS`: 8 sessions of 72 bytes and 10
-//!   attempt times of 8 bytes, in RAM only (spec 029); about 700 bytes in all, far below the
-//!   rest, so the worst case does not drive them (`tests/auth.rs` tests each bound).
+//! - `auth/mod.rs::MAX_SESSIONS`, `auth/mod.rs::MAX_ATTEMPTS`: 8 sessions of about 80 bytes (spec
+//!   076: each carries its account's id and role) and 10 attempt times of 8 bytes, in RAM only
+//!   (spec 029); about 750 bytes in all. The test below holds the 8 sessions, with their accounts
+//!   (`tests/auth.rs` and `tests/users.rs` test each bound).
+//! - `auth/users.rs::MAX_ACCOUNTS`, `auth/users.rs::MAX_USERS_FILE_BYTES` (spec 077, decision
+//!   D105): the accounts besides the first are never held, as the impacts and the widgets. The test
+//!   fills `users.json` (on the disk, not in the measured memory) to its cap of 4 KiB through the
+//!   API (accounts with the longest user name and display name, until the 409 `Too many users`),
+//!   changes the first account's password (two hashes), logs in 8 times (the 8 sessions, each with
+//!   its account; `lastLoginAt` for each account, about 200 bytes), then, with everything above
+//!   alive, lists the accounts (the file read, parsed and served), refreshes a session (the file
+//!   read for the answer), changes a display name (read, changed, written), deletes an account and
+//!   makes it again (a hash outside the lock), and is refused one past the cap. What a request
+//!   reads is dropped with it: the peak is measured over all this.
 //! - `auth/mod.rs::MAX_PASSWORD_CHARS`, `auth/mod.rs::MAX_PASSWORD_BYTES`,
 //!   `auth/mod.rs::MAX_USERNAME_CHARS`, `auth/mod.rs::MAX_DISPLAY_NAME_CHARS`: the account's
 //!   fields, inside a request body (`api/mod.rs::MAX_BODY_BYTES`, counted above); the hash itself
@@ -205,6 +216,9 @@ mod worst_case;
 use peak_alloc::PeakAlloc;
 use serde_json::json;
 use solite_core::api::{Reply, handle, handle_stream};
+use solite_core::auth::{
+    Account, Language, MAX_ACCOUNTS, MAX_SESSIONS, MAX_USERS_FILE_BYTES, PasswordHash,
+};
 use solite_core::backup::{MAX_ARCHIVE_BYTES, MAX_FILE_BYTES};
 use solite_core::dashboard::{
     MAX_BINDING_ALIAS_CHARS, MAX_ICON_CHARS, MAX_LABEL_CHARS, MAX_VISIBLE_BINDINGS, MAX_WIDGETS,
@@ -264,6 +278,22 @@ fn eui(index: usize) -> [u8; 8] {
         0x56,
         u8::try_from(index).unwrap_or(0),
     ]
+}
+
+/// One request of the plain handler, its status checked; the length of its answer and, for a
+/// creation, the id. The answer itself is dropped here, so that the test holds none.
+fn exchange(
+    home: &mut Home,
+    random: &mut dyn FnMut(&mut [u8]) -> Result<(), String>,
+    method: &str,
+    path: &str,
+    body: &str,
+    want: u16,
+) -> (usize, Option<String>) {
+    let answer = handle(home, &request(method, path, body.as_bytes()), T0, random);
+    assert_eq!(answer.status, want, "{method} {path}: {answer:?}");
+    let created = (answer.status == 201).then(|| created_id(&answer));
+    (answer.body.map_or(0, |body| body.len()), created)
 }
 
 fn voltage(device: usize, value: f64) -> MeasureEvent {
@@ -977,6 +1007,132 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     );
     assert_eq!(more.status, 409, "one past the cap: {more:?}");
 
+    // Spec 077: the accounts. The first account is in RAM (its strings and hash); the others are in
+    // `users.json`, at its cap, on the disk. Every request below reads and drops the file. What the
+    // test itself keeps (the answers, the names) is dropped as soon as it is checked or at the end
+    // of the block, so that the figure is the engine's.
+    let (users_file, accounts) = {
+        home.load_auth(Some(Account {
+            id: Id::parse("11111111-1111-4111-8111-111111111111").unwrap(),
+            username: "a".repeat(64),
+            display_name: "A".repeat(64),
+            language: Language::En,
+            created_at: T0,
+            password: PasswordHash::new("correct horse battery", [7; 16]),
+        }));
+        let name_of = |n: usize| {
+            if n == 0 {
+                "a".repeat(64)
+            } else {
+                format!("{}{n}", "é".repeat(63))
+            }
+        };
+        let password = "correct horse battery";
+        let new_password = "another long password";
+        let create = |n: usize| {
+            json!({
+                "username": name_of(n), "password": password, "displayName": "é".repeat(64),
+                "role": "standard",
+            })
+            .to_string()
+        };
+        // Accounts with the longest names, until the file is full (409 `Too many users`).
+        let mut accounts = 1;
+        loop {
+            let body = create(accounts);
+            let answer = handle(
+                &mut home,
+                &request("POST", "/api/v1/users", body.as_bytes()),
+                T0,
+                &mut random,
+            );
+            match answer.status {
+                201 => {
+                    accounts += 1;
+                }
+                409 => break,
+                other => panic!("an account: {other} {answer:?}"),
+            }
+        }
+        let users_file = std::fs::metadata(impacts_dir.join("users.json"))
+            .unwrap()
+            .len() as usize;
+        assert!(
+            users_file <= MAX_USERS_FILE_BYTES
+                && users_file + 640 > MAX_USERS_FILE_BYTES
+                && accounts <= MAX_ACCOUNTS,
+            "the file is at its cap: {users_file} bytes, {accounts} accounts"
+        );
+        // The first account's password (the current one checked, the new one hashed), then the 8
+        // sessions, one login after the other, each account in turn.
+        let body = json!({"currentPassword": password, "newPassword": new_password}).to_string();
+        exchange(
+            &mut home,
+            &mut random,
+            "PUT",
+            "/api/v1/me/password",
+            &body,
+            200,
+        );
+        let mut refresh = String::new();
+        for turn in 0..MAX_SESSIONS {
+            let who = turn % accounts;
+            let secret = if who == 0 { new_password } else { password };
+            let body = json!({"username": name_of(who), "password": secret}).to_string();
+            let answer = handle(
+                &mut home,
+                &request("POST", "/api/v1/auth/login", body.as_bytes()),
+                T0,
+                &mut random,
+            );
+            assert_eq!(answer.status, 200, "login {turn}: {answer:?}");
+            if turn == 1 {
+                let tokens: serde_json::Value =
+                    serde_json::from_str(&answer.body.unwrap()).unwrap();
+                refresh = tokens["refreshToken"].as_str().unwrap().to_string();
+            }
+        }
+        // With the 8 sessions alive: the accounts listed (the file read, parsed, served), a session
+        // refreshed (the file read for the answer), an account renamed (read, changed, written),
+        // deleted and made again (a hash outside the lock), one past the cap refused.
+        assert!(exchange(&mut home, &mut random, "GET", "/api/v1/users", "", 200).0 > 1000);
+        let body = json!({"refreshToken": refresh}).to_string();
+        exchange(
+            &mut home,
+            &mut random,
+            "POST",
+            "/api/v1/auth/refresh",
+            &body,
+            200,
+        );
+        let listed_ids = home.list_users();
+        let path = format!("/api/v1/users/{}", listed_ids[1].id);
+        drop(listed_ids);
+        exchange(
+            &mut home,
+            &mut random,
+            "PUT",
+            &path,
+            r#"{"displayName":"Renamed"}"#,
+            200,
+        );
+        exchange(&mut home, &mut random, "DELETE", &path, "", 204);
+        exchange(
+            &mut home,
+            &mut random,
+            "POST",
+            "/api/v1/users",
+            &create(1),
+            201,
+        );
+        let full = json!({
+            "username": "é".repeat(64), "password": password, "displayName": "é".repeat(64),
+        })
+        .to_string();
+        exchange(&mut home, &mut random, "POST", "/api/v1/users", &full, 409);
+        (users_file, accounts)
+    };
+
     let measured = ALLOCATOR.peak_usage().saturating_sub(base);
     // Counted after the peak is read: the test's own copy of the file is not the engine's.
     let kept = std::fs::read_to_string(impacts_dir.join("mode-impacts.json"))
@@ -1053,6 +1209,9 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     assert_eq!(bodies.len(), HTTP_WORKERS);
     assert_eq!(texts.len(), MAX_EVENTS);
     assert_eq!(extras.len(), MAX_EQUIPMENTS_API);
+    println!(
+        "memory worst case, spec 077: users.json {users_file} bytes, {accounts} accounts, {MAX_SESSIONS} sessions"
+    );
     println!(
         "memory worst case: measured peak {measured} bytes ({} KB), with the radio's estimate {peak} bytes ({} KB), with every log entry at 200 bytes {worst} bytes ({} KB), of which the optional equipment fields {extras_json_bytes} bytes of JSON; {MAX_CLIENTS} clients of {queued_events} events and {queued_bytes} bytes; logs {log_bytes} bytes; GET /equipments {} bytes, GET /devices {} bytes (streamed); settings.json {} bytes; ceiling {CEILING_BYTES}",
         measured / 1024,

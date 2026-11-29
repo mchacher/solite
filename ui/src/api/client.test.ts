@@ -99,6 +99,34 @@ describe("client", () => {
     expect(localStorage.getItem("sowel_refresh_token")).toBe("refresh-1");
   });
 
+  it("a 401 that is the route's own answer is shown as sent: no refresh, no repeat", async () => {
+    storeSession("access-0", "refresh-0");
+    useAuth.setState({ isAuthenticated: true, loading: false, setupRequired: false });
+    const api = mockApi({
+      "PUT /api/v1/me/password": { status: 401, body: { error: "Current password is incorrect" } },
+      "POST /api/v1/auth/refresh": { body: authTokens() },
+    });
+    await expect(fetchJSON("/api/v1/me/password", { method: "PUT", body: "{}" })).rejects.toThrow(
+      "Current password is incorrect",
+    );
+    expect(api.count("PUT /api/v1/me/password")).toBe(1);
+    expect(api.count("POST /api/v1/auth/refresh")).toBe(0);
+  });
+
+  it("a 401 of the gate's own texts is refreshed", async () => {
+    storeSession("access-0", "refresh-0");
+    useAuth.setState({ isAuthenticated: true, loading: false, setupRequired: false });
+    const api = mockApi({
+      "GET /api/v1/zones": [
+        { status: 401, body: { error: "Invalid or expired token" } },
+        { body: [] },
+      ],
+      "POST /api/v1/auth/refresh": { body: authTokens() },
+    });
+    await expect(fetchJSON("/api/v1/zones")).resolves.toEqual([]);
+    expect(api.count("POST /api/v1/auth/refresh")).toBe(1);
+  });
+
   it("two 401 at once make one refresh", async () => {
     storeSession("access-0", "refresh-0");
     let token = "access-0";
@@ -179,5 +207,31 @@ describe("client", () => {
       fetchJSON("/api/v1/zones/z1/orders/allLightsOff", { method: "POST" }),
     ).resolves.toEqual({ executed: 1, errors: 0 });
     expect(api.count("POST /api/v1/zones/z1/orders/allLightsOff")).toBe(1);
+  });
+
+  it("attached to Sowel (spec 077): the person's own account is sent, the users' writes are refused", async () => {
+    const api = mockApi({
+      "PUT /api/v1/me": { body: {} },
+      "PUT /api/v1/me/preferences": { body: {} },
+      "PUT /api/v1/me/password": { body: {} },
+    });
+    setReadOnly(true);
+    for (const url of ["/api/v1/me", "/api/v1/me/preferences", "/api/v1/me/password"]) {
+      await expect(fetchJSON(url, { method: "PUT", body: "{}" })).resolves.toEqual({});
+    }
+    expect(api.calls.map((c) => c.key)).toEqual([
+      "PUT /api/v1/me",
+      "PUT /api/v1/me/preferences",
+      "PUT /api/v1/me/password",
+    ]);
+    for (const [method, url] of [
+      ["POST", "/api/v1/users"],
+      ["PUT", "/api/v1/users/u2"],
+      ["DELETE", "/api/v1/users/u2"],
+      ["PUT", "/api/v1/me/other"],
+    ]) {
+      await expect(fetchJSON(url, { method, body: "{}" })).rejects.toBeInstanceOf(AttachedError);
+    }
+    expect(api.calls).toHaveLength(3);
   });
 });

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   aggregate,
+  asStandardUser,
   equipment,
   fixtures,
   light,
@@ -12,6 +13,7 @@ import {
   sensor,
   zone,
 } from "../../test-utils";
+import { useModes } from "../../store/useModes";
 import { useRecipes } from "../../store/useRecipes";
 import { useZones } from "../../store/useZones";
 import { ZonePage } from "./ZonePage";
@@ -273,5 +275,82 @@ describe("ZonePage", () => {
     expect(screen.getByRole("heading", { name: "Behaviors" })).toBeTruthy();
     expect(screen.getByText("Recipes")).toBeTruthy();
     expect(screen.getByText("Motion Light")).toBeTruthy();
+  });
+
+  describe("a standard user (spec 077)", () => {
+    it("has no + in the Equipments panel and no Create equipment in an empty room", () => {
+      asStandardUser();
+      render(
+        <ZonePage zone={garage} aggregate={undefined} equipments={[]} onExecuteOrder={noOrder} />,
+      );
+      expect(screen.queryByRole("button", { name: "Create equipment" })).toBeNull();
+      cleanup();
+      render(
+        <ZonePage
+          zone={garage}
+          aggregate={undefined}
+          equipments={[light("l", "Garage light", "garage", true)]}
+          onExecuteOrder={noOrder}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Create equipment" })).toBeNull();
+    });
+
+    it("has no Modes slice, no recipe +, no Add a recipe, no recipe Settings or switch", () => {
+      asStandardUser();
+      const stamp = "2026-11-29T00:00:00.000Z";
+      useModes.setState({
+        loaded: true,
+        modes: [
+          {
+            id: "night",
+            name: "Night",
+            active: false,
+            createdAt: stamp,
+            updatedAt: stamp,
+            impacts: [{ id: "i", modeId: "night", zoneId: "garage", actions: [] }],
+          },
+        ],
+      });
+      useRecipes.setState({
+        recipes: [motionLightRecipe()],
+        recipesLoaded: true,
+        instances: [recipeInstance("i1", { zone: "garage", lights: ["l"] })],
+      });
+      render(
+        <ZonePage
+          zone={garage}
+          aggregate={aggregate()}
+          equipments={[light("l", "Garage light", "garage", true)]}
+          onExecuteOrder={noOrder}
+        />,
+      );
+      expect(screen.getByText("Motion Light")).toBeTruthy();
+      expect(screen.queryByText("Modes")).toBeNull();
+      expect(screen.queryByText("Night")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add a recipe" })).toBeNull();
+      expect(screen.queryByRole("switch")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+    });
+
+    it("keeps the Global commands and the equipments' controls, and sends the orders", async () => {
+      asStandardUser();
+      const api = mockApi({ "POST /api/v1/zones/garage/orders/allLightsOff": { body: {} } });
+      const order = vi.fn(async () => {});
+      render(
+        <ZonePage
+          zone={garage}
+          aggregate={aggregate({ lightsTotal: 1, lightsOn: 1 })}
+          equipments={[light("l", "Garage light", "garage", true)]}
+          onExecuteOrder={order}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "All lights off" }));
+      await waitFor(() =>
+        expect(api.count("POST /api/v1/zones/garage/orders/allLightsOff")).toBe(1),
+      );
+      fireEvent.click(screen.getByTitle("Turn off"));
+      await waitFor(() => expect(order).toHaveBeenCalledWith("l", "state", "OFF"));
+    });
   });
 });

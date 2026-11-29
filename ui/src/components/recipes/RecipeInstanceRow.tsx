@@ -1,6 +1,6 @@
 // Ported from Sowel ui/src/components/recipes/RecipeInstanceRow.tsx (Sowel commit 5da84dc1, UI
-// 1.87.0; spec 070). One account, so every user is an administrator (no admin check); the row takes
-// its recipe and the room's equipments from its section. Added (Solite's): a refusal of the switch
+// 1.87.0; spec 070). The Settings button and the enable switch are the administrator's, as Sowel's
+// `isAdmin` (spec 077); the row takes its recipe and the room's equipments from its section. Added (Solite's): a refusal of the switch
 // shows its text for 5 s, and an instance whose recipe the host does not have (its id is not in
 // `GET /recipes`) keeps its row: switch off and disabled, a "Recipe not installed" label and a
 // Delete (confirmed) (spec 046, R10).
@@ -16,6 +16,7 @@ import type {
 } from "../../types";
 import { useEquipments } from "../../store/useEquipments";
 import { useRecipes } from "../../store/useRecipes";
+import { useAuth } from "../../store/useAuth";
 import { apiErrorStatus, apiErrorText } from "../../lib/api-error";
 import { instanceEquipmentNames, shortNameList } from "../../lib/recipe-form";
 import { recipeName } from "../../lib/recipe-i18n";
@@ -55,6 +56,7 @@ export function RecipeInstanceRow({
   const lang = i18n.language;
   const isMobile = useIsMobile();
   const equipments = useEquipments((s) => s.equipments);
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
   const [showLog, setShowLog] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -145,7 +147,9 @@ export function RecipeInstanceRow({
     setEditing(true);
   };
 
-  const settingsButton = recipe && (
+  // The Settings button and the enable switch are the administrator's, as Sowel's `isAdmin`
+  // (spec 077): a standard user reads the row, its journal and its pills, and acts on the pills.
+  const settingsButton = isAdmin && recipe && (
     <button
       type="button"
       onClick={handleOpenSettings}
@@ -204,17 +208,19 @@ export function RecipeInstanceRow({
   const notInstalled = missing && (
     <>
       <span className="text-error font-medium">{t("recipes.notInstalled")}</span>
-      <button
-        type="button"
-        onClick={() => void handleDelete()}
-        className="relative px-1.5 py-0.5 rounded-sm text-caption font-medium text-error hover:bg-border-light transition-colors duration-150"
-      >
-        {t("common.delete")}
-      </button>
+      {isAdmin && (
+        <button
+          type="button"
+          onClick={() => void handleDelete()}
+          className="relative px-1.5 py-0.5 rounded-sm text-caption font-medium text-error hover:bg-border-light transition-colors duration-150"
+        >
+          {t("common.delete")}
+        </button>
+      )}
     </>
   );
 
-  const toggle = (
+  const toggle = isAdmin && (
     <Switch
       checked={running}
       onChange={() => void handleToggle()}

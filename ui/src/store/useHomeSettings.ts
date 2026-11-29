@@ -3,6 +3,7 @@
 // location hint is Solite's (D62).
 import { create } from "zustand";
 import { getSettings } from "../api";
+import { useAuth } from "./useAuth";
 
 interface HomeSettingsState {
   /** `home.name`; null until the settings are read, `""` when unset or when the first read failed. */
@@ -16,6 +17,12 @@ export const useHomeSettings = create<HomeSettingsState>((set, get) => ({
   name: null,
   hasLocation: null,
   fetch: async () => {
+    // `GET /settings` is the administrator's (spec 077): a standard user sees Sowel's fallback, the
+    // default name ("Maison"), and no location hint, without a refused request.
+    if (useAuth.getState().user?.role !== "admin") {
+      set({ name: "", hasLocation: null });
+      return;
+    }
     try {
       const all = await getSettings();
       set({

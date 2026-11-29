@@ -448,7 +448,7 @@ and a setup cut short at the cap is abandoned. The route needs the token (decisi
 
 #### Live events
 
-`GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token` (the `Host` and `Origin` checks, 4003, come first, the 5th client's 1013 after); a session that ends later does not close an open socket. The first message is `{"type":"connected","message":"Connected to Sowel engine",
+`GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token` (the `Host` and `Origin` checks, 4003, come first, the 5th client's 1013 after); a session that merely expires later does not close an open socket, but the end of its account's sessions does (a role or `enabled` change, a deletion, a password change: closed with 4001 within a second, as a detach closes Sowel's). The first message is `{"type":"connected","message":"Connected to Sowel engine",
 "version":"0.1.0"}`. A client sends `{"type":"subscribe","topics":[...]}`, which replaces its
 topics (`system` always included; unknown names ignored), and then receives, every 200 ms when
 there is something, one JSON array of Sowel's events in the order they happened, keeping only
@@ -503,7 +503,7 @@ A home with no password asks for one: no default password exists. The first pers
 interface (or to call `POST /api/v1/auth/setup`) gives a user name, a display name and a password,
 and a person at the box confirms (decisions D47 to D49).
 
-- **One account**, Sowel's admin: an id, a `username` (1 to 64 characters, no control character), a
+- **The first account**, Sowel's admin: an id, a `username` (1 to 64 characters, no control character), a
   `displayName`, a `language` (`fr` or `en`, `fr` when missing), a creation date. The password is
   8 to 128 characters and at most 512 bytes (400 `Invalid field: password` otherwise). It is
   hashed with PBKDF2-HMAC-SHA256 (a 16-byte random salt, 10 000 iterations stored with the hash)
@@ -516,6 +516,46 @@ and a person at the box confirms (decisions D47 to D49).
   <reason>`), never read as "no account". A home from before this change has no `auth.json`: setup
   is required and nothing of the home is changed. The password and the tokens are never stored,
   logged, or sent but in the tokens' own answers.
+- **Other accounts** (spec 077, Sowel's users): up to 7 more, 8 in all, each `admin` or `standard`
+  (Sowel's two roles), with the same bounds as the first. They are in `users.json` (`{"version":1,
+  "owner": <the first account's id>, "users": [...]}`, at most 4 KiB, each entry Sowel's `User`
+  fields and a password record as `auth.json`'s), **never held in RAM**: a login or a route reads
+  it and drops it, as the mode impacts. A `users.json` made under another first account is removed
+  at the start (a factory reset by an older release must not bring old accounts back). A
+  `users.json` that cannot be read, or past 4 KiB (past 8 KiB it is not read at all, and is not
+  taken for a missing one), is logged once: the first account still logs
+  in, no other does, and every `/users` write answers 500 `Users file unreadable` (the file is
+  never overwritten; the factory reset removes it). The file's parser ignores the fields it does
+  not know, so a rollback from a later release keeps the accounts; the next write drops them. The first account is always `admin` and
+  enabled: it cannot be demoted, disabled or deleted (400 `Cannot change the first account`), it
+  is the way back, and the link with Sowel is bound to it. User names are unique across the two
+  files (409 `Username already exists`, case-sensitive). A create past 8 accounts, or whose file
+  would pass 4 KiB, is 409 `Too many users` (7 accounts of ordinary names fit; 7 at the longest
+  names may not). `lastLoginAt` is kept in RAM since the start for every account, never written.
+- **Sowel's `/users` routes** (administrator only): `GET /api/v1/users` (the first account first,
+  then by `createdAt`); `POST /api/v1/users` `{username, password, displayName, role?}` (`standard`
+  by default) → 201 the `User`; `PUT /api/v1/users/:id` `{displayName?, role?, enabled?}` → the
+  `User` (404 `User not found`; 400 `Cannot disable your own account`, then 400 `Cannot remove
+  the last admin`, never met while the first account is an admin; 400 `Cannot change the first
+  account` when its role or `enabled` would change; 409 `Users file is full` when the file would
+  pass 4 KiB); `DELETE /api/v1/users/:id` → 204 (400 `Cannot delete your own account` first, 400
+  `Cannot change the first account`, 404). A change of role or `enabled`, a deletion and a password
+  change close every session of that account and its open live connections. Unknown body fields are ignored, as Sowel's.
+- **Sowel's `/me` routes** (every account): `GET /api/v1/me` → the session's `User`; `PUT
+  /api/v1/me` `{displayName}` → the `User`; `PUT /api/v1/me/preferences` `{preferences: {language}}`
+  (`fr` or `en`, other keys dropped) → the `User`; `PUT /api/v1/me/password` `{currentPassword,
+  newPassword}` → `{success, accessToken, refreshToken, expiresIn, user}`, the account's other
+  sessions closed (401 `Current password is incorrect`, 401 `Invalid or expired token` for an account disabled or deleted while it hashed, 409 `Users file is full`; two hashes, 2 to 3 s on the box, counted
+  with the attempts). The first account's changes are written to `auth.json` by the saver, the
+  others' to `users.json` in the request's call (409 while a backup reads the files).
+- **What a standard user may do**, Sowel's allow-list: after the token, a `POST`, `PUT`, `PATCH`
+  or `DELETE` of a `standard` session passes only for an equipment's or a zone's order, a mode
+  turned on or off or applied to a zone, a recipe action, its own `/me`, `/me/preferences` and
+  `/me/password`, and the logout; any other write is 403 `{"error":"Admin access required"}`
+  before its body is read. Every read is open to both roles but `/users`, `/backup` and `GET
+  /settings` (Sowel's admin-only reads) and the box's own `GET /system/resources`, `GET
+  /system/supervisor` and `GET /integrations/solite/permit-join` (403). `GET /system/sowel` stays
+  open, so everyone sees the link's banner. Sowel's own token keeps its rights.
 - **The confirmation at the box.** The core asks an adapter, `Presence`, whether a person at the
   box confirmed. The Mac host (loopback only) confirms always. The box, until its button is wired,
   confirms during the 10 minutes after a power-on boot (power-on, external reset or USB, as the
@@ -526,18 +566,20 @@ and a person at the box confirms (decisions D47 to D49).
 - **Sowel's routes**, mirrored from `src/api/routes/auth.ts`. `GET /api/v1/auth/status` →
   `{"setupRequired": <bool>}`. `POST /api/v1/auth/setup` `{username, password, displayName,
   language?}` → 201 with Sowel's `AuthTokens` (`accessToken`, `refreshToken`, `expiresIn` 900,
-  `user` as Sowel's `User` with `role` `admin`, `preferences.language`, `enabled`, `lastLoginAt`,
-  `createdAt`); an account already there is 403 `Setup already completed` (checked before the body),
+  `user` as Sowel's `User` with `role`, `preferences.language`, `enabled`, `lastLoginAt`,
+  `createdAt`: login, setup and refresh answer the session's own account); an account already there is 403 `Setup already completed` (checked before the body),
   two setups at once make one account. `POST /api/v1/auth/login` `{username, password}` → 200
   `AuthTokens`, else 401 `Invalid credentials` (no account included; a wrong user name costs the
-  same hash as a wrong password). `POST /api/v1/auth/refresh` `{refreshToken}` → 200 a new
+  same hash as a wrong password); a disabled account with the right password is 403 `Account
+  disabled` (decided after the password, so a stranger does not learn the name exists). `POST /api/v1/auth/refresh` `{refreshToken}` → 200 a new
   `AuthTokens` (the old session is closed), else 401 `Invalid refresh token`. `POST
   /api/v1/auth/logout` `{refreshToken?}`, behind the gate → 204; the session of that refresh token
   is closed, its access token too. Bodies are checked as the other routes (`Invalid JSON`,
   `Unknown field: <f>`, `Invalid field: <f>`, `Missing field: <f>`, 415 without `Content-Type:
   application/json`).
 - **Sessions** are opaque (not JWTs): an access token (32 hex characters, 15 minutes) and a refresh
-  token (30 days). At most 8 are kept, in RAM only; a 9th login drops the one opened first, and a
+  token (30 days), with the account's id and role. At most 8 are kept for all the accounts, in RAM
+  only; a 9th login drops the one opened first, whoever's it is, and a
   restart ends them all (the user logs in again; the account stays). A refresh token sent as a
   bearer is refused. `lastLoginAt` is the last login since the start. A session or an attempt dated
   before the box's clock was set moves with the clock's jump, and the account's creation date too
@@ -562,8 +604,8 @@ and a person at the box confirms (decisions D47 to D49).
   during a recipe job. It erases, with their live events, every
   recipe instance, the installed script recipes (the runtimes dropped, the files removed by the
   saver), equipment, device (forgotten: it stays in the Zigbee network) and zone but the
-  root (its name and description back to a first start's), the settings, the account and every
-  session, then answers 204; `auth.json` becomes `{"version":1}`. The API then answers 403 `Setup
+  root (its name and description back to a first start's), the settings, every account
+  (`users.json` removed) and every session, then answers 204; `auth.json` becomes `{"version":1}`. The API then answers 403 `Setup
   required`. It keeps the Zigbee network and its keys (`zigbee.json`), the Wi-Fi settings and the
   network setting, so the deletion is partial: forgotten devices come back when they announce
   themselves during a pairing window.
@@ -605,7 +647,7 @@ A box becomes an annex of a Sowel: Sowel is then its master and the box's own in
   remaining time; attached, the card names the Sowel and the date and offers "Detach" (with a
   confirmation). While attached, a banner under the top bar says so, and the interface's client
   refuses every write but the orders (an equipment's and a zone's), the recipe actions, the login,
-  the detach, the update, its check and the restart (the dashboard's tiles are edited on Sowel's
+  a person's own account (`/me`, its preferences and password, spec 077), the detach, the update, its check and the restart (the dashboard's tiles are edited on Sowel's
   side then, not here), with the text "This box is attached to Sowel: change it there, or detach
   it first".
 - mDNS is not announced: Sowel is given the box's address.
@@ -848,8 +890,8 @@ token:
   recipe is installed.
 - **What it holds**: `devices.json`, `zones.json`, `equipments.json`, `modes.json`,
   `mode-impacts.json`, `dashboard-widgets.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
-  network file and `wifi.json` (the box only), **encrypted**. Never in it: the account
-  (`auth.json`: a restore keeps the box's own account, and its sessions end with the restart, so
+  network file and `wifi.json` (the box only), **encrypted**. Never in it: the accounts
+  (`auth.json` and `users.json`: a restore keeps the box's own accounts, and its sessions end with the restart, so
   the user logs in again) and the network setting (`auto`, `wifi`, `ethernet`: the box's hardware
   link). A home file the box has never written is absent from the file, and a restore of an archive
   without one removes the box's own (an archive from a release before the modes restores with no mode,
@@ -1479,7 +1521,7 @@ copy embedded in the radio image at build time.
   token and reconnects.
 - **Sidebar**: on a phone, behind the top bar's menu button, in a drawer that closes when an entry is
   picked; the Solite mark (Sowel's smiling house with an antenna) and the wordmark "solite", then Sowel's **Dashboard** entry
-  ("Accueil" in French, the `LayoutDashboard` icon) that opens the dashboard, a line, then the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then Modes, then, pinned at the bottom of the column under a line, the Administration section (spec 073, as Sowel's, v1.92.0): its title (a shield; its red dot below), then three captioned groups, **Property** (Property, Home Topology, Equipments, Devices), **Connections** (Discovery, Plugins with the count of installed recipes the catalogue has newer as a badge, Sowel) and **System** (Version, Resources, Backup), in French Logement, Connexions, Système; Sowel's Energy group and the pages of features the box lacks are not there, and there is no Settings or My account entry (the box has one account); open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title (Modes, on top, does not open it); the root of the tree is Sowel's "Home" entry ("Maison", the Home icon), which opens the root zone; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
+  ("Accueil" in French, the `LayoutDashboard` icon) that opens the dashboard, a line, then the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then Modes, then, pinned at the bottom of the column under a line, the Administration section (spec 073, as Sowel's, v1.92.0): its title (a shield; its red dot below), then three captioned groups, **Property** (Property, Home Topology, Equipments, Devices), **Connections** (Discovery, Plugins with the count of installed recipes the catalogue has newer as a badge, Sowel) and **System** (Users, Version, Resources, Backup), in French Logement, Connexions, Système; Sowel's Energy group and the pages of features the box lacks are not there, and, at the bottom of the column above Log out, Sowel's **Settings** entry, which opens My account (spec 077); open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title (Modes, on top, does not open it); the root of the tree is Sowel's "Home" entry ("Maison", the Home icon), which opens the root zone; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
   (`#/zone/<id>`); an address with no page (`#/`, none) and `#/dashboard` open the dashboard. The Solite mark is in the sidebar and the drawer, not in the phone's top bar.
 - **Top bar**: on every page of the home, the home's name (the Property page's name, "Home" when none, a
   grey placeholder while it loads) and where you are (the room's path, "Dashboard" on the dashboard,
@@ -1490,6 +1532,25 @@ copy embedded in the radio image at build time.
   a phone the bar holds the menu button, the home's name with the page under it, and the
   indicators as icons. The name and the time zone are read again when the connection opens and
   after the Property page saves.
+- **Users** (`#/users`, spec 077, Sowel's page, administrators only): the inline form that makes
+  an account (user name, display name, password of at least 8 characters, role, `standard` by
+  default), then a row per account (display name, `@username`, the role, the enabled pill, a
+  trash that asks before deleting); one's own row and the first account's have their role and
+  enabled controls off, and no trash. A forgotten password: the administrator deletes the account
+  and makes it again.
+- **My account** (`#/settings`, spec 077, Sowel's page, every account): two tabs, **Profile** (the
+  user name and role, read only; the display name, editable) and **Security** (the password:
+  current, new, confirmation).
+- **A standard user** (spec 077) sees what Sowel shows them: no Administration block on a
+  desktop, and Home Topology and Equipments as plain links in the phone's drawer; the update
+  failure's reason is for administrators only; no update pill or red dot; an administration address sends them to the
+  dashboard; no Edit on the dashboard; on a room's page no "+", no Modes slice, no recipe "+" and
+  no recipe settings or enable switch (the journal and the Global commands stay); on the Modes page
+  no "Add mode" and no pencil (the switches stay); Home Topology is as the administrator's; on
+  Equipments no create, and on an equipment's page no Edit and no Configuration card (its controls
+  stay). The interface does not ask them for the administration's reads (pairing, resources,
+  supervisor, plugin updates). Their top bar shows "Maison" for the home's name, as Sowel's
+  (`GET /settings` is for administrators).
 - **The dashboard** (spec 075, Sowel's home page, "Accueil" in French): a grid of tiles of the same height,
   two columns on a phone, three from `sm`, four from `lg`, in the order the administrator set.
   From `lg` the title and Sowel's lights line of the whole home above it. A tile is an equipment
@@ -1713,8 +1774,9 @@ copy embedded in the radio image at build time.
   `VersionPage` and its version card): the card holds the **version badge** (below), then the
   **Updates** card and the **Restart** card. **Resources** (`#/resources`): the **Resources** card and the
   **Health** card. **Backup** (`#/backup`): the Backup card, then the **Factory reset** card in the
-  error colour. An old `#/settings` or `#/settings?tab=general` link lands on `#/house`,
-  `#/settings?tab=system` on `#/version`.
+  error colour. `#/settings` is My account (spec 077); an old link with Sowel's `?tab=` lands
+  where Sowel's `legacySettingsTarget` sends it for an administrator (`general` on `#/house`,
+  `system` on `#/version`), on My account for a standard user.
   The **version badge** (Sowel's, in the Version page's card): nothing until `GET /api/v1/system/version`
   answers; then the pill `vx.y.z`, a check button (`POST /api/v1/system/version/check`, a spinner,
   then the version read again; one line for 5 s, "Up to date" when nothing newer is found, or the
@@ -2586,3 +2648,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 068 | Settings as Sowel's: two tabs (General, System), the version badge, the update pill and dot, the update overlay, the Resources as four bars, the Backup on its own page |
 | 073 | The menu, Administration and Settings as Sowel's v1.92.0: Home and Modes on top, Administration in captioned groups (Property, Connections, System), the Settings page and its tabs replaced by the pages Property, Sowel, Version, Resources and Backup, the update dot on Version and the Administration title, old `#/settings` links redirected |
 | 075 | The dashboard as Sowel's: the home page's grid of equipment and zone tiles with their controls, its edit mode, Sowel's `/dashboard/widgets` routes, the widgets in `dashboard-widgets.json` never held in RAM; the zone orders allowed while attached |
+| 077 | Local users as Sowel's: up to 8 accounts (the first in `auth.json`, the others in `users.json`, never held in RAM), the admin and standard roles with Sowel's allow-list, the `/users` and `/me` routes, the Users page and My account, what a standard user sees |

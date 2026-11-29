@@ -4,6 +4,7 @@
 import { create } from "zustand";
 import { getPermitJoin, setPermitJoin } from "../api";
 import { apiErrorText } from "../lib/api-error";
+import { useAuth } from "./useAuth";
 import type { PermitJoinState } from "../types";
 
 /** Seconds a `Start` asks for: the default of `--pair`. */
@@ -74,6 +75,9 @@ export const usePairing = create<PairingState>((set) => ({
   pageOpen: false,
 
   refresh: async () => {
+    // The pairing state is the administrator's read (spec 077): a standard user's interface does
+    // not ask for it, at the start or on a reconnection.
+    if (useAuth.getState().user?.role !== "admin") return;
     try {
       show(await getPermitJoin());
     } catch (err) {

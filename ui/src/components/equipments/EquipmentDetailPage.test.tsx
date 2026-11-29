@@ -5,6 +5,7 @@ import { useEquipments } from "../../store/useEquipments";
 import { useZones } from "../../store/useZones";
 import {
   advance,
+  asStandardUser,
   dataBinding,
   device,
   equipment,
@@ -175,6 +176,20 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     expect(screen.getByText("device did not answer")).toBeTruthy();
     await advance(5100);
     expect(screen.queryByText("device did not answer")).toBeNull();
+  });
+
+  it("a standard user (spec 077): no Edit, no Configuration card, the controls and the values stay, an order is sent", async () => {
+    asStandardUser();
+    const api = setup([boundLight()], { [`POST ${EQ}/l/orders/state`]: { body: {} } });
+    expect(screen.getByRole("heading", { level: 1, name: "Garage light" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 3, name: "Configuration" })).toBeNull();
+    for (const row of [/Activation/, /Devices/, /Bindings/, /Delete equipment/]) {
+      expect(screen.queryByRole("button", { name: row })).toBeNull();
+    }
+    expect(screen.getByRole("heading", { level: 3, name: "Controls" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Off" }));
+    await waitFor(() => expect(api.count(`POST ${EQ}/l/orders/state`)).toBe(1));
   });
 
   it("goes back to the room, or to Equipments when the room is unknown", () => {

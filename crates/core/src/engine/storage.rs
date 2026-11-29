@@ -35,6 +35,9 @@ pub const SETTINGS_FILE: &str = "settings.json";
 pub const AUTH_FILE: &str = "auth.json";
 /// The link with Sowel (spec 064), apart from `auth.json` so that an older build never reads it.
 pub const SOWEL_FILE: &str = "sowel.json";
+/// The accounts besides the first (spec 077), at most `MAX_USERS_FILE_BYTES`, never held in RAM:
+/// read when a login or a route needs it. Not in the backup.
+pub const USERS_FILE: &str = "users.json";
 
 /// The writes of a storage to its medium since boot (spec 025 R2): a 32-bit count that stops at
 /// its maximum instead of wrapping, so nothing grows with the writes. The firmware keeps one in a
@@ -108,6 +111,13 @@ pub trait Storage {
     /// before reading it whole (a file system's size). The default reads, then refuses.
     fn read_capped(&self, name: &str, max: usize) -> Result<Option<String>, String> {
         Ok(self.read(name)?.filter(|text| text.len() <= max))
+    }
+
+    /// Whether a file is longer than `max` bytes: what tells a file `read_capped` refuses for its
+    /// size from a missing one (both are `None`). A storage that can answers from the size, as
+    /// `read_capped` does; the default reads the file.
+    fn over_cap(&self, name: &str, max: usize) -> Result<bool, String> {
+        Ok(self.read(name)?.is_some_and(|text| text.len() > max))
     }
 
     /// Replaces a file with what `next` gives, chunk by chunk until it gives `None` (D15): a
@@ -321,6 +331,32 @@ pub fn load_sowel_link(storage: &dyn Storage) -> Option<SowelLink> {
     }
 }
 
+/// Removes `users.json` when it belongs to another first account than the home's (or when there
+/// is none): a reset made by a build that does not know the file, then a new setup, must not bring
+/// the old accounts back (D91's reasoning, as `sowel.json`). A file that cannot be understood is
+/// left as it is (it refuses the writes, only the factory reset removes it), and a failure to
+/// remove is logged: the accounts are ignored anyway, their `owner` not being the first account's.
+pub fn drop_foreign_users(storage: &dyn Storage, first: Option<&crate::devices::Id>) {
+    let text = match storage.read_capped(USERS_FILE, 2 * crate::auth::MAX_USERS_FILE_BYTES) {
+        Ok(Some(text)) => text,
+        Ok(None) => return,
+        Err(e) => {
+            log::warn!("users: the file cannot be read: {e}");
+            return;
+        }
+    };
+    let Ok(file) = crate::auth::parse_users_file(&text) else {
+        return;
+    };
+    if first == Some(&file.owner) {
+        return;
+    }
+    log::warn!("users: the accounts belong to another first account, dropped");
+    if let Err(e) = storage.remove(USERS_FILE) {
+        log::warn!("users: file not removed: {e}");
+    }
+}
+
 /// The whole home, made consistent; a file that cannot be read stops everything. The recipe
 /// instances are loaded, not started: the caller starts them (`Home::start_recipes`).
 pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
@@ -341,5 +377,6 @@ pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
     home.load_settings(settings, repaired);
     home.load_auth(load_auth(storage)?);
     home.load_sowel_link(load_sowel_link(storage));
+    drop_foreign_users(storage, home.account().map(|a| &a.id));
     Ok(home)
 }

@@ -8,6 +8,8 @@
 // the icon tile is the room row's. Changes: removing a binding shows a refusal for 5 s; a device
 // name is a link to its page; the dialogs are on Solite's `Modal`; "Change devices" writes the
 // creation form's plan and stops at the first refusal. Added: the Enabled row (`EnabledRow`).
+// The Edit button and the Configuration card (enabled, bindings, delete) are the administrator's,
+// as Sowel's `isAdmin` (spec 077).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -39,6 +41,7 @@ import { tileClasses, familyOf } from "../../lib/equipment-family";
 import { flattenZonesWithPath } from "../../lib/zone-path";
 import { hashForZone } from "../../zones";
 import { hashForDetail } from "../layout/admin-nav-items";
+import { useAuth } from "../../store/useAuth";
 import { RelativeTime } from "../RelativeTime";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, Modal } from "../ui/Modal";
 import { HashLink } from "../ui/HashLink";
@@ -116,6 +119,7 @@ export function EquipmentDetailPage({
   const loaded = useEquipments((s) => s.loaded);
   const loadError = useEquipments((s) => s.error);
   const tree = useZones((s) => s.tree);
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
   const equipment = equipments.find((e) => e.id === equipmentId);
 
   const [showEditForm, setShowEditForm] = useState(false);
@@ -299,17 +303,19 @@ export function EquipmentDetailPage({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowEditForm(true)}
-            className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 text-small font-medium text-text-secondary border border-border rounded-sm hover:bg-border-light transition-colors duration-150 cursor-pointer"
-            title={t("common.edit")}
-          >
-            <Pencil size={14} strokeWidth={1.5} />
-            <span className="hidden sm:inline">{t("common.edit")}</span>
-          </button>
-        </div>
+        {isAdmin && (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowEditForm(true)}
+              className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 text-small font-medium text-text-secondary border border-border rounded-sm hover:bg-border-light transition-colors duration-150 cursor-pointer"
+              title={t("common.edit")}
+            >
+              <Pencil size={14} strokeWidth={1.5} />
+              <span className="hidden sm:inline">{t("common.edit")}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Controls: only while enabled. */}
@@ -352,167 +358,172 @@ export function EquipmentDetailPage({
         </div>
       )}
 
-      {/* Configuration: every setting is a collapsed row with a one-line summary. */}
-      <div className="card mb-6 divide-y divide-border-light">
-        <div className="flex items-center gap-2 p-4">
-          <Settings size={16} strokeWidth={1.5} className="text-text-tertiary" />
-          <h3 className="text-body font-semibold text-text">{t("equipments.configuration")}</h3>
-        </div>
+      {/* Configuration: every setting is a collapsed row with a one-line summary. It is the
+          administrator's, as Sowel's `isAdmin` (spec 077). */}
+      {isAdmin && (
+        <div className="card mb-6 divide-y divide-border-light">
+          <div className="flex items-center gap-2 p-4">
+            <Settings size={16} strokeWidth={1.5} className="text-text-tertiary" />
+            <h3 className="text-body font-semibold text-text">{t("equipments.configuration")}</h3>
+          </div>
 
-        <EnabledRow equipmentId={equipment.id} enabled={equipment.enabled} />
+          <EnabledRow equipmentId={equipment.id} enabled={equipment.enabled} />
 
-        <DevicesSection equipment={equipment} onChangeDevice={() => setShowChangeDevice(true)} />
+          <DevicesSection equipment={equipment} onChangeDevice={() => setShowChangeDevice(true)} />
 
-        {/* Bindings */}
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowBindings(!showBindings)}
-            aria-expanded={showBindings}
-            className="flex items-center gap-2 w-full p-4 text-left cursor-pointer"
-          >
-            {showBindings ? (
-              <ChevronDown size={14} strokeWidth={1.5} className="text-text-tertiary" />
-            ) : (
-              <ChevronRight size={14} strokeWidth={1.5} className="text-text-tertiary" />
-            )}
-            <Link2 size={14} strokeWidth={1.5} className="text-text-tertiary" />
-            <span className="text-small font-medium text-text-secondary">
-              {t("equipments.bindings")}
-            </span>
-            <span className="text-micro text-text-tertiary">
-              {t("equipments.bindingCount", {
-                count: equipment.dataBindings.length + equipment.orderBindings.length,
-              })}
-            </span>
-          </button>
+          {/* Bindings */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowBindings(!showBindings)}
+              aria-expanded={showBindings}
+              className="flex items-center gap-2 w-full p-4 text-left cursor-pointer"
+            >
+              {showBindings ? (
+                <ChevronDown size={14} strokeWidth={1.5} className="text-text-tertiary" />
+              ) : (
+                <ChevronRight size={14} strokeWidth={1.5} className="text-text-tertiary" />
+              )}
+              <Link2 size={14} strokeWidth={1.5} className="text-text-tertiary" />
+              <span className="text-small font-medium text-text-secondary">
+                {t("equipments.bindings")}
+              </span>
+              <span className="text-micro text-text-tertiary">
+                {t("equipments.bindingCount", {
+                  count: equipment.dataBindings.length + equipment.orderBindings.length,
+                })}
+              </span>
+            </button>
 
-          {showBindings && (
-            <div className="px-4 pb-4 space-y-4">
-              {/* A device can start giving data long after the equipment was bound: the missing
+            {showBindings && (
+              <div className="px-4 pb-4 space-y-4">
+                {/* A device can start giving data long after the equipment was bound: the missing
                   ones are offered additively, nothing is rebuilt. */}
-              {missingCount !== null && missingCount > 0 && (
-                <div className="flex items-center gap-2 px-3 py-2.5 rounded-sm bg-primary-light border border-primary/20">
-                  <Sparkles size={14} strokeWidth={1.5} className="text-primary flex-shrink-0" />
-                  <span className="flex-1 text-caption text-text-secondary">
-                    {t("binding.missingAvailable", { count: missingCount })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowMissingBindings(true)}
-                    className="px-2 py-1 text-micro font-medium text-white bg-primary-fill hover:bg-primary-fill-hover rounded-sm transition-colors duration-150 flex-shrink-0"
-                  >
-                    {t("binding.missingReview")}
-                  </button>
-                </div>
-              )}
-
-              {/* Data bindings */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <h4 className="text-caption font-medium text-text-tertiary flex items-center gap-1.5">
-                    <Link2 size={13} strokeWidth={1.5} />
-                    {t("equipments.dataBindings")}
-                  </h4>
-                  <AddButton onClick={() => setShowAddDataBinding(true)} />
-                </div>
-                {equipment.dataBindings.length === 0 ? (
-                  <p className="text-caption text-text-tertiary">{t("common.none")}</p>
-                ) : (
-                  <div className="space-y-1">
-                    {equipment.dataBindings.map((binding) => (
-                      <div
-                        key={binding.id}
-                        data-testid="data-binding"
-                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-sm bg-border-light/50 text-caption group"
-                      >
-                        <span className="font-mono font-medium text-primary">{binding.alias}</span>
-                        <span className="text-text-tertiary">({binding.category})</span>
-                        <span className="text-text-tertiary">
-                          {binding.deviceName}, {binding.key}
-                        </span>
-                        <span className="ml-auto tabular-nums text-text">
-                          {binding.value !== null && binding.value !== undefined
-                            ? String(binding.value)
-                            : t("common.none")}
-                          {binding.unit && (
-                            <span className="text-text-tertiary ml-0.5">{binding.unit}</span>
-                          )}
-                        </span>
-                        <RemoveButton
-                          onClick={() => void removeBinding("data", binding.id)}
-                          disabled={removing.has(binding.id)}
-                        />
-                      </div>
-                    ))}
+                {missingCount !== null && missingCount > 0 && (
+                  <div className="flex items-center gap-2 px-3 py-2.5 rounded-sm bg-primary-light border border-primary/20">
+                    <Sparkles size={14} strokeWidth={1.5} className="text-primary flex-shrink-0" />
+                    <span className="flex-1 text-caption text-text-secondary">
+                      {t("binding.missingAvailable", { count: missingCount })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMissingBindings(true)}
+                      className="px-2 py-1 text-micro font-medium text-white bg-primary-fill hover:bg-primary-fill-hover rounded-sm transition-colors duration-150 flex-shrink-0"
+                    >
+                      {t("binding.missingReview")}
+                    </button>
                   </div>
                 )}
-              </div>
 
-              {/* Order bindings */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <h4 className="text-caption font-medium text-text-tertiary flex items-center gap-1.5">
-                    <Zap size={13} strokeWidth={1.5} />
-                    {t("equipments.orderBindings")}
-                  </h4>
-                  <AddButton onClick={() => setShowAddOrderBinding(true)} />
-                </div>
-                {equipment.orderBindings.length === 0 ? (
-                  <p className="text-caption text-text-tertiary">{t("common.none")}</p>
-                ) : (
-                  <div className="space-y-1">
-                    {equipment.orderBindings.map((binding) => (
-                      <div
-                        key={binding.id}
-                        data-testid="order-binding"
-                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-sm bg-border-light/50 text-caption group"
-                      >
-                        <span className="font-mono font-medium text-text-secondary">
-                          {binding.alias}
-                        </span>
-                        <span className="text-text-tertiary">({binding.type})</span>
-                        <span className="text-text-tertiary">
-                          {binding.deviceName}, {binding.key}
-                        </span>
-                        <RemoveButton
-                          className="ml-auto"
-                          onClick={() => void removeBinding("order", binding.id)}
-                          disabled={removing.has(binding.id)}
-                        />
-                      </div>
-                    ))}
+                {/* Data bindings */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-caption font-medium text-text-tertiary flex items-center gap-1.5">
+                      <Link2 size={13} strokeWidth={1.5} />
+                      {t("equipments.dataBindings")}
+                    </h4>
+                    <AddButton onClick={() => setShowAddDataBinding(true)} />
                   </div>
+                  {equipment.dataBindings.length === 0 ? (
+                    <p className="text-caption text-text-tertiary">{t("common.none")}</p>
+                  ) : (
+                    <div className="space-y-1">
+                      {equipment.dataBindings.map((binding) => (
+                        <div
+                          key={binding.id}
+                          data-testid="data-binding"
+                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-sm bg-border-light/50 text-caption group"
+                        >
+                          <span className="font-mono font-medium text-primary">
+                            {binding.alias}
+                          </span>
+                          <span className="text-text-tertiary">({binding.category})</span>
+                          <span className="text-text-tertiary">
+                            {binding.deviceName}, {binding.key}
+                          </span>
+                          <span className="ml-auto tabular-nums text-text">
+                            {binding.value !== null && binding.value !== undefined
+                              ? String(binding.value)
+                              : t("common.none")}
+                            {binding.unit && (
+                              <span className="text-text-tertiary ml-0.5">{binding.unit}</span>
+                            )}
+                          </span>
+                          <RemoveButton
+                            onClick={() => void removeBinding("data", binding.id)}
+                            disabled={removing.has(binding.id)}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Order bindings */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-caption font-medium text-text-tertiary flex items-center gap-1.5">
+                      <Zap size={13} strokeWidth={1.5} />
+                      {t("equipments.orderBindings")}
+                    </h4>
+                    <AddButton onClick={() => setShowAddOrderBinding(true)} />
+                  </div>
+                  {equipment.orderBindings.length === 0 ? (
+                    <p className="text-caption text-text-tertiary">{t("common.none")}</p>
+                  ) : (
+                    <div className="space-y-1">
+                      {equipment.orderBindings.map((binding) => (
+                        <div
+                          key={binding.id}
+                          data-testid="order-binding"
+                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-sm bg-border-light/50 text-caption group"
+                        >
+                          <span className="font-mono font-medium text-text-secondary">
+                            {binding.alias}
+                          </span>
+                          <span className="text-text-tertiary">({binding.type})</span>
+                          <span className="text-text-tertiary">
+                            {binding.deviceName}, {binding.key}
+                          </span>
+                          <RemoveButton
+                            className="ml-auto"
+                            onClick={() => void removeBinding("order", binding.id)}
+                            disabled={removing.has(binding.id)}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {bindingError && (
+                  <p role="alert" className="text-caption text-error">
+                    {bindingError}
+                  </p>
                 )}
               </div>
+            )}
+          </div>
 
-              {bindingError && (
-                <p role="alert" className="text-caption text-error">
-                  {bindingError}
-                </p>
-              )}
-            </div>
-          )}
+          {/* Delete */}
+          <div className="p-4">
+            <button
+              type="button"
+              onClick={() => void handleDelete()}
+              disabled={deleting}
+              className="inline-flex items-center gap-1.5 text-small font-medium text-error hover:underline disabled:opacity-50 cursor-pointer"
+            >
+              <Trash2 size={14} strokeWidth={1.5} />
+              {deleting ? t("common.deleting") : t("equipments.deleteEquipment")}
+            </button>
+            {deleteError && (
+              <p role="alert" className="text-caption text-error mt-1">
+                {deleteError}
+              </p>
+            )}
+          </div>
         </div>
-
-        {/* Delete */}
-        <div className="p-4">
-          <button
-            type="button"
-            onClick={() => void handleDelete()}
-            disabled={deleting}
-            className="inline-flex items-center gap-1.5 text-small font-medium text-error hover:underline disabled:opacity-50 cursor-pointer"
-          >
-            <Trash2 size={14} strokeWidth={1.5} />
-            {deleting ? t("common.deleting") : t("equipments.deleteEquipment")}
-          </button>
-          {deleteError && (
-            <p role="alert" className="text-caption text-error mt-1">
-              {deleteError}
-            </p>
-          )}
-        </div>
-      </div>
+      )}
 
       {showEditForm && (
         <EquipmentForm

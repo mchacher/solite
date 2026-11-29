@@ -1,16 +1,20 @@
 // Ported from Sowel ui/src/store/useAuth.ts (Sowel commit 5da84dc1): the session, the tokens in
 // `localStorage` under Sowel's keys, a refresh on 401. Cuts: the second factor and the trusted
-// device, the preferences. Added: one refresh in flight at a time (the live connection and the
-// client share it), and `setupRequired`, set again when the host says the home was reset.
+// device. Spec 077 (Sowel commit e706a146): `updatePreferences`, `fetchMe` and `changePassword`;
+// the `User` comes with every login, setup and refresh answer, so the role is known after a reload.
+// Added: one refresh in flight at a time (the live connection and the client share it), and `setupRequired`, set again when the host says the home was reset.
 import { create } from "zustand";
-import type { User } from "../types";
+import type { User, UserPreferences } from "../types";
 import {
   authLogin,
   authLogout,
   authRefresh,
   authSetup,
+  changeMyPassword,
   factoryReset,
   getAuthStatus,
+  getMe,
+  updateMyPreferences,
 } from "../api/auth";
 import { ApiError, setAccessToken, setOnSetupRequired, setOnUnauthorized } from "../api/client";
 
@@ -34,6 +38,10 @@ interface AuthState {
   logout: () => Promise<void>;
   /** Asks for new tokens; true when it worked. Concurrent calls share one request. */
   refreshSession: () => Promise<boolean>;
+  updatePreferences: (prefs: UserPreferences) => Promise<void>;
+  fetchMe: () => Promise<void>;
+  /** Changes the password and adopts the fresh session the host answers with. */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   /** Erases the home and the account, then shows the first-start screen. */
   factoryReset: () => Promise<void>;
 }
@@ -150,6 +158,24 @@ export const useAuth = create<AuthState>((set, get) => {
           inFlight = null;
         });
       return inFlight;
+    },
+
+    changePassword: async (currentPassword, newPassword) => {
+      const tokens = await changeMyPassword(currentPassword, newPassword);
+      saveTokens(tokens.accessToken, tokens.refreshToken);
+      set({ user: tokens.user, isAuthenticated: true });
+    },
+
+    updatePreferences: async (prefs) => {
+      set({ user: await updateMyPreferences(prefs) });
+    },
+
+    fetchMe: async () => {
+      try {
+        set({ user: await getMe() });
+      } catch {
+        // The page keeps what it has.
+      }
     },
 
     factoryReset: async () => {

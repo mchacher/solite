@@ -20,6 +20,9 @@ impl Id {
     /// (`ROOT_ZONE_ID` in Sowel's `src/shared/constants.ts`).
     pub const ROOT_ZONE: Id = Id([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
 
+    /// The id of no one: the account of a session opened without one (`Sessions::open`).
+    pub const NIL: Id = Id([0; 16]);
+
     /// A UUID v4 from 16 random bytes (the version and variant bits are set).
     pub fn from_random(mut bytes: [u8; 16]) -> Id {
         bytes[6] = (bytes[6] & 0x0F) | 0x40;

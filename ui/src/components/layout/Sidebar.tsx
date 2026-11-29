@@ -5,7 +5,10 @@ import type { FlatZone } from "../../zones";
 import {
   DASHBOARD_NAV_ITEM,
   groupAdminNavItems,
+  isAdministrationPage,
   MODES_NAV_ITEM,
+  SETTINGS_NAV_ITEM,
+  visibleAdminNavItems,
   type AdminPage,
 } from "./admin-nav-items";
 import { SidebarItem } from "./SidebarItem";
@@ -35,12 +38,12 @@ function Brand() {
  */
 function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void }) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(
-    page !== null && page !== "modes" && page !== "dashboard",
-  );
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
+  const adminPage = isAdministrationPage(page);
+  const [expanded, setExpanded] = useState(adminPage);
+  // Spec 077: both hooks stay silent for a standard user (no read, no count, no dot).
   const recipeUpdateCount = useRecipeUpdates();
   const updateAvailable = useUpdateAvailable();
-  const adminPage = page !== null && page !== "modes" && page !== "dashboard";
   useEffect(() => {
     if (adminPage) setExpanded(true);
   }, [adminPage]);
@@ -66,7 +69,7 @@ function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void
       />
       {expanded && (
         <div className="mt-0.5 ml-3 space-y-0.5">
-          {groupAdminNavItems().map((group) => (
+          {groupAdminNavItems(visibleAdminNavItems(isAdmin)).map((group) => (
             <div key={group.id}>
               <div className="px-3 pt-2 pb-0.5 text-micro font-semibold text-text-tertiary">
                 {t(group.labelKey)}
@@ -116,6 +119,43 @@ function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void
   );
 }
 
+/**
+ * What a standard user has in the phone's drawer where an administrator has the Administration
+ * block: Topology and Equipments as plain links, with no title or caption (Sowel's drawer, spec
+ * 076). On a desktop the block is not there at all.
+ */
+function ConsultationLinks({ page, onPick }: { page: Page | null; onPick?: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {visibleAdminNavItems(false).map(({ to, page: entry, labelKey, icon: Icon }) => (
+        <SidebarItem
+          key={entry}
+          to={to}
+          label={t(labelKey)}
+          icon={<Icon size={16} strokeWidth={1.5} />}
+          active={page === entry}
+          onClick={onPick}
+        />
+      ))}
+    </>
+  );
+}
+
+/** Sowel's Settings entry, My account, for every role: above Log out (spec 077). */
+function SettingsEntry({ page, onPick }: { page: Page | null; onPick?: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <SidebarSectionHeader
+      to={SETTINGS_NAV_ITEM.to}
+      label={t(SETTINGS_NAV_ITEM.labelKey)}
+      icon={<SETTINGS_NAV_ITEM.icon size={16} strokeWidth={1.5} />}
+      active={page === "settings"}
+      onClick={onPick}
+    />
+  );
+}
+
 /** Ends the session: the host forgets it, the tokens are cleared, the login screen shows. */
 function LogoutButton() {
   const { t } = useTranslation();
@@ -131,8 +171,15 @@ function LogoutButton() {
   );
 }
 
-function Nav({ zones, activeId, page, onPick }: Zones & { onPick?: () => void }) {
+function Nav({
+  zones,
+  activeId,
+  page,
+  onPick,
+  drawer = false,
+}: Zones & { onPick?: () => void; drawer?: boolean }) {
   const { t } = useTranslation();
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
   return (
     <nav aria-label={t("app.mainNav")} className="flex-1 min-h-0 flex flex-col">
       {/* Accueil (the dashboard), Maison with its rooms, then Modes, scroll alone; Administration
@@ -157,7 +204,17 @@ function Nav({ zones, activeId, page, onPick }: Zones & { onPick?: () => void })
         />
       </div>
       <div className="border-t border-border-light py-2 px-2 min-h-0 overflow-y-auto">
-        <AdminSection page={page ?? null} onPick={onPick} />
+        {isAdmin ? (
+          <>
+            <AdminSection page={page ?? null} onPick={onPick} />
+            <SettingsEntry page={page ?? null} onPick={onPick} />
+          </>
+        ) : (
+          <>
+            <SettingsEntry page={page ?? null} onPick={onPick} />
+            {drawer && <ConsultationLinks page={page ?? null} onPick={onPick} />}
+          </>
+        )}
         <LogoutButton />
       </div>
     </nav>
@@ -203,7 +260,7 @@ export function MobileDrawer({ zones, activeId, page, onClose }: Zones & { onClo
             <X size={18} strokeWidth={1.5} />
           </button>
         </div>
-        <Nav zones={zones} activeId={activeId} page={page} onPick={onClose} />
+        <Nav zones={zones} activeId={activeId} page={page} onPick={onClose} drawer />
       </div>
     </div>
   );

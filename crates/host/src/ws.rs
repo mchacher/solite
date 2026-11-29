@@ -289,13 +289,16 @@ fn session(
     if !origin_ok {
         return finish(&mut socket, 4003, "Origin not allowed");
     }
-    // Sowel's token: noted before it is checked, so that a detach between the two closes the
-    // socket (spec 064, D91). A session's token is checked once, here: a session that ends later
-    // does not close the socket (Sowel's rule), but a detach does.
-    if let Some(token) = &token
-        && lock(&ctx.home).is_sowel_token(token)
-    {
-        ctx.hub.mark_via_sowel(client);
+    // Sowel's token, or the account of a session's: noted before it is checked, so that a detach
+    // or the end of the account's sessions between the two closes the socket (spec 064, D91; spec
+    // 076, as Sowel's `onSessionsRevoked`). A session that merely expires does not close it.
+    if let Some(token) = &token {
+        let home = lock(&ctx.home);
+        if home.is_sowel_token(token) {
+            ctx.hub.mark_via_sowel(client);
+        } else if let Some(account) = home.session_account(token, crate::serve::now_ms()) {
+            ctx.hub.mark_account(client, account);
+        }
     }
     let reason = match token {
         None => Some(REASON_AUTHENTICATION_REQUIRED),

@@ -20,7 +20,7 @@ Sowel reference: v1.92.0, commit `e706a146` (`origin/main` of the Sowel reposito
 
 Memory: the engine's worst case is 1,233 bytes under the 1 MiB ceiling after spec 075 (D23); the
 seven more accounts (about 450 to 1,000 bytes each) do not fit in RAM, so they are never held, as
-the impacts and the widgets (D98, D104).
+the impacts and the widgets (D98, D105).
 
 ## Goals
 
@@ -55,7 +55,7 @@ first account's id is ignored and removed at load (a factory reset by an older r
 new setup, must not bring old accounts back; as `sowel.json`, D91).
 
 `users.json` is never held in RAM: a route or a login reads it (its size first, `read_capped`),
-works and drops it; it goes through the program's `Storage` handle of D98 and D104 (`read_capped`,
+works and drops it; it goes through the program's `Storage` handle of D98 and D105 (`read_capped`,
 `write`, `remove`; on the box, the job thread whose stack is in internal RAM), is written in the
 request's own call (not by the saver), and a write is refused (409, as the impacts') while a
 backup reads the files.
@@ -74,7 +74,11 @@ longest names may not (decision D105). Usernames are unique across the two files
 
 A `users.json` that cannot be parsed, or past 4 KiB: logged once, no other account logs in (the
 first still does), and every `/users` write answers 500 `Users file unreadable` so the file is
-never overwritten; only the factory reset removes it.
+never overwritten; only the factory reset removes it. A file past the read cap (8 KiB) is not
+read at all and is treated the same way, never taken for a missing one. The parser of `users.json`
+ignores the fields it does not know (the file object, an entry, its preferences), so that a
+rollback from a later release keeps the accounts; the next write drops them (`auth.json`'s parser
+stays strict).
 
 ### R2: Sessions carry the account
 
@@ -86,12 +90,15 @@ Login looks for the username in `auth.json`'s account, then in `users.json`; the
 checked first (an unknown username still pays the dummy hash), then a disabled account answers
 403 `Account disabled` (after the password, unlike Sowel's, so the answer does not tell a
 stranger the name exists; D105); every login counts toward the 10 attempts a minute. After the
-hash (phase 3), the account is looked up again: gone, disabled or with another role, the login
-answers 401 `Invalid credentials` or 403 as it now stands.
+hash (phase 3), the account is looked up again: gone, with another role or another password
+record than the one checked (a password changed meanwhile), the login answers 401 `Invalid
+credentials`; disabled, 403 as it now stands.
 
 A change of an account's role or `enabled`, its deletion, and its password change close every
-session of that account (Sowel's revocation; `PUT /me/password` keeps the new session it
-answers). A refresh therefore never reads `users.json`. Login, setup and refresh answer the
+session of that account and every live connection (`/ws`) opened with one of its tokens, which is
+closed with 4001 within a second (Sowel's revocation, v1.92.0's `onSessionsRevoked`; `PUT
+/me/password` keeps the new session it answers). A password change whose account was disabled or
+deleted while it hashed is 401 and writes nothing. A refresh reads `users.json` only for its answer's `User`. Login, setup and refresh answer the
 session's own `User` (`AuthTokens.user`), which is how the interface learns the role after a
 reload. `GET /auth/status` is unchanged (`{setupRequired}`, as Sowel's).
 
@@ -125,7 +132,8 @@ Sowel's, with Sowel's JSON and texts; unknown body fields are ignored (as Sowel'
   field: <name>` past a bound. The hash runs outside the home's lock (spec 029's three phases);
   phase 3 checks the name's uniqueness and the count again.
 - `PUT /api/v1/users/:id` (admin): `{displayName?, role?, enabled?}`; 200 the `User`; 404 `User
-  not found`; 400 `Cannot remove the last admin` (Sowel's rule; never met on the box while the
+  not found`; 400 `Cannot disable your own account` (Sowel's, after the 404 and before the
+  first account's rule: the first account disabling itself gets this text); 400 `Cannot remove the last admin` (Sowel's rule; never met on the box while the
   first account is an admin, kept for the contract); 400 `Cannot change the first account` when
   the first account's role or `enabled` would actually change (the same value is accepted).
 - `DELETE /api/v1/users/:id` (admin): 204; 404 `User not found`; 400 `Cannot delete your own
@@ -161,8 +169,11 @@ account is not the home's configuration); the API keeps every administrator's wr
   `legacySettingsTarget`: `?tab=` of an old link goes to Sowel's target for an admin, to My
   account for a standard user.
 - **A standard user**, mapped to Sowel's gating:
-  - Sidebar: Administration shows only Topology and Equipments (Sowel's `adminOnly: false`); no
-    Administration or Version dot, no update pill in the top bar.
+  - Sidebar: on a desktop the whole Administration block is hidden (Sowel's sidebar wraps it in
+    `isAdmin`); the phone's drawer lists Topology and Equipments (Sowel's `adminOnly: false`) as
+    plain links, with no Administration title or caption, as Sowel's drawer; no Administration or
+    Version dot, no update pill in the top bar. The update failure's reason is shown to
+    administrators only (Sowel's `showReason`).
   - Sowel's `AdminRoute` sends `#/house`, `#/devices` and a device's page, `#/discovery`,
     `#/plugins`, `#/sowel`, `#/version`, `#/resources`, `#/backup`, `#/users` to `#/dashboard`.
   - Dashboard: no Edit, no "Edit the dashboard", no Add in the empty state, the non-admin empty
@@ -171,7 +182,8 @@ account is not the home's configuration); the API keeps every administrator's wr
     recipe "+" or "Add a recipe"; a recipe row without its Settings button and enable switch; the
     journal and the pills stay; the Global commands stay.
   - Modes page: no "Add mode", no pencil; the switches stay.
-  - Topology: no Add, no add-child, edit or delete in the tree.
+  - Topology: nothing hidden (Sowel's zones page has no admin gate: the server refuses the
+    writes).
   - Equipments: no create button; on an equipment's page no Edit and no Configuration card
     (enabled, bindings, delete); its controls stay.
   - The interface stops the admin reads it makes at start and on every reconnection for a
@@ -208,22 +220,22 @@ Search: `one account`, `the box has one account`, `no Settings or My account ent
 
 ## Acceptance criteria
 
-- [ ] The administrator creates a standard user and a second administrator on the Users page.
-- [ ] The standard user logs in, switches a light, moves a shutter, turns a mode on, runs a
+- [x] The administrator creates a standard user and a second administrator on the Users page.
+- [x] The standard user logs in, switches a light, moves a shutter, turns a mode on, runs a
       recipe action.
-- [ ] Each control of R6's standard-user list is hidden (one test each); an admin address sends
+- [x] Each control of R6's standard-user list is hidden (one test each); an admin address sends
       them to the dashboard.
-- [ ] Any other write of the standard user is 403 `Admin access required`; the admin reads of R3
+- [x] Any other write of the standard user is 403 `Admin access required`; the admin reads of R3
       are 403.
-- [ ] A disabled user cannot log in (403 `Account disabled`) and their next request is 401; a role
+- [x] A disabled user cannot log in (403 `Account disabled`) and their next request is 401; a role
       change ends their sessions; a refresh answers the session's own `User`.
-- [ ] The first account cannot be demoted, disabled or deleted; deleting one's own account is 400;
+- [x] The first account cannot be demoted, disabled or deleted; deleting one's own account is 400;
       a ninth account is refused.
-- [ ] Everyone changes their own name and password on My account.
-- [ ] A corrupt `users.json` refuses the `/users` writes and keeps the first account working.
-- [ ] The worst case passes under the unchanged ceiling with 8 accounts (the file at its cap) and
+- [x] Everyone changes their own name and password on My account.
+- [x] A corrupt `users.json` refuses the `/users` writes and keeps the first account working.
+- [x] The worst case passes under the unchanged ceiling with 8 accounts (the file at its cap) and
       8 sessions.
-- [ ] The factory reset removes every account; a `users.json` of another first account is dropped.
+- [x] The factory reset removes every account; a `users.json` of another first account is dropped.
 
 ## Edge cases
 
@@ -255,6 +267,23 @@ reads, `/me` writes allowed while attached.
 
 On the Mac (`cargo run -p solite-host -- --sim scenarios/dashboard.json --serve`, after
 `scripts/demo-dashboard.sh`): the administrator makes "Léa", standard; in another browser Léa
-logs in, switches a light from the dashboard, turns night mode on, finds no Edit and only
-Topology and Equipments in Administration, changes her password; the administrator disables her
-and her next request logs her out. Screenshots of the Users page and My account, Hybrid and Dark.
+logs in, switches a light from the dashboard, turns night mode on, finds no Edit and no
+Administration block (as Sowel's desktop sidebar), changes her password; the administrator
+disables her and her next request logs her out. Screenshots of the Users page and My account,
+Hybrid and Dark.
+
+### Result (2026-11-30, on the Mac, the user away: run in autonomy)
+
+The host served spec 075's demo data (`--sim scenarios/dashboard.json --serve 8091`). Through the
+API: the administrator made "Léa" (201, `standard`) and "Paul" (201, `admin`); Léa logged in (200,
+her `User` with `standard`), switched the relay light off (200), was refused a zone (403 `Admin
+access required`), `GET /users` and `GET /settings` (403), read `GET /system/sowel` (200) and
+renamed herself (`PUT /me`, 200); deleting one's own account answered 400 `Cannot delete your own
+account`, disabling it 400 `Cannot disable your own account`. Disabled by the administrator (200),
+Léa's next request and her refresh answered 401; her login answered 403 `Account disabled` with
+her password, 401 with a wrong one; enabled again (200). Playwright screenshots: the Users page
+(Hybrid, Dark: the three accounts, the first account's controls off), My account (Profile,
+Security), Léa's dashboard, her room (no "+", no Behaviours editing, the Global commands there,
+the light off), her phone, and `#/house` sending her to `#/dashboard`. Nine logins in a row closed
+the oldest session (the shared bound of 8), and the eleventh login in a minute answered 429, as
+specified. The box was not flashed (no explicit yes).

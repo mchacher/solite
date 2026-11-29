@@ -175,7 +175,7 @@ interface's files).
 | `GET /api/v1/integrations/solite/permit-join` | Pairing window (deviation, D28; behind the token, D49) |
 | `POST /api/v1/integrations/solite/permit-join` | Pairing window (deviation, D28; behind the token, D49) |
 | `GET /api/v1/auth/status` | First start or login (Sowel's, D47) |
-| `POST /api/v1/auth/setup` | The one account, confirmed at the box (Sowel's, D47, D48) |
+| `POST /api/v1/auth/setup` | The first account, confirmed at the box (Sowel's, D47, D48) |
 | `POST /api/v1/auth/login` | Tokens (Sowel's, D47) |
 | `POST /api/v1/auth/refresh` | New tokens (Sowel's, D47) |
 | `POST /api/v1/auth/logout` | Closes the session (Sowel's, D47) |
@@ -202,6 +202,14 @@ interface's files).
 | `POST /api/v1/plugins/install` | Installs a script recipe from the catalogue (`{repo}`) or from a signed file (D89) |
 | `POST /api/v1/plugins/:id/update` | Updates an installed script recipe to the catalogue's newer version (D89) |
 | `POST /api/v1/plugins/:id/uninstall` | Removes an installed script recipe (D89) |
+| `GET /api/v1/users` | The accounts, the first one first (Sowel's route, administrator only, D105) |
+| `POST /api/v1/users` | Makes an account (Sowel's route, up to 8 accounts, D105) |
+| `PUT /api/v1/users/:id` | Changes a display name, a role, `enabled` (Sowel's route, the first account fixed, D105) |
+| `DELETE /api/v1/users/:id` | Deletes an account and ends its sessions (Sowel's route, D105) |
+| `GET /api/v1/me` | The session's own `User` (Sowel's route, D105) |
+| `PUT /api/v1/me` | The own display name (Sowel's route, D105) |
+| `PUT /api/v1/me/preferences` | The own language (Sowel's route, `language` only, D105) |
+| `PUT /api/v1/me/password` | The own password, new session answered (Sowel's route, D105) |
 
 ## Equipment types with behaviour
 
@@ -223,7 +231,7 @@ The types with Sowel's binding rules (`equipments::rules`) and proposed by recog
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D105).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -244,9 +252,9 @@ D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D1
 | setting | `update.autoCheck` | D67 |
 | setting | `recipes.catalogue` | D78 |
 
-Differences of value in the authentication (D47 to D49), none a new name: one account, always
-`admin` (no other user, no `/me`, no `/users`, no API token, no MFA: `trustedDeviceToken` is
-accepted and ignored); `preferences` has `language` only; opaque tokens (32 hex characters), not
+Differences of value in the authentication (D47 to D49, D105), none a new name: up to 8 accounts
+(see **Users**; no API token, no MFA: `trustedDeviceToken` is accepted and ignored); `preferences`
+has `language` only; opaque tokens (32 hex characters), not
 JWTs, and logout closes the access token too; passwords of 8 characters or more (Sowel: 6); setup
 answers 403 `{"error", "confirmRequired": true}` until a person at the box confirmed (D48); one
 rate limit for the box (10 attempts per minute on setup and login together); `/ws` reads the token
@@ -284,6 +292,35 @@ stopped"}`, except the account's routes (`/auth/*`), `POST /api/v1/system/update
 /api/v1/plugins/:id/uninstall` (D78, D89, the way out of a script that breaks the engine). Sowel has no
 such mode.
 
+## Users
+
+Spec 077 (Sowel's `src/shared/types.ts` `User`, `UserRole`, `UserPreferences`;
+`src/auth/auth-middleware.ts`'s `STANDARD_WRITE_ALLOWLIST`, `isMutationDeniedForStandard`,
+`requireAdmin`; `src/api/routes/users.ts` and `me.ts`; `src/auth/auth-service.ts`). Served as
+Sowel's: the eight routes of the Routes table with its JSON and its texts (`Username already
+exists`, `User not found`, `Cannot remove the last admin`, `Cannot delete your own account`,
+`Current password is incorrect`, `Admin access required`), unknown body fields ignored, the two
+roles, a `standard` session passing only Sowel's allow-list cut to the routes the box serves (an
+order, a zone order, a mode on, off or applied to a zone, a recipe action, `PUT /me`,
+`/me/preferences`, `/me/password`, the logout), the admin-only reads (`/users`, `/backup`, `GET
+/settings`), the revocation (a role or `enabled` that changes, a deletion and a password change end
+the account's sessions), Sowel's token keeping its rights (D91). Differences of value (D105): at
+most 8 accounts (409 `Too many users`, also when the file would pass its cap) and a `users.json` of
+at most 4 KiB, read when a request needs it, never held in RAM, and not in the archive of `/backup`;
+the first account (`auth.json`) is always an enabled administrator (400 `Cannot change the first
+account` for a role or `enabled` that really changes, and for its deletion); a disabled account
+answers 403 `Account disabled` after the password was checked (Sowel's answers before, which tells
+a stranger the name exists); passwords of 8 to 128 characters (Sowel: 6); user names and display
+names of 1 to 64 characters without a control character; `preferences` limited to `language`
+(`fr` or `en`); `PUT /users/:id` answers 500 `Users file unreadable`, as every write of `/users`,
+for a file that cannot be understood (nothing is overwritten); 8 sessions in all, shared by every
+account; `GET /system/resources`, `GET /system/supervisor` and the `GET` of the pairing window are
+administrator-only (Sowel has no such routes) while `GET /system/sowel` stays open to every role;
+`PUT /me`, `/me/preferences` and `/me/password` are accepted while attached to Sowel (an account
+is not the home's configuration). Left out: an administrator's password reset (Sowel has none),
+the notification
+preferences, two-factor authentication, API tokens and shared access.
+
 ## Modes
 
 Spec 061 (Sowel's `src/shared/types.ts` `Mode`, `ModeWithDetails`, the `mode.*` events;
@@ -303,8 +340,9 @@ a value or params of at most 256 bytes of JSON, a file of at most 8 KiB (400 for
 `setZoneImpact` answers a new one), and the impacts are read from `mode-impacts.json` when a
 request needs them, never held in RAM.
 
-Left out, each a 404 on the box: the triggers (`GET /modes/:id/triggers`) and the whole calendar (`/calendar/*`, `calendar.*`). The
-admin / standard split of Sowel (issue #912) has no meaning with one account. Differences of
+Left out, each a 404 on the box: the triggers (`GET /modes/:id/triggers`) and the whole calendar (`/calendar/*`, `calendar.*`). Sowel's
+admin / standard split (issue #912) is served (see **Users**): a `standard` session turns a mode on
+and off and applies it to a zone, an administrator edits it. Differences of
 value: at most 8 modes (400 `Too many modes (8)`), a name of 1 to 64 characters after trimming
 (`Invalid name`; Sowel: non-empty), unknown body fields refused (400 `Unknown field: f`), no audit
 row. `modes.json` and `mode-impacts.json` are in the archive of `/backup`. The script API's `mode()` stays

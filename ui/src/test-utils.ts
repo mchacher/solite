@@ -301,8 +301,9 @@ export function resetStores(): void {
     operation: "update",
     failure: null,
   });
+  // The administrator by default (spec 077): a test of a standard user sets `asStandardUser()`.
   useAuth.setState({
-    user: null,
+    user: authTokens().user,
     isAuthenticated: false,
     setupRequired: null,
     loading: true,
@@ -340,16 +341,20 @@ export function device(id: string, name: string, extra: Partial<Device> = {}): D
 }
 
 /** A session of the host, as `POST /auth/login` and `/auth/refresh` give it. */
-export function authTokens(access = "access-1", refresh = "refresh-1") {
+export function authTokens(
+  access = "access-1",
+  refresh = "refresh-1",
+  role: "admin" | "standard" = "admin",
+) {
   return {
     accessToken: access,
     refreshToken: refresh,
     expiresIn: 900,
     user: {
-      id: "u1",
-      username: "admin",
-      displayName: "Admin",
-      role: "admin" as const,
+      id: role === "admin" ? "u1" : "u2",
+      username: role === "admin" ? "admin" : "lea",
+      displayName: role === "admin" ? "Admin" : "Lea",
+      role,
       preferences: { language: "en" as const },
       enabled: true,
       lastLoginAt: null,
@@ -589,6 +594,14 @@ export function orderBinding(
     ...extra,
   };
 }
+
+/** The session is a standard user's (spec 077): the interface hides what Sowel hides from them. */
+export function asStandardUser(): void {
+  useAuth.setState({ user: authTokens("a", "r", "standard").user });
+}
+
+/** A standard user's session, as `POST /auth/refresh` gives it. */
+export const standardTokens = () => authTokens("access-1", "refresh-1", "standard");
 
 /** A widget of the dashboard, as `GET /api/v1/dashboard/widgets` gives it. */
 export function dashboardWidget(id: string, extra: Partial<DashboardWidget> = {}): DashboardWidget {

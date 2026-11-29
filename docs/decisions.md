@@ -2284,3 +2284,51 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   and 4 KiB.
 - **Not done**: a live event for widget changes (Sowel has none); recipe tiles, timed tiles and
   unserved types wait in the roadmap's inbox.
+
+## D105: Local users as Sowel's: two roles, the first account fixed, the others in a file never held in RAM (spec 077)
+
+- **Date**: 2026-11-29. The user asked for it (roadmap milestone U, placed right after the
+  dashboard), "strictly Sowel's", decided in autonomy while the user was away.
+- **Context**: the box had one account, its administrator (D47 to D49); a family needs several
+  people who operate the home without changing it. The engine's worst case had 1,233 bytes left
+  under the 1 MiB ceiling (D23, D103).
+- **Choice**: Sowel's `User` and its two roles (`admin`, `standard`, Sowel's names on the wire),
+  Sowel's allow-list of a standard user's writes (`STANDARD_WRITE_ALLOWLIST` cut to the routes the
+  box serves) and its `Admin access required`, Sowel's `/users` and `/me` routes, and Sowel
+  v1.92.0's Users page and My account (Profile, Security). The first account stays in `auth.json`,
+  unchanged in shape (a rollback reads it), always an administrator: the way back, and the
+  account the link with Sowel is bound to (D91). The other accounts are in `users.json`, bound to
+  the first account's id, read on demand through the impacts' storage handle (D98) and never held;
+  sessions carry their account's id and role, so a request never reads the file, and a change of
+  role or `enabled`, a deletion or a password change closes that account's sessions and its open
+  live connections (4001 within a second, as v1.92.0's `onSessionsRevoked`; the live hub notes
+  the account of each client at its handshake, as it notes Sowel's token for a detach). The login's
+  third phase refuses an account whose password record changed while it hashed, and a password
+  change refuses an account disabled meanwhile (401).
+- **Divergences from Sowel**: at most 8 accounts and a 4 KiB file (409 `Too many users`; 7 accounts
+  of ordinary names fit, 7 at the longest names may not); the first account cannot be demoted,
+  disabled or deleted (400 `Cannot change the first account`); `Account disabled` is answered
+  after the password is checked (Sowel answers it first, which tells a stranger the name exists);
+  passwords of 8 to 128 characters (Sowel's 6); preferences limited to `language`; the box's own
+  administration reads (`/system/resources`, `/system/supervisor`, the permit-join `GET`) are for
+  administrators, `/system/sowel` stays open so everyone sees the link's banner; a corrupt
+  `users.json`, or one past its read cap, refuses the `/users` writes rather than being
+  overwritten, and its parser ignores unknown fields (a rollback from a later release keeps the
+  accounts; the next write drops those fields); the `PUT /users/:id`, `/me`, `/me/preferences`
+  and `/me/password` writes answer 409 `Users file is full` when the file would pass 4 KiB; `lastLoginAt` of every
+  account is kept in RAM since the start, never written (D47's flash budget); the 8 sessions are
+  shared by every account (memory).
+- **What a standard user sees** is Sowel's, with no divergence: on a desktop no Administration
+  block, in the phone's drawer Topology and Equipments as plain links, the Topology page
+  unchanged, the update failure's reason for administrators only.
+- **Not done**: a password reset by an administrator (Sowel has none: delete the account and make
+  it again; the factory reset stays the last resort for the first account); Sowel's notifications,
+  two-factor authentication, API tokens and shared access; the language picker, the next feature
+  (its route `PUT /me/preferences` is served here).
+- **Attached to Sowel**: the interface's client also lets `/me`, `/me/preferences` and
+  `/me/password` through (a person's own account is not the home's configuration); the API keeps
+  every administrator's writes (D91).
+- **Memory, freed**: the worst case read 1,049,605 bytes with the accounts counted (1,029 over the
+  ceiling); the aggregation's `Index` (data by id, rebuilt on every recompute and on `GET
+  /zones/aggregation`) is now sized once instead of growing by doubling, which held two tables
+  at once: 4,104 bytes freed, 1,045,501 bytes, 3,075 under the ceiling (not raised).

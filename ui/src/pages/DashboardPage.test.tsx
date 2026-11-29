@@ -2,7 +2,7 @@
 // the tile that goes with its equipment.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mockApi, resetStores, zone } from "../test-utils";
+import { asStandardUser, mockApi, resetStores, zone } from "../test-utils";
 import { useEquipments } from "../store/useEquipments";
 import { useSowel } from "../store/useSowel";
 import { useZones } from "../store/useZones";
@@ -137,6 +137,31 @@ describe("DashboardPage", () => {
     await screen.findByText("Lamp one");
     expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Edit the dashboard" })).toBeTruthy();
+  });
+
+  it("a standard user (spec 077): no Edit, no Edit the dashboard, and the tiles still act", async () => {
+    asStandardUser();
+    useEquipments.setState({ equipments: lamps });
+    const api = mockApi({
+      "GET /api/v1/dashboard/widgets": { body: [equipmentWidget("w1", "l1")] },
+      "POST /api/v1/equipments/l1/orders/state": { body: {} },
+    });
+    render(<DashboardPage />);
+    await screen.findByText("Lamp one");
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit the dashboard" })).toBeNull();
+    fireEvent.click(screen.getByTitle("Turn on"));
+    await waitFor(() => expect(api.count("POST /api/v1/equipments/l1/orders/state")).toBe(1));
+  });
+
+  it("a standard user (spec 077): the empty state has the non-administrator text and no Add", async () => {
+    asStandardUser();
+    mockApi({ "GET /api/v1/dashboard/widgets": { body: [] } });
+    render(<DashboardPage />);
+    expect(await screen.findByText("No widgets configured")).toBeTruthy();
+    expect(screen.getByText("The administrator has not configured any widgets yet.")).toBeTruthy();
+    expect(screen.queryByText("Add widgets to create your custom dashboard.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a widget" })).toBeNull();
   });
 
   it("drops the tile of an equipment that is removed", async () => {

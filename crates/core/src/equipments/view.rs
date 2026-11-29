@@ -25,13 +25,17 @@ pub(crate) struct Index<'a>(HashMap<Id, (&'a Device, &'a DeviceData)>);
 
 impl<'a> Index<'a> {
     pub(crate) fn new(devices: &'a Devices) -> Self {
-        Index(
+        // Sized once: a table that grows by doubling holds the old and the new one at the same
+        // time (about 17 KB more at the worst case's 64 x 8 data).
+        let count = devices.list().iter().map(|item| item.data.len()).sum();
+        let mut map = HashMap::with_capacity(count);
+        map.extend(
             devices
                 .list()
                 .iter()
-                .flat_map(|item| item.data.iter().map(move |d| (d.id, (&item.device, d))))
-                .collect(),
-        )
+                .flat_map(|item| item.data.iter().map(move |d| (d.id, (&item.device, d)))),
+        );
+        Index(map)
     }
 
     pub(crate) fn resolve(&self, binding: &DataBinding) -> Option<(&'a Device, &'a DeviceData)> {

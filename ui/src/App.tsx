@@ -11,7 +11,6 @@ import {
   adminPageFromHash,
   detailIdFromHash,
   detailOriginFromHash,
-  legacyRedirect,
 } from "./components/layout/admin-nav-items";
 import { DeviceDetailPage } from "./components/devices/DeviceDetailPage";
 import { EquipmentDetailPage } from "./components/equipments/EquipmentDetailPage";
@@ -30,6 +29,9 @@ import { useTranslation } from "react-i18next";
 import { LoginPage } from "./components/auth/LoginPage";
 import { SetupPage } from "./components/auth/SetupPage";
 import { AuthScreen } from "./components/auth/AuthScreen";
+import { AdminRoute } from "./components/auth/AdminRoute";
+import { SettingsPage } from "./pages/SettingsPage";
+import { UsersPage } from "./pages/UsersPage";
 import { BUTTON_SECONDARY } from "./components/ui/Modal";
 import { useAuth } from "./store/useAuth";
 import { connect, disconnect, useLive } from "./store/useLive";
@@ -112,13 +114,8 @@ function Home() {
   const equipments = useEquipments((s) => s.equipments);
   const aggregation = useZoneAggregation((s) => s.data);
   const live = useLive((s) => s.status);
-  const rawHash = useHash();
-  // An old `#/settings` link lands on its new page (spec 073, R4).
-  const redirect = legacyRedirect(rawHash);
-  const hash = redirect ?? rawHash;
-  useEffect(() => {
-    if (redirect !== null) window.location.replace(redirect);
-  }, [redirect]);
+  // `#/settings` is My account; an old `?tab=` link is sent on by the page itself (spec 077).
+  const hash = useHash();
   const hashId = zoneIdFromHash(hash);
   const page = adminPageFromHash(hash);
   // An equipment's or a device's page when the address carries an id; the list otherwise.
@@ -170,11 +167,13 @@ function Home() {
             {page === "dashboard" ? (
               <DashboardPage />
             ) : page === "devices" ? (
-              deviceId ? (
-                <DeviceDetailPage key={deviceId} deviceId={deviceId} />
-              ) : (
-                <DevicesPage />
-              )
+              <AdminRoute>
+                {deviceId ? (
+                  <DeviceDetailPage key={deviceId} deviceId={deviceId} />
+                ) : (
+                  <DevicesPage />
+                )}
+              </AdminRoute>
             ) : page === "equipments" ? (
               equipmentId ? (
                 <EquipmentDetailPage
@@ -189,20 +188,40 @@ function Home() {
               <ZonesPage />
             ) : page === "modes" ? (
               <ModesPage />
+            ) : page === "settings" ? (
+              <SettingsPage hash={hash} />
             ) : page === "discovery" ? (
-              <DiscoveryPage hash={hash} />
+              <AdminRoute>
+                <DiscoveryPage hash={hash} />
+              </AdminRoute>
             ) : page === "plugins" ? (
-              <PluginsPage />
+              <AdminRoute>
+                <PluginsPage />
+              </AdminRoute>
             ) : page === "backup" ? (
-              <BackupPage />
+              <AdminRoute>
+                <BackupPage />
+              </AdminRoute>
             ) : page === "house" ? (
-              <HousePage />
+              <AdminRoute>
+                <HousePage />
+              </AdminRoute>
             ) : page === "sowel" ? (
-              <SowelPage />
+              <AdminRoute>
+                <SowelPage />
+              </AdminRoute>
             ) : page === "version" ? (
-              <VersionPage />
+              <AdminRoute>
+                <VersionPage />
+              </AdminRoute>
             ) : page === "resources" ? (
-              <ResourcesPage />
+              <AdminRoute>
+                <ResourcesPage />
+              </AdminRoute>
+            ) : page === "users" ? (
+              <AdminRoute>
+                <UsersPage />
+              </AdminRoute>
             ) : zone ? (
               <ZonePage
                 zone={zone}

@@ -19,10 +19,12 @@ mod release_ops;
 #[cfg(feature = "script-recipes")]
 mod script_install;
 mod settings_ops;
+mod users_ops;
 
 pub use cursor::{CHUNK_ITEMS, ListCursor};
 pub use impact_ops::ImpactFiles;
 pub use pairing::{CLOSE_GRACE_MS, PairingWindow, Phase};
+pub use users_ops::{LoginTarget, NewUser, UserPatch};
 
 use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
@@ -123,6 +125,8 @@ pub struct Home {
     impacts_warned: Cell<bool>,
     /// The same for `dashboard-widgets.json` (spec 075), read through the same storage handle.
     widgets_warned: Cell<bool>,
+    /// The same for `users.json` (spec 077), read through the same storage handle.
+    users_warned: Cell<bool>,
     /// The orders waiting for the radio (spec 011): at most `MAX_ORDERS` of the API, and
     /// `MAX_UNATTENDED` of the core's own.
     orders: OrderQueue,
@@ -158,7 +162,7 @@ pub struct Home {
     /// The last wall time the home was given (`observe_wall`), kept here so that it survives the
     /// radio restarts that call `engine::run` again.
     last_wall: Option<u64>,
-    /// The home's one account (spec 029), `None` until the setup.
+    /// The home's first account, always an administrator (spec 029, 076), `None` until the setup.
     account: Option<Account>,
     /// The open sessions, in RAM only: at most `MAX_SESSIONS`.
     sessions: Sessions,
@@ -170,8 +174,9 @@ pub struct Home {
     pairing_code: Option<PairingCode>,
     /// The last attempts at a pairing code, at most `MAX_ATTEMPTS`, apart from the login's.
     code_attempts: Attempts,
-    /// The last login since the start (Sowel's `lastLoginAt`): one value.
-    last_login: Option<u64>,
+    /// The last login of each account since the start (Sowel's `lastLoginAt`), never written
+    /// (D47): at most `MAX_ACCOUNTS`, 8 times an id and a date.
+    last_logins: Vec<(Id, u64)>,
     /// Who confirms that a person is at the box.
     presence: auth_ops::PresenceSlot,
     auth_changed: bool,
@@ -301,6 +306,7 @@ impl Home {
             impact_files: None,
             impacts_warned: Cell::new(false),
             widgets_warned: Cell::new(false),
+            users_warned: Cell::new(false),
             orders,
             recipes,
             recipes_changed: false,
@@ -324,7 +330,7 @@ impl Home {
             sowel: None,
             pairing_code: None,
             code_attempts: Attempts::new(),
-            last_login: None,
+            last_logins: Vec::new(),
             presence: auth_ops::PresenceSlot::default(),
             auth_changed: false,
             sowel_changed: false,
