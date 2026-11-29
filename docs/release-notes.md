@@ -7,6 +7,14 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.9.0 (2026-11-29)
+
+Recipes remember.
+
+- **After a restart or an update**, each recipe keeps what it had noted (its state) and its last
+  log lines; the box writes them at most every ten minutes, to spare its memory.
+- **Fixes**: two tests of the host program no longer fail when the computer is busy.
+
 ## 0.8.0 (2026-11-29)
 
 Monitoring.
