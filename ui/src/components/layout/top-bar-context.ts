@@ -3,7 +3,7 @@
 // router, so the page comes from the hash and the zone from `chooseZone`, and the parts are made
 // here, apart from the components.
 import type { ZoneWithChildren } from "../../types";
-import { ADMIN_NAV_ITEMS, type AdminPage } from "./admin-nav-items";
+import { PAGE_LABELS, type AdminPage } from "./admin-nav-items";
 
 /** The zones from the root down to `id`, empty when `id` is not in the tree. */
 export function zonePath(tree: ZoneWithChildren[], id: string): ZoneWithChildren[] {
@@ -28,7 +28,7 @@ export function topBarContext(input: {
 }): string[] {
   const { page, zoneId, tree, t } = input;
   if (page) {
-    const item = ADMIN_NAV_ITEMS.find((i) => i.page === page);
+    const item = PAGE_LABELS.find((i) => i.page === page);
     return item ? [t(item.labelKey)] : [];
   }
   if (zoneId === null) return [];

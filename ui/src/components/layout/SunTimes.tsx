@@ -58,7 +58,7 @@ export function MobileSunTimes({
 
 /**
  * Solite's addition (D62, spec 037 R2): where Sowel shows nothing because no location is set, a
- * link to Settings in the place of the sun times. The words from `sm` up; below, the sun alone,
+ * link to Logement in the place of the sun times. The words from `sm` up; below, the sun alone,
  * with the words as its label, in a 44 px tap area.
  */
 export function SunLocationHint() {
@@ -66,7 +66,7 @@ export function SunLocationHint() {
   const label = t("header.setLocation");
   return (
     <a
-      href="#/settings"
+      href="#/house"
       aria-label={label}
       title={label}
       className="flex items-center justify-center gap-1 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 text-caption text-text-tertiary hover:text-text-secondary whitespace-nowrap transition-colors duration-150"

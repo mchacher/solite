@@ -173,7 +173,7 @@ describe("App", () => {
       within(drawer)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["Home", "Garage", "House"]); // Garage is folded: the active room is House
+    ).toEqual(["Home", "Garage", "House", "Modes"]); // Garage is folded: the active room is House
     fireEvent.click(within(drawer).getByRole("button", { name: "Close the menu" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -311,15 +311,17 @@ describe("App", () => {
   });
 
   it.each([
-    ["#/zones", "Home Topology", "Topology"],
+    ["#/zones", "Home Topology", "Home Topology"],
     ["#/modes", "Modes", "Modes"],
     ["#/equipments", "Equipments", "Equipments"],
     ["#/devices", "Devices", "Devices"],
     ["#/discovery/solite", "Discovery", "Discovery"],
     ["#/plugins", "Plugins", "Plugins"],
     ["#/backup", "Backup and restore", "Backup"],
-    ["#/settings", "Settings", "Settings"],
-    ["#/settings?tab=system", "Settings", "Settings"],
+    ["#/house", "Property", "Property"],
+    ["#/sowel", "Sowel", "Sowel"],
+    ["#/version", "Version", "Version"],
+    ["#/resources", "Resources", "Resources"],
   ])(
     "shows the page at %s with its sidebar entry marked and no room",
     async (hash, title, entry) => {
@@ -335,6 +337,17 @@ describe("App", () => {
       expect(marked).toHaveLength(1);
     },
   );
+
+  it.each([
+    ["#/settings", "#/house", "Property"],
+    ["#/settings?tab=general", "#/house", "Property"],
+    ["#/settings?tab=system", "#/version", "Version"],
+  ])("lands an old %s link on %s", async (old, hash, title) => {
+    window.location.hash = old;
+    await boot({ zones: tree(), equipments: [] });
+    expect(await screen.findByRole("heading", { level: 1, name: title })).toBeTruthy();
+    expect(window.location.hash).toBe(hash);
+  });
 
   it("shows the equipment's page at #/equipments/<id>, Equipments marked in the sidebar", async () => {
     window.location.hash = "#/equipments/l";
@@ -389,39 +402,44 @@ describe("App", () => {
     },
   );
 
-  it("lists Devices, Equipments, Topology, Modes, Discovery, Plugins, Backup and Settings in this order in the section", async () => {
+  it("lists the Administration entries in Sowel's groups and order", async () => {
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
     await screen.findByRole("heading", { level: 1, name: "House" });
     fireEvent.click(within(nav()).getByRole("button", { name: "Administration" }));
     expect(
       within(nav())
         .getAllByRole("link")
-        .slice(-8)
+        .slice(-10)
         .map((l) => l.textContent),
     ).toEqual([
-      "Devices",
+      "Property",
+      "Home Topology",
       "Equipments",
-      "Topology",
-      "Modes",
+      "Devices",
       "Discovery",
       "Plugins",
+      "Sowel",
+      "Version",
+      "Resources",
       "Backup",
-      "Settings",
     ]);
-    fireEvent.click(within(nav()).getByText("Topology"));
+    fireEvent.click(within(nav()).getByText("Home Topology"));
     expect(window.location.hash).toBe("#/zones");
   });
 
-  it("has no loose Devices, Equipments or Topology entry under the rooms", async () => {
+  it("has no loose Administration entry under the rooms", async () => {
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
     await screen.findByRole("heading", { level: 1, name: "House" });
     for (const name of [
       "Devices",
       "Equipments",
-      "Topology",
-      "Modes",
+      "Home Topology",
+      "Property",
       "Discovery",
       "Plugins",
+      "Sowel",
+      "Version",
+      "Resources",
       "Settings",
     ]) {
       expect(within(nav()).queryByRole("link", { name })).toBeNull();

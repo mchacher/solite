@@ -28,7 +28,11 @@ describe("topBarContext", () => {
     ["equipments", "NAV.EQUIPMENTS"],
     ["zones", "NAV.ZONES"],
     ["discovery", "NAV.DISCOVERY"],
-    ["settings", "NAV.SETTINGS"],
+    ["modes", "NAV.MODES"],
+    ["house", "NAV.HOUSE"],
+    ["sowel", "NAV.SOWEL"],
+    ["version", "NAV.VERSION"],
+    ["resources", "NAV.RESOURCES"],
   ] as const)("gives the label of the %s page, whatever the zone", (page, label) => {
     expect(topBarContext({ page, zoneId: "garage", tree, t })).toEqual([label]);
   });

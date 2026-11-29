@@ -82,6 +82,17 @@ describe("TopBar, left side", () => {
     expect(sub(container)).toBe("Devices");
   });
 
+  it.each([
+    ["house", "Property"],
+    ["sowel", "Sowel"],
+    ["version", "Version"],
+    ["resources", "Resources"],
+    ["modes", "Modes"],
+  ] as const)("names the %s page (spec 073)", (page, label) => {
+    const { container } = show({ page });
+    expect(breadcrumb(container)).toBe(`Annex›${label}`);
+  });
+
   it("shows a placeholder while the settings load, never the default name", () => {
     const { container } = show({ name: null });
     expect(screen.getAllByTestId("home-name-skeleton").length).toBeGreaterThan(0);
@@ -135,11 +146,11 @@ describe("TopBar, right side", () => {
     expect(screen.getAllByText(/^07:00\s–\s18:00$/).length).toBeGreaterThan(0);
   });
 
-  it("shows a link to Settings when no location is set and the root has no sunrise", () => {
+  it("shows a link to Logement when no location is set and the root has no sunrise", () => {
     show({ hasLocation: false });
     const links = screen.getAllByRole("link", { name: "Set the location" });
     expect(links.length).toBeGreaterThan(0);
-    expect(links[0].getAttribute("href")).toBe("#/settings");
+    expect(links[0].getAttribute("href")).toBe("#/house");
   });
 
   it("shows nothing when a location is set and the root has no sunrise yet (clock not set)", () => {
@@ -163,7 +174,7 @@ describe("TopBar, the update pill (spec 068, R2.8)", () => {
   const VERSION = "GET /api/v1/system/version";
   const pill = () => screen.queryByRole("link", { name: "1 update available" });
 
-  it("shows Sowel's pill, linking to the System tab, while an installable update is available", async () => {
+  it("shows Sowel's pill, linking to the Version page, while an installable update is available", async () => {
     mockApi({
       [VERSION]: {
         body: { current: "0.10.0", latest: "0.11.0", updateAvailable: true, releaseUrl: null },
@@ -171,7 +182,7 @@ describe("TopBar, the update pill (spec 068, R2.8)", () => {
     });
     show();
     await waitFor(() => expect(pill()).toBeTruthy());
-    expect(pill()!.getAttribute("href")).toBe("#/settings?tab=system");
+    expect(pill()!.getAttribute("href")).toBe("#/version");
     expect(pill()!.textContent).toBe("1");
   });
 

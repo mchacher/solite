@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { adminPageFromHash, detailIdFromHash, hashForDetail } from "./admin-nav-items";
+import {
+  ADMIN_NAV_ITEMS,
+  adminPageFromHash,
+  detailIdFromHash,
+  groupAdminNavItems,
+  hashForDetail,
+  legacyRedirect,
+} from "./admin-nav-items";
 
 describe("admin-nav-items addresses (spec 030, R1)", () => {
   it("reads the id of an equipment's and a device's page, and the list stays marked", () => {
@@ -29,14 +36,35 @@ describe("admin-nav-items addresses (spec 030, R1)", () => {
     expect(adminPageFromHash("#/devices")).toBe("devices");
     expect(adminPageFromHash("#/zone/x")).toBeNull();
     expect(adminPageFromHash("#/discovery/solite")).toBe("discovery");
-    expect(adminPageFromHash("#/settings")).toBe("settings");
+    expect(adminPageFromHash("#/house")).toBe("house");
+    expect(adminPageFromHash("#/sowel")).toBe("sowel");
+    expect(adminPageFromHash("#/version")).toBe("version");
+    expect(adminPageFromHash("#/resources")).toBe("resources");
+    expect(adminPageFromHash("#/settings")).toBeNull();
     expect(adminPageFromHash("#/plugins")).toBe("plugins");
     expect(adminPageFromHash("#/modes")).toBe("modes");
     expect(adminPageFromHash("#/backup")).toBe("backup");
   });
 
-  it("ignores a page's own ?tab= (spec 068)", () => {
-    expect(adminPageFromHash("#/settings?tab=system")).toBe("settings");
-    expect(adminPageFromHash("#/settings?tab=nonsense")).toBe("settings");
+  it("ignores a page's own ?query", () => {
+    expect(adminPageFromHash("#/version?x=1")).toBe("version");
+  });
+
+  it("groups the items as Sowel's, Energy absent, Modes and Settings out of the list", () => {
+    expect(groupAdminNavItems().map((g) => [g.id, g.items.map((i) => i.page)])).toEqual([
+      ["property", ["house", "zones", "equipments", "devices"]],
+      ["connections", ["discovery", "plugins", "sowel"]],
+      ["system", ["version", "resources", "backup"]],
+    ]);
+    expect(ADMIN_NAV_ITEMS.map((i) => i.page)).not.toContain("modes");
+  });
+
+  it("sends an old #/settings link to its new page (spec 073, R4)", () => {
+    expect(legacyRedirect("#/settings")).toBe("#/house");
+    expect(legacyRedirect("#/settings?tab=general")).toBe("#/house");
+    expect(legacyRedirect("#/settings?tab=nonsense")).toBe("#/house");
+    expect(legacyRedirect("#/settings?tab=system")).toBe("#/version");
+    expect(legacyRedirect("#/version")).toBeNull();
+    expect(legacyRedirect("#/settingsx")).toBeNull();
   });
 });

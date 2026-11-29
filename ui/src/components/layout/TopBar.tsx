@@ -2,7 +2,7 @@
 // (lines 178-262), `TopbarBreadcrumb`, `MobileTopbarTitle` and `HomeNameSkeleton`. Changed: the
 // switch point `lg` is `md`; no router, so the page and the zone come from the props (the page of
 // the hash, the zone `chooseZone` picked) and the parts from `top-bar-context.ts`; the menu button
-// opens Solite's drawer; the update pill (spec 068; Sowel's `HeaderPill`, a link to `#/settings?tab=system`), no
+// opens Solite's drawer; the update pill (spec 068; Sowel's `HeaderPill`, a link to `#/version`), no
 // alarms or restart pills, no user block; `hit-group` dropped
 // (Solite's CSS has no such utility); the home's name comes from `useHomeSettings`; and the
 // "Set the location" link (Solite's, D62) where Sowel shows no sun times.
@@ -105,7 +105,7 @@ export function TopBar({
 
   const homeLabel = homeName === null ? <HomeNameSkeleton /> : homeName || t("nav.maison");
   const parts = topBarContext({ page, zoneId, tree, t });
-  // Solite ships with no location: the link to Settings where Sowel shows nothing.
+  // Solite ships with no location: the link to Logement where Sowel shows nothing.
   const noLocation = hasLocation === false && rootAgg !== undefined && rootAgg.sunrise === null;
 
   return (
@@ -129,7 +129,7 @@ export function TopBar({
       </div>
 
       {/* Right: the home time only when the browser is in another time zone, the sun times (or the
-        link to Settings), the link only when degraded. */}
+        link to Logement), the link only when degraded. */}
       <div className="flex items-center gap-2 flex-shrink-0">
         <div className="hidden md:flex items-center gap-3 mr-1">
           <HomeTimeNote />
@@ -149,7 +149,7 @@ export function TopBar({
             count={1}
             tone="info"
             title={t("update.pill.title")}
-            href="#/settings?tab=system"
+            href="#/version"
           />
         )}
         <ConnectionStatus />
