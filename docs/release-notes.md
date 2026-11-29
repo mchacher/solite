@@ -7,6 +7,16 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.11.0 (2026-11-29)
+
+Settings as Sowel's.
+
+- **Two tabs**, General (the home, the link with Sowel) and System (resources, health, updates, restart and reset), as in Sowel.
+- **The version beside the title**, with a check button that says "Up to date" when nothing newer exists; a new version shows in red and installs after a confirmation.
+- **A full-screen notice during an update or a restart**, which reloads the page once the box is back; a pill in the top bar and a red dot on Settings when an update is available.
+- **The resources at a glance**: four bars in %, green, orange or red, and their detail one click away, with a bar per recipe.
+- **The backup has its own page**, in the Administration block of the menu.
+
 ## 0.10.0 (2026-11-29)
 
 24 hours of history.
