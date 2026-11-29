@@ -86,3 +86,9 @@ then the recipe proposals, each with "Add": install if needed, read the proposal
    new routes, the rollback is the interface's.
 3. Sub-zones are not counted in a room, to keep the rule plain.
 4. The follow-up, if wanted: proposals from the device's page and an atomic server-side accept.
+
+Box (2026-11-29, release 0.6.0 over the air, the catalogue v2026.11.29 with its `needs`): the
+relay is proposed as `light_onoff` with its state data and order, the motion sensor with its
+illuminance, occupancy (category `motion`) and battery; the garage, whose `motion-light` already
+runs, gets no recipe proposed (an instantiated recipe is left out), the home zone none either.
+Spec 063 is done.
