@@ -215,7 +215,10 @@ Decided with the user on 2026-11-26 after a comparison with Sowel's base feature
 themselves are a separate subject). Planned when their turn comes, in this order. The letter D is
 skipped: decisions are D1, D2...
 
-**Next, before the ranked milestones (the user, 2026-11-29): Settings as Sowel's.** The Settings
+**Next, before the ranked milestones (the user, 2026-11-29): the interface exactly as Sowel's.**
+The same UI and UX everywhere it can be, strictly: the zone pages, the zone's equipments and its
+behaviours (recipes) differ from Sowel's today and are redone from Sowel's components. First part,
+Settings as Sowel's. The Settings
 page copied as closely as possible from Sowel's: its tabs (today everything is on one page), its
 badges and its update card's UX, the same. The Resources card stays (a good idea, the user) but is
 unreadable: each resource shown as a small, very clear and explicit chart (the user); an interface
