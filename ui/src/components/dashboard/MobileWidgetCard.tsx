@@ -1,0 +1,226 @@
+// Ported from Sowel ui/src/components/dashboard/MobileWidgetCard.tsx (commit e706a146), the classes
+// and the layout unchanged. Cuts (spec 075): every type but the light, the shutter, the
+// thermostat, the sensor and the switch (through the presentation descriptor); the order outcome
+// line (spec 188), the forecast footer. The button is a sensor, as in Sowel.
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import type { DashboardWidget, EquipmentWithDetails } from "../../types";
+import { useEquipmentState } from "../equipments/useEquipmentState";
+import {
+  getSensorBindings,
+  formatSensorValue,
+  formatBooleanSensor,
+  isBooleanSensorCategory,
+} from "../equipments/sensorUtils";
+import { LightBulbIcon, ShutterWidgetIcon, ThermometerIcon, MultiSensorIcon } from "./WidgetIcons";
+import { resolveWidgetPresentation } from "./presentation/resolveWidgetPresentation";
+import { renderWidgetStateIcon, shutterLevel } from "./widget-icons";
+import { EMPTY, formatPercent } from "../../lib/format";
+import { brightnessPercent, brightnessScale } from "../../lib/brightness";
+import { findOrderByCategory } from "../equipments/bindingUtils";
+import {
+  resolveSetpoint,
+  setpointLevel,
+  setpointOwnerIsOff,
+  setpointStateLine,
+} from "../equipments/setpoint";
+import type { MobileTapKind } from "./mobile-click-action";
+import { TapGlyph } from "./TapGlyph";
+import { CardModePills } from "./CardModePills";
+
+interface MobileWidgetCardProps {
+  widget: DashboardWidget;
+  equipment: EquipmentWithDetails;
+  /** Zone qualifier (spec 139), set only when a homonym shares the dashboard. */
+  equipmentZone?: string;
+  onClick?: () => void;
+  /** What `onClick` does, drawn as the corner glyph (spec 196). */
+  tapKind?: MobileTapKind;
+  editMode?: boolean;
+}
+
+export function MobileWidgetCard({
+  widget,
+  equipment,
+  equipmentZone,
+  onClick,
+  tapKind,
+  editMode,
+}: MobileWidgetCardProps) {
+  const { t } = useTranslation();
+  const label = widget.label || equipment.name;
+  // Two half-width columns on a phone: joining the zone to the title would cut
+  // it off exactly where it starts to disambiguate. Own line, quieter.
+  const zone = widget.label ? undefined : equipmentZone;
+  const { icon, stateLines } = useMobileState(widget, equipment, t);
+  // Spec 196: the corner says what a tap does; a tile that does nothing is a
+  // plain block that does not press, and edit mode shows no gesture.
+  const gesture = !editMode && onClick ? tapKind : undefined;
+  const className = `card relative p-2 flex flex-col items-center h-[120px] overflow-hidden w-full text-left ${
+    onClick ? "cursor-pointer active:scale-[0.98] transition-transform" : ""
+  }`;
+  const body = (
+    <>
+      {gesture && <TapGlyph kind={gesture} />}
+
+      {/* Label and zone. Spec 201: the mode of the recipe driving this
+          equipment sits just under them, on the left. */}
+      <div className="relative w-full flex flex-col items-center">
+        <span
+          className={`text-caption font-semibold text-text truncate w-full text-center ${
+            editMode ? "pl-5 pr-8" : gesture ? "px-4" : ""
+          }`}
+        >
+          {label}
+        </span>
+        {zone && (
+          <span className="text-micro text-text-tertiary truncate w-full text-center leading-tight">
+            {zone}
+          </span>
+        )}
+        <CardModePills equipmentId={equipment.id} size="sm" />
+      </div>
+
+      {/* Icon */}
+      <div className="flex-1 flex items-center justify-center min-h-0">
+        <div className="scale-50 origin-center">{icon}</div>
+      </div>
+
+      {/* State summary */}
+      {stateLines.length > 0 && (
+        <span className="text-micro text-text-secondary truncate max-w-full">
+          {joinStateLines(stateLines)}
+        </span>
+      )}
+
+      {/* The name is the tile's text (title, zone, state); the gesture the
+          corner glyph draws is said after it. */}
+      {gesture && <span className="sr-only">{`, ${t(`dashboard.tap.${gesture}`)}`}</span>}
+    </>
+  );
+
+  return onClick ? (
+    <button type="button" onClick={onClick} className={className}>
+      {body}
+    </button>
+  ) : (
+    <div className={className}>{body}</div>
+  );
+}
+
+/**
+ * The state lines, one after the other. The empty marker and the separator are
+ * the same en dash (#1343), so a missing value is dropped once something else
+ * is said: « 12,3 kWh – – 5 min » would read as a typo.
+ */
+function joinStateLines(lines: string[]): string {
+  const said = lines.length > 1 ? lines.filter((l) => l !== EMPTY) : lines;
+  return said.join(" – ");
+}
+
+function useMobileState(
+  widget: DashboardWidget,
+  equipment: EquipmentWithDetails,
+  t: TFunction,
+): { icon: React.ReactNode; stateLines: string[] } {
+  const { isLight, isShutter, isThermostat, isOn } = useEquipmentState(equipment);
+
+  // Spec 149: migrated types (the switch) read the presentation descriptor; a null
+  // descriptor falls through to the per-type branches below.
+  const presentation = resolveWidgetPresentation(widget, equipment, t);
+  if (presentation) {
+    return {
+      icon: presentation.icon({ surface: "mobile-card" }),
+      stateLines: [presentation.state.primary, ...(presentation.state.secondary ?? [])],
+    };
+  }
+
+  if (isLight) {
+    const brightness = equipment.dataBindings.find(
+      (b) => b.alias === "brightness" || b.category === "light_brightness",
+    );
+    // Issue #933: the dimmer's declared range; Zigbee's only when none is declared.
+    const scale = brightnessScale(
+      findOrderByCategory(equipment.orderBindings, ["set_brightness"], ["brightness"]),
+    );
+    const pct =
+      brightness && typeof brightness.value === "number"
+        ? brightnessPercent(brightness.value, scale)
+        : null;
+    const isDimmable = equipment.type === "light_dimmable" || equipment.type === "light_color";
+    return {
+      icon: renderWidgetStateIcon(widget.icon, <LightBulbIcon on={isOn} />),
+      stateLines: [
+        isDimmable && pct !== null
+          ? formatPercent(pct)
+          : isOn
+            ? t("controls.on")
+            : t("controls.off"),
+      ],
+    };
+  }
+
+  if (isShutter) {
+    const pos = equipment.dataBindings.find((b) => b.category === "shutter_position");
+    const position = pos && typeof pos.value === "number" ? pos.value : null;
+    const level = position !== null ? shutterLevel(position) : null;
+    const text =
+      position === 100
+        ? t("controls.opened")
+        : position === 0
+          ? t("controls.closed")
+          : position !== null
+            ? formatPercent(position)
+            : null;
+    return {
+      icon: renderWidgetStateIcon(widget.icon, <ShutterWidgetIcon level={level} />),
+      stateLines: text ? [text] : [],
+    };
+  }
+
+  if (isThermostat) {
+    const temp = equipment.dataBindings.find((b) => b.alias === "temperature");
+    const tempVal = typeof temp?.value === "number" ? temp.value : null;
+    // Spec 196, slice 8a: the card shows the setpoint too, "21,0° → 20,0°",
+    // or "21,0° – arrêt" when the thermostat is off.
+    const sp = resolveSetpoint(equipment);
+    const level = setpointLevel(sp.value, sp.min, sp.max);
+    return {
+      icon: renderWidgetStateIcon(widget.icon, <ThermometerIcon warm={isOn} level={level} />),
+      // "→ 20,0°" when the setpoint is known before the temperature.
+      stateLines:
+        tempVal !== null || sp.value !== null
+          ? [setpointStateLine(tempVal, sp.value, setpointOwnerIsOff(equipment), t("controls.off"))]
+          : [],
+    };
+  }
+
+  if (equipment.type === "sensor" || equipment.type === "button") {
+    const sensorIcon = renderWidgetStateIcon(widget.icon, <MultiSensorIcon />);
+    const allSensorBindings = getSensorBindings(equipment.dataBindings);
+    const visibleBindings = widget.config?.visibleBindings;
+    const sensorBindings =
+      visibleBindings && visibleBindings.length > 0
+        ? visibleBindings
+            .map((alias) => allSensorBindings.find((b) => b.alias === alias))
+            .filter((b): b is (typeof allSensorBindings)[number] => !!b)
+        : allSensorBindings;
+    const lines: string[] = [];
+    for (const b of sensorBindings.slice(0, 2)) {
+      if (b.value !== null && b.value !== undefined) {
+        // Category-driven like the desktop SensorValues (#315, #325): a
+        // boolean-category value goes through the category-aware formatter
+        // whatever its runtime type, so a string "ON"/"OFF" contact renders
+        // the same localized label as a real boolean instead of raw text.
+        lines.push(
+          isBooleanSensorCategory(b.category)
+            ? formatBooleanSensor(b.category, b.value, t)
+            : formatSensorValue(b.value, b.unit ?? undefined, t),
+        );
+      }
+    }
+    return { icon: sensorIcon, stateLines: lines };
+  }
+
+  return { icon: null, stateLines: [] };
+}

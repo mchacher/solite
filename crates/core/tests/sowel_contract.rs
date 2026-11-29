@@ -41,7 +41,7 @@ const UNIONS: [(&str, &str); 9] = [
 ];
 
 /// The interfaces whose fields are taken from Sowel's `types.ts` (with those they extend).
-const INTERFACES: [&str; 20] = [
+const INTERFACES: [&str; 21] = [
     "Device",
     "DeviceWithDetails",
     "DeviceData",
@@ -52,6 +52,7 @@ const INTERFACES: [&str; 20] = [
     "Mode",
     "ModeWithDetails",
     "ZoneModeImpact",
+    "DashboardWidget",
     "Equipment",
     "EquipmentWithDetails",
     "DataBinding",
@@ -534,25 +535,29 @@ fn name(kind: &str, name: &str) -> Name {
     }
 }
 
-/// One file in memory, for the impacts of a mode (the home keeps a handle on its storage).
+/// The files in memory, for the impacts of a mode and the dashboard's widgets (the home keeps a
+/// handle on its storage).
 #[derive(Default)]
-struct OneFile(std::sync::Mutex<Option<String>>);
+struct OneFile(std::sync::Mutex<BTreeMap<String, String>>);
 
 impl solite_core::engine::Storage for OneFile {
-    fn read(&self, _name: &str) -> Result<Option<String>, String> {
-        Ok(self.0.lock().map_err(|e| e.to_string())?.clone())
+    fn read(&self, name: &str) -> Result<Option<String>, String> {
+        Ok(self.0.lock().map_err(|e| e.to_string())?.get(name).cloned())
     }
 
     fn write(
         &self,
-        _name: &str,
+        name: &str,
         next: &mut dyn FnMut() -> std::io::Result<Option<String>>,
     ) -> Result<(), String> {
         let mut text = String::new();
         while let Some(chunk) = next().map_err(|e| e.to_string())? {
             text.push_str(&chunk);
         }
-        *self.0.lock().map_err(|e| e.to_string())? = Some(text);
+        self.0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(name.to_string(), text);
         Ok(())
     }
 
@@ -724,6 +729,22 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
         for binding in value["orderBindings"].as_array().expect("order bindings") {
             add("OrderBindingWithDetails", binding);
         }
+    }
+
+    // Spec 075: a widget of each kind, through the routes (the storage is set above).
+    let body = format!(
+        r#"{{"type":"equipment","equipmentId":"{equipment_id}","label":"Lamp","icon":"sun","config":{{"visibleBindings":["state"],"timed":false}}}}"#
+    );
+    let widget = call(&mut home, "POST", "/api/v1/dashboard/widgets", &body);
+    assert_eq!(widget.status, 201, "{:?}", widget.body);
+    add("DashboardWidget", &json(widget));
+    let body = format!(r#"{{"type":"zone","zoneId":"{zone_id}","family":"lights"}}"#);
+    let widget = call(&mut home, "POST", "/api/v1/dashboard/widgets", &body);
+    assert_eq!(widget.status, 201, "{:?}", widget.body);
+    add("DashboardWidget", &json(widget));
+    let widgets = json(call(&mut home, "GET", "/api/v1/dashboard/widgets", ""));
+    for widget in widgets.as_array().expect("widgets") {
+        add("DashboardWidget", widget);
     }
 
     let aggregation = json(call(&mut home, "GET", "/api/v1/zones/aggregation", ""));

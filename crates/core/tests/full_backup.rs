@@ -58,7 +58,8 @@ fn zigbee(pan: u16, ext: [u8; 8], key: [u8; 16]) -> String {
     )
 }
 
-/// The files of a box (`mode-impacts.json` only where a test puts it: nine names in all).
+/// The files of a box (`mode-impacts.json` and `dashboard-widgets.json` only where a test puts
+/// them: ten names in all).
 fn full_box() -> MemFiles {
     let files = MemFiles::new();
     // More than one chunk of 4 KB.
@@ -1254,4 +1255,31 @@ fn the_mode_impacts_are_exported_and_come_back_on_a_restore() {
     assert_eq!(restore(&target, &archive, false).0, 200);
     apply(&target);
     assert!(!target.has("mode-impacts.json"));
+}
+
+// ---- The dashboard's widgets (spec 075) ----
+
+#[test]
+fn the_dashboard_widgets_are_exported_and_come_back_on_a_restore() {
+    let widgets = r#"[{"id":"w","type":"zone","zoneId":"z","family":"lights","displayOrder":0,"createdAt":"2026-11-29T10:00:00.000Z"}]"#;
+    let source = full_box();
+    source.put("dashboard-widgets.json", widgets.as_bytes());
+    let archive = export(&source);
+    let target = other_box();
+    target.put("dashboard-widgets.json", b"[]");
+    assert_eq!(restore(&target, &archive, false).0, 200);
+    apply(&target);
+    assert_eq!(
+        target.get("dashboard-widgets.json"),
+        source.get("dashboard-widgets.json")
+    );
+
+    // An archive of a box with none (a release before spec 075) restores an empty dashboard.
+    let bare = full_box();
+    let archive = export(&bare);
+    let target = other_box();
+    target.put("dashboard-widgets.json", widgets.as_bytes());
+    assert_eq!(restore(&target, &archive, false).0, 200);
+    apply(&target);
+    assert!(!target.has("dashboard-widgets.json"));
 }

@@ -4,11 +4,13 @@ import { TopBar } from "./components/layout/TopBar";
 import { AttachedBanner } from "./components/layout/AttachedBanner";
 import { TopBarFrame } from "./components/layout/TopBarFrame";
 import { NoRoomState, ZoneLoading, ZoneNotFound, ZonePage } from "./components/home/ZonePage";
+import { DashboardPage } from "./pages/DashboardPage";
 import { DevicesPage } from "./components/devices/DevicesPage";
 import { DiscoveryPage } from "./components/discovery/DiscoveryPage";
 import {
   adminPageFromHash,
   detailIdFromHash,
+  detailOriginFromHash,
   legacyRedirect,
 } from "./components/layout/admin-nav-items";
 import { DeviceDetailPage } from "./components/devices/DeviceDetailPage";
@@ -97,7 +99,10 @@ function Screen() {
   return <Home />;
 }
 
-/** The home screen: the sidebar of rooms and devices, and the page of the selected one. */
+/**
+ * The home screen: the sidebar of rooms and devices, and the page of the selected one. An empty
+ * address and `#/dashboard` open the dashboard (spec 075), `#/zone/<id>` a room.
+ */
 function Home() {
   const tree = useZones((s) => s.tree);
   const zonesLoading = useZones((s) => s.loading);
@@ -162,7 +167,9 @@ function Home() {
           {/* A page that fails to render shows its error here, the navigation stays usable; another
               address clears it. */}
           <ErrorBoundary resetKey={hash}>
-            {page === "devices" ? (
+            {page === "dashboard" ? (
+              <DashboardPage />
+            ) : page === "devices" ? (
               deviceId ? (
                 <DeviceDetailPage key={deviceId} deviceId={deviceId} />
               ) : (
@@ -170,7 +177,11 @@ function Home() {
               )
             ) : page === "equipments" ? (
               equipmentId ? (
-                <EquipmentDetailPage key={equipmentId} equipmentId={equipmentId} />
+                <EquipmentDetailPage
+                  key={equipmentId}
+                  equipmentId={equipmentId}
+                  from={detailOriginFromHash(hash)}
+                />
               ) : (
                 <EquipmentsPage />
               )

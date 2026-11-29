@@ -31,7 +31,7 @@ afterEach(() => {
 describe("light control (Sowel's LightControl, compact)", () => {
   beforeEach(() => {
     installFakeWebSocket();
-    window.location.hash = "";
+    window.location.hash = "#/zone/garage"; // an empty address is the dashboard (spec 075)
   });
 
   it("sends ON with the button disabled while it waits, and shows the new state only when the device confirms it", async () => {

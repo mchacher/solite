@@ -361,6 +361,7 @@ impl Home {
         let removed = list.remove(index).equipment;
         self.equipments_changed = true;
         self.tracker.forget(&removed.id);
+        self.drop_widgets(|w| w.equipment_id == Some(removed.id));
         self.live
             .emit(Topic::Equipments, || EngineEvent::EquipmentRemoved {
                 equipment_id: removed.id,

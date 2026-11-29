@@ -33,6 +33,16 @@
 //!   impacts, replaces an impact (read, changed, written in chunks), is refused one past the cap,
 //!   and turns a mode off and on again so that all of its impacts run (their orders meet the
 //!   full queue). What a request reads is dropped with it: the peak is measured over all this.
+//! - `dashboard.rs::MAX_WIDGETS`, `dashboard.rs::MAX_WIDGETS_FILE_BYTES`,
+//!   `dashboard.rs::MAX_LABEL_CHARS`, `dashboard.rs::MAX_ICON_CHARS`,
+//!   `dashboard.rs::MAX_VISIBLE_BINDINGS`, `dashboard.rs::MAX_BINDING_ALIAS_CHARS` (spec 075): the
+//!   widgets are never held, as the impacts. The test fills `dashboard-widgets.json` (on the disk,
+//!   not in the measured memory) to its cap of 8 KiB through the API (widgets with the longest
+//!   label, icon and eight values of 32 characters, until the 409), then, with everything above
+//!   alive, lists the widgets (the file read, parsed, sorted and served), creates one more (refused
+//!   for the cap), patches one (read, changed, written in chunks, or refused whole), reorders them
+//!   all, and deletes one. What a request reads is dropped with it: the peak is measured over all
+//!   this.
 //! - `equipments/mod.rs::MAX_EQUIPMENTS`: 64 equipments through the API; a 65th is refused.
 //! - `equipments/mod.rs::MAX_BINDINGS`: 8 data and 8 order bindings on 32 equipments, from 4
 //!   devices each (which hold more, 32 data and 16 orders, so the bound is what cuts); the 8 data
@@ -177,12 +187,12 @@
 //! - `auth/mod.rs::MAX_ITERATIONS`: the most iterations a stored hash may declare, a count of
 //!   rounds, no memory.
 //! - `backup/mod.rs::MAX_ARCHIVE_BYTES`, `backup/mod.rs::MAX_FILE_BYTES`: the worst case's files as
-//!   saved (devices, zones, equipments, modes, recipes, settings) are summed: each under the file bound,
+//!   saved (devices, zones, equipments, modes, impacts, widgets, recipes, settings) are summed: each under the file bound,
 //!   all under the archive bound. The archive itself is streamed through one 4 KB buffer, never
 //!   held (`full_backup_memory.rs` measures 1 MB each way under 32 KB), so it is not built here.
 //! - `backup/mod.rs::MAX_FILES`, `backup/mod.rs::MAX_MANIFEST_BYTES`,
 //!   `backup/mod.rs::MAX_BACKUP_ITERATIONS`, `backup/mod.rs::MAX_EXPORT_MS`: a count of files (the
-//!   eight names), the manifest's text (under 4 KB, on the heap of one HTTP worker, as the
+//!   ten names), the manifest's text (under 4 KB, on the heap of one HTTP worker, as the
 //!   update's buffer), a count of rounds and a time limit: no memory worth driving here.
 //! - `update/mod.rs::MAX_UPLOAD_BYTES`: the longest update file an upload may declare; it is
 //!   streamed through one 4096-byte buffer, never held (`update_memory.rs` measures a 1 MB
@@ -196,6 +206,10 @@ use peak_alloc::PeakAlloc;
 use serde_json::json;
 use solite_core::api::{Reply, handle, handle_stream};
 use solite_core::backup::{MAX_ARCHIVE_BYTES, MAX_FILE_BYTES};
+use solite_core::dashboard::{
+    MAX_BINDING_ALIAS_CHARS, MAX_ICON_CHARS, MAX_LABEL_CHARS, MAX_VISIBLE_BINDINGS, MAX_WIDGETS,
+    MAX_WIDGETS_FILE_BYTES,
+};
 use solite_core::devices::{DeviceWithDetails, Devices, Id, MAX_DEVICES};
 use solite_core::equipments::{
     Alias, Extras, Field, MAX_BINDINGS, MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, MAX_ID_CHARS,
@@ -880,6 +894,88 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         let answer = handle(&mut home, &request("POST", &path, b""), T0, &mut random);
         assert_eq!(answer.status, 200, "{verb}: {answer:?}");
     }
+
+    // Spec 075: the dashboard's widgets, the file at its cap, read and written by requests while
+    // everything above is alive. They go through the same storage handle; the file is on the disk.
+    let widget = json!({
+        "type": "equipment", "equipmentId": lights[0], "label": "L".repeat(MAX_LABEL_CHARS),
+        "icon": "I".repeat(MAX_ICON_CHARS),
+        "config": {"visibleBindings": vec!["B".repeat(MAX_BINDING_ALIAS_CHARS); MAX_VISIBLE_BINDINGS]},
+    })
+    .to_string();
+    let mut pinned = Vec::new();
+    loop {
+        let answer = handle(
+            &mut home,
+            &request("POST", "/api/v1/dashboard/widgets", widget.as_bytes()),
+            T0,
+            &mut random,
+        );
+        match answer.status {
+            201 => pinned.push(created_id(&answer)),
+            409 => break,
+            other => panic!("a widget: {other} {answer:?}"),
+        }
+    }
+    let widgets_file = std::fs::metadata(impacts_dir.join("dashboard-widgets.json"))
+        .unwrap()
+        .len() as usize;
+    assert!(
+        widgets_file <= MAX_WIDGETS_FILE_BYTES
+            && widgets_file + widget.len() > MAX_WIDGETS_FILE_BYTES
+            && pinned.len() <= MAX_WIDGETS,
+        "the file is at its cap: {widgets_file} bytes, {} widgets",
+        pinned.len()
+    );
+    file_bytes.push(widgets_file);
+    let listed = handle(
+        &mut home,
+        &request("GET", "/api/v1/dashboard/widgets", b""),
+        T0,
+        &mut random,
+    );
+    assert_eq!(listed.status, 200, "{listed:?}");
+    assert!(listed.body.as_deref().is_some_and(|b| b.len() > 1000));
+    let last = pinned.last().expect("a widget");
+    let path = format!("/api/v1/dashboard/widgets/{last}");
+    let patched = handle(
+        &mut home,
+        &request("PATCH", &path, br#"{"label":"Renamed"}"#),
+        T0,
+        &mut random,
+    );
+    assert_eq!(patched.status, 200, "{patched:?}");
+    let refused = handle(
+        &mut home,
+        &request("PATCH", &path, widget.as_bytes()),
+        T0,
+        &mut random,
+    );
+    assert!(matches!(refused.status, 200 | 409), "{refused:?}");
+    let order = json!({ "order": pinned.iter().rev().collect::<Vec<_>>() }).to_string();
+    let reordered = handle(
+        &mut home,
+        &request("PUT", "/api/v1/dashboard/widgets/order", order.as_bytes()),
+        T0,
+        &mut random,
+    );
+    assert_eq!(reordered.status, 200, "{reordered:?}");
+    let deleted = handle(&mut home, &request("DELETE", &path, b""), T0, &mut random);
+    assert_eq!(deleted.status, 204, "{deleted:?}");
+    let again = handle(
+        &mut home,
+        &request("POST", "/api/v1/dashboard/widgets", widget.as_bytes()),
+        T0,
+        &mut random,
+    );
+    assert_eq!(again.status, 201, "a place was made: {again:?}");
+    let more = handle(
+        &mut home,
+        &request("POST", "/api/v1/dashboard/widgets", widget.as_bytes()),
+        T0,
+        &mut random,
+    );
+    assert_eq!(more.status, 409, "one past the cap: {more:?}");
 
     let measured = ALLOCATOR.peak_usage().saturating_sub(base);
     // Counted after the peak is read: the test's own copy of the file is not the engine's.

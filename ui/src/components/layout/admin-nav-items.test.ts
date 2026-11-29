@@ -3,6 +3,7 @@ import {
   ADMIN_NAV_ITEMS,
   adminPageFromHash,
   detailIdFromHash,
+  detailOriginFromHash,
   groupAdminNavItems,
   hashForDetail,
   legacyRedirect,
@@ -15,6 +16,15 @@ describe("admin-nav-items addresses (spec 030, R1)", () => {
     expect(adminPageFromHash("#/equipments/abc-1")).toBe("equipments");
     expect(adminPageFromHash("#/devices/dev-1")).toBe("devices");
     expect(hashForDetail("devices", "dev/1")).toBe("#/devices/dev%2F1");
+  });
+
+  it("carries the page a link came from, and the id ignores that query", () => {
+    const hash = hashForDetail("equipments", "abc-1", "dashboard");
+    expect(hash).toBe("#/equipments/abc-1?from=dashboard");
+    expect(detailIdFromHash(hash, "equipments")).toBe("abc-1");
+    expect(detailOriginFromHash(hash)).toBe("dashboard");
+    expect(detailOriginFromHash("#/equipments/abc-1")).toBeNull();
+    expect(adminPageFromHash(hash)).toBe("equipments");
   });
 
   it("gives no id for a malformed escape or an empty id, and the page is still the list's", () => {
@@ -44,6 +54,14 @@ describe("admin-nav-items addresses (spec 030, R1)", () => {
     expect(adminPageFromHash("#/plugins")).toBe("plugins");
     expect(adminPageFromHash("#/modes")).toBe("modes");
     expect(adminPageFromHash("#/backup")).toBe("backup");
+  });
+
+  it("opens the dashboard for an empty or bare address and #/dashboard, a room for #/zone/ (spec 075)", () => {
+    for (const hash of ["", "#", "#/", "#/dashboard", "#/dashboard?x=1", "#/nowhere"]) {
+      expect(adminPageFromHash(hash)).toBe("dashboard");
+    }
+    expect(adminPageFromHash("#/zone/garage")).toBeNull();
+    expect(adminPageFromHash("#/zone/%")).toBeNull();
   });
 
   it("ignores a page's own ?query", () => {

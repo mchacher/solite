@@ -344,7 +344,7 @@ fn the_routes_of_the_table_are_written_with_the_prefix_and_colon_parameters() {
     use solite_core::api::ROUTES;
     for (method, pattern) in ROUTES {
         assert!(
-            ["GET", "POST", "PUT", "DELETE"].contains(method),
+            ["GET", "POST", "PUT", "PATCH", "DELETE"].contains(method),
             "{method}"
         );
         assert!(pattern.starts_with("/api/v1/"), "{pattern}");

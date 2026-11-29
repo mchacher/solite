@@ -142,6 +142,11 @@ interface's files).
 | `DELETE /api/v1/modes/:id/impacts/:zoneId` | Modes |
 | `POST /api/v1/modes/:id/apply-to-zone/:zoneId` | Modes |
 | `GET /api/v1/zones/:zoneId/mode-impacts` | Modes |
+| `GET /api/v1/dashboard/widgets` | Dashboard |
+| `POST /api/v1/dashboard/widgets` | Dashboard |
+| `PATCH /api/v1/dashboard/widgets/:id` | Dashboard |
+| `DELETE /api/v1/dashboard/widgets/:id` | Dashboard |
+| `PUT /api/v1/dashboard/widgets/order` | Dashboard |
 | `GET /api/v1/equipments` | Equipments |
 | `POST /api/v1/equipments` | Equipments |
 | `GET /api/v1/equipments/:id` | Equipments |
@@ -218,7 +223,7 @@ The types with Sowel's binding rules (`equipments::rules`) and proposed by recog
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -305,6 +310,25 @@ value: at most 8 modes (400 `Too many modes (8)`), a name of 1 to 64 characters 
 row. `modes.json` and `mode-impacts.json` are in the archive of `/backup`. The script API's `mode()` stays
 `Not available in Solite`: Sowel's draft defines it as the active mode *of the zone*, and Sowel's
 modes belong to no zone.
+
+## Dashboard
+
+Spec 075 (Sowel's `src/shared/types.ts` `DashboardWidget`, `WidgetConfig`, `WidgetFamily`;
+`src/api/routes/dashboard.ts`). Served as Sowel's, the five routes with its JSON (an absent field
+omitted, an empty label or icon omitted, `config: {}` answered `{}`), its texts (`Equipment not
+found`, `Zone not found`, `Recipe instance not found`, `Recipe declares no tile`, `Widget not
+found`) and its leniency (unknown body fields ignored, `PATCH` with no body answers the widget).
+Differences of value (D104): at most 16 widgets and a file of at most 4 KiB (409 `Dashboard is
+full`, 400 past a text bound: a label of 64 characters, an icon of 32, 8 shown values of 32
+characters), a body of at most 4 KiB (413), an equipment of a type without behaviour refused (400
+`Equipment type not supported on the dashboard`; Sowel pins any type but `display`), a recipe
+widget refused after its lookups (no recipe of the box declares a tile) and so never stored, the
+family subset of four (`lights`, `shutters`, `heating`, `sensors`: Sowel's route accepts the
+same), no `timed` tile (the key is kept as given), `PUT /widgets/order` with at most 16 ids. The
+widgets are read from `dashboard-widgets.json` when a request needs them, never held in RAM, and
+the file is in the archive of `/backup`; deleting an equipment or a zone drops its widgets (Sowel's
+`ON DELETE CASCADE`). The API keeps the administrator's writes while attached to Sowel (D91): the
+interface's client refuses them.
 
 ## Script recipes
 

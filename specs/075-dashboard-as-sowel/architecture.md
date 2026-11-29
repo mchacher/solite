@@ -11,7 +11,7 @@ browser ── GET/POST/PATCH/DELETE/PUT /api/v1/dashboard/widgets ──> api::
                                                                        │
                        host: FileStore            box: JobStorage (a thread with an internal-RAM stack)
                                                                        │
-                                                         dashboard-widgets.json (≤ 8 KiB, ≤ 32)
+                                                         dashboard-widgets.json (≤ 4 KiB, ≤ 16)
 
 browser: DashboardPage ── useDashboard (widgets) + useEquipments/useZones/useZoneAggregation/
          useRecipes (already live over the WebSocket) ── tiles; edit mode in a lazy chunk
@@ -27,8 +27,8 @@ it changes something, and drops it, exactly as the mode impacts (D98, `home/impa
 | `DashboardWidget` | Sowel's (`id`, `type`, `label?`, `icon?`, `config?`, `equipmentId?`, `zoneId?`, `family?`, `displayOrder`, `createdAt`) | `crates/core/src/dashboard.rs` (new), serde camelCase, `createdAt` through `devices::iso` |
 | `WidgetConfig` | `visibleBindings?: Vec<String>`, `timed?: bool` | same |
 | `WidgetFamily` | `lights`, `shutters`, `heating`, `sensors` | same |
-| `dashboard-widgets.json` | JSON array, ≤ 32 widgets, ≤ 8 KiB | the data partition; `engine::storage::DASHBOARD_FILE`; in `backup::ARCHIVE_FILES` |
-| Bounds | `MAX_WIDGETS = 32`, `MAX_WIDGETS_FILE_BYTES = 8 * 1024`, `MAX_LABEL_BYTES = 64`, `MAX_ICON_BYTES = 32`, `MAX_VISIBLE_BINDINGS = 8`, `MAX_BINDING_ALIAS_BYTES = 32` | beside the type |
+| `dashboard-widgets.json` | JSON array, ≤ 16 widgets, ≤ 4 KiB | the data partition; `engine::storage::DASHBOARD_FILE`; in `backup::ARCHIVE_FILES` |
+| Bounds | `MAX_WIDGETS = 16`, `MAX_WIDGETS_FILE_BYTES = 4 * 1024`, label 64, icon 32, 8 shown values of 32 (characters) | beside the type |
 
 The family to type map is Sowel's `WIDGET_FAMILY_TYPES` cut to the box: lights →
 `light_onoff`, `light_dimmable`, `light_color`; shutters → `shutter`; heating → `thermostat`;
@@ -51,7 +51,7 @@ sensors → `sensor`. The served equipment types: those of `equipments::rules` (
 | `crates/core/tests/dashboard.rs` (new) | The route and cascade tests |
 | `crates/core/tests/memory_worst_case.rs` | The widgets file filled to its cap on disk, listed, created into, refused, with everything alive |
 | `crates/core/tests/full_backup.rs` | The file in and out of the archive |
-| `crates/core/tests/sowel_contract.rs`, `contract/sowel-snapshot.json`, `docs/sowel-subset.md` | `DashboardWidget` in `INTERFACES`; the routes in Routes; the D103 deviations |
+| `crates/core/tests/sowel_contract.rs`, `contract/sowel-snapshot.json`, `docs/sowel-subset.md` | `DashboardWidget` in `INTERFACES`; the routes in Routes; the D104 deviations |
 | `ui/package.json` | `@dnd-kit/core` 6.3.1, `@dnd-kit/sortable` 10.0.0, `@dnd-kit/utilities` 3.2.2 (Sowel's versions) |
 | `ui/src/api.ts` | The five calls |
 | `ui/src/store/useDashboard.ts` (new) | Ported from Sowel's `store/useDashboard.ts` |
@@ -61,7 +61,7 @@ sensors → `sensor`. The served equipment types: those of `equipments::rules` (
 | `ui/src/components/layout/Sidebar.tsx` | Sowel's "Accueil" entry, `LayoutDashboard`, above "Maison" and a separator |
 | `ui/src/i18n/messages.ts` | Sowel's `nav.dashboard` and `dashboard.*` keys, French and English |
 | `ui/src/lib/page-title.ts`, `layout/TopBar` context | The page's title |
-| `docs/living-spec/README.md`, `docs/design-system.md`, `docs/architecture.md`, `docs/decisions.md` (D103), `docs/memory-budget.md` | As the spec's delta and 3.4 (`docs/roadmap.html` is committed to `main` alone, D101) |
+| `docs/living-spec/README.md`, `docs/design-system.md`, `docs/architecture.md`, `docs/decisions.md` (D104), `docs/memory-budget.md` | As the spec's delta and 3.4 (`docs/roadmap.html` is committed to `main` alone, D101) |
 
 ## Reused
 

@@ -4,6 +4,8 @@
 // and Sowel under Connections, Resources under System. `to` is a hash (Solite has no router) and
 // `page` the page it shows; `adminOnly` is cut (every Solite user is an administrator until J4).
 // Modes is no longer an administration item (spec 073): it sits on top of the sidebar, as Sowel's.
+// The dashboard (spec 075) is the home page, `#/dashboard`, and the page of an empty address
+// (Sowel's wildcard redirect to `/dashboard`): its entry is on top of the sidebar, as Sowel's.
 // The addresses of an equipment's page (`#/equipments/<id>`) and a device's page
 // (`#/devices/<id>`) keep their list marked in the sidebar (spec 030).
 import {
@@ -13,6 +15,7 @@ import {
   Gauge,
   House,
   Layers,
+  LayoutDashboard,
   Link2,
   Map,
   Package,
@@ -23,6 +26,7 @@ import {
 
 /** The administration pages, as `App` shows them. */
 export type AdminPage =
+  | "dashboard"
   | "house"
   | "devices"
   | "equipments"
@@ -90,6 +94,14 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { to: "#/backup", page: "backup", labelKey: "nav.backup", icon: DatabaseBackup, group: "system" },
 ];
 
+/** The dashboard: the first entry of the sidebar, above Maison, as Sowel's (spec 075). */
+export const DASHBOARD_NAV_ITEM = {
+  to: "#/dashboard",
+  page: "dashboard" as const,
+  labelKey: "nav.dashboard",
+  icon: LayoutDashboard,
+};
+
 /** Modes: on top of the sidebar, under Maison, as Sowel's (spec 073, R1). */
 export const MODES_NAV_ITEM = {
   to: "#/modes",
@@ -100,6 +112,7 @@ export const MODES_NAV_ITEM = {
 
 /** Every page that has a label (the top bar names the page from it). */
 export const PAGE_LABELS: { to: string; page: AdminPage; labelKey: string }[] = [
+  DASHBOARD_NAV_ITEM,
   MODES_NAV_ITEM,
   ...ADMIN_NAV_ITEMS,
 ];
@@ -136,24 +149,41 @@ export function detailIdFromHash(hash: string, list: DetailList): string | null 
   if (!hash.startsWith(prefix)) return null;
   let id: string;
   try {
-    id = decodeURIComponent(hash.slice(prefix.length));
+    // An id never holds a `?` (it is escaped): what follows one is the address's query.
+    id = decodeURIComponent(hash.slice(prefix.length).split("?")[0]);
   } catch {
     return null;
   }
   return id === "" ? null : id;
 }
 
-/** The address of an equipment's or a device's page. */
-export function hashForDetail(list: DetailList, id: string): string {
-  return `#/${list}/${encodeURIComponent(id)}`;
+/**
+ * The address of an equipment's or a device's page. `from` names the page the link is on when the
+ * page's Back must return there (Sowel's `equipmentLinkState`: the dashboard's tiles).
+ */
+export function hashForDetail(list: DetailList, id: string, from?: "dashboard"): string {
+  return `#/${list}/${encodeURIComponent(id)}${from ? `?from=${from}` : ""}`;
 }
 
-/** The administration page a hash shows, `null` for a room page. */
+/** The page an equipment's address says it was opened from (`?from=dashboard`), else `null`. */
+export function detailOriginFromHash(hash: string): "dashboard" | null {
+  if (!hash.startsWith("#/equipments/")) return null;
+  const query = hash.split("?")[1] ?? "";
+  return new URLSearchParams(query).get("from") === "dashboard" ? "dashboard" : null;
+}
+
+/**
+ * The page a hash shows, `null` for a room's page (`#/zone/<id>`). An empty or bare address
+ * (`""`, `#`, `#/`), `#/dashboard` and any address that names nothing show the dashboard (Sowel's
+ * wildcard redirects to `/dashboard`); `#/settings` is on its way to its new page (`legacyRedirect`).
+ */
 export function adminPageFromHash(hash: string): AdminPage | null {
+  if (hash.startsWith("#/zone/")) return null;
   if (hash === "#/discovery" || hash.startsWith("#/discovery/")) return "discovery";
   if (hash.startsWith("#/equipments/")) return "equipments";
   if (hash.startsWith("#/devices/")) return "devices";
   // A page's own `?query` is not part of its address.
   const address = hash.split("?")[0];
-  return PAGE_LABELS.find((item) => item.to === address)?.page ?? null;
+  if (address === "#/settings") return null;
+  return PAGE_LABELS.find((item) => item.to === address)?.page ?? "dashboard";
 }

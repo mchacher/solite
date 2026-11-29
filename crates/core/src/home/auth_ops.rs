@@ -460,6 +460,7 @@ impl Home {
             }
         }
         self.delete_all_modes();
+        self.remove_widgets_file();
         let keys: Vec<String> = self.settings.to_map().keys().cloned().collect();
         if !keys.is_empty() {
             self.settings = Settings::default();

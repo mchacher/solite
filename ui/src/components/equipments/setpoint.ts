@@ -1,8 +1,12 @@
 // Subset of Sowel ui/src/components/equipments/setpoint.ts (Sowel commit 5da84dc1, UI 1.87.0): the
 // thermostat's setpoint reading (`resolveSetpoint`, `SETPOINT_STEP`) and the commit delay
-// (`setpointCommitDelay` and its constants), copied unchanged. Cut: the pool heat pump's setpoint,
-// the zone's bounds and the mobile card's state line (the box has none of those).
+// (`setpointCommitDelay` and its constants), copied unchanged. Cut: the pool heat pump's setpoint
+// (the box has none). Spec 075 adds, from the same file (Sowel commit e706a146): `setpointLevel`,
+// `setpointStateLine`, `setpointOwnerIsOff`
+// (the pool heat pump branch cut) and `zoneSetpointBounds`, for the dashboard's tiles.
 import type { Device, EquipmentWithDetails } from "../../types";
+import { currentLocale, formatTemperature } from "../../lib/format";
+import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 
 /**
  * Spec 196, slice 8a: one reading of an equipment's setpoint, shared by every surface that shows
@@ -36,6 +40,58 @@ export function resolveSetpoint(equipment: SetpointEquipment): ResolvedSetpoint 
     min: order?.min ?? 16,
     max: order?.max ?? 30,
     step: SETPOINT_STEP,
+  };
+}
+
+/**
+ * How full a thermometer is drawn for this setpoint, 0 at the minimum and 1 at
+ * the maximum; nothing to draw without a value or with bounds that make no range
+ * (an order declaring min = max would divide by zero).
+ */
+export function setpointLevel(value: number | null, min: number, max: number): number | undefined {
+  if (value === null || !(max > min)) return undefined;
+  return (value - min) / (max - min);
+}
+
+/**
+ * The mobile card's state line: "21,0° → 20,0°" (temperature, then the setpoint), "21,0° – arrêt"
+ * when the thermostat is off, the temperature alone when there is no setpoint, "– → 20,0°" when
+ * the setpoint is known and the temperature not (yet).
+ */
+export function setpointStateLine(
+  temperature: number | null,
+  setpoint: number | null,
+  off: boolean,
+  offLabel: string,
+): string {
+  const temp =
+    temperature === null ? "\u2013" : formatTemperature(temperature, { style: "compact" });
+  if (off) {
+    const offText = offLabel.toLocaleLowerCase(currentLocale());
+    return temperature === null ? offText : `${temp} \u2013 ${offText}`;
+  }
+  if (setpoint === null) return temp;
+  return `${temp} → ${formatTemperature(setpoint, { style: "compact" })}`;
+}
+
+/** True only when the thermostat SAYS it is off: its run state reads false. */
+export function setpointOwnerIsOff(equipment: Pick<EquipmentWithDetails, "dataBindings">): boolean {
+  return thermostatPowerStateBinding(equipment.dataBindings)?.value === false;
+}
+
+/**
+ * Bounds of a zone's "all thermostats" setpoint: the lowest minimum and the
+ * highest maximum of the thermostats it drives.
+ */
+export function zoneSetpointBounds(equipments: readonly SetpointEquipment[]): {
+  min: number;
+  max: number;
+} {
+  const resolved = equipments.map(resolveSetpoint).filter((s) => s.order !== null);
+  if (resolved.length === 0) return { min: 16, max: 30 };
+  return {
+    min: Math.min(...resolved.map((s) => s.min)),
+    max: Math.max(...resolved.map((s) => s.max)),
   };
 }
 

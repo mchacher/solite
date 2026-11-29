@@ -188,6 +188,15 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     );
   });
 
+  it("goes back to the dashboard when the page was opened from one of its tiles", () => {
+    useZones.setState({ tree: tree() });
+    useEquipments.setState({ equipments: [boundLight()], loaded: true });
+    mockApi({ [`GET ${EQ}`]: { body: [boundLight()] } });
+    render(<EquipmentDetailPage equipmentId="l" from="dashboard" />);
+    const back = screen.getByRole("link", { name: "Dashboard" });
+    expect(back.getAttribute("href")).toBe("#/dashboard");
+  });
+
   it("opens the form in edit mode with the name and the room", () => {
     setup([boundLight()]);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));

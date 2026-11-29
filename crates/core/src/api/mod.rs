@@ -4,6 +4,7 @@
 //! The time and the random bytes come from the caller.
 
 mod auth;
+mod dashboard;
 mod devices;
 pub mod drain;
 mod equipments;
@@ -85,6 +86,11 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("DELETE", "/api/v1/modes/:id/impacts/:zoneId"),
     ("POST", "/api/v1/modes/:id/apply-to-zone/:zoneId"),
     ("GET", "/api/v1/zones/:zoneId/mode-impacts"),
+    ("GET", "/api/v1/dashboard/widgets"),
+    ("POST", "/api/v1/dashboard/widgets"),
+    ("PATCH", "/api/v1/dashboard/widgets/:id"),
+    ("DELETE", "/api/v1/dashboard/widgets/:id"),
+    ("PUT", "/api/v1/dashboard/widgets/order"),
     ("GET", "/api/v1/equipments"),
     ("POST", "/api/v1/equipments"),
     ("GET", "/api/v1/equipments/:id"),
@@ -837,6 +843,7 @@ fn dispatch(
         Some("devices") => devices::route(home, &segments, request, now),
         Some("zones") => zones::route(home, &segments, request, now, random),
         Some("modes") => modes::route(home, &segments, request, now, random),
+        Some("dashboard") => dashboard::route(home, &segments, request, now, random),
         Some("equipments") => equipments::route(home, &segments, request, now, random),
         Some("integrations") => pairing::route(home, &segments, request),
         Some("recipes" | "recipe-instances") => {

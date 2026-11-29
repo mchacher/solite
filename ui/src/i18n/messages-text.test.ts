@@ -125,3 +125,20 @@ describe("messages of a zone's modes", () => {
     });
   }
 });
+
+// Spec 075: the dashboard's texts (Sowel's keys), no middle dot, no em dash, no ellipsis character.
+describe("the dashboard's texts", () => {
+  for (const [name, messages] of [
+    ["English", en],
+    ["French", fr],
+  ] as const) {
+    it(`${name} has them, with none of the forbidden characters`, () => {
+      const keys = Object.keys(messages).filter(
+        (key) => key.startsWith("dashboard.") || key === "nav.dashboard",
+      );
+      expect(keys.length).toBeGreaterThan(20);
+      expect(keys.filter((key) => /[\u00b7\u2014\u2026]/.test(messages[key]!))).toEqual([]);
+      expect(messages["nav.dashboard"]).toBeTruthy();
+    });
+  }
+});
