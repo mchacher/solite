@@ -205,6 +205,32 @@ impl Home {
         Some(ListCursor::saved_recipes(self))
     }
 
+    /// True when an instance's state or log changed since `recipe-state.json` was last taken
+    /// (spec 066). It is not a definition: the saver writes it on its own, slower, schedule.
+    pub fn recipe_state_unsaved(&self) -> bool {
+        self.recipes.kept_unsaved()
+    }
+
+    /// `recipe-state.json` as a cursor, and what is unsaved cleared; `None` when nothing changed.
+    pub fn take_recipe_state_cursor(&mut self) -> Option<ListCursor> {
+        if !self.recipes.kept_unsaved() {
+            return None;
+        }
+        self.recipes.fit_kept();
+        self.recipes.take_kept();
+        Some(ListCursor::saved_recipe_state(self))
+    }
+
+    pub fn mark_recipe_state_unsaved(&mut self) {
+        self.recipes.mark_kept();
+    }
+
+    /// The state and logs read from `recipe-state.json`, before the instances start. The number
+    /// of instances restored.
+    pub fn restore_recipe_state(&mut self, text: &str) -> usize {
+        self.recipes.restore_kept(text)
+    }
+
     pub fn mark_recipes_changed(&mut self) {
         self.recipes_changed = true;
     }

@@ -116,7 +116,7 @@ app, built by Vite into `ui/dist`, which the host's `--serve` serves from disk a
 
 The box's own image stores no data; the radio image keeps the engine's files, `zigbee.json` (the
 network's backup, keys in plain text), `wifi.json` (the Wi-Fi name and password, in plain text, never in NVS), `auth.json` and its boot marker `booting` in `/data`. Between a restore and the next start, `/data` (and `solite-data/` on the Mac) also holds the staged copies `<name>.restore` of the files a restore replaces and the marker `restore.pending` that names them (the start applies them and removes both); a restored network leaves the one-shot mark `zigbee.restore` until the radio's network is up. On the Mac, the host keeps `zones.json`, `equipments.json`,
-`recipes.json`, `settings.json` and `auth.json` (the account and its password hash, or `{"version":1}` without an account; written
+`recipes.json`, `recipe-state.json` (each recipe instance's state and last 20 log lines, written at most every 10 minutes and on a stop, spec 066, D93), `settings.json` and `auth.json` (the account and its password hash, or `{"version":1}` without an account; written
 within 2 seconds of a change under `--serve`), `devices.json` (Sowel's devices with their
 data and orders, and each device's last network address and endpoint; definitions written within 2 seconds under `--serve`, at once with `--pair`, values every 10 minutes, everything on stop) and writes
 `network.json` (the network's identifiers

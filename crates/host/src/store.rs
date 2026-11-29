@@ -129,6 +129,23 @@ impl Storage for FileStore {
         read(&self.dir.join(name), name.trim_end_matches(".json"))
     }
 
+    fn read_capped(&self, name: &str, max: usize) -> Result<Option<String>, String> {
+        let path = self.dir.join(name);
+        recover(&path)?;
+        // The size first: a file over the cap is never read whole.
+        if let Ok(meta) = fs::metadata(&path)
+            && meta.len() > max as u64
+        {
+            log::warn!(
+                "{}: {} bytes, over {max}: ignored",
+                path.display(),
+                meta.len()
+            );
+            return Ok(None);
+        }
+        self.read(name)
+    }
+
     fn write(
         &self,
         name: &str,

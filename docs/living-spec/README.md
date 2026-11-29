@@ -910,9 +910,19 @@ the wall clock.
   <reason>` and stays stopped). An instance whose recipe is not installed stays stopped with
   `Failed to restore: Recipe not found: motion-light`, keeps its settings, and starts as soon as
   the recipe is installed (or at the next start); an instance with only the legacy `light` setting
-  stays stopped with `Failed to restore: At least one light is required`. Its log and state start
-  empty. A `recipes.json` that cannot be
-  read stops the host; an entry beyond 16, or with an id already seen, is dropped.
+  stays stopped with `Failed to restore: At least one light is required`. A `recipes.json` that
+  cannot be read stops the host; an entry beyond 16, or with an id already seen, is dropped.
+- **Its state and log across a restart** (spec 066, D93): each instance's state (a JSON object, at
+  most 512 bytes) and its last 20 log lines are in `recipe-state.json`, a file of its own (an
+  older release never reads it), an array of `{id, state, log}` with the log entries as the API
+  serves them. It is written at most every 10 minutes (6 writes an hour), only when a state or a log
+  changed, and at once on a stop or a flush, never with the definitions. At the next start the
+  log is back (its ids go on) and the script finds its state in `api.state` when its `start` runs
+  (it rewrites its keys as it likes; Sowel does the same, and neither persists timers: a script
+  that wants to resume reads its own expiry key). The state is given once, at the first start
+  after the restart; a stop and start later begins empty. A file that is missing, cannot be read, is over 128 KB or is not an array
+  is no state, an entry that is not whole or names no instance is dropped, and a state over its
+  bound is dropped: the start never stops for it. The file is not in the `/backup` archive.
 - **Validation texts**: a refused setting answers Sowel's 1.1.2 text, the script's own `validate`
   running before the host's check of the slots: `Zone parameter is required`, `At least one light
   is required`, `At most 16 lights`, `Light equipment not found: <id>`, `Light "<name>" has no

@@ -203,10 +203,22 @@ fn arg_of(value: &EventValue) -> Arg {
 
 /// What a call into the shim does.
 enum Op<'a> {
-    Start { params: &'a str, slots: &'a str },
-    Event { kind: u8, a: Arg, b: Arg, c: Arg },
+    Start {
+        params: &'a str,
+        slots: &'a str,
+        state: &'a str,
+    },
+    Event {
+        kind: u8,
+        a: Arg,
+        b: Arg,
+        c: Arg,
+    },
     Tick,
-    Refresh { params: &'a str, slots: &'a str },
+    Refresh {
+        params: &'a str,
+        slots: &'a str,
+    },
 }
 
 /// The global the shim's entry points are kept under (see `shim.js`).
@@ -412,9 +424,13 @@ impl ScriptRecipe {
                 let run = || -> rquickjs::Result<(String, String)> {
                     let entry: Object = ctx.globals().get(SHIM_GLOBAL)?;
                     let status: String = match op {
-                        Op::Start { params, slots } => entry
+                        Op::Start {
+                            params,
+                            slots,
+                            state,
+                        } => entry
                             .get::<_, Function>("start")?
-                            .call((handle, params, slots, mono, wall))?,
+                            .call((handle, params, slots, mono, wall, state))?,
                         Op::Event { kind, a, b, c } => entry
                             .get::<_, Function>("event")?
                             .call((handle, kind, mono, wall, a, b, c))?,
@@ -690,6 +706,17 @@ impl Recipe for ScriptRecipe {
         params: &serde_json::Value,
         clock: Clock,
     ) -> Result<Update, RecipeError> {
+        self.start_with_state(host, handle, params, clock, "{}")
+    }
+
+    fn start_with_state(
+        &mut self,
+        host: &dyn Host,
+        handle: u32,
+        params: &serde_json::Value,
+        clock: Clock,
+        state: &str,
+    ) -> Result<Update, RecipeError> {
         self.check(host, params)?;
         let (parsed, slots) = slots::resolve(&self.defs, params);
         self.drop_instance(handle, true);
@@ -697,7 +724,7 @@ impl Recipe for ScriptRecipe {
         self.instances.push(Instance {
             handle,
             slots,
-            state: "{}".to_string(),
+            state: state.to_string(),
             sensors: Vec::new(),
             next_mono: None,
             at_timers: Vec::new(),
@@ -705,6 +732,7 @@ impl Recipe for ScriptRecipe {
         let op = Op::Start {
             params: &params_text,
             slots: &slots_text,
+            state,
         };
         match self.call(host, handle, op, clock) {
             // The shim always gives the listen set of a start: without it the instance would be

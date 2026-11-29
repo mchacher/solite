@@ -40,6 +40,8 @@ enum Kind {
     SavedAuth,
     /// `sowel.json`: one JSON object, written whole in one chunk (one link at most).
     SavedSowel,
+    /// `recipe-state.json` (spec 066): each instance's state and log.
+    SavedRecipeState,
 }
 
 /// Where a streamed list stands. At most 64 ids (devices, equipments and zones are bounded, and
@@ -161,6 +163,11 @@ impl ListCursor {
         ListCursor::new(Kind::SavedRecipes, ids, 0)
     }
 
+    /// `recipe-state.json`: the state and log of each instance.
+    pub fn saved_recipe_state(home: &Home) -> Self {
+        ListCursor::new(Kind::SavedRecipeState, home.recipes().kept_ids(), 0)
+    }
+
     /// `settings.json`: the settings as they are when the chunk is written.
     pub fn saved_settings() -> Self {
         ListCursor::new(Kind::SavedSettings, Vec::new(), 0)
@@ -235,7 +242,9 @@ impl ListCursor {
             Kind::SavedSettings | Kind::SavedAuth | Kind::SavedSowel => false,
             Kind::SavedZones => home.zones().get(id).is_some(),
             Kind::SavedModes => home.modes().get(id).is_some(),
-            Kind::RecipeInstances | Kind::SavedRecipes => home.recipes().get(id).is_some(),
+            Kind::RecipeInstances | Kind::SavedRecipes | Kind::SavedRecipeState => {
+                home.recipes().get(id).is_some()
+            }
             Kind::Equipments | Kind::SavedEquipments => {
                 home.equipments().get(&id.to_string()).is_some()
             }
@@ -271,6 +280,9 @@ impl ListCursor {
                 None => return Ok(()),
             },
             Kind::SavedSettings | Kind::SavedAuth | Kind::SavedSowel => return Ok(()),
+            Kind::SavedRecipeState => {
+                return home.recipes().write_kept(id, w).map(|_| ());
+            }
             Kind::SavedRecipes => match home.recipes().get(id) {
                 Some(instance) => serde_json::to_writer(&mut *w, instance),
                 None => return Ok(()),

@@ -81,6 +81,12 @@ pub trait Storage {
     /// error, a full line naming the file (`devices: <where>: cannot read: <reason>`).
     fn read(&self, name: &str) -> Result<Option<String>, String>;
 
+    /// As `read`, but a file longer than `max` bytes is `None`, and a storage that can says so
+    /// before reading it whole (a file system's size). The default reads, then refuses.
+    fn read_capped(&self, name: &str, max: usize) -> Result<Option<String>, String> {
+        Ok(self.read(name)?.filter(|text| text.len() <= max))
+    }
+
     /// Replaces a file with what `next` gives, chunk by chunk until it gives `None` (D15): a
     /// partial file is never put in place, and one that existed is kept when `next` fails. The
     /// error is a full line naming the file (`zones: <where>: cannot write: <reason>`).
@@ -254,6 +260,21 @@ pub fn load_auth(storage: &dyn Storage) -> Result<Option<Account>, String> {
     crate::auth::parse_file(&text).map_err(|e| cannot_read(storage, "auth", AUTH_FILE, e))
 }
 
+/// The state and logs of the recipe instances (spec 066), a file an older release never reads.
+pub const RECIPE_STATE_FILE: &str = "recipe-state.json";
+
+/// The text of `recipe-state.json`; none when there is no file, and none, logged, when it cannot
+/// be read: the instances start with no kept state, the box is never stopped by it.
+pub fn load_recipe_state(storage: &dyn Storage) -> Option<String> {
+    match storage.read_capped(RECIPE_STATE_FILE, crate::recipes::MAX_KEPT_FILE_BYTES) {
+        Ok(text) => text,
+        Err(e) => {
+            log::warn!("recipes: no kept state, the file cannot be read: {e}");
+            None
+        }
+    }
+}
+
 /// The link with Sowel kept in `sowel.json`; none when there is no file, and none, logged, when
 /// the file cannot be read or is not a whole valid link: a box is detached, never stopped, by it.
 pub fn load_sowel_link(storage: &dyn Storage) -> Option<SowelLink> {
@@ -288,6 +309,9 @@ pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
         now,
     );
     home.load_recipes(load_recipes(storage)?);
+    if let Some(text) = load_recipe_state(storage) {
+        home.restore_recipe_state(&text);
+    }
     let (modes, repaired) = load_modes(storage)?;
     home.load_modes(modes, repaired);
     let (settings, repaired) = load_settings(storage)?;

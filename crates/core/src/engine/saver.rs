@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::storage::{
-    AUTH_FILE, DEVICES_FILE, EQUIPMENTS_FILE, MODES_FILE, RECIPES_FILE, SETTINGS_FILE, SOWEL_FILE,
-    Storage, ZONES_FILE,
+    AUTH_FILE, DEVICES_FILE, EQUIPMENTS_FILE, MODES_FILE, RECIPE_STATE_FILE, RECIPES_FILE,
+    SETTINGS_FILE, SOWEL_FILE, Storage, ZONES_FILE,
 };
 use crate::backup::{BackupState, WriteMark};
 use crate::devices::{WritePolicy, lock};
@@ -23,6 +23,12 @@ pub const RETRY_MS: u64 = 60 * 1000;
 /// (decision D40). Bound: at most this long, plus one turn of the engine's loop, a change of
 /// definitions is in RAM only (lost on a power cut); a stop writes at once.
 pub const DEFINITION_DELAY_MS: u64 = 2_000;
+
+/// The state and log of the recipe instances (`recipe-state.json`, spec 066) are written at most
+/// this often, in milliseconds, whatever the number of log lines and state changes: at most 6
+/// writes an hour, each of at most 111 KB (decision D93). A stop or a flush writes at once.
+/// Bound: a power cut loses the state and log of the last 10 minutes.
+pub const RECIPE_STATE_INTERVAL_MS: u64 = 10 * 60 * 1000;
 
 /// The saves held and flushed from the box's serial console (spec 025 R1): two flags, in RAM only,
 /// so a restart starts with saves not held. One `static` of it is shared by the console and the
@@ -101,6 +107,8 @@ pub struct Saver<S: Storage> {
     /// While it answers `false`, nothing is written but on stop (the box's clock wait, spec 023
     /// R3.2); `None`: always open.
     gate: Option<Box<dyn Fn() -> bool>>,
+    /// When `recipe-state.json` was last written (or the saver made), for its own interval.
+    kept_at: u64,
     /// The hold and flush of the serial console; `None`: never held.
     control: Option<&'static SaveControl>,
     /// The definition delay, in milliseconds; 0: definitions written at the next turn.
@@ -129,6 +137,7 @@ impl<S: Storage> Saver<S> {
             delay_ms: 0,
             pending_since: None,
             gate_was_closed: false,
+            kept_at: now,
             feed: None,
         }
     }
@@ -202,6 +211,7 @@ impl<S: Storage> Saver<S> {
         if self.gate_was_closed && !stopping {
             self.gate_was_closed = false;
             self.policy.restart(now);
+            self.kept_at = now;
         }
         let flush = !stopping && self.control.is_some_and(SaveControl::take_flush);
         if !stopping && !flush && self.control.is_some_and(SaveControl::is_held) {
@@ -354,6 +364,33 @@ impl<S: Storage> Saver<S> {
                     self.retry_at = now + RETRY_MS;
                 }
             }
+        }
+        // The recipes' state and log: on their own interval, never with the definitions (a log
+        // line is not a reason to rewrite a file). A failure is tried again at the next interval.
+        let kept_due = forced || now.saturating_sub(self.kept_at) >= RECIPE_STATE_INTERVAL_MS;
+        let kept_unsaved = kept_due && lock(home).recipe_state_unsaved();
+        let kept_mark = if kept_unsaved {
+            write_mark(&state, stopping)
+        } else {
+            None
+        };
+        if kept_mark.is_some() {
+            // Taken on its own line: the home's lock is let go before the write locks it again.
+            let cursor = lock(home).take_recipe_state_cursor();
+            if let Some(cursor) = cursor {
+                self.kept_at = now;
+                match self.write(home, cursor, RECIPE_STATE_FILE) {
+                    Ok(()) => written += 1,
+                    Err(message) if stopping => return Err(message),
+                    Err(message) => {
+                        failed = true;
+                        (self.sink)(&message);
+                        lock(home).mark_recipe_state_unsaved();
+                    }
+                }
+            }
+        } else if kept_unsaved {
+            skipped = true;
         }
         Ok((written, failed, skipped))
     }

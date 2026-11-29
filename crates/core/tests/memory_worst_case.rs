@@ -42,6 +42,14 @@
 //! - `recipes/mod.rs::MAX_LOG_ENTRIES`: 20 entries in each instance's log, by button presses.
 //! - `recipes/mod.rs::MAX_LOG_MESSAGE_BYTES`: the log is measured as it is, then the worst case
 //!   (every entry at 200 bytes) is added, as `memory_ceiling.rs` does.
+//! - `recipes/kept.rs::MAX_KEPT_FILE_BYTES` (spec 066): `recipe-state.json` holds the state (512
+//!   bytes) and the log (20 entries, 200 bytes of message) of 16 instances, at most about 111 KB;
+//!   a bigger file is not read. It is read once at the start, before any script runs and any
+//!   request is served: the text (at most 128 KB) and its parsed array (the same again, as raw
+//!   texts) are freed when the start ends, so it is not added to the peak above; the instances
+//!   then hold the same state and log they hold today (`MAX_LOG_ENTRIES`, `MAX_STATE_BYTES`),
+//!   plus one `Option<Box<str>>` of at most 512 bytes each until the first start (8 KB in all).
+//!   The write is chunked by 4 instances (at most 30 KB at once).
 //! - `recipes/mod.rs::MAX_SCRIPT_RECIPES`, `recipes/mod.rs::MAX_INSTANCES_PER_SCRIPT`,
 //!   `recipes/script/limits.rs::MAX_SCRIPT_BYTES`, `recipes/script/limits.rs::MAX_INFO_BYTES` (a
 //!   recipe's definition, kept once in each of the 8 recipes: the worst case loads each at the bound),

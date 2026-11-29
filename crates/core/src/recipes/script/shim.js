@@ -26,6 +26,16 @@
   // `then` is one, and the engine would not otherwise hear of it.
   var rej = [];
   var ZONE_ALIASES = ["motion", "luminosity", "motionSensors"];
+  // The state kept across a restart (spec 066): the keys `api.state` holds when `start` runs.
+  // Rust checked it is a JSON object within the bound; one that does not parse is no state. A
+  // helper at this level, not nested in `start`: the shim's compile stays shallow for the stack.
+  function restoreState(inst, stateJson) {
+    var kept;
+    try { kept = parse(stateJson || "{}"); } catch (e) { return; }
+    if (kept === null || typeof kept !== "object") return;
+    var keys = Object.keys(kept);
+    for (var k = 0; k < keys.length; k++) inst.st.push([keys[k], stringify(kept[keys[k]])]);
+  }
 
   // ---- Time: Date is pinned to the wall clock of the call ----
   function PinnedDate() {
@@ -382,13 +392,14 @@
         return f !== null ? "f:" + f : "e:" + msg(e);
       }
     },
-    start: function (h, paramsJson, slotsJson, mono, wall) {
+    start: function (h, paramsJson, slotsJson, mono, wall, stateJson) {
       var inst = {
         h: h, params: parse(paramsJson), slots: parse(slotsJson),
         handlers: [], zoneHandlers: [], motionHandlers: [], timers: [], tid: 0,
         st: [], pairs: Object.create(null), npairs: 0, dirty: true, lastState: ""
       };
       insts[h] = inst;
+      restoreState(inst, stateJson);
       begin(inst, mono, wall);
       try { defn.start(makeApi(inst)); } catch (e) {
         var f = failureOf(e);

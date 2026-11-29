@@ -54,6 +54,10 @@ name = "motion_light"
 required-features = ["script-recipes"]
 
 [[test]]
+name = "recipe_state_kept"
+required-features = ["script-recipes"]
+
+[[test]]
 name = "script_memory"
 required-features = ["script-recipes"]
 

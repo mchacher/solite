@@ -215,6 +215,19 @@ impl Storage for FatStorage {
         }
     }
 
+    fn read_capped(&self, name: &str, max: usize) -> Result<Option<String>, String> {
+        flash_allowed()?;
+        // The size first, from the directory entry: a file over the cap is never read whole
+        // (a missing file, or a lone `<name>.new` that `read` recovers, goes through `read`).
+        if let Ok(meta) = fs::metadata(self.dir.join(name))
+            && meta.len() > max as u64
+        {
+            log::warn!("{name}: {} bytes, over {max}: ignored", meta.len());
+            return Ok(None);
+        }
+        Ok(self.read(name)?.filter(|text| text.len() <= max))
+    }
+
     fn write(
         &self,
         name: &str,

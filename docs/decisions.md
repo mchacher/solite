@@ -244,7 +244,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   per batch of measures, not per measure; orders from the API go before recipe orders, and the
   limit of 2 orders at once (D16) counts orders from the API only, recipe orders having their own
   limit (32); at most 16 instances, 16 lights and 16 buttons each, 50 log lines of at most 200
-  bytes; logs and state are not kept across a restart; no 24.8-day timer limit; numbers Sowel
+  bytes; logs and state were not kept across a restart (they are since D93); no 24.8-day timer limit; numbers Sowel
   would pass through (negative or fractional durations) are clamped; the body error text is
   `Invalid body`; `isDaylight` is always `null`; no `recipe.instance.*` events yet.
 - **Why**: the milestone's demo needs one recipe now, and WebAssembly is a milestone of its own;
@@ -1952,3 +1952,48 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   table loses none (they are Sowel's names). The interface of a box older than this spec shows no
   progress line and no supervisor card error beyond its generic text. The firmware needs no change; the
   CI builds the same images.
+
+## D93: The recipes' state and log are kept across a restart, in a file of their own, every 10 minutes (spec 066)
+
+- **Date**: 2026-11-29. The user was asleep: the session decided, each point with its reason.
+- **Context**: the roadmap's "recipe logs and state kept across a restart". Sowel keeps both in
+  SQLite (`recipe_state`, `recipe_log`) and serves them after a restart; its recipes read `ctx.state`
+  again if they want to, but do **not** re-arm timers from it ("the core keeps nothing across a
+  restart", `recipe-development.md`).
+- **Decided**:
+  - **What**: each instance's state text (at most 512 bytes) and its log (the last 20 entries,
+    `MAX_LOG_ENTRIES`, kept), in Sowel's JSON. Nothing about timers: QuickJS closures cannot be saved
+    and Sowel does not either. The brief's "an expiry in the past fires at once, as Sowel does" is
+    not what Sowel does (it leaves the stale key until the recipe rewrites it); here too the script
+    reads its own expiry key at `start` (`api.state.get`) and decides.
+  - **Where**: `recipe-state.json`, a new array file `[{id, state, log}]`. `recipes.json` is not
+    changed: its bytes stay those of every release, and an older release never opens the new file
+    (D54), so a rollback cannot stop the box at start. A field in `recipes.json` would have been
+    ignored by an older build too, but it would have rewritten the 16 params (up to 32 KB) at every
+    log line.
+  - **When**: at most every 10 minutes (`RECIPE_STATE_INTERVAL_MS`, the devices' values' scale, D13),
+    only when something changed, at once on a stop or a flush; outside D40's 2 s definition delay
+    (a log line is not a definition). At most 6 writes an hour, each at most about 111 KB; a power
+    cut loses the last 10 minutes of state and log. A failed write is tried again at the next
+    interval. Not in the `/backup` archive: it is the run's state, not the home's configuration,
+    and the archive's list of files (D54) stays as it is.
+  - **How it reads**: tolerantly. A file that is missing, unreadable, over 128 KiB or not an array is
+    no state; an entry that is not whole or names no instance is dropped; a state over its bound or not
+    an object is dropped; the log is cut to 20 entries of 200 bytes; the log ids go on after the
+    highest read (clamped, so a hostile id cannot overflow the counter). The start never stops for it.
+  - **How the script gets it**: a defaulted `Recipe::start_with_state` in the SDK (other recipes
+    unchanged); the shim loads the keys into `api.state` before the script's `start` runs, once, at
+    the first start after the restart. A later disable/enable or update starts empty, as before.
+  - **The cap holds at save** (review of 066): the 128 KiB is counted on the written text, escapes
+    included (a 200-byte line of quotes is 400 bytes); while it would be over, the oldest log lines
+    of all instances go (in RAM too), so the file is never written over the cap. The storages
+    check the file's size before reading it whole (`Storage::read_capped`: the host's and the
+    firmware's), so an oversized file is never loaded.
+  - **One entry per id**: an id seen twice in the file keeps its last entry, so the 20-line bound holds.
+  - **D39's budget**: every boot logs a line, so a `box.sh saves` flush writes one file more when
+    an instance exists (devices, zones, equipments, recipes and `recipe-state.json`: 5 at most):
+    the budgets of B4, B7, B10 and B11 in `box-session.sh` are one higher.
+  - **A rollback then a new upgrade** reads the `recipe-state.json` left before the rollback (an
+    older release does not touch it): the state and log of that moment come back.
+- **Memory**: the file is read once at the start (text and raw array, at most 2 x 128 KB, freed when
+  the start ends), before any script or request; the 1 MiB ceiling is not raised.
