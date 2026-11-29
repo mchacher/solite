@@ -44,7 +44,12 @@ exactly as Sowel's" (roadmap, Next); its spec 068 is replaced in part.
     Solite's), Sauvegarde / Backup (`#/backup`).
   A group with none of the box's items is not shown (Énergie). The captions are Sowel's
   (`nav.group.*`), not shown when the sidebar is collapsed.
-- **Bottom**: Log out, as today. No Settings entry.
+- **Bottom**: Log out, as today. No Settings entry: Sowel's bottom entry is "Mon compte" (its
+  `/settings`), which the box has nothing for (deliberate, D100).
+- The Administration header: open, it toggles the block, as today; with the sidebar collapsed,
+  its icon links to `#/house` (Sowel's) and carries the dot (R3). On an administration page
+  (`#/house`, `#/sowel`, `#/version`, `#/resources`, `#/backup` and the others) the block opens and
+  marks its item.
 - The drawer on a phone holds the same, from the same list (`ADMIN_NAV_ITEMS` stays the source).
 
 ### R2: The pages (Sowel's top-level H1 and cards, moved as they are)
@@ -53,22 +58,26 @@ exactly as Sowel's" (roadmap, Next); its spec 068 is replaced in part.
 | ---- | ------- |
 | `#/house` (Logement) | the Home card (name, location, offsets, time zone, Today line) |
 | `#/sowel` (Sowel) | the Link with Sowel card |
-| `#/version` (Version) | the version badge row (spec 068: pill, check, "À jour", the red new version and its confirmation), the Updates card (daily check, manifest address, signed file), then "Redémarrer" (the Restart card) |
+| `#/version` (Version) | Sowel's `VersionPage` holds one `VersionCard` (the running version, the check, the update): here the version badge row of spec 068 in that card; then Solite's additions: the Updates card (daily check, manifest address, signed file) and "Redémarrer" (the Restart part of `RestartCard.tsx`, split from its Factory reset part) |
 | `#/resources` (Ressources) | the Resources card (four bars and their detail) and the Health card |
-| `#/backup` (Sauvegarde) | the Backup card, then the Factory reset card in its danger style |
+| `#/backup` (Sauvegarde) | the Backup card, then the Factory reset part of `RestartCard.tsx` in its danger style, its confirmation and its call unchanged |
 
 The top bar names each page (Sowel's AC6). The update overlay of spec 068 is unchanged.
 
 ### R3: The update dot (Sowel's)
 
-The red dot leaves Settings: on the **Version** item when an installable update is available, and
-on the **Administration** header (open or closed; on the collapsed sidebar's icon). The top bar's
-update pill links to `#/version`.
+The red dot leaves Settings, Sowel's rules: on the **Version** item when an installable update of
+the box is available; on the **Administration** header (open or closed, the collapsed sidebar's
+icon too) when a box update is available or a recipe has a newer version in the catalogue (Sowel's
+`updateAvailable || pluginUpdateCount > 0`; the box's recipes are its plugins); the **Plugins**
+item keeps its count badge (spec 042), as Sowel's. The top bar's update pill links to `#/version`.
 
 ### R4: Old links
 
-`#/settings` → `#/house`; `#/settings?tab=general` → `#/house`; `#/settings?tab=system` →
-`#/version`. Every internal link points to the new pages (the top bar's "Set the location" link →
+`#/settings` → `#/house` (the box has no My account, Sowel's `/settings` now; Logement is where
+most of the old General tab went); `#/settings?tab=general` → `#/house`; `#/settings?tab=system` →
+`#/version`. `ui/src/lib/settings-tab.ts` and its test go with the Settings page; its tests move to
+the new pages'. Every internal link points to the new pages (the top bar's "Set the location" link →
 `#/house`, the pill → `#/version`, the Plugins link of the Recipes slice unchanged).
 
 ### R5: Texts
@@ -93,7 +102,8 @@ Sowel's strings (`nav.maison`, `nav.house`, `nav.zones` "Home Topology" / "Topol
   → "Administration, Version".
 - `docs/design-system.md`: the Settings page's tabs row → the new pages.
 - Searched at build time: "Settings", "Réglages", "tab=system", "SettingsPage" in `docs/`,
-  `README.md`, `CLAUDE.md`, `.claude/`.
+  `README.md`, `CLAUDE.md`, `.claude/`, and in the interface's own texts and links
+  (`AttachedBanner`, `SunTimes`, `SetupModal` name Settings today).
 
 ## Acceptance criteria
 
@@ -115,12 +125,18 @@ Sowel's strings (`nav.maison`, `nav.house`, `nav.zones` "Home Topology" / "Topol
 
 Sowel's UI v1.92.0 (`../sowel`, commit `4b261be2`, spec 220): `ui/src/components/layout/Sidebar.tsx`,
 `admin-nav-items.ts`, the pages `HousePage`, `VersionPage` (names as in Sowel), the `nav.*`
-strings, the dot's rules. Divergences, decision D100: no My account (nothing for the box's one
-account), the Énergie group and the pages of features the box lacks absent, Solite's own items
+strings, the dot's rules. Mirrors: `VersionPage`/`VersionCard`, `HousePage`. Divergences, decision D100: no My account
+(nothing for the box's one account; Log out at the bottom instead), the Énergie group and the pages of features the box lacks absent, Solite's own items
 (Discovery, Sowel, Resources) placed in Sowel's groups, the Factory reset on the Backup page, the
-Restart on the Version page.
+Restart, the manifest address and the signed file on the Version page (Sowel's holds the version
+card only).
 
 ## How the user will check it
 
 On the box after the batch's release: the menu, each page, the update from the Version page with
 the overlay, an old `#/settings` bookmark landing on Logement.
+
+## Decisions taken for the user (2026-11-29, overrulable)
+
+- An old `#/settings` bookmark lands on Logement.
+- The Administration dot also shows a recipe's newer version, as Sowel's does for plugins.
