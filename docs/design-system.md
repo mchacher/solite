@@ -140,4 +140,4 @@ a menu button that opens the sidebar as a drawer (Sowel's pattern; Sowel switche
   buttons, `strokeWidth={1.5}` as in Sowel; ported files keep Sowel's sizes.
 - **Updating from Sowel**: copy the files of the two tables under Source again from a newer Sowel
   commit, compare each with the commit in its header, apply the cuts listed again, update the
-  commits and dates, and check the budget (first load 77.9 KB gzip after spec 040, 83.0 KB after spec 042: the Resources card of Settings and the Plugins page of Administration, which replaced the Recipes card, add 3.6 KB gzip over spec 040, the page 1.8 KB over the card).
+  commits and dates, and check the budget (first load 77.9 KB gzip after spec 040, 83.0 KB after spec 042: the Resources card of Settings and the Plugins page of Administration, which replaced the Recipes card, add 3.6 KB gzip over spec 040, the page 1.8 KB over the card; spec 068 adds about 4 KB gzip: the update overlay, the version badge, the pill and the tab bar, less the old update card).

@@ -185,7 +185,7 @@ interface's files).
 | `POST /api/v1/system/update` | Installs the signed update file in its body, or, with no body, pulls the latest release (Sowel's route takes no body, D53, D65) |
 | `POST /api/v1/system/restart` | Restarts the box (Sowel's route, Solite's answer, D79) |
 | `GET /api/v1/system/supervisor` | The supervisor's status: mode, boot cause, last incident, restarts (deviation, D58) |
-| `GET /api/v1/system/resources` | The memories, the storage and the script recipes' rows (deviation, D78) |
+| `GET /api/v1/system/resources` | The memories, the storage and the script recipes' rows (deviation, D78; `internal.total` and `runtime.recipes`, D95) |
 | `GET /api/v1/plugins` | The installed script recipes, Sowel's `PluginInfo` (D89) |
 | `GET /api/v1/plugins/store` | The catalogue's script recipes not installed, Sowel's store entries (D89) |
 | `POST /api/v1/plugins/store/refresh` | Reads the catalogue again, answers `{count, source}` (D89) |
@@ -213,7 +213,7 @@ The types with Sowel's binding rules (`equipments::rules`) and proposed by recog
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |

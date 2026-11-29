@@ -19,7 +19,7 @@ import { useDevices } from "./useDevices";
 import { useDeviceDetail } from "./useDeviceDetail";
 import { usePairing } from "./usePairing";
 import { useSowel } from "./useSowel";
-import { useUpdateEvents } from "./useUpdateEvents";
+import { selectUpdateAvailable, useUpdateEvents } from "./useUpdateEvents";
 import { fetchJSON } from "../api/client";
 
 let api: ReturnType<typeof mockApi>;
@@ -157,6 +157,62 @@ describe("live store", () => {
     });
     expect(useUpdateEvents.getState().error).toBe("Truncated update");
     expect(useUpdateEvents.getState().progress).toBeNull();
+  });
+
+  it("the update events feed the version, the overlay and its failure (spec 068, R2)", async () => {
+    connect();
+    FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWebSocket.last.receive({
+      type: "system.update.available",
+      current: "0.7.0",
+      latest: "0.8.0",
+      releaseUrl: "https://example.org/r",
+    });
+    expect(useUpdateEvents.getState().version).toEqual({
+      current: "0.7.0",
+      latest: "0.8.0",
+      updateAvailable: true,
+      releaseUrl: "https://example.org/r",
+    });
+    // A progress with no click here (another browser's update) opens the overlay's state.
+    expect(useUpdateEvents.getState().inProgress).toBe(false);
+    FakeWebSocket.last.receive({
+      type: "system.update.progress",
+      step: "writing",
+      message: "Writing the update: 10 %",
+    });
+    expect(useUpdateEvents.getState().inProgress).toBe(true);
+    expect(useUpdateEvents.getState().operation).toBe("update");
+    FakeWebSocket.last.receive({
+      type: "system.update.error",
+      error: "Truncated update",
+      operation: "update",
+    });
+    expect(useUpdateEvents.getState().inProgress).toBe(false);
+    expect(useUpdateEvents.getState().failure).toEqual({
+      message: "Truncated update",
+      operation: "update",
+    });
+    useUpdateEvents.getState().dismissFailure();
+    expect(useUpdateEvents.getState().failure).toBeNull();
+  });
+
+  it("a release the box cannot install (minVersion above) is not available: no pill, no dot", () => {
+    useUpdateEvents.getState().setVersion({
+      current: "0.10.0",
+      latest: "0.12.0",
+      updateAvailable: false,
+      releaseUrl: null,
+    });
+    expect(selectUpdateAvailable(useUpdateEvents.getState())).toBe(false);
+    useUpdateEvents.getState().setVersion({
+      current: "0.10.0",
+      latest: "0.11.0",
+      updateAvailable: true,
+      releaseUrl: null,
+    });
+    expect(selectUpdateAvailable(useUpdateEvents.getState())).toBe(true);
   });
 
   it("zone and equipment events read the tree and the equipments again (spec 018)", async () => {

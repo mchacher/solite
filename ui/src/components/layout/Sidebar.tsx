@@ -8,6 +8,7 @@ import { SoliteLogo } from "./SoliteLogo";
 import { ZoneTree } from "./ZoneTree";
 import { useAuth } from "../../store/useAuth";
 import { useRecipeUpdates } from "./useRecipeUpdates";
+import { useUpdateAvailable } from "../../hooks/useUpdateAvailable";
 
 /** The page shown: an administration page, or `null` for a room's page. */
 export type Page = AdminPage;
@@ -27,6 +28,7 @@ function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(page !== null);
   const recipeUpdateCount = useRecipeUpdates();
+  const updateAvailable = useUpdateAvailable();
   useEffect(() => {
     if (page !== null) setExpanded(true);
   }, [page]);
@@ -54,6 +56,8 @@ function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void
         <div className="mt-0.5 ml-3 space-y-0.5">
           {ADMIN_NAV_ITEMS.map(({ to, page: entry, labelKey, icon: Icon }) => {
             const showBadge = entry === "plugins" && recipeUpdateCount > 0;
+            // Sowel's red dot on the Settings icon while a release can be installed (spec 068).
+            const showDot = entry === "settings" && updateAvailable;
             return (
               <SidebarItem
                 key={entry}
@@ -64,6 +68,12 @@ function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void
                     <Icon size={16} strokeWidth={1.5} />
                     {showBadge && (
                       <span className="absolute -top-1 -right-1 w-2 h-2 bg-error rounded-full" />
+                    )}
+                    {showDot && (
+                      <span
+                        data-testid="settings-update-dot"
+                        className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-error rounded-full"
+                      />
                     )}
                   </span>
                 }

@@ -187,13 +187,29 @@ function apply(event: LiveEvent): void {
       void useSowel.getState().fetch();
       break;
     case "system.update.available":
-      useUpdateEvents.setState({ available: event.latest });
+      useUpdateEvents.setState({
+        available: event.latest,
+        // The box sends it only for a release it can install.
+        version: {
+          current: event.current,
+          latest: event.latest,
+          updateAvailable: true,
+          releaseUrl: event.releaseUrl === "" ? null : event.releaseUrl,
+        },
+      });
       break;
     case "system.update.progress":
-      useUpdateEvents.setState({ progress: event.message, error: null });
+      // Any progress opens the overlay: another browser's update shows here too.
+      useUpdateEvents.setState({
+        progress: event.message,
+        error: null,
+        failure: null,
+        inProgress: true,
+        operation: "update",
+      });
       break;
     case "system.update.error":
-      useUpdateEvents.setState({ error: event.error, progress: null });
+      useUpdateEvents.getState().setFailure({ message: event.error, operation: event.operation });
       break;
   }
 }

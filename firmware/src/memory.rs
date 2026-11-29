@@ -37,18 +37,20 @@ pub struct EspProbe;
 impl MemoryProbe for EspProbe {
     #[allow(unsafe_code)]
     fn read(&self) -> Option<MemoryReading> {
-        // SAFETY: only reads the heap's low-watermark counters for a capability mask; callable
-        // from any task after start-up.
-        let (internal_min, psram_min) = unsafe {
+        // SAFETY: only reads the heap's counters (its low-watermarks and its total size) for a
+        // capability mask; no other precondition, callable from any task after start-up.
+        let (internal_min, psram_min, internal_total) = unsafe {
             (
                 heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                 heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
+                heap_caps_get_total_size(MALLOC_CAP_INTERNAL),
             )
         };
         Some(MemoryReading {
             stats: read(),
             internal_min,
             psram_min,
+            internal_total: Some(internal_total),
         })
     }
 }

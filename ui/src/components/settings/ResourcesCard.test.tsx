@@ -1,10 +1,11 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/preact";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Resources } from "../../api";
+import type { Resources, ScriptResource } from "../../api";
 import { mockApi, resetStores } from "../../test-utils";
-import { ResourcesCard } from "./ResourcesCard";
+import { ResourcesCard, percentOf, toneOf } from "./ResourcesCard";
 
 const RESOURCES = "GET /api/v1/system/resources";
+const PLUGINS = "GET /api/v1/plugins";
 
 afterEach(() => {
   cleanup();
@@ -13,109 +14,267 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const script = (id: string, extra: Partial<ScriptResource> = {}): ScriptResource => ({
+  id,
+  version: "1.0.0",
+  source: "installed",
+  state: "ready",
+  reason: null,
+  held: 112_640,
+  limit: 229_376,
+  instances: 2,
+  calls: 120,
+  averageUs: 24_000,
+  maxUs: 83_000,
+  ...extra,
+});
+
+/** Figures of the box: the memory 43 %, the fast memory 67 %, the recipes 62 %, the storage 2 %. */
 const BOX: Resources = {
-  internal: { free: 153_600, minFree: 92_160, largestBlock: 81_920 },
-  psram: { free: 1_048_576, minFree: 900_000, total: 2_097_152, reserve: 524_288 },
-  storage: { used: 40_960, total: 1_048_576 },
-  runtime: { held: 460_800, limit: 917_504 },
-  scripts: [
-    {
-      id: "motion-light-script",
-      version: "1.0.0",
-      source: "installed",
-      state: "ready",
-      reason: null,
-      held: 112_640,
-      limit: 229_376,
-      instances: 2,
-      calls: 120,
-      averageUs: 24_000,
-      maxUs: 83_000,
-    },
-    {
-      id: "broken",
-      version: null,
-      source: "installed",
-      state: "refused",
-      reason: "Invalid signature",
-      held: 0,
-      limit: 0,
-      instances: 0,
-      calls: 0,
-      averageUs: 0,
-      maxUs: 0,
-    },
-  ],
+  internal: { free: 66_000, minFree: 50_000, largestBlock: 40_000, total: 200_000 },
+  psram: { free: 570_000, minFree: 500_000, total: 1_000_000, reserve: 524_288 },
+  storage: { used: 20_000, total: 1_000_000 },
+  runtime: { held: 620_000, limit: 1_000_000, recipes: 8 },
+  scripts: [script("motion-light-script")],
   catalogue: { readAt: "2026-11-27T10:00:00.000Z", error: null },
 };
 
-describe("ResourcesCard", () => {
-  it("shows when the catalogue was read, and why the last read failed", async () => {
-    mockApi({
-      [RESOURCES]: {
-        body: { ...BOX, catalogue: { readAt: BOX.catalogue.readAt, error: "no route to host" } },
-      },
-    });
-    render(<ResourcesCard />);
-    expect((await screen.findByTestId("catalogue-read")).textContent).toContain(
-      "Recipe catalogue read:",
-    );
-    expect(screen.getByTestId("catalogue-error").textContent).toBe(
-      "The catalogue could not be read: no route to host",
-    );
-  });
-
-  it("shows the two memories as bars, the storage and a row per script recipe", async () => {
-    mockApi({ [RESOURCES]: { body: BOX } });
-    render(<ResourcesCard />);
-    const psram = await screen.findByTestId("psram");
+/** The page shows the card with these figures. */
+async function show(resources: Resources, plugins: unknown[] = []) {
+  mockApi({ [RESOURCES]: { body: resources }, [PLUGINS]: { body: plugins } });
+  render(<ResourcesCard />);
+  await waitFor(() =>
     expect(
-      within(psram).getByText("1024 KB free of 2048 KB (lowest 879 KB, reserve 512 KB)"),
-    ).toBeTruthy();
-    // Used 1024 of 2048 KB: half the bar.
-    expect(within(psram).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
-    // The lowest free and the reserve are marked on it.
-    expect(psram.querySelector('[data-marker="Lowest free since start"]')).toBeTruthy();
-    expect(psram.querySelector('[data-marker="Reserve kept for installs"]')).toBeTruthy();
-    const internal = screen.getByTestId("internal");
+      screen.queryByTestId("bar-storage") ??
+        screen.queryByTestId("bar-memory") ??
+        screen.queryByTestId("bar-recipes"),
+    ).toBeTruthy(),
+  );
+}
+
+const tone = (id: string) => screen.getByTestId(id).getAttribute("data-tone");
+const percentText = (id: string) =>
+  within(screen.getByTestId(id))
+    .getByText(/^\d+\s?%$/)
+    .textContent?.replace(/\s/g, "");
+
+describe("ResourcesCard, the bars (spec 068, R4)", () => {
+  it("shows four bars in % of their total, all green, and the badge All good", async () => {
+    await show(BOX);
+    expect(percentText("bar-memory")).toBe("43%");
+    expect(percentText("bar-fast")).toBe("67%");
+    expect(percentText("bar-recipes")).toBe("62%");
+    expect(percentText("bar-storage")).toBe("2%");
+    for (const id of ["bar-memory", "bar-fast", "bar-recipes", "bar-storage"]) {
+      expect(tone(id)).toBe("success");
+    }
+    expect(screen.getByTestId("resources-badge").textContent).toBe("All good");
     expect(
-      within(internal).getByText("150 KB free (lowest 90 KB, largest block 80 KB)"),
-    ).toBeTruthy();
-    expect(screen.getByTestId("storage").textContent).toBe("Storage: 40 KB used of 1024 KB");
-    expect(screen.getByTestId("runtime").textContent).toBe("Script engine: 450 of 896 KB");
-    const row = screen.getByTestId("script-motion-light-script");
-    expect(row.textContent).toContain("motion-light-script 1.0.0");
-    expect(row.textContent).toContain("Running");
-    expect(row.textContent).toContain("110 KB held of 224 KB");
-    expect(row.textContent).toContain("2 instances");
-    expect(row.textContent).toContain("120 calls, 24000 µs on average, 83000 µs at most");
-    // A refused file: its reason, no memory or calls.
-    const refused = screen.getByTestId("script-broken");
-    expect(refused.textContent).toContain("Refused");
-    expect(refused.textContent).toContain("Invalid signature");
-    expect(refused.textContent).not.toContain("KB held");
+      within(screen.getByTestId("bar-memory"))
+        .getByRole("progressbar")
+        .getAttribute("aria-valuenow"),
+    ).toBe("43");
   });
 
-  it("hides the bars when the platform reads no memory, and the storage total when it has none", async () => {
-    mockApi({
-      [RESOURCES]: {
-        body: { internal: null, psram: null, storage: { used: 2048, total: null }, scripts: [] },
-      },
+  it("is green below 70 %, orange from 70 % to 85 % included, red above, by the exact value", async () => {
+    expect(toneOf(69.6)).toBe("success");
+    expect(toneOf(70)).toBe("warning");
+    expect(toneOf(85)).toBe("warning");
+    expect(toneOf(85.01)).toBe("error");
+    const storage = (used: number): Resources => ({
+      ...BOX,
+      internal: null,
+      psram: null,
+      runtime: undefined,
+      storage: { used, total: 10_000 },
     });
-    render(<ResourcesCard />);
-    await waitFor(() => expect(screen.getByTestId("storage")).toBeTruthy());
-    expect(screen.queryByTestId("psram")).toBeNull();
-    expect(screen.queryByTestId("internal")).toBeNull();
-    expect(screen.getByTestId("storage").textContent).toBe("Storage: 2 KB used");
-    expect(screen.getByText("No script recipe.")).toBeTruthy();
+    await show(storage(6960));
+    expect(tone("bar-storage")).toBe("success");
+    expect(percentText("bar-storage")).toBe("70%");
+    expect(screen.getByTestId("resources-badge").textContent).toBe("All good");
+    cleanup();
+    await show(storage(7000));
+    expect(tone("bar-storage")).toBe("warning");
+    expect(screen.getByTestId("resources-badge").textContent).toBe("Watch");
+    cleanup();
+    await show(storage(8500));
+    expect(tone("bar-storage")).toBe("warning");
+    cleanup();
+    await show(storage(8501));
+    expect(tone("bar-storage")).toBe("error");
+    expect(screen.getByTestId("resources-badge").textContent).toBe("Critical");
   });
 
-  it("shows the reason when the resources cannot be read", async () => {
+  it("gives the badge the worst colour of the bars shown", async () => {
+    await show({ ...BOX, runtime: { held: 800_000, limit: 1_000_000, recipes: 8 } });
+    expect(tone("bar-recipes")).toBe("warning");
+    expect(screen.getByTestId("resources-badge").textContent).toBe("Watch");
+  });
+
+  it("hides the bar of a total or a limit of 0, or without a figure", async () => {
+    await show({
+      ...BOX,
+      psram: { ...BOX.psram!, total: 0 },
+      internal: { free: 1, minFree: 1, largestBlock: 1 },
+      runtime: { held: 10, limit: 0, recipes: 8 },
+    });
+    expect(screen.queryByTestId("bar-memory")).toBeNull();
+    expect(screen.queryByTestId("bar-fast")).toBeNull();
+    expect(screen.queryByTestId("bar-recipes")).toBeNull();
+    expect(screen.getByTestId("bar-storage")).toBeTruthy();
+  });
+
+  it("shows the Recipes and Storage bars only on the host, which reads no memory", async () => {
+    await show({ ...BOX, internal: null, psram: null });
+    expect(screen.queryByTestId("bar-memory")).toBeNull();
+    expect(screen.queryByTestId("bar-fast")).toBeNull();
+    expect(screen.getByTestId("bar-recipes")).toBeTruthy();
+    expect(screen.getByTestId("bar-storage")).toBeTruthy();
+  });
+
+  it("shows no bar and no badge when nothing is readable, and the error text", async () => {
     mockApi({ [RESOURCES]: { status: 500, body: { error: "Internal error" } } });
     render(<ResourcesCard />);
     expect(
       await screen.findByText("The server could not handle the request. Try again in a moment."),
     ).toBeTruthy();
-    expect(screen.queryByTestId("psram")).toBeNull();
+    expect(screen.queryByTestId("resources-badge")).toBeNull();
+    expect(screen.queryByTestId("bar-memory")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show details" })).toBeNull();
+  });
+
+  it("shows no bar and no badge when every figure is missing", async () => {
+    mockApi({
+      [RESOURCES]: {
+        body: {
+          internal: null,
+          psram: null,
+          storage: { used: 2048, total: null },
+          scripts: [],
+          catalogue: { readAt: null, error: null },
+        },
+      },
+      [PLUGINS]: { body: [] },
+    });
+    render(<ResourcesCard />);
+    await screen.findByRole("heading", { name: "Resources" });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByTestId("resources-badge")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("holds a % between 0 and 100: a total of 0, a used figure above the total", async () => {
+    expect(percentOf(5, 0)).toBeNull();
+    expect(percentOf(5, null)).toBeNull();
+    expect(percentOf(150, 100)).toBe(100);
+    expect(percentOf(-5, 100)).toBe(0);
+    await show({
+      ...BOX,
+      internal: null,
+      psram: null,
+      runtime: undefined,
+      storage: { used: 20_000, total: 10_000 },
+    });
+    expect(
+      within(screen.getByTestId("bar-storage"))
+        .getByRole("progressbar")
+        .getAttribute("aria-valuenow"),
+    ).toBe("100");
+    expect(tone("bar-storage")).toBe("error");
+  });
+});
+
+describe("ResourcesCard, the detail", () => {
+  const detailed: Resources = {
+    internal: { free: 102_400, minFree: 87_040, largestBlock: 40_000, total: 300_000 },
+    psram: { free: 1_198_080, minFree: 1_153_434, total: 2_097_152, reserve: 524_288 },
+    storage: { used: 151_552, total: 8_155_136 },
+    runtime: { held: 568_320, limit: 917_504, recipes: 8 },
+    scripts: [
+      script("motion-light-script"),
+      script("second", { held: 200_000, limit: 250_000 }),
+      script("zero", { limit: 0 }),
+      script("broken", { state: "refused", reason: "Invalid signature", held: 0, limit: 0 }),
+      script("crashed", { state: "failed", reason: "Script error: boom" }),
+    ],
+    catalogue: { readAt: "2026-11-27T10:00:00.000Z", error: "no route to host" },
+  };
+  const PLUGIN_LIST = [{ manifest: { id: "motion-light-script", name: "Motion light" } }];
+
+  it("opens in place with the figures of each bar, closes again", async () => {
+    await show(detailed, PLUGIN_LIST);
+    expect(screen.queryByText("Each recipe")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(
+      within(screen.getByTestId("bar-memory")).getByText(
+        "878 KB of 2,048 KB. Highest since start: 45%",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId("bar-fast")).getByText("100 KB free, 85 KB at the lowest"),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId("bar-recipes")).getByText(
+        "555 KB of 896 KB. 5 recipes installed out of 8 possible",
+      ),
+    ).toBeTruthy();
+    expect(within(screen.getByTestId("bar-storage")).getByText("148 KB of 7,964 KB")).toBeTruthy();
+    expect(screen.getByText("Each recipe")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
+    expect(screen.queryByText("Each recipe")).toBeNull();
+    expect(screen.queryByText("100 KB free, 85 KB at the lowest")).toBeNull();
+  });
+
+  it("shows one bar per recipe with its name, no version, hiding a limit of 0", async () => {
+    await show(detailed, PLUGIN_LIST);
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    const first = screen.getByTestId("script-bar-motion-light-script");
+    expect(within(first).getByText("Motion light")).toBeTruthy();
+    expect(first.textContent).not.toContain("1.0.0");
+    expect(percentText("script-bar-motion-light-script")).toBe("49%");
+    // No name in the plugins list: the id stands in.
+    const second = screen.getByTestId("script-bar-second");
+    expect(within(second).getByText("second")).toBeTruthy();
+    expect(percentText("script-bar-second")).toBe("80%");
+    expect(tone("script-bar-second")).toBe("warning");
+    expect(screen.queryByTestId("script-bar-zero")).toBeNull();
+  });
+
+  it("shows a refused or failed recipe's state and reason in place of a bar", async () => {
+    await show(detailed, PLUGIN_LIST);
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    const refused = screen.getByTestId("script-broken");
+    expect(refused.textContent).toContain("Refused");
+    expect(refused.textContent).toContain("Invalid signature");
+    expect(within(refused).queryByRole("progressbar")).toBeNull();
+    const failed = screen.getByTestId("script-crashed");
+    expect(failed.textContent).toContain("Failed");
+    expect(failed.textContent).toContain("Script error: boom");
+  });
+
+  it("shows when the catalogue was read and why a read failed, at the foot of the detail", async () => {
+    await show(detailed, PLUGIN_LIST);
+    expect(screen.queryByTestId("catalogue-read")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByTestId("catalogue-read").textContent).toContain("Recipe catalogue read:");
+    expect(screen.getByTestId("catalogue-error").textContent).toBe(
+      "The catalogue could not be read: no route to host",
+    );
+  });
+
+  it("speaks French: Mémoire, Mémoire rapide, Recettes, Stockage, Tout va bien", async () => {
+    vi.spyOn(navigator, "language", "get").mockReturnValue("fr-FR");
+    const { setLanguage, detectLanguage } = await import("../../i18n");
+    setLanguage(detectLanguage());
+    try {
+      await show(BOX);
+      for (const label of ["Mémoire", "Mémoire rapide", "Recettes", "Stockage"]) {
+        expect(screen.getByText(label)).toBeTruthy();
+      }
+      expect(screen.getByTestId("resources-badge").textContent).toBe("Tout va bien");
+      expect(screen.getByRole("button", { name: "Voir le détail" })).toBeTruthy();
+    } finally {
+      setLanguage("en");
+    }
   });
 });

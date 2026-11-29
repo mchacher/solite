@@ -1,9 +1,10 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setLanguage } from "../../i18n";
-import { aggregate, resetStores, zone } from "../../test-utils";
+import { aggregate, mockApi, resetStores, zone } from "../../test-utils";
 import { useHomeSettings } from "../../store/useHomeSettings";
 import { useZoneAggregation } from "../../store/useZoneAggregation";
+import { useUpdateEvents } from "../../store/useUpdateEvents";
 import { useZones } from "../../store/useZones";
 import { ROOT_ZONE_ID } from "../../zones";
 import { TopBar } from "./TopBar";
@@ -155,5 +156,55 @@ describe("TopBar, right side", () => {
   it("shows no link before the root zone's aggregate arrives", () => {
     show({ hasLocation: false, root: null });
     expect(screen.queryByRole("link")).toBeNull();
+  });
+});
+
+describe("TopBar, the update pill (spec 068, R2.8)", () => {
+  const VERSION = "GET /api/v1/system/version";
+  const pill = () => screen.queryByRole("link", { name: "1 update available" });
+
+  it("shows Sowel's pill, linking to the System tab, while an installable update is available", async () => {
+    mockApi({
+      [VERSION]: {
+        body: { current: "0.10.0", latest: "0.11.0", updateAvailable: true, releaseUrl: null },
+      },
+    });
+    show();
+    await waitFor(() => expect(pill()).toBeTruthy());
+    expect(pill()!.getAttribute("href")).toBe("#/settings?tab=system");
+    expect(pill()!.textContent).toBe("1");
+  });
+
+  it("shows no pill with no update, a release that cannot be installed, or an unreadable version", async () => {
+    for (const reply of [
+      { body: { current: "0.10.0", latest: null, updateAvailable: false, releaseUrl: null } },
+      { body: { current: "0.10.0", latest: "0.12.0", updateAvailable: false, releaseUrl: null } },
+      { status: 500, body: { error: "Busy" } },
+    ]) {
+      const api = mockApi({ [VERSION]: reply });
+      show();
+      await waitFor(() => expect(api.count(VERSION)).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(pill()).toBeNull();
+      cleanup();
+      resetStores();
+    }
+  });
+
+  it("appears when a system.update.available event arrives", async () => {
+    mockApi({
+      [VERSION]: {
+        body: { current: "0.10.0", latest: null, updateAvailable: false, releaseUrl: null },
+      },
+    });
+    show();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(pill()).toBeNull();
+    act(() =>
+      useUpdateEvents.setState({
+        version: { current: "0.10.0", latest: "0.11.0", updateAvailable: true, releaseUrl: null },
+      }),
+    );
+    expect(pill()).toBeTruthy();
   });
 });

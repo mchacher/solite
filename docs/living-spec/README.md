@@ -1371,20 +1371,21 @@ sparkline of each recorded measure. The history is counted in the memory budget'
 ### Shows its resources
 
 `GET /api/v1/system/resources` (a Solite route, administrator) answers `{"internal": {"free",
-"minFree", "largestBlock"} | null, "psram": {"free", "minFree", "total", "reserve"} | null,
+"minFree", "largestBlock", "total"} | null, "psram": {"free", "minFree", "total", "reserve"} | null,
 "storage": {"used", "total" | null}, "scripts": [{"id", "version" | null, "source": "builtIn" |
 "installed", "state": "ready" | "failed" | "refused", "reason" | null, "held", "limit",
-"instances", "calls", "averageUs", "maxUs"}], "runtime": {"held", "limit"}, "catalogue": {"readAt"
+"instances", "calls", "averageUs", "maxUs"}], "runtime": {"held", "limit", "recipes"}, "catalogue": {"readAt"
 (ISO 8601) | null, "error" | null}}`, bytes and microseconds as numbers. A script's `held` is its share
 as counted and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
-what the engine's one runtime holds in all and its limit; `catalogue` is when the recipe catalogue
+what the engine's one runtime holds in all, its limit and `recipes`, the number of script recipes the engine holds at most (8); `catalogue` is when the recipe catalogue
 was last read and why the last read failed (they were in the store's answer before D89). `builtIn` is a
 script given by `--recipe-script`; a refused file has `held` 0. The Mac answers `internal` and
 `psram` `null` and `storage.total` `null` (`used`: the files of its data folder). The storage
 figures are never read by the request (a worker's stack is in PSRAM and must not touch the flash):
 they are read at start and after each write or removal, by the thread that did it, and kept.
-Settings has a "Resources" card (the two memories as a bar each, with the lowest free and the PSRAM
-reserve marked, the storage, a row per script recipe); the Plugins page of Administration lists
+`internal.total` is read once by the box (`heap_caps_get_total_size`); the host and a box that does not give it answer `internal` `null`.
+Settings' System tab has a "Resources" card (four bars in %: the two memories, the recipes, the storage; the detail
+one click away, a bar per script recipe); the Plugins page of Administration lists
 the recipes (see "Shows the home in the browser").
 
 ### Shows the home in the browser
@@ -1549,12 +1550,78 @@ copy embedded in the radio image at build time.
   while its page is open shows the same. Values, status, bindings and the enabled state follow the
   equipment events. A malformed or empty id (`#/equipments/%`, `#/equipments/`) shows the list.
   The dialogs close on Escape and on a click outside.
-- **Settings** (`#/settings`): the **Home** card (Sowel's): name, latitude, longitude (a typed `,`
+- **Settings** (`#/settings`, spec 068, Sowel's page cut to two tabs): the title "Settings" with the
+  version badge on the right (below), then Sowel's tab bar, **General** and **System**; the tab
+  opened is read from `?tab=` in the hash (`#/settings?tab=system`) when the page opens and at each
+  change of the hash, an unknown value opens General, a click changes the tab and does not write the
+  URL. **General**: the **Home** card (Sowel's): name, latitude, longitude (a typed `,`
   becomes `.`), sunrise and sunset offsets, and the time zone, picked in the list (`UTC` when
   unset); Save shows when something changed and sends the whole settings map, read just before
   (`GET /api/v1/settings`) with its own six keys changed, so no other key is dropped (every save of
-  the page does the same, D71); a refusal shows the host's text. Under it, **Today**: sunrise, sunset and "Day" or "Night", live from the root zone; "Set
-  the location to get the sun times" when unknown. The **Backup** card: under "Export", a password and its confirmation (8 to 128 characters, the two
+  the page does the same, D71); a refusal shows the host's text. Under it, **Today**: "Sunrise 08:12,
+  sunset 16:58, day" (commas), live from the root zone; "Set the location to get the sun times" when
+  unknown. Then the **Link with Sowel** card. **System**: the **Resources** card, the **Health**
+  card, the **Updates** card, and the **Restart and reset** card.
+  The **version badge** (Sowel's, in the header): nothing until `GET /api/v1/system/version`
+  answers; then the pill `vx.y.z`, a check button (`POST /api/v1/system/version/check`, a spinner,
+  then the version read again; one line for 5 s, "Up to date" when nothing newer is found, or the
+  server's text for a refusal: 429, 503, 500, 409) and, when `updateAvailable` and `latest`, the red
+  `vx.y.z` button of the new version. A release whose `minVersion` is above the running version is
+  not available: no red button, no pill, no dot, and the badge's title says it cannot be installed
+  directly from this version, with the notes link. The red button opens a confirmation (the box
+  downloads and installs, restarts in about a minute, goes back by itself if the new version does
+  not start, the user logs in again; a "Release notes" link to `releaseUrl`, a new tab, absent when
+  null or `""`; Cancel sends nothing). Update closes it, opens the **update overlay** at once and
+  posts `/api/v1/system/update` with no body (it answers once the image is installed, up to about
+  10 minutes); a refusal (400, 409, 413, 429, 500, 503) closes the overlay and opens the dialog again
+  with the server's text; a network error keeps the overlay.
+  The **update overlay** (Sowel's, mounted at the root above every page and the login screen):
+  full screen, a spinner, "Update in progress", "Solite is updating. The page will reload by itself
+  in a few moments.", and the box's last `system.update.progress` message; after 3 minutes a "Reload
+  now" button. It shows while an update is in progress: set by the Update click, by a `.sup` upload,
+  by the Restart, and by any `system.update.progress` event (so another browser shows it too, from
+  the box's first `writing` step; the box sends no event while it downloads). It polls `GET
+  /api/v1/health` every 3 s and at each reconnection of the live stream (never two at once, each
+  with a 5 s timeout, errors ignored) and reloads the page once the box answering started after the
+  one that was running (the uptime, Sowel's `isSwapDone`); an image that does not start rolls back,
+  which is a restart too, and the badge shows the old version. A `system.update.error` event, or the
+  update request's 500 after the overlay opened, shows the failed overlay: "Update failed", the text,
+  "The box still runs the previous version.", and Close. The top bar shows Sowel's pill (the refresh
+  icon and "1", "1 update available", linking to `#/settings?tab=system`) and the sidebar's Settings
+  icon a red dot while an installable release is available (`GET /api/v1/system/version` at start
+  and `system.update.available` events); a box that cannot be read shows neither.
+  The **Updates** card (System): a checkbox "Check for a new version once a day" is
+  `update.autoCheck`, saved at once; under "Advanced", a field for `update.manifestUrl` (the default
+  GitHub address as placeholder, `""` returns to it) with its Save; the refusals show. Under its own
+  heading, "Install from a file": a file input (`.sup`), an "Install" button, disabled until a file
+  is chosen and during the upload ("Installing..."); the upload opens the overlay, a refusal (400,
+  413, ...) closes it and shows the server's text under the input. The file goes as the body,
+  `Content-Type: application/octet-stream`, with the bearer token. French and English labels.
+  The **Resources** card (System) shows `GET /api/v1/system/resources` as four bars in % of their
+  total, read once when the tab opens: Memory (the PSRAM used), Fast memory (the internal RAM used,
+  from `internal.total`), Recipes (the script runtime held against its limit; "7 recipes installed
+  out of 8 possible" from `runtime.recipes`) and Storage; a bar whose figures are missing (`null`, a
+  total or limit of 0) is not shown, a % is held between 0 and 100. A bar is green below 70 %,
+  orange from 70 % to 85 % included, red above 85 % (the exact value, the text rounded). A badge at
+  the right of the title gives the worst colour: "All good", "Watch", "Critical" (none when no bar
+  shows). Under the bars the legend and "Show details" (opens in place, "Hide details" closes): one
+  line of figures per bar (the PSRAM's highest since the start, the internal RAM's lowest free), then
+  "Each recipe": one bar per script recipe with its name (its id when the plugins list has none) and
+  the % of its own limit, no version; a refused or failed recipe shows its state and reason in the
+  error colour; the catalogue's last read and why a read failed at the foot. French and English.
+  The **Health** card (System, spec 065) shows `GET /api/v1/system/supervisor`:
+  the mode (a safe mode in the error colour, with a line saying the engine is stopped, the interface and the updates still work, and the
+  box tries again by itself), why the box last started, the last incident (`None` when there is none; a reason the interface does not
+  know is shown as the box wrote it) and the restarts counted in the last hour and the last day. French and English.
+  The **Restart and reset** card (System): a "Restart" button, a confirmation ("Restart the box? It
+  is back in about a minute."; Cancel sends nothing), then `POST /api/v1/system/restart`, whose 200
+  opens the update overlay titled "Restarting" ("The box is restarting. The page will reload by
+  itself in a few moments."); a refusal (409, 501, ...) shows the server's text under the button and
+  no overlay. Under it, the **Factory reset** button: what is erased, a confirmation dialog (what is
+  erased, "Erase everything"); success clears the tokens and shows the first-start screen, a refusal
+  (the confirmation's text, "Pairing in progress") shows the host's text. French and English.
+  The **Backup** page (`#/backup`, Administration, after Plugins; Sowel's `/backup`, "Backup and
+  restore"): under "Export", a password and its confirmation (8 to 128 characters, the two
   equal; else the button stays disabled and the reason shows under it) and an "Export" button
   ("Exporting..." while it runs, a few seconds on the box), which downloads
   `solite-backup-<date>.slb` or shows the host's refusal; under "Restore", a file input (`.slb`),
@@ -1563,53 +1630,7 @@ copy embedded in the radio image at build time.
   rooms, equipments, recipes, settings and the Zigbee network are replaced, the account is kept,
   the box restarts; one more line when the Wi-Fi box is ticked), then "Restoring..." during the
   upload, and the answer's message or the host's refusal ("Wrong backup password", the
-  confirmation's hint). At the foot of the page, the **Factory reset** card: what is erased, a
-  "Factory reset" button and a confirmation dialog (what is erased, "Erase everything"); success
-  clears the tokens and shows the first-start screen, a refusal (the confirmation's text, "Pairing in
-  progress") shows the host's text. Between the Backup and Factory reset cards, the **Firmware
-  update** card (Sowel's version badge and update overlay, inside the card): "Running version
-  x.y.z" (`GET /api/v1/system/version`) and, under it, one of four lines from `latest` and
-  `updateAvailable`: "No check since the box started"; "Version x.y.z is available", with a
-  "Release notes" link to the release page (`releaseUrl`, a new tab, absent when null) and an
-  "Update to vx.y.z" button; "Version x.y.z cannot be installed directly from this version: see
-  its release notes" (its `minVersion` is above the running one, no button); "Up to date (latest
-  x.y.z)". The versions are compared as three numbers. "Check for updates" posts
-  `/api/v1/system/version/check` with a spinner and refreshes the card; every refusal (429, 503,
-  500, 409) shows the server's text under the buttons. The release notes are not in the API. "Update
-  to vx.y.z" opens a confirmation (the box downloads and installs, restarts in about a minute, goes
-  back by itself if the new version does not start, the user logs in again; Cancel sends nothing)
-  and Update posts `/api/v1/system/update` with no body. While it installs the buttons are
-  disabled and "Downloading and installing... <n> s" counts the seconds. Then the card polls `GET
-  /api/v1/system/version` every 3 s (never two at once, each with a 5 s timeout, stopped when the
-  card unmounts): after the 200 "Installed x.y.z, the box restarts...", a `current` other than the
-  one before gives "Now running x.y.z"; the restart ends the sessions, so the next answer is a 401
-  and the login screen shows, and the new version shows after logging in. At 3 minutes the card
-  says "The box still runs x.y.z: the new version was not kept (see the box's log)" when the last
-  poll answered with the same version, else "The box has not answered for 3 minutes: reload the
-  page". A network error during the request itself ("The connection was lost; waiting for the
-  box...") polls for up to 11 minutes (the 600 s download and a restart): "Now running x.y.z", or
-  at the end "The update did not complete: the box still runs x.y.z" or the reload text. Any other
-  refusal (400 `No update available`, `Version ... needs ...`, `Download does not match the
-  manifest`, 409, 413, 429, 500 `Download failed: <reason>`, 503) shows the server's text and the
-  card returns to its state. A checkbox "Check for a new version once a day" is `update.autoCheck`,
-  saved at once; under "Advanced", a field for `update.manifestUrl` (the default GitHub address as
-  placeholder, `""` returns to it) with its Save; the refusals show. Under its own heading,
-  "Install from a file": a file input (`.sup`), an "Install" button, disabled until a file is
-  chosen and during the upload ("Installing..."), then the answer's `message` (success token) or
-  `error` (danger token) under it; after a success, "The box restarts; reload the page in a
-  minute." The upload is disabled during a pull or a check, and they are during an upload. The file
-  goes as the body, `Content-Type: application/octet-stream`, with the bearer token. French and English labels.
-  The **Resources** card (Settings, after the Restart card) shows `GET /api/v1/system/resources` (the internal RAM and the PSRAM as a bar each, with the
-  lowest free and the PSRAM reserve marked, the storage used, when the recipe catalogue was read and why a read failed, one row per script recipe with its
-  version, source, memory held against its limit, instances and call times; a row hidden when its
-  figure is `null`). French and English.
-  The **Supervisor** card (Settings, between the Restart and Resources cards, spec 065) shows `GET /api/v1/system/supervisor`:
-  the mode (a safe mode in the error colour, with a line saying the engine is stopped, the interface and the updates still work, and the
-  box tries again by itself), why the box last started, the last incident (`None` when there is none; a reason the interface does not
-  know is shown as the box wrote it) and the restarts counted in the last hour and the last day. French and English.
-  The Firmware update card also reads the update events of the live stream: the box's last progress message beside the elapsed
-  count while an update is pulled, its failure text in the error colour, and the version line read again when a check announces a
-  release.
+  confirmation's hint). French and English.
   The **Plugins** page (`#/plugins`, Administration, after Discovery; Sowel's page cut to script
   recipes, with no category filter): two tabs with their counts, **Installed** (each installed
   recipe of `GET /api/v1/plugins` with its name and version, Update when it names a `latestVersion`, Remove (two
@@ -1620,12 +1641,6 @@ copy embedded in the radio image at build time.
   file (that stays the API's route, `POST /api/v1/plugins/install`, for the developer). It asks the refresh when it
   opens and shows the list held when that answers 429; the server's own words show for a refusal.
   French and English.
-  The **Restart** card (after the Firmware update card): a "Restart" button, a confirmation ("Restart
-  the box? It is back in about a minute."; Cancel sends nothing), then `POST /api/v1/system/restart`
-  and a message while the box is away; the page polls `GET /api/v1/system/version` every 2 s (never
-  two at once) and reloads once it answers again after being away, a 401 included (the session ends with the restart, the
-  reload shows the login). After 90 s without an answer, a message asks to reload by hand. A refusal
-  (409, 501, ...) shows the server's text and the button is enabled again. French and English.
 - **Live**: values, motion and lights change as the events arrive (spec 013's `/ws`); when the
   connection is not open for 3 s (also at the first load) the top bar's link indicator says so:
   "Connecting..." while it tries, "Disconnected" between tries; the interface reconnects (1 s, 2 s, 4 s... up to
@@ -2070,8 +2085,8 @@ The steps a maintainer follows are in `docs/release.md` (the `/solite-release` s
    "size", "sha256" (of the `.sup`), "url"}}`, two spaces of indent. Solite's own JSON, not
    Sowel's (decision D63). A running box reads it (see "Updates itself from a signed file", "From a
    release").
-6. **Install** from the Settings page's Firmware update card (Update to x.y.z, or a `.sup` chosen
-   from a file; see "Shows the home in the browser"),
+6. **Install** from the version badge of Settings (Update to x.y.z), or a `.sup` chosen in the System
+   tab's Updates card (see "Shows the home in the browser"),
    or `POST` the `.sup` to `/api/v1/system/update` with the token. A box never flashed with Solite
    takes the full-flash image over USB (`docs/release.md`).
 7. **A bridging release** rotates the signing key (D70; the steps are in `docs/release.md`). It is
@@ -2409,3 +2424,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 044 | Tighter bounds: 8 data a device, 8 data and 8 order bindings an equipment, 20 log lines a recipe instance; a home stored with the old bounds is cut at load, logged once |
 | 046 | The native `motion-light` recipe removed: no recipe is built in, `motion-light` is Sowel's 1.1.2 as a script recipe (Sowel's id, info and validation texts, at most 4 instances since spec 053), the memory ceilings measure scripts, the Mac launchers pass `--recipe-script` |
 | 067 | The last 24 hours of the numeric data: 8 series of half-hour means in RAM, Sowel's three `/history` read routes, a sparkline on the equipment page |
+| 068 | Settings as Sowel's: two tabs (General, System), the version badge, the update pill and dot, the update overlay, the Resources as four bars, the Backup on its own page |

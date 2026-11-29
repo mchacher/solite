@@ -313,7 +313,9 @@ describe("App", () => {
     ["#/devices", "Devices", "Devices"],
     ["#/discovery/solite", "Discovery", "Discovery"],
     ["#/plugins", "Plugins", "Plugins"],
+    ["#/backup", "Backup and restore", "Backup"],
     ["#/settings", "Settings", "Settings"],
+    ["#/settings?tab=system", "Settings", "Settings"],
   ])(
     "shows the page at %s with its sidebar entry marked and no room",
     async (hash, title, entry) => {
@@ -383,16 +385,25 @@ describe("App", () => {
     },
   );
 
-  it("lists Devices, Equipments, Topology, Modes, Discovery, Plugins and Settings in this order in the section", async () => {
+  it("lists Devices, Equipments, Topology, Modes, Discovery, Plugins, Backup and Settings in this order in the section", async () => {
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
     await screen.findByRole("heading", { level: 1, name: "House" });
     fireEvent.click(within(nav()).getByRole("button", { name: "Administration" }));
     expect(
       within(nav())
         .getAllByRole("link")
-        .slice(-7)
+        .slice(-8)
         .map((l) => l.textContent),
-    ).toEqual(["Devices", "Equipments", "Topology", "Modes", "Discovery", "Plugins", "Settings"]);
+    ).toEqual([
+      "Devices",
+      "Equipments",
+      "Topology",
+      "Modes",
+      "Discovery",
+      "Plugins",
+      "Backup",
+      "Settings",
+    ]);
     fireEvent.click(within(nav()).getByText("Topology"));
     expect(window.location.hash).toBe("#/zones");
   });
