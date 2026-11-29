@@ -7,6 +7,16 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.6.0 (2026-11-29)
+
+The box proposes.
+
+- **Set up a new device in a few clicks**: after pairing, a Set up button on the device proposes
+  its equipment, lets you pick its room (or make one), then proposes the recipes that fit the
+  room (light on motion, a button for the lights, the thermostat on presence), added in one
+  click: the box installs the recipe from its catalogue if needed.
+- **Fixes**: two update tests no longer depend on the box's own version.
+
 ## 0.5.0 (2026-11-29)
 
 Modes, and a recipe form like Sowel's.
