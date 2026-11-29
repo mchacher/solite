@@ -86,6 +86,7 @@ pub const REASON_INVALID_TOKEN: &str = "Invalid token";
 pub fn close_reason(code: u16) -> &'static str {
     match code {
         1001 => "Going away",
+        CLOSE_UNAUTHENTICATED => REASON_INVALID_TOKEN,
         1002 => "Protocol error",
         1007 => "Invalid payload",
         1009 => "Message too big",

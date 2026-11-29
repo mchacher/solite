@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{ct_eq, hex, unhex};
-use crate::devices::iso;
+use crate::devices::{Id, iso};
 use crate::home::CLOCK_SET_AFTER_MS;
 
 /// The first characters of the token Sowel holds.
@@ -45,6 +45,9 @@ pub struct SowelLink {
     pub url: Option<String>,
     /// Milliseconds since 1970.
     pub attached_at: u64,
+    /// The account the link was made under: a link whose account is not the home's is dropped
+    /// (a reset made elsewhere, or by an older build, must not hand the new owner's box over).
+    pub account_id: Id,
 }
 
 impl SowelLink {
@@ -109,6 +112,8 @@ struct FileDoc {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     token_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    account_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     url: Option<String>,
@@ -139,12 +144,19 @@ pub fn parse_link_file(text: &str) -> Result<Option<SowelLink>, String> {
     if doc.version != FILE_VERSION {
         return Err(format!("unsupported version {}", doc.version));
     }
-    let (Some(hash), Some(name), Some(attached_at)) = (doc.token_hash, doc.name, doc.attached_at)
+    let any = doc.token_hash.is_some()
+        || doc.name.is_some()
+        || doc.url.is_some()
+        || doc.attached_at.is_some()
+        || doc.account_id.is_some();
+    let (Some(hash), Some(name), Some(attached_at), Some(account_id)) =
+        (doc.token_hash, doc.name, doc.attached_at, doc.account_id)
     else {
-        if doc.url.is_some() {
-            return Err("a link that is not whole".into());
-        }
-        return Ok(None);
+        return if any {
+            Err("a link that is not whole".into())
+        } else {
+            Ok(None)
+        };
     };
     if !link_text_ok(&name, MAX_LINK_NAME_CHARS)
         || doc
@@ -159,6 +171,7 @@ pub fn parse_link_file(text: &str) -> Result<Option<SowelLink>, String> {
         name,
         url: doc.url,
         attached_at,
+        account_id,
     }))
 }
 
@@ -167,6 +180,7 @@ pub fn link_file_json(link: Option<&SowelLink>) -> String {
     let doc = FileDoc {
         version: FILE_VERSION,
         token_hash: link.map(|l| hex(&l.token_hash)),
+        account_id: link.map(|l| l.account_id),
         name: link.map(|l| l.name.clone()),
         url: link.and_then(|l| l.url.clone()),
         attached_at: link.map(|l| l.attached_at),

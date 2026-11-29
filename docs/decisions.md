@@ -1892,6 +1892,13 @@ Newest last. A decision is never edited: a new one replaces it and says so.
     because a box whose Sowel is gone or lost must stay recoverable without the interface (a
     script, `curl`), and Sowel's token is revoked from the box in any case. Sowel is the master by
     convention; the box does not police its own admin.
+  - **Revocation is at once**: a detach (or a factory reset) closes every live connection opened
+    with Sowel's token (the hub notes them; close code 4001 `Invalid token`, read by the host's and
+    the box's loops within a second), and `system.sowel.changed` `{attached}` (topic `system`,
+    Solite's own, listed in `docs/sowel-subset.md`) tells the open pages, which turn read-only or
+    editable. The link in `sowel.json` carries the id of the account it was made under: a link of
+    another account is dropped at the load, the file emptied (a reset by an older build, then a new
+    setup, must not leave the old token valid).
   - **A factory reset** erases the link with the account. `sowel.json` is emptied. A
     restore leaves the box's own link (the file is not in the archive, so a restore on another box
     never carries the token).

@@ -60,7 +60,13 @@ of Sowel beyond the pairing. Today the box has one account and its sessions (D47
 - `GET /api/v1/system/sowel` (gate) answers `{attached, name, url, attachedAt}`.
   `DELETE /api/v1/system/sowel` (gate; the admin or Sowel's own token) revokes the token and
   forgets the link, 204; 404 `Not attached to Sowel` when it is not. A code not yet used goes too.
-- The four routes are Solite's own: `docs/sowel-subset.md` Deviations, decision D91.
+- A detach closes at once every live `/ws` connection opened with the token (4001 `Invalid
+  token`, within a second, host and box); other connections stay. Attach and detach emit
+  `system.sowel.changed` `{attached}` on the `system` topic (Solite's own event), so an open page
+  turns read-only or editable. `sowel.json` carries the `accountId` it was made under; a link whose
+  account is not the home's is dropped, the file emptied, logged (a reset made by an older build
+  after a rollback, then a new setup).
+- The four routes and the event are Solite's own: `docs/sowel-subset.md` Deviations, decision D91.
 
 ### R4: the interface reads only while attached
 - The Settings page gets a "Link with Sowel" card: not attached, "Attach to Sowel" shows the code

@@ -246,8 +246,25 @@ impl Home {
     // ---- The link with Sowel (spec 064, D91) ----
 
     /// The link read from `sowel.json` (`None`: not attached). Without an account there is none.
+    /// A link made under another account than the home's is dropped, `sowel.json` is emptied and
+    /// the line is logged (D91): a reset made by a build that does not know the link, then a new
+    /// setup, must not leave the old Sowel's token valid.
     pub fn load_sowel_link(&mut self, link: Option<SowelLink>) {
-        self.sowel = link.filter(|_| self.account.is_some());
+        let Some(link) = link else {
+            return;
+        };
+        let account = self.account.as_ref().map(|a| a.id);
+        if account == Some(link.account_id) {
+            self.sowel = Some(link);
+        } else {
+            log::warn!("sowel: the link belongs to another account, dropped");
+            self.sowel_changed = true;
+        }
+    }
+
+    /// True when `token` is the token of the Sowel the box is attached to.
+    pub fn is_sowel_token(&self, token: &str) -> bool {
+        self.sowel.as_ref().is_some_and(|link| link.matches(token))
     }
 
     /// The Sowel the box is attached to.
@@ -295,9 +312,9 @@ impl Home {
         now: u64,
         random: Random,
     ) -> Outcome<String> {
-        if self.account.is_none() {
+        let Some(account_id) = self.account.as_ref().map(|a| a.id) else {
             return Err(Failure::new(403, "Setup required"));
-        }
+        };
         if self.sowel.is_some() {
             return Err(Failure::new(409, "Already attached to Sowel"));
         }
@@ -325,9 +342,23 @@ impl Home {
             name: name.to_string(),
             url: url.map(str::to_string),
             attached_at: now,
+            account_id,
         });
         self.sowel_changed = true;
+        self.live.emit(Topic::System, || EngineEvent::SowelChanged {
+            attached: true,
+        });
         Ok(token)
+    }
+
+    /// The token is gone: the pages hear of it, then every live connection opened with it is
+    /// closed (the host's and the box's loops read the request at their next turn, within a
+    /// second), so the revocation is at once for the stream as for the requests.
+    fn revoked_sowel(&mut self) {
+        self.live.emit(Topic::System, || EngineEvent::SowelChanged {
+            attached: false,
+        });
+        self.live.close_via_sowel();
     }
 
     /// `DELETE /system/sowel`: the token is revoked, the box is its own again. True when it was
@@ -337,6 +368,7 @@ impl Home {
         let was = self.sowel.take().is_some();
         if was {
             self.sowel_changed = true;
+            self.revoked_sowel();
         }
         was
     }
@@ -440,6 +472,7 @@ impl Home {
         // `sowel.json` is written empty by the saver (the token is gone with the account).
         if self.sowel.take().is_some() {
             self.sowel_changed = true;
+            self.revoked_sowel();
         }
         self.pairing_code = None;
         self.code_attempts.clear();

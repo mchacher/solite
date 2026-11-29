@@ -409,6 +409,7 @@ fn a_missing_or_corrupt_sowel_json_means_not_attached_never_a_failed_start() {
         name: "Sowel".into(),
         url: None,
         attached_at: T0,
+        account_id: account().id,
     }));
     let attached = load_home(
         &&MemStorage::with(&[(AUTH_FILE, &auth), (SOWEL_FILE, &good)]),
@@ -444,6 +445,7 @@ fn the_link_file_round_trips() {
         name: "Sowel".into(),
         url: Some("http://s".into()),
         attached_at: T0,
+        account_id: account().id,
     };
     assert_eq!(
         parse_link_file(&link_file_json(Some(&link))),
@@ -467,4 +469,95 @@ fn a_factory_reset_detaches() {
     assert_eq!(lock(&server.home).sowel_json(), r#"{"version":1}"#);
     assert!(lock(&server.home).sowel_changed());
     assert_eq!(server.get("/api/v1/zones", Some(&token)).0, 403);
+}
+
+#[test]
+fn a_link_made_under_another_account_is_dropped_and_the_file_cleared() {
+    // The scenario: attached, rolled back to a build that does not know the link, a factory reset
+    // there (sowel.json untouched), a new setup (a new account id), then this build again.
+    let link = |account_id| {
+        link_file_json(Some(&SowelLink {
+            token_hash: solite_core::auth::hash_token("swl_x"),
+            name: "Sowel".into(),
+            url: None,
+            attached_at: T0,
+            account_id,
+        }))
+    };
+    let other = Id::parse("22222222-2222-4222-8222-222222222222").unwrap();
+    let storage = MemStorage::with(&[
+        (AUTH_FILE, &to_file_json(Some(&account()))),
+        (SOWEL_FILE, &link(other)),
+    ]);
+    let server = Server::with_home(load_home(&&storage, T0).unwrap());
+    assert!(lock(&server.home).sowel_link().is_none());
+    assert_eq!(server.get("/api/v1/zones", Some("swl_x")).0, 401);
+    // The file is written empty at the next save.
+    let mut saver = Saver::new(&storage, T0).with_definition_delay(DEFINITION_DELAY_MS);
+    for step in [0, 1, 3] {
+        saver
+            .tick(&server.home, T0 + step * DEFINITION_DELAY_MS, false)
+            .unwrap();
+    }
+    assert_eq!(
+        storage.files.borrow().get(SOWEL_FILE).map(String::as_str),
+        Some(r#"{"version":1}"#)
+    );
+    // A link of this account is kept.
+    let kept = MemStorage::with(&[
+        (AUTH_FILE, &to_file_json(Some(&account()))),
+        (SOWEL_FILE, &link(account().id)),
+    ]);
+    assert!(load_home(&&kept, T0).unwrap().sowel_link().is_some());
+    // A file with no account id at all is not a link.
+    assert!(parse_link_file(&link(account().id).replace("accountId", "other")).is_err());
+}
+
+#[test]
+fn attach_and_detach_are_live_events_on_the_system_topic() {
+    let server = Server::new();
+    let admin = server.admin();
+    let hub = lock(&server.home).live();
+    let id = hub.connect().unwrap();
+    assert!(hub.subscribe(id, r#"{"type":"subscribe","topics":["system"]}"#));
+    let code = server.code(&admin);
+    let (_, body) = server.pair(&code);
+    let token = body["token"].as_str().unwrap().to_string();
+    let batch: Vec<Value> = serde_json::from_str(&hub.take_batch(id).unwrap()).unwrap();
+    assert_eq!(
+        batch,
+        vec![json!({"type": "system.sowel.changed", "attached": true})]
+    );
+    server.call("DELETE", LINK, Some(&token), None, "");
+    let batch: Vec<Value> = serde_json::from_str(&hub.take_batch(id).unwrap()).unwrap();
+    assert_eq!(
+        batch,
+        vec![json!({"type": "system.sowel.changed", "attached": false})]
+    );
+}
+
+#[test]
+fn a_detach_asks_the_clients_of_sowels_token_to_close_and_no_other() {
+    let (server, admin, token) = Server::attached();
+    let hub = lock(&server.home).live();
+    let (sowel_client, page) = (hub.connect().unwrap(), hub.connect().unwrap());
+    hub.mark_via_sowel(sowel_client);
+    assert!(lock(&server.home).is_sowel_token(&token));
+    assert!(!lock(&server.home).is_sowel_token(&admin));
+    assert_eq!(hub.close_request(sowel_client), None);
+    assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 204);
+    assert_eq!(hub.close_request(sowel_client), Some(4001));
+    assert_eq!(hub.close_request(page), None);
+    // A factory reset of an attached box does the same.
+    let (server, admin, _) = Server::attached();
+    let hub = lock(&server.home).live();
+    let client = hub.connect().unwrap();
+    hub.mark_via_sowel(client);
+    server.json(
+        "POST",
+        "/api/v1/system/factory-reset",
+        Some(&admin),
+        json!({}),
+    );
+    assert_eq!(hub.close_request(client), Some(4001));
 }

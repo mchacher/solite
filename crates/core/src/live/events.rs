@@ -125,6 +125,10 @@ pub enum EngineEvent {
     /// The root zone's sun data changed (topic `system`).
     #[serde(rename = "sunlight.changed")]
     SunlightChanged,
+    /// The box was attached to a Sowel or detached (topic `system`); Solite's own (spec 064), so
+    /// that an open page turns read-only or editable without a reload.
+    #[serde(rename = "system.sowel.changed")]
+    SowelChanged { attached: bool },
 }
 
 impl EngineEvent {
@@ -159,6 +163,7 @@ impl EngineEvent {
         "recipe.instance.error",
         "settings.changed",
         "sunlight.changed",
+        "system.sowel.changed",
     ];
 
     /// The `type` field.
@@ -192,6 +197,7 @@ impl EngineEvent {
             EngineEvent::RecipeInstanceError { .. } => "recipe.instance.error",
             EngineEvent::SettingsChanged { .. } => "settings.changed",
             EngineEvent::SunlightChanged => "sunlight.changed",
+            EngineEvent::SowelChanged { .. } => "system.sowel.changed",
         }
     }
 
@@ -265,11 +271,12 @@ mod tests {
             EngineEvent::RecipeInstanceError { .. } => 25,
             EngineEvent::SettingsChanged { .. } => 26,
             EngineEvent::SunlightChanged => 27,
+            EngineEvent::SowelChanged { .. } => 28,
         }
     }
 
     /// How many arms `index` has: one more than its last number.
-    const VARIANTS: usize = 28;
+    const VARIANTS: usize = 29;
 
     /// One event of each variant, in the order of `index`.
     fn samples() -> Vec<EngineEvent> {
@@ -423,6 +430,7 @@ mod tests {
             },
             EngineEvent::SettingsChanged { keys: Vec::new() },
             EngineEvent::SunlightChanged,
+            EngineEvent::SowelChanged { attached: true },
         ]
     }
 

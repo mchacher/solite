@@ -30,5 +30,9 @@ One pull request.
 | ui card | detach with Cancel and with confirm | one DELETE; the card flips |
 | ui client | writes while attached | refused with the interface's text; orders, actions, restart pass; detached passes |
 | ui banner | free, attached | nothing, the name and address |
+| host ws | a socket opened with Sowel's token, then a detach | closed 4001 `Invalid token`; the admin's page stays; the token opens no new socket |
+| core live | attach, detach | `system.sowel.changed` to a `system` client; Sowel's clients asked to close, others not |
+| core file | a link of another account | dropped, `sowel.json` emptied |
+| ui live | the event, an open page | read-only on attach, editable on detach |
 | contract | `sowel_contract.rs` | four Deviations rows with D91 |
 | memory | `memory_worst_case_checks.rs` | the two new bounds are listed in the header |

@@ -11,6 +11,7 @@ import { useEquipments } from "./useEquipments";
 import { useZoneAggregation } from "./useZoneAggregation";
 import { useZones } from "./useZones";
 import { useHomeSettings } from "./useHomeSettings";
+import { useSowel } from "./useSowel";
 import { useTimezone } from "./useTimezone";
 import { useRecipes } from "./useRecipes";
 import { useModes } from "./useModes";
@@ -19,7 +20,7 @@ import { getAccessToken } from "../api/client";
 import { useAuth } from "./useAuth";
 
 /** What the screen is subscribed to. */
-const TOPICS = ["zones", "equipments", "devices", "recipes", "modes"];
+const TOPICS = ["zones", "equipments", "devices", "recipes", "modes", "system"];
 /**
  * The subprotocols offered (spec 029, R5): `bearer.none`, the one the box echoes, then
  * `bearer.<access token>`, which the host reads for the token.
@@ -69,7 +70,9 @@ type LiveEvent =
         | "recipe.instance.stopped"
         | "recipe.instance.state.changed"
         | "recipe.instance.error";
-    };
+    }
+  /** Solite's own (spec 064): the box was attached to a Sowel or detached. */
+  | { type: "system.sowel.changed"; attached: boolean };
 
 export const useLive = create<LiveState>(() => ({ status: "connecting" }));
 
@@ -112,6 +115,7 @@ function refetchAll(): void {
   void useDeviceDetail.getState().reload();
   void useHomeSettings.getState().fetch();
   void useTimezone.getState().fetch();
+  void useSowel.getState().fetch();
 }
 
 function apply(event: LiveEvent): void {
@@ -173,6 +177,9 @@ function apply(event: LiveEvent): void {
     case "recipe.instance.state.changed":
     case "recipe.instance.error":
       refetchInstances();
+      break;
+    case "system.sowel.changed":
+      void useSowel.getState().fetch();
       break;
   }
 }

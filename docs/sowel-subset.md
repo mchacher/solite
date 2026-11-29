@@ -93,6 +93,7 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 | `recipe.instance.error` | A recipe that cannot run |
 | `settings.changed` | Settings routes |
 | `sunlight.changed` | Sun times on the root zone |
+| `system.sowel.changed` | The box was attached to a Sowel or detached (Solite's own, D91) |
 
 ## Settings keys
 
@@ -215,6 +216,7 @@ D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91).
 | route | `GET /api/v1/integrations/solite/permit-join` | D28 |
 | route | `POST /api/v1/integrations/solite/permit-join` | D28 |
 | route | `POST /api/v1/system/factory-reset` | D48 |
+| event | `system.sowel.changed` | D91 |
 | route | `GET /api/v1/system/sowel` | D91 |
 | route | `DELETE /api/v1/system/sowel` | D91 |
 | route | `POST /api/v1/system/sowel/pairing-code` | D91 |

@@ -454,7 +454,7 @@ Fed topics: `devices` (discovered, data updated, status changed, removed), `zone
 removed, aggregate changed), `equipments` (created, updated, removed, data changed, status
 changed, order executed or failed, with the recipe as source when a recipe sent it), `recipes`
 (instance created, removed, started, stopped, state changed, error), `modes` (created, updated,
-removed, activated, deactivated), `system` (settings changed, sunlight changed). At most 4 clients; a client
+removed, activated, deactivated), `system` (settings changed, sunlight changed, `system.sowel.changed`: Solite's own, spec 064). At most 4 clients; a client
 whose queue passes 256 events or 8 KB is closed (1013) and reconnects; one silent for 60 s, or
 that cannot be written to for 5 s, is dropped; a message over 1 KB closes it (1009); an `Origin`
 other than the API's own address or the interface's development server closes it (4003).
@@ -582,8 +582,14 @@ A box becomes an annex of a Sowel: Sowel is then its master and the box's own in
   attempts in a minute (the window is the code's own: it never blocks the login, and the login
   never blocks it).
 - **The token** opens the API and `/ws` as an access token does, with no end date, until a detach.
+  A detach (or a factory reset) closes at once every live connection opened with it: close code
+  4001 `Invalid token`, within a second, on the host and on the box; the other connections stay.
+  Attach and detach are the live event `system.sowel.changed` `{attached}` (topic `system`, Solite's
+  own), which turns an open page read-only or editable without a reload.
   The box keeps its SHA-256 only, in `sowel.json` (`tokenHash`, `name`, `url`, `attachedAt`),
-  apart from `auth.json`, which keeps its shape: a build without this feature never reads it and
+  apart from `auth.json`, which keeps its shape, and bound to the account it was made under
+  (`accountId`; a link of another account, from a reset made by an older build, is dropped, the
+  file emptied and the line logged): a build without this feature never reads it and
   runs the box detached. A missing or invalid `sowel.json` means not attached (logged, the start
   never fails). The file is not in the `/backup` archive; a restart keeps the link, a factory reset
   empties it, a restore leaves the box's own.

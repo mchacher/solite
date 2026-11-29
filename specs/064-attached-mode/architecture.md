@@ -14,8 +14,10 @@
 - `crates/core/src/api/sowel.rs` (new) and `api/system.rs`: the four routes; `api/mod.rs`:
   `ROUTES`, and `handle_guarded` answers the public `pair` route before the gate (size and JSON
   checks, the safe mode's refusal, then the route).
-- Host and firmware: nothing (they route by prefix and call `access_valid`, which now accepts the
-  token). The firmware's mDNS is not built (spec R5).
+- Host and firmware: they route by prefix and call `access_valid`, which accepts the token; at the
+  `/ws` handshake they note a client opened with it (`hub.mark_via_sowel`), and the hub closes
+  those clients on a detach (`close_via_sowel`, read through the existing `close_request`).
+  `crates/host/src/ws.rs`, `firmware/src/live_ws.rs` (not built in the review worktree: its CI builds it). The firmware's mDNS is not built (spec R5).
 - Interface: `api/sowel.ts`, `store/useSowel.ts`, `components/settings/SowelCard.tsx`,
   `components/layout/AttachedBanner.tsx`, `api/client.ts` (`setReadOnly`, `AttachedError`),
   `lib/api-error.ts` (the refusal's text), `App.tsx`, `SettingsPage.tsx`, the messages.
