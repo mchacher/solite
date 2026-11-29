@@ -97,3 +97,10 @@ of Sowel beyond the pairing. Today the box has one account and its sessions (D47
 
 ## Living spec delta
 - New section "Attaches to Sowel"; a row in the routes table; `docs/sowel-subset.md` and D91.
+
+Box (2026-11-29, release 0.7.0 over the air from 0.6.0): a pairing code made (201, its expiry);
+a wrong code refused (401); the right one paired (201, the box's name `solite-b5a42c` and version);
+the state attached; the Sowel token reads `/equipments` (200); a detach (204) and the same token is
+refused at once (401); the state detached. The internal RAM's lowest unchanged (90 KB), the
+devices' data arrive. The live stream's closing on a detach is covered by the host's tests (the
+box's run had no WebSocket client). Spec 064 is done.
