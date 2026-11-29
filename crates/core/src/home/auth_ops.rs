@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use super::{CLOCK_SET_AFTER_MS, Home, ListCursor};
 use crate::auth::{
-    ACCESS_TTL_S, Account, AuthTokens, NeverConfirmed, Presence, to_file_json, token_hex,
+    ACCESS_TTL_S, Account, AuthTokens, MAX_LINK_NAME_CHARS, MAX_LINK_URL_CHARS, NeverConfirmed,
+    PairingCode, Presence, SowelLink, hash_token, link_file_json, link_text_ok, to_file_json,
+    token_hex, token_text,
 };
 use crate::backup::{BackupState, BackupTicket};
 use crate::devices::Id;
@@ -85,6 +87,29 @@ impl Home {
         self.auth_changed = true;
     }
 
+    /// The text of `sowel.json`: the link with Sowel, or `{"version":1}`.
+    pub fn sowel_json(&self) -> String {
+        link_file_json(self.sowel.as_ref())
+    }
+
+    /// True when the link changed since `sowel.json` was last taken.
+    pub fn sowel_changed(&self) -> bool {
+        self.sowel_changed
+    }
+
+    /// `sowel.json` as a cursor of one chunk if the link changed, and the flag cleared.
+    pub fn take_sowel_cursor(&mut self) -> Option<ListCursor> {
+        if !self.sowel_changed {
+            return None;
+        }
+        self.sowel_changed = false;
+        Some(ListCursor::saved_sowel())
+    }
+
+    pub fn mark_sowel_changed(&mut self) {
+        self.sowel_changed = true;
+    }
+
     /// The last login since the start, in milliseconds since 1970 (`lastLoginAt`).
     pub fn last_login_at(&self) -> Option<u64> {
         self.last_login
@@ -112,6 +137,7 @@ impl Home {
     /// True when `token` is the access token of a live session at `now`.
     pub fn access_valid(&self, token: &str, now: u64) -> bool {
         self.sessions.access_valid(token, now)
+            || self.sowel.as_ref().is_some_and(|link| link.matches(token))
     }
 
     /// Notes a setup or login attempt that will hash; false when `MAX_ATTEMPTS` were made in the
@@ -194,6 +220,16 @@ impl Home {
     pub(super) fn shift_auth_before_clock(&mut self, jump: u64) {
         self.sessions.shift_before_clock(jump);
         self.attempts.shift_before_clock(jump);
+        self.code_attempts.shift_before_clock(jump);
+        if let Some(code) = self.pairing_code.as_mut() {
+            code.shift_before_clock(jump);
+        }
+        if let Some(link) = self.sowel.as_mut()
+            && link.attached_at < CLOCK_SET_AFTER_MS
+        {
+            link.attached_at = link.attached_at.saturating_add(jump);
+            self.sowel_changed = true;
+        }
         if let Some(at) = self.last_login.as_mut()
             && *at < CLOCK_SET_AFTER_MS
         {
@@ -205,6 +241,104 @@ impl Home {
             account.created_at = account.created_at.saturating_add(jump);
             self.auth_changed = true;
         }
+    }
+
+    // ---- The link with Sowel (spec 064, D91) ----
+
+    /// The link read from `sowel.json` (`None`: not attached). Without an account there is none.
+    pub fn load_sowel_link(&mut self, link: Option<SowelLink>) {
+        self.sowel = link.filter(|_| self.account.is_some());
+    }
+
+    /// The Sowel the box is attached to.
+    pub fn sowel_link(&self) -> Option<&SowelLink> {
+        self.sowel.as_ref()
+    }
+
+    /// When the pairing code asked for ends, if one is live at `now`.
+    pub fn pairing_code_expires_at(&self, now: u64) -> Option<u64> {
+        self.pairing_code
+            .as_ref()
+            .filter(|code| code.live(now))
+            .map(PairingCode::expires_at)
+    }
+
+    /// `POST /system/sowel/pairing-code`: a new code replaces the one asked for before. 409 while
+    /// attached (detach first). The code is drawn before anything changes.
+    pub fn new_pairing_code(&mut self, now: u64, random: Random) -> Outcome<&PairingCode> {
+        if self.sowel.is_some() {
+            return Err(Failure::new(409, "Already attached to Sowel"));
+        }
+        let mut bytes = [0u8; 4];
+        random(&mut bytes).map_err(|e| {
+            log::error!("no random bytes: {e}");
+            Failure::new(500, "Internal error")
+        })?;
+        Ok(&*self.pairing_code.insert(PairingCode::new(bytes, now)))
+    }
+
+    /// Notes an attempt at the pairing code; false when `MAX_ATTEMPTS` were made in the last
+    /// minute (429). Apart from the login's attempts: a guess never locks the admin out.
+    pub fn allow_code_attempt(&mut self, now: u64) -> bool {
+        self.code_attempts.allow(now)
+    }
+
+    /// `POST /system/sowel/pair`: the code is right and live, Sowel gets its token (the only time
+    /// the box says it) and the box is attached; `auth.json` is marked to be written. 401
+    /// `Invalid pairing code` for a wrong, an ended or no code (the same text: no hint), 409 while
+    /// attached. The code is spent by its first right use.
+    pub fn pair_sowel(
+        &mut self,
+        code: &str,
+        name: &str,
+        url: Option<&str>,
+        now: u64,
+        random: Random,
+    ) -> Outcome<String> {
+        if self.account.is_none() {
+            return Err(Failure::new(403, "Setup required"));
+        }
+        if self.sowel.is_some() {
+            return Err(Failure::new(409, "Already attached to Sowel"));
+        }
+        if !link_text_ok(name, MAX_LINK_NAME_CHARS)
+            || url.is_some_and(|url| !link_text_ok(url, MAX_LINK_URL_CHARS))
+        {
+            return Err(Failure::new(400, "Invalid name or url"));
+        }
+        let right = self
+            .pairing_code
+            .as_ref()
+            .is_some_and(|asked| asked.live(now) && asked.matches(code));
+        if !right {
+            return Err(Failure::new(401, "Invalid pairing code"));
+        }
+        let mut bytes = [0u8; 32];
+        random(&mut bytes).map_err(|e| {
+            log::error!("no random bytes: {e}");
+            Failure::new(500, "Internal error")
+        })?;
+        let token = token_text(&bytes);
+        self.pairing_code = None;
+        self.sowel = Some(SowelLink {
+            token_hash: hash_token(&token),
+            name: name.to_string(),
+            url: url.map(str::to_string),
+            attached_at: now,
+        });
+        self.sowel_changed = true;
+        Ok(token)
+    }
+
+    /// `DELETE /system/sowel`: the token is revoked, the box is its own again. True when it was
+    /// attached. A code asked for and not used goes too.
+    pub fn detach_sowel(&mut self) -> bool {
+        self.pairing_code = None;
+        let was = self.sowel.take().is_some();
+        if was {
+            self.sowel_changed = true;
+        }
+        was
     }
 
     // ---- The factory reset ----
@@ -303,6 +437,12 @@ impl Home {
                 .emit(Topic::System, || EngineEvent::SettingsChanged { keys });
         }
         self.account = None;
+        // `sowel.json` is written empty by the saver (the token is gone with the account).
+        if self.sowel.take().is_some() {
+            self.sowel_changed = true;
+        }
+        self.pairing_code = None;
+        self.code_attempts.clear();
         self.sessions.clear();
         self.attempts.clear();
         self.last_login = None;

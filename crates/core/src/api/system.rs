@@ -12,12 +12,22 @@ use serde_json::{Number, Value};
 
 use super::auth::{confirm_required, empty_body};
 use super::{Request, Response, error, failure, json, method_not_allowed, no_content};
+use crate::devices::Random;
 use crate::home::Home;
 use crate::settings;
 use crate::update::Version;
 use crate::update::release::Releases;
 
-pub fn route(home: &mut Home, segments: &[&str], request: &Request, now: u64) -> Response {
+pub fn route(
+    home: &mut Home,
+    segments: &[&str],
+    request: &Request,
+    now: u64,
+    random: Random,
+) -> Response {
+    if matches!(segments, ["system", "sowel", ..]) {
+        return super::sowel::route(home, segments, request, now, random);
+    }
     match (segments, request.method) {
         (["system", "timezone"], "GET") => timezone(home, now),
         (["system", "timezone"], _) => method_not_allowed(),

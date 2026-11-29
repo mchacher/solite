@@ -14,6 +14,7 @@ mod pairing;
 mod recipes;
 mod settings;
 mod slots;
+mod sowel;
 pub mod static_files;
 mod system;
 mod zones;
@@ -114,6 +115,10 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/v1/auth/refresh"),
     ("POST", "/api/v1/auth/logout"),
     ("POST", "/api/v1/system/factory-reset"),
+    ("GET", "/api/v1/system/sowel"),
+    ("DELETE", "/api/v1/system/sowel"),
+    ("POST", "/api/v1/system/sowel/pairing-code"),
+    ("POST", "/api/v1/system/sowel/pair"),
     ("GET", "/api/v1/system/version"),
     ("GET", "/api/v1/system/supervisor"),
     ("GET", "/api/v1/system/resources"),
@@ -399,6 +404,20 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
             now,
             random,
         ));
+    }
+    // Sowel's pairing: no session yet, the code is the proof (rate limited apart from the login).
+    if sowel::is_public(&segments) {
+        if request.body.len() > MAX_BODY_BYTES {
+            return Reply::Whole(error(413, "Body too large"));
+        }
+        if request.method == "POST" && !json_content_type(request.content_type) {
+            return Reply::Whole(error(415, "Unsupported Media Type"));
+        }
+        let mut guard = lock(home);
+        if let Some(refusal) = safe_mode_refusal(&guard, request) {
+            return Reply::Whole(refusal);
+        }
+        return Reply::Whole(sowel::route(&mut guard, &segments, request, now, random));
     }
     let mut guard = lock(home);
     if let Some(refusal) = auth::gate(&mut guard, request, now) {
@@ -794,7 +813,7 @@ fn dispatch(
             now,
             random,
         ),
-        Some("system") => system::route(home, &segments, request, now),
+        Some("system") => system::route(home, &segments, request, now, random),
         _ => error(404, "Not found"),
     };
     if request.method != "GET" && response.status < 300 {

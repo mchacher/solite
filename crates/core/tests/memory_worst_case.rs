@@ -141,6 +141,10 @@
 //!   `auth/mod.rs::MAX_USERNAME_CHARS`, `auth/mod.rs::MAX_DISPLAY_NAME_CHARS`: the account's
 //!   fields, inside a request body (`api/mod.rs::MAX_BODY_BYTES`, counted above); the hash itself
 //!   keeps under 1 KB of stack and nothing on the heap that grows.
+//! - `auth/sowel.rs::MAX_LINK_NAME_CHARS`, `auth/sowel.rs::MAX_LINK_URL_CHARS` (spec 064): the one
+//!   link with Sowel (a name of 64 characters, an address of 128, a 32-byte hash and a date), the
+//!   one pairing code of 6 digits and 10 more attempt times of 8 bytes, in RAM; about 500 bytes in
+//!   all, far below the rest, so the worst case does not drive them (`tests/sowel_link.rs`).
 //! - `auth/mod.rs::MAX_ITERATIONS`: the most iterations a stored hash may declare, a count of
 //!   rounds, no memory.
 //! - `backup/mod.rs::MAX_ARCHIVE_BYTES`, `backup/mod.rs::MAX_FILE_BYTES`: the worst case's files as

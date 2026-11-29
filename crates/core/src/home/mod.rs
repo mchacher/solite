@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use serde::{Serialize, Serializer};
 
-use crate::auth::{Account, Attempts, Sessions};
+use crate::auth::{Account, Attempts, PairingCode, Sessions, SowelLink};
 use crate::backup::BackupState;
 use crate::devices::{Device, Devices, Id, Random, format_iso};
 use crate::equipments::{Alias, Equipments, MAX_BINDINGS, StatusTracker, StoredEquipment};
@@ -149,11 +149,18 @@ pub struct Home {
     sessions: Sessions,
     /// The last setup and login attempts, at most `MAX_ATTEMPTS`.
     attempts: Attempts,
+    /// The Sowel the box is attached to (spec 064): one at most, in `sowel.json`.
+    sowel: Option<SowelLink>,
+    /// The pairing code asked for, in RAM only: one at most, a new one replaces it.
+    pairing_code: Option<PairingCode>,
+    /// The last attempts at a pairing code, at most `MAX_ATTEMPTS`, apart from the login's.
+    code_attempts: Attempts,
     /// The last login since the start (Sowel's `lastLoginAt`): one value.
     last_login: Option<u64>,
     /// Who confirms that a person is at the box.
     presence: auth_ops::PresenceSlot,
     auth_changed: bool,
+    sowel_changed: bool,
     /// The backup in progress (spec 035): shared with its ticket and with the saver.
     backup: Arc<BackupState>,
     /// The releases found by the box and the check or pull in progress (spec 039): one cache
@@ -289,9 +296,13 @@ impl Home {
             account: None,
             sessions: Sessions::new(),
             attempts: Attempts::new(),
+            sowel: None,
+            pairing_code: None,
+            code_attempts: Attempts::new(),
             last_login: None,
             presence: auth_ops::PresenceSlot::default(),
             auth_changed: false,
+            sowel_changed: false,
             backup: Arc::new(BackupState::default()),
             releases: Arc::new(Releases::default()),
             supervision: Status::default(),
@@ -327,6 +338,7 @@ impl Home {
         }
         self.sessions.drop_after(now);
         self.attempts.drop_after(now);
+        self.code_attempts.drop_after(now);
     }
 
     /// The pairing window.

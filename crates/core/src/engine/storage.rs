@@ -4,7 +4,7 @@
 use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::auth::Account;
+use crate::auth::{Account, SowelLink};
 use crate::devices::{Devices, parse_list};
 use crate::equipments::{self, StoredEquipment};
 use crate::home::Home;
@@ -27,6 +27,8 @@ pub const MODES_FILE: &str = "modes.json";
 pub const SETTINGS_FILE: &str = "settings.json";
 /// The home's account and its password hash (spec 029), or `{"version":1}` for none.
 pub const AUTH_FILE: &str = "auth.json";
+/// The link with Sowel (spec 064), apart from `auth.json` so that an older build never reads it.
+pub const SOWEL_FILE: &str = "sowel.json";
 
 /// The writes of a storage to its medium since boot (spec 025 R2): a 32-bit count that stops at
 /// its maximum instead of wrapping, so nothing grows with the writes. The firmware keeps one in a
@@ -252,6 +254,29 @@ pub fn load_auth(storage: &dyn Storage) -> Result<Option<Account>, String> {
     crate::auth::parse_file(&text).map_err(|e| cannot_read(storage, "auth", AUTH_FILE, e))
 }
 
+/// The link with Sowel kept in `sowel.json`; none when there is no file, and none, logged, when
+/// the file cannot be read or is not a whole valid link: a box is detached, never stopped, by it.
+pub fn load_sowel_link(storage: &dyn Storage) -> Option<SowelLink> {
+    let text = match storage.read(SOWEL_FILE) {
+        Ok(Some(text)) => text,
+        Ok(None) => return None,
+        Err(e) => {
+            log::warn!("sowel: not attached, the file cannot be read: {e}");
+            return None;
+        }
+    };
+    match crate::auth::parse_link_file(&text) {
+        Ok(link) => link,
+        Err(e) => {
+            log::warn!(
+                "sowel: not attached, {} is not valid: {e}",
+                storage.locate(SOWEL_FILE)
+            );
+            None
+        }
+    }
+}
+
 /// The whole home, made consistent; a file that cannot be read stops everything. The recipe
 /// instances are loaded, not started: the caller starts them (`Home::start_recipes`).
 pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
@@ -268,5 +293,6 @@ pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
     let (settings, repaired) = load_settings(storage)?;
     home.load_settings(settings, repaired);
     home.load_auth(load_auth(storage)?);
+    home.load_sowel_link(load_sowel_link(storage));
     Ok(home)
 }

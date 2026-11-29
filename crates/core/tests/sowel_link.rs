@@ -1,0 +1,470 @@
+//! The link with Sowel (spec 064, D91): the pairing code, the token Sowel gets, the attached
+//! state in `auth.json`, the detach, and the rate limit of the code's attempts.
+
+mod mem_storage;
+mod support;
+
+use std::cell::{Cell, RefCell};
+use std::sync::{Arc, Mutex};
+
+use mem_storage::MemStorage;
+use serde_json::{Value, json};
+use solite_core::api::{Reach, Reply, Request, handle_guarded};
+use solite_core::auth::{
+    Account, AlwaysConfirmed, CODE_TTL_MS, Language, MAX_ATTEMPTS, PasswordHash, SowelLink,
+    link_file_json, parse_link_file, to_file_json,
+};
+use solite_core::devices::{Id, lock};
+use solite_core::engine::{AUTH_FILE, DEFINITION_DELAY_MS, SOWEL_FILE, Saver, load_home};
+use solite_core::home::Home;
+use support::{HOST, PORT, Random, T0, counter};
+
+const PASSWORD: &str = "correct horse battery";
+const CODE: &str = "/api/v1/system/sowel/pairing-code";
+const PAIR: &str = "/api/v1/system/sowel/pair";
+const LINK: &str = "/api/v1/system/sowel";
+
+struct Server {
+    home: Arc<Mutex<Home>>,
+    now: Cell<u64>,
+    random: RefCell<Random>,
+}
+
+fn account() -> Account {
+    Account {
+        id: Id::parse("11111111-1111-4111-8111-111111111111").unwrap(),
+        username: "admin".into(),
+        display_name: "Owner".into(),
+        language: Language::En,
+        created_at: T0,
+        password: PasswordHash::new(PASSWORD, [7; 16]),
+    }
+}
+
+impl Server {
+    fn with_home(mut home: Home) -> Server {
+        home.set_presence(AlwaysConfirmed);
+        Server {
+            home: Arc::new(Mutex::new(home)),
+            now: Cell::new(T0),
+            random: RefCell::new(counter()),
+        }
+    }
+
+    fn new() -> Server {
+        let server = Server::with_home(Home::new(T0));
+        lock(&server.home).load_auth(Some(account()));
+        server
+    }
+
+    fn call(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        ct: Option<&str>,
+        body: &str,
+    ) -> (u16, Value) {
+        let header = token.map(|t| format!("Bearer {t}"));
+        let mut random = |buffer: &mut [u8]| (self.random.borrow_mut())(buffer);
+        let reply = handle_guarded(
+            &self.home,
+            &Request {
+                method,
+                path,
+                host: Some(HOST),
+                port: PORT,
+                reach: Reach::Loopback,
+                content_type: ct,
+                authorization: header.as_deref(),
+                content_length: None,
+                body: body.as_bytes(),
+            },
+            self.now.get(),
+            &mut random,
+        );
+        match reply {
+            Reply::Whole(response) | Reply::StaticError(response) => (
+                response.status,
+                response
+                    .body
+                    .map_or(Value::Null, |t| serde_json::from_str(&t).unwrap()),
+            ),
+            Reply::List(mut cursor) => {
+                let mut text = String::new();
+                while let Some(chunk) = cursor.next_chunk(&lock(&self.home)).unwrap() {
+                    text.push_str(&chunk);
+                }
+                (200, serde_json::from_str(&text).unwrap())
+            }
+            _ => (202, Value::Null),
+        }
+    }
+
+    fn json(&self, method: &str, path: &str, token: Option<&str>, body: Value) -> (u16, Value) {
+        self.call(
+            method,
+            path,
+            token,
+            Some("application/json"),
+            &body.to_string(),
+        )
+    }
+
+    fn get(&self, path: &str, token: Option<&str>) -> (u16, Value) {
+        self.call("GET", path, token, None, "")
+    }
+
+    fn admin(&self) -> String {
+        let (status, body) = self.json(
+            "POST",
+            "/api/v1/auth/login",
+            None,
+            json!({"username": "admin", "password": PASSWORD}),
+        );
+        assert_eq!(status, 200, "{body}");
+        body["accessToken"].as_str().unwrap().to_string()
+    }
+
+    fn code(&self, admin: &str) -> String {
+        let (status, body) = self.json("POST", CODE, Some(admin), json!({}));
+        assert_eq!(status, 201, "{body}");
+        body["code"].as_str().unwrap().to_string()
+    }
+
+    fn pair(&self, code: &str) -> (u16, Value) {
+        self.json(
+            "POST",
+            PAIR,
+            None,
+            json!({"code": code, "name": "Sowel", "url": "http://sowel.local:3000"}),
+        )
+    }
+
+    /// An attached server: the admin's token and Sowel's.
+    fn attached() -> (Server, String, String) {
+        let server = Server::new();
+        let admin = server.admin();
+        let code = server.code(&admin);
+        let (status, body) = server.pair(&code);
+        assert_eq!(status, 201, "{body}");
+        let token = body["token"].as_str().unwrap().to_string();
+        (server, admin, token)
+    }
+}
+
+#[test]
+fn the_admin_gets_a_six_digit_code_valid_five_minutes() {
+    let server = Server::new();
+    assert_eq!(server.json("POST", CODE, None, json!({})).0, 401);
+    let admin = server.admin();
+    let (status, body) = server.json("POST", CODE, Some(&admin), json!({}));
+    assert_eq!(status, 201);
+    let code = body["code"].as_str().unwrap();
+    assert_eq!(code.len(), 6);
+    assert!(code.bytes().all(|b| b.is_ascii_digit()), "{code}");
+    assert!(body["expiresAt"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(
+        server.json("POST", CODE, Some(&admin), json!({"x": 1})).0,
+        400
+    );
+    assert_eq!(server.get(CODE, Some(&admin)).0, 405);
+}
+
+#[test]
+fn a_new_code_replaces_the_old_one() {
+    let server = Server::new();
+    let admin = server.admin();
+    let first = server.code(&admin);
+    let second = server.code(&admin);
+    assert_ne!(first, second);
+    assert_eq!(server.pair(&first).0, 401);
+    assert_eq!(server.pair(&second).0, 201);
+}
+
+#[test]
+fn the_right_code_gives_a_token_that_opens_the_api_and_is_spent() {
+    let server = Server::new();
+    let admin = server.admin();
+    let code = server.code(&admin);
+    let (status, body) = server.pair(&code);
+    assert_eq!(status, 201, "{body}");
+    let token = body["token"].as_str().unwrap();
+    assert!(token.starts_with("swl_") && token.len() == 68, "{token}");
+    assert_eq!(body["name"], "solite");
+    assert_eq!(body["version"], solite_core::VERSION);
+    // Sowel's token reads and writes.
+    assert_eq!(server.get("/api/v1/zones", Some(token)).0, 200);
+    let (status, _) = server.json(
+        "POST",
+        "/api/v1/zones",
+        Some(token),
+        json!({"name": "Annex"}),
+    );
+    assert_eq!(status, 201);
+    // The code is spent, and a wrong token is 401.
+    assert_eq!(server.pair(&code).0, 409);
+    assert_eq!(server.get("/api/v1/zones", Some("swl_00")).0, 401);
+    // The box's own admin keeps its writes through the API (D91).
+    assert_eq!(
+        server
+            .json(
+                "POST",
+                "/api/v1/zones",
+                Some(&admin),
+                json!({"name": "Hall"})
+            )
+            .0,
+        201
+    );
+}
+
+#[test]
+fn a_wrong_an_ended_or_no_code_is_the_same_401() {
+    let server = Server::new();
+    let admin = server.admin();
+    assert_eq!(
+        server.pair("123456"),
+        (401, json!({"error": "Invalid pairing code"}))
+    );
+    let code = server.code(&admin);
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    assert_eq!(server.pair(wrong).0, 401);
+    server.now.set(T0 + CODE_TTL_MS + 1);
+    assert_eq!(
+        server.pair(&code),
+        (401, json!({"error": "Invalid pairing code"}))
+    );
+    // Still valid on its last millisecond.
+    server.now.set(T0 + 10 * CODE_TTL_MS);
+    let admin = server.admin();
+    let again = server.code(&admin);
+    server.now.set(T0 + 10 * CODE_TTL_MS + CODE_TTL_MS);
+    assert_eq!(server.pair(&again).0, 201);
+}
+
+#[test]
+fn the_pairing_body_is_checked() {
+    let server = Server::new();
+    let admin = server.admin();
+    let code = server.code(&admin);
+    let post = |body: Value| server.json("POST", PAIR, None, body);
+    assert_eq!(post(json!({"name": "S"})).0, 400);
+    assert_eq!(post(json!({"code": code})).0, 400);
+    assert_eq!(post(json!({"code": code, "name": "S", "x": 1})).0, 400);
+    assert_eq!(post(json!({"code": code, "name": "x".repeat(65)})).0, 400);
+    assert_eq!(
+        post(json!({"code": code, "name": "S", "url": "a\nb"})).0,
+        400
+    );
+    assert_eq!(
+        server.call("POST", PAIR, None, Some("text/plain"), "{}").0,
+        415
+    );
+    assert_eq!(server.call("GET", PAIR, None, None, "").0, 405);
+    // None of it spent the code.
+    assert_eq!(post(json!({"code": code, "name": "S"})).0, 201);
+}
+
+#[test]
+fn the_code_attempts_are_limited_apart_from_the_login() {
+    let server = Server::new();
+    let admin = server.admin();
+    server.code(&admin);
+    for _ in 0..MAX_ATTEMPTS {
+        assert_eq!(server.pair("999999").0, 401);
+    }
+    assert_eq!(
+        server.pair("999999"),
+        (
+            429,
+            json!({"error": "Rate limit exceeded, retry in 1 minute"})
+        )
+    );
+    // The login is not locked out by it.
+    assert_eq!(server.admin().len(), 32);
+    // A minute later the box answers again.
+    server.now.set(T0 + 60_000);
+    assert_eq!(server.pair("999999").0, 401);
+}
+
+#[test]
+fn no_account_is_403_and_an_attached_box_refuses_a_second_code_or_pairing() {
+    let bare = Server::with_home(Home::new(T0));
+    assert_eq!(
+        bare.json("POST", PAIR, None, json!({"code": "123456", "name": "S"}))
+            .0,
+        403
+    );
+    let (server, admin, _) = Server::attached();
+    assert_eq!(
+        server.json("POST", CODE, Some(&admin), json!({})),
+        (409, json!({"error": "Already attached to Sowel"}))
+    );
+    assert_eq!(server.pair("123456").0, 409);
+}
+
+#[test]
+fn the_status_says_who_the_box_is_attached_to_and_detach_revokes_the_token() {
+    let server = Server::new();
+    let admin = server.admin();
+    assert_eq!(
+        server.get(LINK, Some(&admin)),
+        (
+            200,
+            json!({"attached": false, "name": null, "url": null, "attachedAt": null})
+        )
+    );
+    assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 404);
+    let (server, admin, token) = Server::attached();
+    let (status, body) = server.get(LINK, Some(&admin));
+    assert_eq!(status, 200);
+    assert_eq!(body["attached"], true);
+    assert_eq!(body["name"], "Sowel");
+    assert_eq!(body["url"], "http://sowel.local:3000");
+    assert!(body["attachedAt"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(server.get(LINK, None).0, 401);
+    // Sowel's token may also detach; here the admin does.
+    assert_eq!(
+        server.call("DELETE", LINK, Some(&admin), None, ""),
+        (204, Value::Null)
+    );
+    assert_eq!(server.get("/api/v1/zones", Some(&token)).0, 401);
+    assert_eq!(server.get(LINK, Some(&admin)).1["attached"], false);
+    // The box can be attached again.
+    let code = server.code(&admin);
+    assert_eq!(server.pair(&code).0, 201);
+}
+
+#[test]
+fn the_link_is_written_hashed_in_its_own_file_and_loaded_back() {
+    let storage = MemStorage::default();
+    let server = Server::with_home(load_home(&&storage, T0).unwrap());
+    lock(&server.home).load_auth(Some(account()));
+    lock(&server.home).mark_auth_changed();
+    let mut saver = Saver::new(&storage, T0).with_definition_delay(DEFINITION_DELAY_MS);
+    saver.tick(&server.home, T0, false).unwrap();
+    storage.files.borrow_mut().clear();
+    let admin = server.admin();
+    let code = server.code(&admin);
+    let (_, body) = server.pair(&code);
+    let token = body["token"].as_str().unwrap().to_string();
+    for step in [1, 3] {
+        saver
+            .tick(&server.home, T0 + step * DEFINITION_DELAY_MS, false)
+            .unwrap();
+    }
+    let text = storage.files.borrow().get(SOWEL_FILE).cloned().unwrap();
+    assert!(text.contains("tokenHash"), "{text}");
+    assert!(!text.contains(&token), "the token itself is never written");
+    assert!(!text.contains(&token[4..]));
+    // Nothing of it in `auth.json`, which an older build reads.
+    let auth = storage
+        .files
+        .borrow()
+        .get(AUTH_FILE)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        !auth.contains("sowel") && !auth.contains("tokenHash"),
+        "{auth}"
+    );
+    // A restart keeps the link; Sowel's token still opens the API.
+    let restarted = Server::with_home(load_home(&&storage, T0).unwrap());
+    assert_eq!(restarted.get("/api/v1/zones", Some(&token)).0, 200);
+    assert_eq!(lock(&restarted.home).sowel_link().unwrap().name, "Sowel");
+    // Detach writes the file without the link.
+    let admin = server.admin();
+    assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 204);
+    for step in [5, 8] {
+        saver
+            .tick(&server.home, T0 + step * DEFINITION_DELAY_MS, false)
+            .unwrap();
+    }
+    let text = storage.files.borrow().get(SOWEL_FILE).cloned().unwrap();
+    assert_eq!(text, r#"{"version":1}"#);
+    let after = Server::with_home(load_home(&&storage, T0).unwrap());
+    assert_eq!(after.get("/api/v1/zones", Some(&token)).0, 401);
+}
+
+#[test]
+fn an_auth_json_from_before_the_link_loads_and_the_box_is_not_attached() {
+    let storage = MemStorage::with(&[(AUTH_FILE, &to_file_json(Some(&account())))]);
+    let home = load_home(&&storage, T0).unwrap();
+    assert_eq!(home.account().unwrap().username, "admin");
+    assert!(home.sowel_link().is_none());
+    // The file `auth.json` of an attached box is the very same text.
+    let (server, _, _) = Server::attached();
+    assert_eq!(
+        lock(&server.home).auth_json(),
+        to_file_json(Some(&account()))
+    );
+}
+
+#[test]
+fn a_missing_or_corrupt_sowel_json_means_not_attached_never_a_failed_start() {
+    let auth = to_file_json(Some(&account()));
+    let good = link_file_json(Some(&SowelLink {
+        token_hash: [9; 32],
+        name: "Sowel".into(),
+        url: None,
+        attached_at: T0,
+    }));
+    let attached = load_home(
+        &&MemStorage::with(&[(AUTH_FILE, &auth), (SOWEL_FILE, &good)]),
+        T0,
+    )
+    .unwrap();
+    assert_eq!(attached.sowel_link().unwrap().name, "Sowel");
+    let bad_hash = good.replace(&"09".repeat(32), "abcd");
+    let no_name = good.replace("Sowel", "");
+    for text in [
+        "not json",
+        "",
+        r#"{"version":2}"#,
+        r#"{"version":1,"url":"x"}"#,
+        r#"{"version":1,"extra":1}"#,
+        bad_hash.as_str(),
+        no_name.as_str(),
+    ] {
+        let storage = MemStorage::with(&[(AUTH_FILE, &auth), (SOWEL_FILE, text)]);
+        let home = load_home(&&storage, T0).expect("the start never fails for it");
+        assert!(home.sowel_link().is_none(), "{text}");
+        assert!(home.account().is_some());
+    }
+    // A link with no account is not kept.
+    let home = load_home(&&MemStorage::with(&[(SOWEL_FILE, &good)]), T0).unwrap();
+    assert!(home.sowel_link().is_none());
+}
+
+#[test]
+fn the_link_file_round_trips() {
+    let link = SowelLink {
+        token_hash: [9; 32],
+        name: "Sowel".into(),
+        url: Some("http://s".into()),
+        attached_at: T0,
+    };
+    assert_eq!(
+        parse_link_file(&link_file_json(Some(&link))),
+        Ok(Some(link))
+    );
+    assert_eq!(link_file_json(None), r#"{"version":1}"#);
+    assert_eq!(parse_link_file(r#"{"version":1}"#), Ok(None));
+}
+
+#[test]
+fn a_factory_reset_detaches() {
+    let (server, admin, token) = Server::attached();
+    let (status, _) = server.json(
+        "POST",
+        "/api/v1/system/factory-reset",
+        Some(&admin),
+        json!({}),
+    );
+    assert_eq!(status, 204);
+    assert!(lock(&server.home).sowel_link().is_none());
+    assert_eq!(lock(&server.home).sowel_json(), r#"{"version":1}"#);
+    assert!(lock(&server.home).sowel_changed());
+    assert_eq!(server.get("/api/v1/zones", Some(&token)).0, 403);
+}

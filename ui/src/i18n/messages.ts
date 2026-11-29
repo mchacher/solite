@@ -355,6 +355,27 @@ export const en: Messages = {
   "settings.factoryResetConfirm":
     "The home and the password are erased for good. You will have to set the box up again.",
   "settings.factoryResetAction": "Erase everything",
+  "attached.title": "Attached to Sowel",
+  "attached.readOnly": "This box is attached to Sowel: change it there, or detach it first.",
+  "attached.banner": "Attached to {{name}}: this page reads only, Sowel manages the box.",
+  "attached.manage": "Link with Sowel",
+  "sowel.title": "Link with Sowel",
+  "sowel.description":
+    "Attach the box to your Sowel as an annex: ask for a code here, type it in Sowel. Once attached, Sowel manages the box and this page reads only.",
+  "sowel.attach": "Attach to Sowel",
+  "sowel.newCode": "New code",
+  "sowel.code": "Pairing code",
+  "sowel.codeLeft": "Valid for {{time}}. Type it in Sowel.",
+  "sowel.codeEnded": "The code has ended. Ask for a new one.",
+  "sowel.attachedDescription":
+    "Sowel manages this box. Recipes of the annex keep running here if the link drops.",
+  "sowel.attachedTo": "Attached to {{name}}",
+  "sowel.since": "Since {{date}}",
+  "sowel.detach": "Detach",
+  "sowel.detachTitle": "Detach from Sowel?",
+  "sowel.detachConfirm":
+    "Sowel's access is revoked and this page can be edited again. Sowel must be attached again with a new code.",
+  "sowel.detachAction": "Detach",
   "settings.restart": "Restart",
   "settings.restartDescription": "Restarts the box. You log in again afterwards.",
   "settings.restartConfirmTitle": "Restart the box?",
@@ -836,6 +857,29 @@ export const fr: Messages = {
   "settings.factoryResetConfirm":
     "La maison et le mot de passe sont effacés définitivement. Il faudra configurer de nouveau le boîtier.",
   "settings.factoryResetAction": "Tout effacer",
+  "attached.title": "Rattaché à Sowel",
+  "attached.readOnly":
+    "Ce boîtier est rattaché à Sowel : modifiez-le là-bas, ou détachez-le d'abord.",
+  "attached.banner":
+    "Rattaché à {{name}} : cette page est en lecture seule, Sowel gère le boîtier.",
+  "attached.manage": "Lien avec Sowel",
+  "sowel.title": "Lien avec Sowel",
+  "sowel.description":
+    "Rattachez le boîtier à votre Sowel comme une annexe : demandez un code ici, saisissez-le dans Sowel. Une fois rattaché, Sowel gère le boîtier et cette page est en lecture seule.",
+  "sowel.attach": "Rattacher à Sowel",
+  "sowel.newCode": "Nouveau code",
+  "sowel.code": "Code d'appairage",
+  "sowel.codeLeft": "Valable {{time}}. Saisissez-le dans Sowel.",
+  "sowel.codeEnded": "Le code a expiré. Demandez-en un nouveau.",
+  "sowel.attachedDescription":
+    "Sowel gère ce boîtier. Les recettes de l'annexe continuent ici si le lien tombe.",
+  "sowel.attachedTo": "Rattaché à {{name}}",
+  "sowel.since": "Depuis le {{date}}",
+  "sowel.detach": "Détacher",
+  "sowel.detachTitle": "Détacher de Sowel ?",
+  "sowel.detachConfirm":
+    "L'accès de Sowel est révoqué et cette page redevient modifiable. Il faudra rattacher Sowel de nouveau avec un nouveau code.",
+  "sowel.detachAction": "Détacher",
   "settings.restart": "Redémarrer",
   "settings.restartDescription": "Redémarre le boîtier. Vous vous reconnectez ensuite.",
   "settings.restartConfirmTitle": "Redémarrer le boîtier ?",

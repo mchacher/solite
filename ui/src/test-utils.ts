@@ -3,7 +3,8 @@
 import { act } from "@testing-library/preact";
 import { expect, vi } from "vitest";
 import { disconnect, useLive } from "./store/useLive";
-import { setAccessToken } from "./api/client";
+import { setAccessToken, setReadOnly } from "./api/client";
+import { useSowel } from "./store/useSowel";
 import { useAuth } from "./store/useAuth";
 import { useEquipments } from "./store/useEquipments";
 import { useZoneAggregation } from "./store/useZoneAggregation";
@@ -284,6 +285,8 @@ export function resetStores(): void {
   useTimezone.setState({ tz: "UTC", source: "unknown", offsetHours: 0, loaded: false });
   localStorage.clear();
   setAccessToken(null);
+  setReadOnly(false);
+  useSowel.setState({ link: null });
   useAuth.setState({
     user: null,
     isAuthenticated: false,

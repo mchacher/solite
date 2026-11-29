@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { MobileDrawer, Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
+import { AttachedBanner } from "./components/layout/AttachedBanner";
 import { TopBarFrame } from "./components/layout/TopBarFrame";
 import { ZonePage } from "./components/home/ZonePage";
 import { DevicesPage } from "./components/devices/DevicesPage";
@@ -25,6 +26,7 @@ import { useZoneAggregation } from "./store/useZoneAggregation";
 import { useZones } from "./store/useZones";
 import { useHomeSettings } from "./store/useHomeSettings";
 import { useTimezone } from "./store/useTimezone";
+import { useSowel } from "./store/useSowel";
 import { chooseZone, flattenZones, zoneIdFromHash } from "./zones";
 
 /** `location.hash`, followed through `hashchange`. */
@@ -100,6 +102,7 @@ function Home() {
   useEffect(() => {
     void useHomeSettings.getState().fetch();
     void useTimezone.getState().fetch();
+    void useSowel.getState().fetch();
     connect();
     return disconnect;
   }, []);
@@ -124,6 +127,7 @@ function Home() {
         <TopBarFrame>
           <TopBar onMenu={() => setMenuOpen(true)} zoneId={zone?.id ?? null} page={page} />
         </TopBarFrame>
+        <AttachedBanner />
         <main className="flex-1 overflow-y-auto p-4 md:p-6 min-w-0">
           {error && <p className="text-body text-error">{error}</p>}
           {page === "devices" ? (
