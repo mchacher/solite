@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { light, motionLightRecipe, resetStores, zone } from "../../test-utils";
 import { useEquipments } from "../../store/useEquipments";
@@ -62,7 +62,7 @@ describe("RecipePickerPopover", () => {
     expect(screen.queryByText("Heating")).toBeNull();
   });
 
-  it("on a phone the list is a bottom sheet", () => {
+  it("on a phone the list is a bottom sheet", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("max-width"),
       addEventListener: () => {},
@@ -73,5 +73,8 @@ describe("RecipePickerPopover", () => {
     expect(sheet).toBeTruthy();
     expect(sheet.textContent).toContain("Motion Light");
     expect(sheet.textContent).toContain("Add a recipe");
+    // The sheet locks the page's scroll in an effect: wait for it, so it does not run after the test
+    // environment is gone ("document is not defined", an unhandled error that fails the whole run).
+    await waitFor(() => expect(document.body.style.overflow).toBe("hidden"));
   });
 });
