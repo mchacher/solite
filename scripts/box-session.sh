@@ -1506,7 +1506,7 @@ step_b1() {
 step_b2() {
   precheck B2 flash box w || return
   after B2 flash B1 P3 || return
-  run "$RUN/b2.out" $BOXC flash --image radio --keep-storage --backup "$BACKUP" $PORTARGS
+  run "$RUN/b2.out" $BOXC flash --image radio --keep-storage --no-reset --backup "$BACKUP" $PORTARGS
   _rc=$?
   if [ "$_rc" -eq 0 ]; then
     report B2 flash OK "radio image, storage kept"

@@ -62,6 +62,14 @@ case "$cmd" in
     ;;
   write_flash)
     [ -n "$FAKE_WRITE_FAIL" ] && { echo "A fatal error occurred: write failed" >&2; exit 2; }
+    if [ -n "$FAKE_PROGRESS" ]; then
+      echo "Compressed 26160 bytes to 16000..."
+      echo "Writing at 0x00001000... (50 %)"
+      echo "Writing at 0x00001000... (100 %)"
+      echo "Writing at 0x00008000... (100 %)"
+      echo "Writing at 0x00020000... (40 %)"
+      echo "Writing at 0x00020000... (100 %)"
+    fi
     echo "Hash of data verified."
     ;;
   erase_region) echo "Erase completed successfully" ;;
@@ -1245,7 +1253,7 @@ fn flash_radio_reads_the_radio_build_and_leaves_the_box_unreset() {
     env.set_build(Build::Box);
     let out = env.go(&args_of(
         &env.port(),
-        &["flash", "--image", "radio", "--backup", &f],
+        &["flash", "--image", "radio", "--no-reset", "--backup", &f],
     ));
     assert_eq!(out.code, 0, "{}", out.text);
     assert!(out.text.contains("log --image radio"));
@@ -1267,6 +1275,51 @@ fn flash_radio_reads_the_radio_build_and_leaves_the_box_unreset() {
         &["flash", "--image", "box", "--backup", &f],
     ));
     assert!(!env.fake_log().contains("no_reset"));
+}
+
+#[test]
+fn flash_radio_resets_the_box_at_the_end_unless_told_not_to() {
+    let (env, f, _) = ready("radio");
+    env.set_build(Build::Box);
+    let out = env.go(&args_of(
+        &env.port(),
+        &["flash", "--image", "radio", "--backup", &f],
+    ));
+    assert_eq!(out.code, 0, "{}", out.text);
+    assert!(
+        out.text.contains("the box resets and boots the new image"),
+        "{}",
+        out.text
+    );
+    let log = env.fake_log();
+    let write = log
+        .lines()
+        .find(|l| l.contains("write_flash"))
+        .expect("write_flash sent");
+    assert!(write.contains("--after hard_reset"), "{write}");
+    // The erases still leave the box in download mode: no boot of an older image in between.
+    for erase in log.lines().filter(|l| l.contains("erase_region")) {
+        assert!(erase.contains("--after no_reset"), "{erase}");
+    }
+}
+
+#[test]
+fn flash_shows_a_progress_bar_for_each_part() {
+    let env = Env::new().with("FAKE_PROGRESS", "1");
+    let (file, sha) = env.backup(MAC_NAME);
+    env.sheet(&sha, "2026-11-22");
+    let f = file.display().to_string();
+    env.set_build(Build::Box);
+    let out = env.go(&args_of(
+        &env.port(),
+        &["flash", "--image", "box", "--backup", &f],
+    ));
+    assert_eq!(out.code, 0, "{}", out.text);
+    for part in ["bootloader", "partition table", "application"] {
+        assert!(out.text.contains(part), "{part} missing in\n{}", out.text);
+    }
+    assert!(out.text.contains("100 %"), "{}", out.text);
+    assert!(out.text.contains('#'), "the bar is drawn: {}", out.text);
 }
 
 #[test]
