@@ -7,7 +7,7 @@
 - [x] 3. The route and its errors
 - [x] 4. UI: ZoneCommands (port) under the pills
 - [x] 5. Docs
-- [ ] 6. Box: the garage's toolbar on the ZBMINIR2
+- [x] 6. Box: the garage's toolbar on the ZBMINIR2
 
 ## Test plan
 
@@ -39,6 +39,6 @@
 
 ## Validation
 
-- [ ] Validate command green (`--pre-merge`)
-- [ ] Agent review (Sonnet: the orders sent, the descendants, the counts), blocking findings fixed
-- [ ] Box run with the batch's release
+- [x] Validate command green (`--pre-merge`)
+- [x] Agent review (Sonnet: the orders sent, the descendants, the counts), blocking findings fixed
+- [x] Box run with the batch's release

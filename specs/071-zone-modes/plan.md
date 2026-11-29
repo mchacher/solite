@@ -11,7 +11,7 @@
 - [x] 7. Worst-case memory test with the largest file and an activation
 - [x] 8. UI: the Modes slice (ports), its API and store
 - [x] 9. Docs; QEMU (`sh scripts/qemu.sh`)
-- [ ] 10. Box: Night's impact on the ZBMINIR2
+- [x] 10. Box: Night's impact on the ZBMINIR2
 
 ## Test plan
 
@@ -52,6 +52,6 @@
 
 ## Validation
 
-- [ ] Validate command green (`--pre-merge`, critical: QEMU included)
-- [ ] Agent review (Opus: the memory, the file read on demand, the running of actions), blocking findings fixed
-- [ ] Box run with the batch's release
+- [x] Validate command green (`--pre-merge`, critical: QEMU included)
+- [x] Agent review (Opus: the memory, the file read on demand, the running of actions), blocking findings fixed
+- [x] Box run with the batch's release

@@ -8,7 +8,7 @@
 - [x] 4. RecipeSettings with DuplicateRecipeModal and Delete
 - [x] 5. RecipePickerPopover filtered, AddRecipeForm in a dialog
 - [x] 6. Texts fr and en, no `·` or `—`; docs; budget measured
-- [ ] 7. Box: the garage's panel, a group, Duplicate, the picker
+- [x] 7. Box: the garage's panel, a group, Duplicate, the picker
 
 ## Test plan
 
@@ -45,6 +45,6 @@
 
 ## Validation
 
-- [ ] Validate command green (`--pre-merge`)
-- [ ] Agent review (Sonnet, the risky parts: Duplicate's params and zone, Delete, the filter), blocking findings fixed
-- [ ] Demo on the box seen by the user
+- [x] Validate command green (`--pre-merge`)
+- [x] Agent review (Sonnet, the risky parts: Duplicate's params and zone, Delete, the filter), blocking findings fixed
+- [x] Demo on the box seen by the user
