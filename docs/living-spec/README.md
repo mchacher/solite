@@ -419,6 +419,7 @@ recipes"). The routes:
 | `/api/v1/recipes`, `/api/v1/recipe-instances` | the recipe and its instances (see "Runs the motion-light recipe") |
 | `GET /api/v1/plugins`, `GET /api/v1/plugins/store`, `POST /api/v1/plugins/store/refresh`, `POST /api/v1/plugins/install`, `POST /api/v1/plugins/:id/update`, `POST /api/v1/plugins/:id/uninstall` | Sowel's plugin routes, for the script recipes: the installed ones, the catalogue, their install, update and removal (see "Runs script recipes") |
 | `GET /api/v1/system/resources` | the memories, the storage and the script recipes' rows (see "Shows its resources") |
+| `GET /api/v1/health` | Sowel's health route, public (see "Answers a health check") |
 
 Errors are `{"error": "<message>"}` (400, 401, 403, 404, 405, 409, 411, 413, 415, 426, 429; 500 `Update failed: <message>`, `Update check failed: <reason>` and `Download failed: <reason>`, and 501 on the update and check routes (501 on the backup routes too, through the plain handler); 502 for an order no device took; 503 `Busy` beyond 4 requests at
 once, or beyond 2 orders from the API at once, or for a 5th live client). A request with a body is refused with 415 unless it is sent as
@@ -454,7 +455,7 @@ Fed topics: `devices` (discovered, data updated, status changed, removed), `zone
 removed, aggregate changed), `equipments` (created, updated, removed, data changed, status
 changed, order executed or failed, with the recipe as source when a recipe sent it), `recipes`
 (instance created, removed, started, stopped, state changed, error), `modes` (created, updated,
-removed, activated, deactivated), `system` (settings changed, sunlight changed, `system.sowel.changed`: Solite's own, spec 064). At most 4 clients; a client
+removed, activated, deactivated), `system` (settings changed, sunlight changed, `system.sowel.changed`: Solite's own, spec 064; `system.update.available`, `.progress` and `.error`: Sowel's, spec 065, see "Updates itself from a signed file"). At most 4 clients; a client
 whose queue passes 256 events or 8 KB is closed (1013) and reconnects; one silent for 60 s, or
 that cannot be written to for 5 s, is dropped; a message over 1 KB closes it (1009); an `Origin`
 other than the API's own address or the interface's development server closes it (4003).
@@ -1319,6 +1320,16 @@ same routes and from a room's page, with the same log, state and events.
   line, `scripts: <id> <n> instances, <n> calls, average <µs> µs, max <µs> µs, heap <KB> KB (peak
   <KB> KB)`.
 
+### Answers a health check
+
+`GET /api/v1/health` is Sowel's route (`src/api/routes/health.ts`), public and never 401, with Sowel's two
+answers (spec 065, decision D92). Without a token, or with one that is wrong or expired, or before the first
+setup: 200 `{"status": "ok", "uptime": {"ms": <n>, "human": "2h 50m"}}`, for an uptime monitor (`human` as Sowel's
+`formatUptime`: `5s`, `4m 5s`, `3h 4m`, `2d 3h 4m`). With a live token (a session's or Sowel's): also
+`"integrations": {"solite": {"status": "connected"}}` (`error` while the safe mode holds the engine stopped),
+`"devices": {"total", "online", "offline", "unknown"}` and `"version"`. The uptime is the time since the program started
+(the home is built at start; a restart of the box starts it again). Another method: 405. The route is served in safe mode.
+
 ### Shows its resources
 
 `GET /api/v1/system/resources` (a Solite route, administrator) answers `{"internal": {"free",
@@ -1554,6 +1565,13 @@ copy embedded in the radio image at build time.
   lowest free and the PSRAM reserve marked, the storage used, when the recipe catalogue was read and why a read failed, one row per script recipe with its
   version, source, memory held against its limit, instances and call times; a row hidden when its
   figure is `null`). French and English.
+  The **Supervisor** card (Settings, between the Restart and Resources cards, spec 065) shows `GET /api/v1/system/supervisor`:
+  the mode (a safe mode in the error colour, with a line saying the engine is stopped, the interface and the updates still work, and the
+  box tries again by itself), why the box last started, the last incident (`None` when there is none; a reason the interface does not
+  know is shown as the box wrote it) and the restarts counted in the last hour and the last day. French and English.
+  The Firmware update card also reads the update events of the live stream: the box's last progress message beside the elapsed
+  count while an update is pulled, its failure text in the error colour, and the version line read again when a check announces a
+  release.
   The **Plugins** page (`#/plugins`, Administration, after Discovery; Sowel's page cut to script
   recipes, with no category filter): two tabs with their counts, **Installed** (each installed
   recipe of `GET /api/v1/plugins` with its name and version, Update when it names a `latestVersion`, Remove (two
@@ -1857,6 +1875,19 @@ application image of the slot, as `esptool elf2image` writes it, the same as `sc
   restore waits for its: the box is about to restart. The safe mode lets the route through (the way
   out of it; the engine is already stopped, no wait). An open pairing window is closed by the restart.
   The Mac's host answers 501 `{"error": "The host does not restart itself"}`.
+
+#### Update events
+
+The update path tells the live stream (topic `system`, Sowel's `EngineEvent` shapes, spec 065, decision D92):
+`system.update.available` `{current, latest, releaseUrl}` when a check (asked, a pull's, or the daily
+automatic one) finds a release the box can install (newer than the running one, its `minVersion` not above it;
+`releaseUrl` is `""` when the manifest gave none); `system.update.progress` `{step, message}` while a file is
+installed, from an upload or a pull: `writing` ("Writing the update: 10 %", at each 10 %, ten at most), then
+`verifying` ("Checking the image") and `installed` ("Installed <version>, restarting"); `system.update.error`
+`{error, operation: "update"}` once for an attempt that fails after it was accepted: a check or a download that
+fails, a refused or truncated file, a build with no update key. An answer that is a refusal for a job already
+running (409), the 60 s pace (429) or an up-to-date box (400 `No update available`) sends nothing. The events are built only
+when a client listens, and the restart route sends none (Sowel's `operation: "restart"` is never sent).
 
 ### Supervises its engine
 

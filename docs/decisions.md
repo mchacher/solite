@@ -1912,3 +1912,43 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Consequence**: an older build never reads `sowel.json`: after a rollback the box works,
   detached. A `sowel.json` that is missing, unreadable or invalid is "not attached", logged, never a
   failure to start. Four Solite-only routes (`docs/sowel-subset.md`).
+
+## D92: Monitoring finishes: Sowel's `/health`, the update events, a supervisor card (spec 065)
+
+- **Date**: 2026-11-29. The user was asleep: the session decided, each point with its reason.
+- **Context**: three lines of the inbox since spec 036 (Sowel's `GET /health`, a supervisor card, and
+  the update events that D65 listed as missing).
+- **Decided**:
+  - **`GET /api/v1/health` is Sowel's route with its two answers** (`src/api/routes/health.ts`,
+    `docs/technical/api-reference.md`, Health). Public and never 401, a bad token degrades to the
+    anonymous answer, as Sowel's. The one integration is `solite` (Sowel lists its integrations by id;
+    the box has one). Its status is `connected`, or `error` in safe mode, because that is the one
+    state where the engine is stopped. The device counts come from the registry's stored status,
+    refreshed first as the device routes do, so a silent device is `offline` as in `GET /devices`.
+    The uptime is read from `std::time::Instant` taken when the home is built: the core already
+    runs on `std` in both programs, and the wall clock jumps when it is set. The home is built once at
+    start, so the count is the program's uptime.
+  - **The three `system.update.*` events with Sowel's shapes**, in `EngineEvent`, topic `system`
+    (`src/shared/types.ts`). They are emitted by the core's update path, not by the host or the
+    firmware: the check (`ReleaseTicket::refresh`) sends `available`, the installation
+    (`Updates::run`, the one pipeline of the upload and the pull) sends `progress`, and the two
+    entry points (`Updates::install`, `ReleaseTicket::pull`) send `error`, once per failed attempt.
+    So the host and the box needed no change, and the firmware is untouched.
+  - **No event storm**: `progress` at each 10 % written (ten at most) plus the check and the end,
+    so about twelve events per update; `available` once per successful check (paced at 60 s, daily
+    when automatic); `error` once per attempt. An event is built only when a client listens, and a
+    client's queue is bounded already (256 events, 8 KB). No new collection, no new bound.
+  - **`operation: "restart"` is never sent**: the box's restart route has no failure to report
+    after its gate, so the type allows it and nothing emits it.
+  - **The supervisor card** shows `GET /system/supervisor` (Solite's own, kept as a deviation, D58)
+    in Settings, laid out as the Resources card. The Firmware update card reads the events: the
+    box's last message beside the elapsed count, its failure text, and the version line read again
+    on `available`.
+- **Rejected**: emitting from the host and the firmware's update jobs (two places to keep equal,
+  one is enough in the core); a progress event per chunk (a thousand a download); the health route
+  behind the token (an uptime monitor could not use it, and Sowel's `install.sh` polls it
+  anonymously); a health route that answers 503 in safe mode (Sowel's is always 200).
+- **Consequence**: `docs/sowel-subset.md` lists the route and the three events, and the Deviations
+  table loses none (they are Sowel's names). The interface of a box older than this spec shows no
+  progress line and no supervisor card error beyond its generic text. The firmware needs no change; the
+  CI builds the same images.

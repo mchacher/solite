@@ -124,6 +124,8 @@ pub struct Home {
     events: EventQueue,
     /// The clients of the WebSocket (spec 013): events are built for them only when one listens.
     live: LiveHandle,
+    /// When this home was built: the uptime of `GET /health` (spec 065).
+    started: std::time::Instant,
     /// The last status of each equipment, for `equipment.status.changed`.
     tracker: StatusTracker,
     /// When the zones and statuses were last recomputed, for the periodic check (`tick`).
@@ -269,6 +271,11 @@ impl Home {
         orders.set_live(LiveHandle::clone(&live));
         let mut recipes = RecipeEngine::new();
         recipes.set_live(LiveHandle::clone(&live));
+        // The update path's events (spec 065) go to the same hub.
+        let releases = Arc::new(Releases::default());
+        releases.events().set_live(LiveHandle::clone(&live));
+        let update_status = Arc::new(UpdateStatus::default());
+        update_status.events().set_live(LiveHandle::clone(&live));
         Home {
             devices,
             zones,
@@ -283,6 +290,7 @@ impl Home {
             recipes_changed: false,
             interest: Interest::new(),
             events: EventQueue::default(),
+            started: std::time::Instant::now(),
             live,
             tracker: StatusTracker::new(),
             recomputed_at: now,
@@ -304,9 +312,9 @@ impl Home {
             auth_changed: false,
             sowel_changed: false,
             backup: Arc::new(BackupState::default()),
-            releases: Arc::new(Releases::default()),
+            releases,
             supervision: Status::default(),
-            update_status: Arc::new(UpdateStatus::default()),
+            update_status,
             install: crate::recipes::install::InstallState::default(),
         }
     }
@@ -348,6 +356,16 @@ impl Home {
 
     pub fn pairing_mut(&mut self) -> &mut PairingWindow {
         &mut self.pairing
+    }
+
+    /// How long this home has run (the uptime of `GET /health`, spec 065).
+    pub fn uptime(&self) -> std::time::Duration {
+        self.started.elapsed()
+    }
+
+    /// The devices, as the registry holds them.
+    pub fn devices_list(&self) -> &[crate::devices::DeviceWithDetails] {
+        self.devices.list()
     }
 
     /// The hub the WebSocket's clients are connected to.

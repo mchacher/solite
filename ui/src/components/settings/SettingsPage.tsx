@@ -21,6 +21,7 @@ import {
   type VersionInfo,
 } from "../../api";
 import { useAuth } from "../../store/useAuth";
+import { useUpdateEvents } from "../../store/useUpdateEvents";
 import { useZoneAggregation } from "../../store/useZoneAggregation";
 import { useHomeSettings } from "../../store/useHomeSettings";
 import { useTimezone } from "../../store/useTimezone";
@@ -32,6 +33,7 @@ import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_LABEL, Modal } from "../ui/Moda
 import { ResourcesCard } from "./ResourcesCard";
 import { RestartCard } from "./RestartCard";
 import { SowelCard } from "./SowelCard";
+import { SupervisorCard } from "./SupervisorCard";
 
 /** The backup password's length, in characters, as the host checks it (spec 035, R1). */
 const BACKUP_PASSWORD_MIN = 8;
@@ -103,6 +105,7 @@ export function SettingsPage() {
         <BackupSection />
         <UpdateSection />
         <RestartCard />
+        <SupervisorCard />
         <ResourcesCard />
         <FactoryResetSection />
       </div>
@@ -522,6 +525,16 @@ function UpdateSection() {
   const [installed, setInstalled] = useState(false);
   const alive = useRef(true);
   const poll = useRef<AbortController | null>(null);
+  // Sowel's `system.update.*` events (spec 065): the step the box reports, its failure, and a
+  // release a check found (the version line is read again).
+  const { progress: boxProgress, error: boxError, available } = useUpdateEvents();
+
+  useEffect(() => {
+    if (available === null) return;
+    getSystemVersion()
+      .then((v) => alive.current && setInfo(v))
+      .catch(() => {});
+  }, [available]);
 
   useEffect(() => {
     alive.current = true;
@@ -607,6 +620,7 @@ function UpdateSection() {
     if (!info) return;
     setConfirming(false);
     setNotice(null);
+    useUpdateEvents.getState().clear();
     setPhase("pulling");
     const before = info.current;
     try {
@@ -732,6 +746,12 @@ function UpdateSection() {
         <p className="text-small text-text-secondary mt-3 flex items-center gap-2" role="status">
           <Loader2 size={16} className="animate-spin text-text-tertiary" />
           {t("settings.updateProgress", { seconds: elapsed })}
+          {boxProgress && ` · ${boxProgress}`}
+        </p>
+      )}
+      {boxError && (
+        <p data-testid="update-event-error" className="text-small text-error mt-3" role="status">
+          {boxError}
         </p>
       )}
       {notice && (

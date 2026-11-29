@@ -11,3 +11,4 @@ export * from "./settings";
 export * from "./auth";
 export * from "./proposals";
 export * from "./sowel";
+export * from "./supervisor";

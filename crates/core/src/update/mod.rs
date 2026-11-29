@@ -6,10 +6,12 @@
 //! the public key of the build, and never reads the environment or the flash: the host (files) and
 //! the box (ESP-IDF's OTA) implement `UpdateAdapter`.
 
+mod events;
 mod install;
 mod probation;
 pub mod release;
 
+pub use events::UpdateEvents;
 pub use install::{UpdateStatus, Updates};
 pub use probation::{Health, Probation, Verdict};
 

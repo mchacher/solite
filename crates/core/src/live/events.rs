@@ -129,6 +129,22 @@ pub enum EngineEvent {
     /// that an open page turns read-only or editable without a reload.
     #[serde(rename = "system.sowel.changed")]
     SowelChanged { attached: bool },
+    /// A release newer than the running one was found by a check (topic `system`); Sowel's
+    /// `system.update.available` (`src/shared/types.ts`).
+    #[serde(rename = "system.update.available")]
+    UpdateAvailable {
+        current: String,
+        latest: String,
+        release_url: String,
+    },
+    /// A step of an update being received and installed (at most about every 10 %); Sowel's
+    /// `system.update.progress`.
+    #[serde(rename = "system.update.progress")]
+    UpdateProgress { step: String, message: String },
+    /// An update that failed; Sowel's `system.update.error`. `operation` is `update` (the box's
+    /// restart has no failure to report).
+    #[serde(rename = "system.update.error")]
+    UpdateError { error: String, operation: String },
 }
 
 impl EngineEvent {
@@ -164,6 +180,9 @@ impl EngineEvent {
         "settings.changed",
         "sunlight.changed",
         "system.sowel.changed",
+        "system.update.available",
+        "system.update.progress",
+        "system.update.error",
     ];
 
     /// The `type` field.
@@ -198,6 +217,9 @@ impl EngineEvent {
             EngineEvent::SettingsChanged { .. } => "settings.changed",
             EngineEvent::SunlightChanged => "sunlight.changed",
             EngineEvent::SowelChanged { .. } => "system.sowel.changed",
+            EngineEvent::UpdateAvailable { .. } => "system.update.available",
+            EngineEvent::UpdateProgress { .. } => "system.update.progress",
+            EngineEvent::UpdateError { .. } => "system.update.error",
         }
     }
 
@@ -272,11 +294,14 @@ mod tests {
             EngineEvent::SettingsChanged { .. } => 26,
             EngineEvent::SunlightChanged => 27,
             EngineEvent::SowelChanged { .. } => 28,
+            EngineEvent::UpdateAvailable { .. } => 29,
+            EngineEvent::UpdateProgress { .. } => 30,
+            EngineEvent::UpdateError { .. } => 31,
         }
     }
 
     /// How many arms `index` has: one more than its last number.
-    const VARIANTS: usize = 29;
+    const VARIANTS: usize = 32;
 
     /// One event of each variant, in the order of `index`.
     fn samples() -> Vec<EngineEvent> {
@@ -431,6 +456,19 @@ mod tests {
             EngineEvent::SettingsChanged { keys: Vec::new() },
             EngineEvent::SunlightChanged,
             EngineEvent::SowelChanged { attached: true },
+            EngineEvent::UpdateAvailable {
+                current: "0.7.0".into(),
+                latest: "0.8.0".into(),
+                release_url: "https://example.org/r".into(),
+            },
+            EngineEvent::UpdateProgress {
+                step: "writing".into(),
+                message: "Writing the update: 10 %".into(),
+            },
+            EngineEvent::UpdateError {
+                error: "Truncated update".into(),
+                operation: "update".into(),
+            },
         ]
     }
 
