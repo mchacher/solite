@@ -384,3 +384,71 @@ pub fn touch(name: &str) -> Result<(), String> {
     let path = Path::new(BASE).join(name);
     counted(fs::write(&path, b"").map_err(|e| format!("{}: cannot write: {e}", path.display())))
 }
+
+/// The stack of the thread one impact access runs on (spec 071): the worker's size, for the same
+/// code (`FatStorage`'s read or write of a file of at most 8 KiB).
+#[cfg(feature = "radio")]
+const IMPACTS_STACK_BYTES: usize = 10 * 1024;
+
+/// The storage the modes' impacts use (spec 071): every call runs `FatStorage`'s on a thread
+/// started for it, its stack in internal RAM (`job_thread::run`, as the backup does, D59). The
+/// impacts are read and written from the API workers (their stacks are in PSRAM), from the
+/// `script` thread (PSRAM too, D83) and from wherever a mode turns on, none of which may touch
+/// the flash. The core asks through `Storage` and does not know where the call runs. A write
+/// collects the chunks the core gives (at most 8 KiB in all) before the thread writes them: the
+/// chunks come from the core's closure, which cannot cross to the thread.
+#[cfg(feature = "radio")]
+pub struct JobStorage;
+
+#[cfg(feature = "radio")]
+fn on_internal_stack<T: Send>(
+    what: &'static std::ffi::CStr,
+    job: impl FnOnce() -> Result<T, String> + Send,
+) -> Result<T, String> {
+    use crate::job_thread::{self, StackPlace};
+    match job_thread::run(what, IMPACTS_STACK_BYTES, StackPlace::Internal, job) {
+        Ok(Some(result)) => result,
+        Ok(None) => Err("the impacts' thread panicked".to_string()),
+        Err(reason) => Err(reason),
+    }
+}
+
+#[cfg(feature = "radio")]
+impl Storage for JobStorage {
+    fn read(&self, name: &str) -> Result<Option<String>, String> {
+        let name = name.to_string();
+        on_internal_stack(c"impacts", move || FatStorage::new().read(&name))
+    }
+
+    fn read_capped(&self, name: &str, max: usize) -> Result<Option<String>, String> {
+        let name = name.to_string();
+        on_internal_stack(c"impacts", move || {
+            FatStorage::new().read_capped(&name, max)
+        })
+    }
+
+    fn write(
+        &self,
+        name: &str,
+        next: &mut dyn FnMut() -> io::Result<Option<String>>,
+    ) -> Result<(), String> {
+        let mut text = String::new();
+        while let Some(chunk) = next().map_err(|e| format!("{name}: cannot write: {e}"))? {
+            text.push_str(&chunk);
+        }
+        let name = name.to_string();
+        on_internal_stack(c"impacts", move || {
+            let mut once = Some(text);
+            FatStorage::new().write(&name, &mut || Ok(once.take()))
+        })
+    }
+
+    fn remove(&self, name: &str) -> Result<(), String> {
+        let name = name.to_string();
+        on_internal_stack(c"impacts", move || FatStorage::new().remove(&name))
+    }
+
+    fn locate(&self, name: &str) -> String {
+        FatStorage::new().locate(name)
+    }
+}

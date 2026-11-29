@@ -674,7 +674,21 @@ export interface Mode {
   updatedAt: string;
 }
 
-/** Sowel's `ModeWithDetails`; Solite serves no impacts, so `impacts` is always empty. */
+/** Sowel's `ZoneModeImpactAction` (src/shared/types.ts). */
+export type ZoneModeImpactAction =
+  | { type: "order"; equipmentId: string; orderAlias: string; value: unknown }
+  | { type: "recipe_toggle"; instanceId: string; enabled: boolean }
+  | { type: "recipe_params"; instanceId: string; params: Record<string, unknown> };
+
+/** Sowel's `ZoneModeImpact`: what a mode does in a zone when it turns on (spec 071). */
+export interface ZoneModeImpact {
+  id: string;
+  modeId: string;
+  zoneId: string;
+  actions: ZoneModeImpactAction[];
+}
+
+/** Sowel's `ModeWithDetails`. */
 export interface ModeWithDetails extends Mode {
-  impacts: unknown[];
+  impacts: ZoneModeImpact[];
 }

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { light, motionLightRecipe, recipeInstance, resetStores } from "../../test-utils";
 import { useEquipments } from "../../store/useEquipments";
+import { useModes } from "../../store/useModes";
 import { useRecipes } from "../../store/useRecipes";
 import { ZoneRecipesSection } from "./ZoneRecipesSection";
 
@@ -42,6 +43,30 @@ describe("ZoneRecipesSection", () => {
     expect(screen.getAllByText("2")).toHaveLength(2);
     expect(screen.getByText("Recipes")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add a recipe" })).toBeTruthy();
+  });
+
+  it("the panel's count adds the modes configured for the room to its recipes (spec 071)", () => {
+    useRecipes.setState({
+      recipes: [motionLightRecipe()],
+      instances: [recipeInstance("a", { zone: "garage", lights: ["l1"] })],
+    });
+    const stamp = "2026-11-29T00:00:00.000Z";
+    useModes.setState({
+      loaded: true,
+      modes: [
+        {
+          id: "night",
+          name: "Night",
+          active: false,
+          createdAt: stamp,
+          updatedAt: stamp,
+          impacts: [{ id: "i", modeId: "night", zoneId: "garage", actions: [] }],
+        },
+      ],
+    });
+    renderSection();
+    expect(screen.getByText("Modes")).toBeTruthy();
+    expect(screen.getByText("2")).toBeTruthy();
   });
 
   it("two instances of one recipe read as one group, one of another stays a single row", () => {

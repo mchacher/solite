@@ -24,6 +24,15 @@
 //! - `modes/mod.rs::MAX_MODES`: 8 modes through the API with the longest name, icon, description and
 //!   group (`modes/mod.rs::MAX_GROUP_CHARS`), all active; listed, activated and saved; a 9th is
 //!   refused.
+//! - `modes/impacts.rs::MAX_IMPACTS`, `modes/impacts.rs::MAX_IMPACT_ACTIONS`,
+//!   `modes/impacts.rs::MAX_ACTION_VALUE_BYTES`, `modes/impacts.rs::MAX_IMPACTS_FILE_BYTES`,
+//!   `modes/impacts.rs::MAX_IMPACT_BODY_BYTES` (spec 071): the impacts are never held. The test
+//!   fills `mode-impacts.json` (on the disk, not in the measured memory) to its cap of 8 KiB
+//!   through the API (impacts of 8 order actions first, then small ones, until the 409), then,
+//!   with everything above alive, lists the modes (every impact read and served), lists a zone's
+//!   impacts, replaces an impact (read, changed, written in chunks), is refused one past the cap,
+//!   and turns a mode off and on again so that all of its impacts run (their orders meet the
+//!   full queue). What a request reads is dropped with it: the peak is measured over all this.
 //! - `equipments/mod.rs::MAX_EQUIPMENTS`: 64 equipments through the API; a 65th is refused.
 //! - `equipments/mod.rs::MAX_BINDINGS`: 8 data and 8 order bindings on 32 equipments, from 4
 //!   devices each (which hold more, 32 data and 16 orders, so the bound is what cuts); the 8 data
@@ -194,7 +203,7 @@ use solite_core::history::{BUCKET_MS, MAX_HISTORY_BUCKETS, MAX_HISTORY_SERIES};
 use solite_core::home::events::{Event, EventQueue, EventValue, MAX_EVENTS, MAX_TEXT_BYTES};
 use solite_core::home::{Home, ListCursor};
 use solite_core::live::{MAX_CLIENTS, MAX_QUEUED_BYTES};
-use solite_core::modes::MAX_MODES;
+use solite_core::modes::{MAX_IMPACT_ACTIONS, MAX_IMPACTS, MAX_IMPACTS_FILE_BYTES, MAX_MODES};
 use solite_core::orders::{
     DeviceCommand, MAX_ORDERS as MAX_API_ORDERS, MAX_UNATTENDED, OrderRequest, OrderSource,
 };
@@ -581,7 +590,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     );
 
     // The HTTP workers' bodies, at the largest the core accepts, and the radio's queues.
-    let bodies: Vec<Vec<u8>> = (0..HTTP_WORKERS)
+    let mut bodies: Vec<Vec<u8>> = (0..HTTP_WORKERS)
         .map(|_| vec![b' '; solite_core::api::MAX_BODY_BYTES])
         .collect();
     let radio = vec![0xA5u8; RADIO_ESTIMATE_BYTES];
@@ -763,7 +772,121 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         "the worst case's files do not fit a backup: {file_bytes:?}"
     );
 
+    // Spec 071: the modes' impacts, the file at its cap, read and written by requests while
+    // everything above is alive. The file is on the disk; only what a request holds is counted.
+    let impacts_dir = std::env::temp_dir().join(format!("solite-impacts-{}", std::process::id()));
+    std::fs::create_dir_all(&impacts_dir).unwrap();
+    home.set_impact_storage(std::sync::Arc::new(worst_case::DiskFiles(
+        impacts_dir.clone(),
+    )));
+    let mode_ids: Vec<String> = home
+        .modes()
+        .list()
+        .iter()
+        .map(|m| m.id.to_string())
+        .collect();
+    // The bodies are plain text, as small as the actions they hold: this test's own scaffolding
+    // is counted in the peak like anything alive.
+    // The three bodies are written into the workers' buffers above (a request's body lives
+    // there), so the test adds no copy of its own to what is measured.
+    let (big_len, small_len, too_big_len);
+    {
+        let big = format!(
+            r#"{{"actions":[{}]}}"#,
+            (0..MAX_IMPACT_ACTIONS)
+                .map(|n| format!(
+                    r#"{{"type":"order","equipmentId":"{}","orderAlias":"state","value":{}}}"#,
+                    lights[0],
+                    n % 2 == 0
+                ))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let small = format!(
+            r#"{{"actions":[{{"type":"recipe_toggle","instanceId":"{}","enabled":false}}]}}"#,
+            instance_ids[0]
+        );
+        let too_big = format!(
+            r#"{{"actions":[{}]}}"#,
+            vec![
+                format!(
+                    r#"{{"type":"order","equipmentId":"{}","orderAlias":"state","value":"{}"}}"#,
+                    lights[0],
+                    "v".repeat(250)
+                );
+                MAX_IMPACT_ACTIONS
+            ]
+            .join(",")
+        );
+        for (n, text) in [&big, &small, &too_big].into_iter().enumerate() {
+            bodies[n][..text.len()].copy_from_slice(text.as_bytes());
+        }
+        (big_len, small_len, too_big_len) = (big.len(), small.len(), too_big.len());
+    }
+    let (big, small, too_big) = (
+        &bodies[0][..big_len],
+        &bodies[1][..small_len],
+        &bodies[2][..too_big_len],
+    );
+    'fill: for (body, only_first_mode) in [(&big, true), (&small, false)] {
+        for (m, mode_id) in mode_ids.iter().enumerate() {
+            if only_first_mode && m > 0 {
+                break;
+            }
+            for zone in &zone_ids {
+                let path = format!("/api/v1/modes/{mode_id}/impacts/{zone}");
+                let answer = handle(&mut home, &request("PUT", &path, body), T0, &mut random);
+                match answer.status {
+                    200 => {}
+                    409 => continue 'fill,
+                    other => panic!("an impact: {other} {answer:?}"),
+                }
+            }
+        }
+    }
+    let impacts_file = std::fs::metadata(impacts_dir.join("mode-impacts.json"))
+        .unwrap()
+        .len() as usize;
+    assert!(
+        impacts_file <= MAX_IMPACTS_FILE_BYTES && impacts_file + 2048 > MAX_IMPACTS_FILE_BYTES,
+        "the file is at its cap: {impacts_file} bytes"
+    );
+    file_bytes.push(impacts_file);
+    let first_zone = &zone_ids[0];
+    for path in [
+        "/api/v1/modes".to_string(),
+        format!("/api/v1/modes/{}", mode_ids[0]),
+        format!("/api/v1/zones/{first_zone}/mode-impacts"),
+    ] {
+        let answer = handle(&mut home, &request("GET", &path, b""), T0, &mut random);
+        assert_eq!(answer.status, 200, "{path}");
+        assert!(
+            answer.body.as_deref().is_some_and(|b| b.len() > 100),
+            "{path}"
+        );
+    }
+    // An impact replaced (read, changed, written), one more than the cap refused, a mode turned
+    // off and on: every impact of the first mode runs.
+    let path = format!("/api/v1/modes/{}/impacts/{first_zone}", mode_ids[0]);
+    let replaced = handle(&mut home, &request("PUT", &path, small), T0, &mut random);
+    assert_eq!(replaced.status, 200, "{replaced:?}");
+    let path = format!("/api/v1/modes/{}/impacts/{first_zone}", mode_ids[1]);
+    let full = handle(&mut home, &request("PUT", &path, too_big), T0, &mut random);
+    assert_eq!(full.status, 409, "{full:?}");
+    for verb in ["deactivate", "activate"] {
+        let path = format!("/api/v1/modes/{}/{verb}", mode_ids[0]);
+        let answer = handle(&mut home, &request("POST", &path, b""), T0, &mut random);
+        assert_eq!(answer.status, 200, "{verb}: {answer:?}");
+    }
+
     let measured = ALLOCATOR.peak_usage().saturating_sub(base);
+    // Counted after the peak is read: the test's own copy of the file is not the engine's.
+    let kept = std::fs::read_to_string(impacts_dir.join("mode-impacts.json"))
+        .unwrap()
+        .matches("\"modeId\"")
+        .count();
+    assert!(kept > 8 && kept <= MAX_IMPACTS, "{kept} impacts");
+    let _ = std::fs::remove_dir_all(&impacts_dir);
     let peak = measured + RADIO_ESTIMATE_BYTES.saturating_sub(radio.len()) + INSTALL_ESTIMATE_BYTES;
     std::hint::black_box(&ballast);
     let worst = peak + worst_log_bytes.saturating_sub(log_bytes);

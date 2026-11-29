@@ -45,9 +45,9 @@ pub const MAX_ARCHIVE_BYTES: usize = 2 * 1024 * 1024;
 /// The longest file of an archive, in bytes: the biggest file of the worst-case home
 /// (`devices.json`, under 300 KB) with room.
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
-/// The most files of an archive: the eight names of `ARCHIVE_FILES`, each once.
-pub const MAX_FILES: usize = 8;
-/// The longest manifest, in bytes: eight entries of about 120 bytes, with room.
+/// The most files of an archive: the nine names of `ARCHIVE_FILES`, each once.
+pub const MAX_FILES: usize = 9;
+/// The longest manifest, in bytes: nine entries of about 120 bytes, with room.
 pub const MAX_MANIFEST_BYTES: usize = 4096;
 /// The size of the one buffer an export or a restore holds, and the longest chunk of a file.
 pub const CHUNK_BYTES: usize = 4096;
@@ -87,6 +87,10 @@ pub const ARCHIVE_FILES: [ArchiveFile; MAX_FILES] = [
     },
     ArchiveFile {
         name: "modes.json",
+        encrypted: false,
+    },
+    ArchiveFile {
+        name: "mode-impacts.json",
         encrypted: false,
     },
     ArchiveFile {

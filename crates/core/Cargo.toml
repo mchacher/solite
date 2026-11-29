@@ -144,3 +144,7 @@ required-features = ["script-recipes"]
 [[test]]
 name = "engine_layouts"
 required-features = ["script-recipes"]
+
+[[test]]
+name = "mode_impacts"
+required-features = ["script-recipes"]

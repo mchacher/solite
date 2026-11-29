@@ -90,6 +90,9 @@ pub fn load_installed(home: &mut Home) {
     home.set_script_files(Arc::new(solite_core::recipes::script::StorageFiles(
         crate::storage::FatStorage::new(),
     )));
+    // The modes' impacts are read from their file when needed, never held (spec 071), through a
+    // storage that runs each call on an internal-RAM stack: the callers' stacks are in PSRAM.
+    home.set_impact_storage(Arc::new(crate::storage::JobStorage));
     let clock = clock();
     for line in home.load_installed_scripts(&crate::storage::FatStorage::new(), &runtimes(), &clock)
     {
