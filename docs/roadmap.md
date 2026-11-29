@@ -216,7 +216,7 @@ themselves are a separate subject). Planned when their turn comes, in this order
 skipped: decisions are D1, D2...
 
 **Next, before the ranked milestones (the user, 2026-11-29): the interface exactly as Sowel's.**
-The same UI and UX everywhere it can be, strictly, from Sowel's own components. Five parts, in
+The same UI and UX everywhere it can be, strictly, from Sowel's own components. Six parts, in
 this order (the zone in two iterations, the user, 2026-11-29) (the mock-up of the first one, an artifact, approved by the user on 2026-11-29):
 
 | Part | Content |
@@ -225,10 +225,10 @@ this order (the zone in two iterations, the user, 2026-11-29) (the mock-up of th
 | 2. The zone page as Sowel's (next) | Sowel's two columns and header; the equipment rows of Sowel with their controls for every type (dimmable and colour lights, switch with its power, shutter, thermostat), the stretched row link, the offline row; the "+" in the Equipments panel and its empty state; the zone tree with its chevrons; no middle dot in these pages; the internal RAM's bar with a threshold of its own (green while the free RAM is well above the 64 KB floor, orange near it, red under it: orange at rest with the common rule, spec 068's box run) |
 | 3. A zone's behaviours: recipes as Sowel's | The Behaviours panel (right column) holding the Recipes as Sowel's: instances grouped by recipe, the alarm in red, the summary line, the mode-cycle pill, the settings in a dialog with Duplicate and Delete, the add form in a dialog, the picker filtered by what the zone has, the journal in a bottom sheet on a phone |
 | 4. A zone's modes | The Modes slice of the Behaviours panel: what a mode does in a zone (Sowel's mode impacts: their routes, their running when a mode activates). Core work, not only interface: it holds memory, so memory is freed first (the worst case has 1.7 KB left) |
-| 5. The sidebar, Administration and Settings as Sowel's | After Sowel's own redesign of Administration and Settings (Sowel issue #1345, the user, 2026-11-29): Settings out of the Administration block, Modes up with the daily pages, a Home entry heading the zone tree, Topology for Zones, and Sowel's new Settings |
+| 5. A zone's commands | Sowel's "Commandes globales" toolbar under the pills: switch every light of the zone on or off, open, stop or close every shutter (Stop only when every shutter can stop). Core and API work: Sowel's zone orders (`POST /zones/:id/orders/:orderKey`), sent to every equipment of the zone and its sub-zones that has the order; the box serves no zone order today (spec 050) |
+| 6. The sidebar, Administration and Settings as Sowel's | After Sowel's own redesign of Administration and Settings (Sowel issue #1345, the user, 2026-11-29): Settings out of the Administration block, Modes up with the daily pages, a Home entry heading the zone tree, Topology for Zones, and Sowel's new Settings |
 
-The zone commands (all lights, all shutters: zone orders) and the Activity panel need features
-the box lacks; they come after, each its own spec. No middle dot and no em dash in what the
+The Activity panel needs a feature the box lacks (an activity feed); it comes after, its own spec. No middle dot and no em dash in what the
 interface shows (the user); Sowel's own pages use the middle dot as a separator: Solite drops
 those too (the user, 2026-11-29; Sowel issue #1343). After it, E3d (Wi-Fi with no computer), in a
 session with the user present and the USB cable at hand (D54: a broken Wi-Fi image is accepted).
@@ -618,3 +618,4 @@ Every change to this roadmap: date, what changed, why.
 - 2026-11-29: the interface as Sowel's cut into three parts (Settings, the zone page, a zone's modes), the Settings mock-up approved; the Sowel issue on middle dots opened (#1343).
 - 2026-11-29: spec 068 done (0.11.0 on the box); the zone page's spec gains the sidebar as Sowel's and the internal RAM's threshold, and waits for Sowel's reorganisation of Settings and Administration (#1345).
 - 2026-11-29: the zone's alignment cut in two iterations (the page and its equipment rows, then its recipes), then a zone's modes; the sidebar, Administration and Settings wait for Sowel's redesign (#1345).
+- 2026-11-29: a zone's commands (Sowel's zone orders and their toolbar) added after a zone's modes (the user).
