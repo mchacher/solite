@@ -18,6 +18,8 @@ import { useZoneAggregation } from "./useZoneAggregation";
 import { useDevices } from "./useDevices";
 import { useDeviceDetail } from "./useDeviceDetail";
 import { usePairing } from "./usePairing";
+import { useSowel } from "./useSowel";
+import { fetchJSON } from "../api/client";
 
 let api: ReturnType<typeof mockApi>;
 
@@ -53,7 +55,7 @@ describe("live store", () => {
     FakeWebSocket.last.open();
     expect(useLive.getState().status).toBe("open");
     expect(FakeWebSocket.last.sent).toEqual([
-      '{"type":"subscribe","topics":["zones","equipments","devices","recipes","modes"]}',
+      '{"type":"subscribe","topics":["zones","equipments","devices","recipes","modes","system"]}',
     ]);
     expect(api.count("GET /api/v1/zones")).toBe(1);
     expect(api.count("GET /api/v1/equipments")).toBe(1);
@@ -96,6 +98,38 @@ describe("live store", () => {
     const data = useZoneAggregation.getState().data;
     expect(Object.keys(data).sort()).toEqual(["a", "b", "c"]);
     expect(data.b.temperature).toBe(2);
+  });
+
+  it("an attach or a detach by Sowel turns an open page read-only or editable at once (spec 064)", async () => {
+    const link = {
+      attached: true,
+      name: "Sowel",
+      url: null,
+      attachedAt: "2026-11-29T10:00:00.000Z",
+    };
+    api = mockApi({
+      ...homeRoutes({ zones: [zone("root", "Home")] }),
+      "GET /api/v1/system/sowel": [
+        { body: link },
+        { body: link },
+        { body: { ...link, attached: false } },
+      ],
+      "POST /api/v1/zones": { status: 201, body: {} },
+    });
+    const write = () => fetchJSON("/api/v1/zones", { method: "POST", body: "{}" });
+    connect();
+    FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(0);
+    // The reconnection's read found the box attached: refused. Another tab attached it, the
+    // event only repeats it; then the detach lets the writes go through.
+    FakeWebSocket.last.receive({ type: "system.sowel.changed", attached: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useSowel.getState().link?.attached).toBe(true);
+    await expect(write()).rejects.toThrow(/attached to Sowel/);
+    FakeWebSocket.last.receive({ type: "system.sowel.changed", attached: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useSowel.getState().link?.attached).toBe(false);
+    await expect(write()).resolves.toBeDefined();
   });
 
   it("zone and equipment events read the tree and the equipments again (spec 018)", async () => {

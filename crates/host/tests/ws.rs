@@ -1391,3 +1391,66 @@ fn a_logout_leaves_an_open_socket_open_and_the_next_one_is_refused() {
         Some((4001, "Invalid token".to_string()))
     );
 }
+
+#[test]
+fn a_detach_closes_the_socket_opened_with_sowels_token_and_tells_the_others() {
+    let serving = started();
+    // Pair as Sowel does: the admin asks for a code, Sowel posts it.
+    let (status, _, body) = serving.http("POST", "/api/v1/system/sowel/pairing-code", &json!({}));
+    assert_eq!(status, 201, "{body}");
+    let code = serde_json::from_str::<Value>(&body).unwrap()["code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // An admin's page, listening to the system topic, sees the attach and the detach.
+    let mut page = connect(serving.port);
+    page.welcome();
+    let (status, _, body) = serving.http(
+        "POST",
+        "/api/v1/system/sowel/pair",
+        &json!({"code": code, "name": "Sowel"}),
+    );
+    assert_eq!(status, 201, "{body}");
+    let sowel = serde_json::from_str::<Value>(&body).unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let attached = page.event_of("system.sowel.changed", Duration::from_secs(5));
+    assert_eq!(attached.unwrap()["attached"], true);
+    // Sowel's stream, opened with its token, and a second one by the subprotocol.
+    let header = format!("Bearer {sowel}");
+    let (_, mut stream) = connect_with(
+        serving.port,
+        &[("Authorization", header.as_str()), ("Origin", "")],
+    );
+    stream.welcome();
+    let protocols = format!("bearer.none, bearer.{sowel}");
+    let (_, mut second) = connect_with(
+        serving.port,
+        &[
+            ("Sec-WebSocket-Protocol", protocols.as_str()),
+            ("Authorization", ""),
+        ],
+    );
+    second.welcome();
+    // The detach: the sockets of Sowel's token are closed, the admin's page stays open.
+    let (status, _, _) = serving.http("DELETE", "/api/v1/system/sowel", &Value::Null);
+    assert_eq!(status, 204);
+    for client in [&mut stream, &mut second] {
+        assert_eq!(
+            client.closed_with(Duration::from_secs(5)),
+            Some((4001, "Invalid token".to_string()))
+        );
+    }
+    let detached = page.event_of("system.sowel.changed", Duration::from_secs(5));
+    assert_eq!(detached.unwrap()["attached"], false);
+    // The revoked token opens no new socket.
+    let (_, mut again) = connect_with(
+        serving.port,
+        &[("Authorization", header.as_str()), ("Origin", "")],
+    );
+    assert_eq!(
+        again.closed_with(Duration::from_secs(5)),
+        Some((4001, "Invalid token".to_string()))
+    );
+}

@@ -19,6 +19,25 @@ export function setOnUnauthorized(handler: () => Promise<boolean>): void {
   onUnauthorized = handler;
 }
 
+/**
+ * While the box is attached to Sowel (spec 064, D91) the interface reads only: the store of the
+ * link sets this. The API itself still takes the admin's writes; the rule is the interface's.
+ */
+let readOnly = false;
+
+export function setReadOnly(value: boolean): void {
+  readOnly = value;
+}
+
+/** What an attached box's interface may still send: orders, recipe actions, session, detach, updates. */
+const WRITABLE_WHILE_ATTACHED = [
+  /^\/api\/v1\/auth\//,
+  /^\/api\/v1\/equipments\/[^/?]+\/orders\/[^/?]+$/,
+  /^\/api\/v1\/recipe-instances\/[^/?]+\/actions$/,
+  /^\/api\/v1\/system\/sowel$/,
+  /^\/api\/v1\/system\/(update|restart|version\/check)$/,
+];
+
 export function setOnSetupRequired(handler: () => void): void {
   onSetupRequired = handler;
 }
@@ -51,6 +70,16 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.fromServer = options?.fromServer ?? true;
+  }
+}
+
+/** The refusal of a write while attached; the text shown is the interface's own (`attached.readOnly`). */
+export class AttachedError extends ApiError {
+  constructor() {
+    super(403, "This box is attached to Sowel: change it there, or detach it first", {
+      fromServer: false,
+    });
+    this.name = "AttachedError";
   }
 }
 
@@ -101,6 +130,16 @@ async function request<T>(
   retried = false,
   repeated = false,
 ): Promise<T> {
+  const asked = (options?.method ?? "GET").toUpperCase();
+  if (
+    readOnly &&
+    mode.token &&
+    asked !== "GET" &&
+    asked !== "HEAD" &&
+    !WRITABLE_WHILE_ATTACHED.some((allowed) => allowed.test(url))
+  ) {
+    throw new AttachedError();
+  }
   const headers: Record<string, string> = {};
   const used = mode.token ? accessToken : null;
   if (used) headers["Authorization"] = `Bearer ${used}`;

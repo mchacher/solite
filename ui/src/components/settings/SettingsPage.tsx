@@ -31,6 +31,7 @@ import { compareVersions } from "../../lib/version";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_LABEL, Modal } from "../ui/Modal";
 import { ResourcesCard } from "./ResourcesCard";
 import { RestartCard } from "./RestartCard";
+import { SowelCard } from "./SowelCard";
 
 /** The backup password's length, in characters, as the host checks it (spec 035, R1). */
 const BACKUP_PASSWORD_MIN = 8;
@@ -97,6 +98,7 @@ export function SettingsPage() {
     <div>
       <h1 className="text-display font-semibold text-text mb-4">{t("settings.title")}</h1>
       <div className="space-y-6 max-w-[640px]">
+        <SowelCard />
         <HomeSettingsSection />
         <BackupSection />
         <UpdateSection />

@@ -243,14 +243,26 @@ extern "C" fn after_handshake(request: *mut httpd_req_t) -> esp_err_t {
         refuse(request, live.server, fd, 4003, "Origin not allowed");
         return ESP_OK;
     }
-    if let Some(reason) = token_refusal(live, &handshake) {
-        refuse(request, live.server, fd, CLOSE_UNAUTHENTICATED, reason);
-        return ESP_OK;
-    }
     let Some(client) = live.hub.connect() else {
         refuse(request, live.server, fd, 1013, close_reason(1013));
         return ESP_OK;
     };
+    // Sowel's token (spec 064, D91): noted before it is checked, as the host does, so that a
+    // detach between the two closes the socket (here, or later through the hub's close request,
+    // read by `live_loop`).
+    if bearer_token(
+        handshake.protocols.iter().map(String::as_str),
+        handshake.authorization.as_deref(),
+    )
+    .is_some_and(|token| lock(&live.home).is_sowel_token(&token))
+    {
+        live.hub.mark_via_sowel(client);
+    }
+    if let Some(reason) = token_refusal(live, &handshake) {
+        live.hub.disconnect(client);
+        refuse(request, live.server, fd, CLOSE_UNAUTHENTICATED, reason);
+        return ESP_OK;
+    }
     let closed = Arc::new(AtomicBool::new(false));
     lock(&SESSIONS).push(Session {
         fd,

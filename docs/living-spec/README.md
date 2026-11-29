@@ -409,6 +409,7 @@ recipes"). The routes:
 | `POST /api/v1/integrations/solite/permit-join` `{"time"?: 0..254}` | 202 with the same body, the state asked for: opens joining for `time` seconds (180 when missing; a window already open restarts), or closes it (`0`); 400 `Invalid field: time` for anything but an integer from 0 to 254, `Unknown field: <field>`, `Invalid JSON`; 404 `Integration not found` for another integration id; `DELETE /devices/:id` of a device being identified or set up answers 409 `Device is being paired` |
 | `GET /api/v1/auth/status`, `POST /api/v1/auth/setup`, `/login`, `/refresh`, `/logout` | Sowel's authentication (see "Protects the home with a password") |
 | `POST /api/v1/system/factory-reset` | 204: erases the home and the account (see "Protects the home with a password") |
+| `GET` and `DELETE /api/v1/system/sowel`, `POST /api/v1/system/sowel/pairing-code`, `POST /api/v1/system/sowel/pair` | the link with a Sowel: its state and its detach, the pairing code, the pairing that gives Sowel its token (see "Attaches to Sowel") |
 | `GET /api/v1/system/version`, `POST /api/v1/system/version/check`, `POST /api/v1/system/update` | the version and the last check's latest release; a check now; the signed update file as the body, or an empty body to pull the latest release (see "Updates itself from a signed file") |
 | `POST /api/v1/system/restart` | restarts the box (an empty body; see "Restarts on request" under "Updates itself from a signed file") |
 | `GET /api/v1/backup`, `POST /api/v1/backup` | the full backup file, with the password in `X-Backup-Password`; its restore (see "Backs up and restores the whole box") |
@@ -453,7 +454,7 @@ Fed topics: `devices` (discovered, data updated, status changed, removed), `zone
 removed, aggregate changed), `equipments` (created, updated, removed, data changed, status
 changed, order executed or failed, with the recipe as source when a recipe sent it), `recipes`
 (instance created, removed, started, stopped, state changed, error), `modes` (created, updated,
-removed, activated, deactivated), `system` (settings changed, sunlight changed). At most 4 clients; a client
+removed, activated, deactivated), `system` (settings changed, sunlight changed, `system.sowel.changed`: Solite's own, spec 064). At most 4 clients; a client
 whose queue passes 256 events or 8 KB is closed (1013) and reconnects; one silent for 60 s, or
 that cannot be written to for 5 s, is dropped; a message over 1 KB closes it (1009); an `Origin`
 other than the API's own address or the interface's development server closes it (4003).
@@ -563,6 +564,47 @@ and a person at the box confirms (decisions D47 to D49).
   required`. It keeps the Zigbee network and its keys (`zigbee.json`), the Wi-Fi settings and the
   network setting, so the deletion is partial: forgotten devices come back when they announce
   themselves during a pairing window.
+
+### Attaches to Sowel
+
+A box becomes an annex of a Sowel: Sowel is then its master and the box's own interface reads only
+(decision D91). The box needs to know nothing of Sowel but the pairing.
+
+- **The pairing code**: `POST /api/v1/system/sowel/pairing-code` (Solite's, behind the gate, an
+  empty body or `{}`) answers 201 `{code, expiresAt}`: 6 digits, valid 5 minutes, one at a time (a
+  new code replaces the old one), kept in RAM only. 409 `Already attached to Sowel` while attached.
+- **The pairing**: `POST /api/v1/system/sowel/pair` (Solite's, no token: the code is the proof)
+  takes `{code, name, url?}` (`name` 1 to 64 characters, `url` 1 to 128, no control character) and
+  answers 201 `{token, name, version}`, the box's name on the network (`solite-<6 hex>`, `solite`
+  on the Mac) and its version. The token is `swl_` and 64 hexadecimal characters, shown once. A
+  wrong, an ended, a spent or an absent code is 401 `Invalid pairing code`; 403 `Setup required`
+  without an account; 409 while attached; 429 `Rate limit exceeded, retry in 1 minute` after 10
+  attempts in a minute (the window is the code's own: it never blocks the login, and the login
+  never blocks it).
+- **The token** opens the API and `/ws` as an access token does, with no end date, until a detach.
+  A detach (or a factory reset) closes at once every live connection opened with it: close code
+  4001 `Invalid token`, within a second, on the host and on the box; the other connections stay.
+  Attach and detach are the live event `system.sowel.changed` `{attached}` (topic `system`, Solite's
+  own), which turns an open page read-only or editable without a reload.
+  The box keeps its SHA-256 only, in `sowel.json` (`tokenHash`, `name`, `url`, `attachedAt`),
+  apart from `auth.json`, which keeps its shape, and bound to the account it was made under
+  (`accountId`; a link of another account, from a reset made by an older build, is dropped, the
+  file emptied and the line logged): a build without this feature never reads it and
+  runs the box detached. A missing or invalid `sowel.json` means not attached (logged, the start
+  never fails). The file is not in the `/backup` archive; a restart keeps the link, a factory reset
+  empties it, a restore leaves the box's own.
+- **The state**: `GET /api/v1/system/sowel` answers `{attached, name, url, attachedAt}`.
+  `DELETE /api/v1/system/sowel` detaches (204, the token is revoked at once; 404 `Not attached to
+  Sowel` when it is not).
+- **The box's own admin keeps its writes through the API**: only the interface reads only, so a box
+  whose Sowel is gone stays recoverable by a script.
+- **The interface** (Settings, "Link with Sowel"): "Attach to Sowel" shows the code and its
+  remaining time; attached, the card names the Sowel and the date and offers "Detach" (with a
+  confirmation). While attached, a banner under the top bar says so, and the interface's client
+  refuses every write but the orders, the recipe actions, the login, the detach, the update, its
+  check and the restart, with the text "This box is attached to Sowel: change it there, or detach
+  it first".
+- mDNS is not announced: Sowel is given the box's address.
 
 ### Organises the home in zones and equipments
 

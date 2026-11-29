@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::storage::{
-    AUTH_FILE, DEVICES_FILE, EQUIPMENTS_FILE, MODES_FILE, RECIPES_FILE, SETTINGS_FILE, Storage,
-    ZONES_FILE,
+    AUTH_FILE, DEVICES_FILE, EQUIPMENTS_FILE, MODES_FILE, RECIPES_FILE, SETTINGS_FILE, SOWEL_FILE,
+    Storage, ZONES_FILE,
 };
 use crate::backup::{BackupState, WriteMark};
 use crate::devices::{WritePolicy, lock};
@@ -246,7 +246,8 @@ impl<S: Storage> Saver<S> {
                     || home.recipes_changed()
                     || home.settings_changed()
                     || home.modes_changed()
-                    || home.auth_changed()))
+                    || home.auth_changed()
+                    || home.sowel_changed()))
     }
 
     /// False while unsaved definitions wait for the delay; true when they may be written (or there
@@ -301,7 +302,7 @@ impl<S: Storage> Saver<S> {
         }
         type Take = fn(&mut Home) -> Option<ListCursor>;
         type Mark = fn(&mut Home);
-        let files: [(&str, Take, Mark); 6] = [
+        let files: [(&str, Take, Mark); 7] = [
             (
                 ZONES_FILE,
                 Home::take_zones_cursor,
@@ -328,6 +329,11 @@ impl<S: Storage> Saver<S> {
                 Home::mark_settings_changed,
             ),
             (AUTH_FILE, Home::take_auth_cursor, Home::mark_auth_changed),
+            (
+                SOWEL_FILE,
+                Home::take_sowel_cursor,
+                Home::mark_sowel_changed,
+            ),
         ];
         for (name, take, mark) in files {
             let Some(_writing) = write_mark(&state, stopping) else {

@@ -221,7 +221,7 @@ skipped: decisions are D1, D2...
 | 2 | **I1. Targeted recognition** | Data and order categories for common devices, with their clusters: `power`, `energy`, `current` (spec 048), `action` of a button (spec 049, generic command names) and `shutter_position` with `shutter_move` and `set_shutter_position` (spec 050, Window Covering `0x0102`), `setpoint` with `set_setpoint` and a thermostat's `local_temperature` (spec 051, Thermostat `0x0201`) are done; a contact's door or window is said by its equipment, the user's pick, not by the device (user, 2026-11-28) | Solite knows 24 of Sowel's about 75 categories (specs 048 to 051 are done parts of I1; the device-specific names of `action` stay to do); a thermostat is fed its temperature and setpoint, not yet its power or mode |
 | 3 | **I2. Equipment types without rules** | Binding rules and zone counts of Sowel for `water_heater`, `heater`, `water_valve`, `vmc`, then the others (23 types accepted without rules) | As a real device needs one, not before |
 | 4 | **C1. Minimal modes** | Sowel's modes (day, night, away), their routes and events; no calendar and no triggers at first | Added to the roadmap; a prerequisite of proposals (the rest of C) and of G. In progress (spec 061): modes and their groups (Sowel's spec 219), their routes and events, a Modes page; impacts, calendar and triggers stay out |
-| 5 | **G. Link with Sowel** | The box as an annex of a full Sowel: a zone (and its sub-zones) grafted in Sowel's topology, its equipments mirrored, recipes managed from Sowel and run on the box when their equipments are all there; the box's interface read-only while attached. A Sowel core feature (not a plugin: a plugin reaches only its own settings, devices and four event types), plus the box's attached mode. Design: "G. Link with Sowel: the design" below (2026-11-28) | After the recipe form as Sowel's. The Sowel issues are in their table below |
+| 5 | **G. Link with Sowel** | The box as an annex of a full Sowel: a zone (and its sub-zones) grafted in Sowel's topology, its equipments mirrored, recipes managed from Sowel and run on the box when their equipments are all there; the box's interface read-only while attached. A Sowel core feature (not a plugin: a plugin reaches only its own settings, devices and four event types), plus the box's attached mode. Design: "G. Link with Sowel: the design" below (2026-11-28) | After the recipe form as Sowel's. In progress: the box's side is spec 064 (pairing code, token, read-only interface); mDNS and Sowel's side follow. The Sowel issues are in their table below |
 | 6 | **Monitoring finishes** | `GET /api/v1/health`, a supervisor card in the interface, Sowel's `system.update.available`, `.progress` and `.error` events | Lines of the inbox |
 | 7 | **H. Daily use** | 24 h history (bounded by constants), MQTT export, mini PWA, languages beyond French and English, radio firmware update, recipe logs and state kept across a restart | After the rest |
 | 8 | **Notifications** | Telegram, web push | Not a priority: stays in the inbox until the user says otherwise |
@@ -265,9 +265,10 @@ skipped: decisions are D1, D2...
 - **Open**: TLS (the box serves plain HTTP on the local network, so the token travels in clear;
   HTTPS on the box costs memory); an annex on another site (the box would then connect to Sowel):
   out of the first scope, same local network first.
-- **On the box's side** (a Solite spec when G's turn comes): the attached mode (interface
-  read-only, the pairing code, the Sowel token, mDNS), and the few routes Sowel needs that the box
-  lacks.
+- **On the box's side**: spec 064 (in progress, D91): the attached mode (interface read-only, a
+  Detach), the pairing code, the Sowel token. **mDNS is left for a later spec** (the ESP-IDF
+  component is unmeasured in flash and internal RAM; Sowel is given the box's address). Still to
+  come: the few routes Sowel needs that the box lacks, found when Sowel's side is built.
 
 The proposals of **C** (pair a sensor, pick the room, accept the proposal) are spec 063 (in
 progress; the catalogue's entries still need their `needs`); rest of **I** (Zigbee2MQTT definitions export with the Tuya datapoint interpreter, Philips'

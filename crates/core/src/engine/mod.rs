@@ -15,9 +15,10 @@ pub use saver::{
 };
 pub use storage::{
     AUTH_FILE, DEVICES_FILE, EQUIPMENTS_FILE, MODES_FILE, RECIPES_FILE, SCRIPT_EXTENSION,
-    SCRIPTS_DIR, SETTINGS_FILE, Storage, WriteCounter, ZONES_FILE, complete_name, flash_line,
-    load_auth, load_devices, load_equipments, load_home, load_modes, load_recipes, load_settings,
-    load_zones, recover_interrupted_save, script_file, temporary_name,
+    SCRIPTS_DIR, SETTINGS_FILE, SOWEL_FILE, Storage, WriteCounter, ZONES_FILE, complete_name,
+    flash_line, load_auth, load_devices, load_equipments, load_home, load_modes, load_recipes,
+    load_settings, load_sowel_link, load_zones, recover_interrupted_save, script_file,
+    temporary_name,
 };
 
 use crate::devices::lock;

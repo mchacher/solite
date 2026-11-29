@@ -1866,3 +1866,49 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   the script's info (not Sowel's `RecipeInfo`); counting sub-zones (a plainer rule first).
 - **Consequence**: proposals appear once the catalogue (`mchacher/solite-recipes`) carries `needs`
   on its entries.
+
+## D91: Attached to Sowel: a pairing code, a hashed token, an interface that reads only (spec 064)
+
+- **Date**: 2026-11-29
+- **Context**: milestone G (the design in `docs/roadmap.md`): Sowel attaches the box as an annex
+  and becomes its master; the box needs to know nothing of Sowel but the pairing.
+- **Choice**:
+  - **Pairing**: the admin (logged in) asks `POST /system/sowel/pairing-code` for a 6-digit code,
+    valid 5 minutes, one at a time (a new code replaces the old one), kept in RAM. Sowel posts
+    `{code, name, url?}` to `POST /system/sowel/pair` (no session; the code is the proof) and gets
+    `{token, name, version}` once. The attempts are rate limited as the login is (10 a minute) in
+    their own window, so a guess never locks the admin out; a wrong, an ended or an absent code is
+    the same 401.
+  - **The token**: `swl_` and 64 hex characters (Sowel's own API tokens have this shape), long-lived,
+    revoked by `DELETE /system/sowel`. The box keeps its SHA-256 only, in `sowel.json`
+    (`tokenHash`, `name`, `url`, `attachedAt`), a file of its own: `auth.json` keeps its shape, and
+    the file is not in the `/backup` archive: the token has 256 random bits, so no slow hash is
+    needed, and the check runs on every request. It opens the same gate as an access token (the API
+    and the live stream). One link at most; a second pairing or code is 409 until a detach.
+  - **Attached**: `GET /system/sowel` says so. The interface is read-only, enforced in the
+    interface's client (a configuration write is refused with the text "attached to Sowel"; orders,
+    the recipe actions, login, update and restart stay), with a banner and a Detach button. The
+    **API keeps accepting the box's own admin session**: the read-only rule is the interface's,
+    because a box whose Sowel is gone or lost must stay recoverable without the interface (a
+    script, `curl`), and Sowel's token is revoked from the box in any case. Sowel is the master by
+    convention; the box does not police its own admin.
+  - **Revocation is at once**: a detach (or a factory reset) closes every live connection opened
+    with Sowel's token (the hub notes them; close code 4001 `Invalid token`, read by the host's and
+    the box's loops within a second), and `system.sowel.changed` `{attached}` (topic `system`,
+    Solite's own, listed in `docs/sowel-subset.md`) tells the open pages, which turn read-only or
+    editable. The link in `sowel.json` carries the id of the account it was made under: a link of
+    another account is dropped at the load, the file emptied (a reset by an older build, then a new
+    setup, must not leave the old token valid).
+  - **A factory reset** erases the link with the account. `sowel.json` is emptied. A
+    restore leaves the box's own link (the file is not in the archive, so a restore on another box
+    never carries the token).
+  - **mDNS is left out** of this spec: it needs the ESP-IDF `mdns` component (a managed
+    component fetched at build time), whose size and internal RAM are not measured, and the
+    address path works (Sowel is given the box's address). A later spec, with its measure.
+- **Rejected**: a PBKDF2 hash of the token (the cost per request, no gain on 256 random bits); the
+  token in RAM only (a restart would detach); a refusal of the admin's writes in the API (no way
+  back without Sowel); the code in a file (a restart ends it); the link in `auth.json` (an older build refuses an
+  unknown field and stops at the start after a rollback).
+- **Consequence**: an older build never reads `sowel.json`: after a rollback the box works,
+  detached. A `sowel.json` that is missing, unreadable or invalid is "not attached", logged, never a
+  failure to start. Four Solite-only routes (`docs/sowel-subset.md`).

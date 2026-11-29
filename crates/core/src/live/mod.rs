@@ -68,6 +68,8 @@ struct Client {
     batch_left: usize,
     /// Set when the client must be closed with this code.
     close: Option<u16>,
+    /// Opened with the token of the Sowel the box is attached to (spec 064): a detach closes it.
+    via_sowel: bool,
 }
 
 struct Hub {
@@ -135,6 +137,7 @@ impl LiveHub {
             bytes: 0,
             batch_left: 0,
             close: None,
+            via_sowel: false,
         });
         Some(id)
     }
@@ -221,7 +224,26 @@ impl LiveHub {
 
     // ---- What the host's thread does for a client ----
 
-    /// The close code the client must be closed with, if its queue overflowed.
+    /// Notes that the client was opened with Sowel's token (spec 064, D91).
+    pub fn mark_via_sowel(&self, id: ClientId) {
+        if let Some(client) = self.hub().clients.iter_mut().find(|c| c.id == id) {
+            client.via_sowel = true;
+        }
+    }
+
+    /// A detach: every client opened with Sowel's token is to be closed at its next turn, with
+    /// `CLOSE_UNAUTHENTICATED`, its queue dropped (nothing more is sent to it).
+    pub fn close_via_sowel(&self) {
+        for client in self.hub().clients.iter_mut().filter(|c| c.via_sowel) {
+            client.queue = VecDeque::new();
+            client.bytes = 0;
+            client.batch_left = 0;
+            client.close = Some(session::CLOSE_UNAUTHENTICATED);
+        }
+    }
+
+    /// The close code the client must be closed with, if its queue overflowed or Sowel's token
+    /// was revoked.
     pub fn close_request(&self, id: ClientId) -> Option<u16> {
         self.hub()
             .clients

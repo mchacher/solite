@@ -6,6 +6,7 @@
 mod file;
 mod presence;
 mod sessions;
+mod sowel;
 
 use std::cell::{Cell, RefCell};
 
@@ -21,6 +22,10 @@ pub use presence::{
     NeverConfirmed, Presence,
 };
 pub use sessions::{Attempts, Session, Sessions, token_hex};
+pub use sowel::{
+    CODE_DIGITS, CODE_TTL_MS, MAX_LINK_NAME_CHARS, MAX_LINK_URL_CHARS, PairingCode, SowelLink,
+    TOKEN_PREFIX, hash_token, link_file_json, link_text_ok, parse_link_file, token_text,
+};
 
 /// PBKDF2 iterations of a new hash (D47): a login takes 1.1 to 1.4 s on the box (timed 2026-11-25).
 pub const PBKDF2_ITERATIONS: u32 = 10_000;

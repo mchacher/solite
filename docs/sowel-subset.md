@@ -93,6 +93,7 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 | `recipe.instance.error` | A recipe that cannot run |
 | `settings.changed` | Settings routes |
 | `sunlight.changed` | Sun times on the root zone |
+| `system.sowel.changed` | The box was attached to a Sowel or detached (Solite's own, D91) |
 
 ## Settings keys
 
@@ -166,6 +167,10 @@ interface's files).
 | `POST /api/v1/auth/refresh` | New tokens (Sowel's, D47) |
 | `POST /api/v1/auth/logout` | Closes the session (Sowel's, D47) |
 | `POST /api/v1/system/factory-reset` | Erases the home and the account (deviation, D48) |
+| `GET /api/v1/system/sowel` | Whether the box is attached to a Sowel, and which (deviation, D91) |
+| `DELETE /api/v1/system/sowel` | Detaches: revokes Sowel's token (deviation, D91) |
+| `POST /api/v1/system/sowel/pairing-code` | The admin asks for a pairing code (deviation, D91) |
+| `POST /api/v1/system/sowel/pair` | Sowel posts the code and gets its token, no session needed (deviation, D91) |
 | `GET /api/v1/backup` | The full backup archive (Sowel's path, Solite's file, D56, D89) |
 | `POST /api/v1/backup` | Restores the full backup archive (Sowel's path, Solite's file, D56, D89) |
 | `GET /api/v1/system/version` | The running version and the last check's latest release (Sowel's `VersionInfo`, a subset, D53, D65) |
@@ -201,7 +206,7 @@ The types with Sowel's binding rules (`equipments::rules`) and proposed by recog
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89, D90).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -211,6 +216,11 @@ D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89, D90).
 | route | `GET /api/v1/integrations/solite/permit-join` | D28 |
 | route | `POST /api/v1/integrations/solite/permit-join` | D28 |
 | route | `POST /api/v1/system/factory-reset` | D48 |
+| event | `system.sowel.changed` | D91 |
+| route | `GET /api/v1/system/sowel` | D91 |
+| route | `DELETE /api/v1/system/sowel` | D91 |
+| route | `POST /api/v1/system/sowel/pairing-code` | D91 |
+| route | `POST /api/v1/system/sowel/pair` | D91 |
 | route | `GET /api/v1/system/supervisor` | D58 |
 | route | `GET /api/v1/system/resources` | D78 |
 | setting | `update.manifestUrl` | D67 |
