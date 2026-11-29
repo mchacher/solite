@@ -1676,7 +1676,8 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   is logged and a recipe job then runs on a thread made for it (internal RAM), the admission counting its 20 KB as before. A PSRAM stack is allowed because nothing the
   `script` thread runs touches the flash (D59: a flash access, a read too, turns the caches and so
   the PSRAM off): the core's router for every non-`GET` request but `/auth/*` reaches no `Storage`
-  (the saves are written by the engine's saver), and the recipe jobs' load, swap and unload steps
+  (the saves are written by the engine's saver; since spec 071 the modes' impact routes do,
+  through `JobStorage`, which runs each call on an internal-RAM thread, see D98), and the recipe jobs' load, swap and unload steps
   are memory only. As a guard, every flash call of the box's storage (`storage.rs`) first checks
   that the caller's stack is not in PSRAM (`esp_ptr_external_ram`) and returns the error `flash
   access from a PSRAM stack refused`, logged once per boot, instead of the chip stopping.
@@ -2099,7 +2100,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   fields inside the dialogs stay Solite's `RecipeForm` (spec 060).
 - **Divergences from Sowel**: the "Recipe not installed" row and the "No recipe is installed"
   line stay (the box installs its recipes, Sowel ships them); no Modes slice in the panel until
-  spec 071, and no Activity panel; every user is treated as an administrator (the box has one
+  spec 071 (it came: D98), and no Activity panel; every user is treated as an administrator (the box has one
   account); the recipe icons are the two Solite knows (a lightbulb and the chef hat), not Sowel's
   closed set of twenty; the settings keep Solite's form (no rail of sections, no changed-field
   marks) and the picker does not hide a recipe whose only light another instance drives (Sowel's
@@ -2108,6 +2109,37 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   texts have no middle dot or em dash.
 - **Budget**: the first load went from 100.4 KB to 105.2 KB gzip (budget 170 KB, lazy split above
   110 KB); no lazy chunk.
+
+## D98: A zone's modes: Sowel's impacts, kept in a file and never held in RAM (spec 071)
+
+- **Date**: 2026-11-29. The user asked for it: the Modes slice of the zone's Behaviours panel as
+  Sowel's, which needs what a mode does in a zone when it turns on.
+- **Context**: a mode was a name and a flag (spec 061); the worst case had 1.7 KB left under the
+  1 MiB ceiling, which is not raised, so a table of impacts in RAM did not fit.
+- **Choice**: Sowel's `ZoneModeImpact` and its four routes; the impacts live in `mode-impacts.json`
+  (a JSON array of at most 32 impacts, 8 actions each, 8 KiB) and a route or an activation reads
+  the file (its size first), works and drops it; an impact's actions stay the JSON text they were
+  written as, parsed only for the impact that is set or run. The core does no I/O: `Home` keeps a
+  handle on the program's `Storage` (`set_impact_storage`, as it keeps the script files' reader),
+  and writes in the request's own call, in chunks of one impact, refused while a backup reads the
+  files. On the box every call of that handle (`firmware/src/storage.rs::JobStorage`) runs
+  `FatStorage`'s on a thread started for it, its stack in internal RAM (`job_thread::run`, as the
+  backup, D59): the API workers' and the `script` thread's stacks are in PSRAM (D83) and a flash
+  access from there is refused. The core asks through `Storage` (`read_capped`, `write`, `remove`
+  only; a test double refuses any other call) and does not know where the call runs; a write
+  collects its chunks (8 KiB at most) before the thread writes them. Orphan impacts (the mode or
+  the zone is gone, the file could not be written then) are ignored on every read and dropped at
+  the next write; the factory reset deletes the file. Turning a mode on switches its group's others off, runs its impacts, then sends
+  `mode.activated`; an order goes through the equipment route's validation and the core's own
+  queue; turning off or on again runs nothing. The file is in the backup (nine files, D54: an
+  older release refuses an archive that holds it).
+- **Divergences from Sowel**: the bounds (400 for more than 8 actions or a value over 256 bytes,
+  409 `Mode impacts are full` for a 33rd pair or a file past 8 KiB), a `PUT` on an existing pair
+  keeps its `id`, an order's source is not recorded (the box has the recipe source only), the file
+  is written in the request's call and not by the saver (so `saves hold` does not hold it), no
+  existence check of an equipment or an instance at `PUT` (skipped when run, as Sowel's).
+- **Memory**: the worst case did not move (1,046,882 bytes): the test fills the file to its cap on
+  the disk and reads, lists, replaces, refuses and runs it with everything else alive.
 
 ## D100: The menu, Administration and Settings as Sowel's v1.92.0, without My account (spec 073)
 

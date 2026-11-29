@@ -41,7 +41,7 @@ const UNIONS: [(&str, &str); 9] = [
 ];
 
 /// The interfaces whose fields are taken from Sowel's `types.ts` (with those they extend).
-const INTERFACES: [&str; 19] = [
+const INTERFACES: [&str; 20] = [
     "Device",
     "DeviceWithDetails",
     "DeviceData",
@@ -51,6 +51,7 @@ const INTERFACES: [&str; 19] = [
     "ZoneAggregatedData",
     "Mode",
     "ModeWithDetails",
+    "ZoneModeImpact",
     "Equipment",
     "EquipmentWithDetails",
     "DataBinding",
@@ -533,6 +534,33 @@ fn name(kind: &str, name: &str) -> Name {
     }
 }
 
+/// One file in memory, for the impacts of a mode (the home keeps a handle on its storage).
+#[derive(Default)]
+struct OneFile(std::sync::Mutex<Option<String>>);
+
+impl solite_core::engine::Storage for OneFile {
+    fn read(&self, _name: &str) -> Result<Option<String>, String> {
+        Ok(self.0.lock().map_err(|e| e.to_string())?.clone())
+    }
+
+    fn write(
+        &self,
+        _name: &str,
+        next: &mut dyn FnMut() -> std::io::Result<Option<String>>,
+    ) -> Result<(), String> {
+        let mut text = String::new();
+        while let Some(chunk) = next().map_err(|e| e.to_string())? {
+            text.push_str(&chunk);
+        }
+        *self.0.lock().map_err(|e| e.to_string())? = Some(text);
+        Ok(())
+    }
+
+    fn locate(&self, name: &str) -> String {
+        name.to_string()
+    }
+}
+
 fn counter() -> impl FnMut(&mut [u8]) -> Result<(), String> {
     let mut n = 0u32;
     move |buffer: &mut [u8]| {
@@ -651,6 +679,18 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
         "",
     );
     assert_eq!(activated.status, 200);
+    // Spec 071: an impact of each action type, through the routes.
+    home.set_impact_storage(std::sync::Arc::new(OneFile::default()));
+    let put_body = r#"{"actions":[{"type":"order","equipmentId":"e","orderAlias":"state","value":false},{"type":"recipe_toggle","instanceId":"i","enabled":true},{"type":"recipe_params","instanceId":"i","params":{"a":1}}]}"#;
+    let impact = json(call(
+        &mut home,
+        "PUT",
+        &format!("/api/v1/modes/{mode_id}/impacts/{zone_id}"),
+        put_body,
+    ));
+    add("ZoneModeImpact", &impact);
+    // `ZoneModeImpactAction` is a union of three shapes, not an interface: its field names are
+    // checked in `tests/mode_impacts.rs`.
     let modes = json(call(&mut home, "GET", "/api/v1/modes", ""));
     for mode in modes.as_array().expect("modes") {
         add("ModeWithDetails", mode);

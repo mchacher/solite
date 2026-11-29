@@ -509,3 +509,67 @@ impl Rig {
             .clone()
     }
 }
+
+/// The engine's files in memory, shareable between threads (the home keeps a handle on its
+/// storage for the modes' impacts, spec 071): what was written, and a failure on demand.
+#[derive(Clone, Default)]
+pub struct SharedFiles(std::sync::Arc<std::sync::Mutex<SharedInner>>);
+
+#[derive(Default)]
+pub struct SharedInner {
+    pub files: std::collections::BTreeMap<String, String>,
+    pub fail_writes: bool,
+    pub writes: usize,
+    pub reads: usize,
+}
+
+impl SharedFiles {
+    pub fn inner(&self) -> std::sync::MutexGuard<'_, SharedInner> {
+        self.0.lock().unwrap()
+    }
+
+    pub fn put(&self, name: &str, text: &str) {
+        self.inner()
+            .files
+            .insert(name.to_string(), text.to_string());
+    }
+
+    pub fn text(&self, name: &str) -> Option<String> {
+        self.inner().files.get(name).cloned()
+    }
+}
+
+impl solite_core::engine::Storage for SharedFiles {
+    fn read(&self, name: &str) -> Result<Option<String>, String> {
+        let mut inner = self.inner();
+        inner.reads += 1;
+        Ok(inner.files.get(name).cloned())
+    }
+
+    fn write(
+        &self,
+        name: &str,
+        next: &mut dyn FnMut() -> std::io::Result<Option<String>>,
+    ) -> Result<(), String> {
+        let mut inner = self.inner();
+        inner.writes += 1;
+        if inner.fail_writes {
+            return Err(format!("{name}: memory://{name}: cannot write: boom"));
+        }
+        let mut text = String::new();
+        while let Some(chunk) = next().map_err(|e| format!("{name}: cannot write: {e}"))? {
+            text.push_str(&chunk);
+        }
+        inner.files.insert(name.to_string(), text);
+        Ok(())
+    }
+
+    fn remove(&self, name: &str) -> Result<(), String> {
+        self.inner().files.remove(name);
+        Ok(())
+    }
+
+    fn locate(&self, name: &str) -> String {
+        format!("memory://{name}")
+    }
+}

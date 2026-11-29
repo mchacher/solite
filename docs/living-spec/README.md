@@ -624,16 +624,38 @@ enabled and disabled (see "Shows the home in the browser").
   `Mode` (`id`, `name`, `icon?`, `description?`, `group?`, `active`, `activatedAt?`, dates).
   `GET/POST /api/v1/modes`, `GET/PUT/DELETE /api/v1/modes/:id`, `POST /api/v1/modes/:id/activate`
   and `/deactivate` (answer `{"ok": true}`), with Sowel's texts (`Mode not found: <id>`). A list or
-  a read gives each mode with `impacts: []`, by name. Modes are not exclusive, except within a
+  a read gives each mode with its `impacts`, by name. Modes are not exclusive, except within a
   **group** (a name of at most 50 characters, trimmed, empty or `null` for none): activating a
   grouped mode first switches off the other active modes of its group (one `mode.deactivated`
   each), and an active mode moved into a group that has an active mode leaves active the one
   activated last. Activating a mode already active, or deactivating one that is not, changes and
-  sends nothing. A mode changes only its own state: Sowel's impacts (orders and recipe changes per
-  zone), calendar and triggers are not served, and a script recipe's `mode()` answers `Not
-  available in Solite`. At most 8 modes (400 `Too many modes (8)`); a name of 1 to 64 characters.
-  Kept in `modes.json` (the active state survives a restart), not yet in the backup archive; a
-  factory reset deletes them.
+  sends nothing. The calendar and the triggers are not served, and a script recipe's `mode()`
+  answers `Not available in Solite`. At most 8 modes (400 `Too many modes (8)`); a name of 1 to 64
+  characters. Kept in `modes.json` (the active state survives a restart) and in the backup archive;
+  a factory reset deletes them.
+- **A mode's impacts** (spec 071, Sowel's `ZoneModeImpact`): what a mode does in a zone when it
+  turns on, one per (mode, zone) pair, as a list of actions: `{type: "order", equipmentId,
+  orderAlias, value}`, `{type: "recipe_toggle", instanceId, enabled}`, `{type: "recipe_params",
+  instanceId, params}`. `PUT /api/v1/modes/:id/impacts/:zoneId` `{actions}` sets the pair's impact
+  (a replace keeps its `id`; 404 for an unknown mode or zone; 400 for a malformed action, more
+  than 8 actions, or a value or params of more than 256 bytes of JSON; 409 `Mode impacts are
+  full` for a 33rd pair or a change that would take the file past 8 KiB; 500 when the file cannot
+  be written, and it is left as it was; 409 while a backup reads the files), `DELETE` the same
+  path (204, 404 when none), `GET /api/v1/zones/:zoneId/mode-impacts` (the zone's, 404 for an
+  unknown zone), `POST /api/v1/modes/:id/apply-to-zone/:zoneId` (runs that impact now, 200, 404
+  when none). An action naming an equipment or an instance that does not exist is accepted, and
+  skipped when run. **Turning a mode on** (`POST /modes/:id/activate`) first turns off the others
+  of its group (their `mode.deactivated`, nothing of theirs runs), then runs each of its impacts,
+  each action in order, then sends `mode.activated` (`{modeId, modeName}`): an order goes the way
+  `POST /equipments/:id/orders/:alias` goes, a toggle as `POST /recipe-instances/:id/enable` or
+  `/disable`, params as `PUT /recipe-instances/:id` with the other params kept; an action that
+  cannot run is logged and the others run. Turning a mode off, or on when it already is, runs
+  nothing; only `apply-to-zone` runs an impact again. Deleting a mode or a zone, and the factory
+  reset, delete their impacts; an equipment or an instance deleted leaves the actions naming it.
+  Kept in `mode-impacts.json` (a JSON array, at most 32 impacts, 8 KiB), in the backup archive,
+  and **never held in RAM**: each request or activation reads the file (its size first; a file
+  over its cap or that does not parse is no impact, logged once, and rewritten at the next change)
+  and drops it.
 - **Equipments**: a device removed takes its bindings away from the equipments, each of which then
   gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
   by (`GET /api/v1/equipments?type=`); eight have Sowel's binding rules (`light_onoff`,
@@ -786,15 +808,16 @@ token:
   recipe file: a restore on the same box leaves the files of `scripts/`, so the restored instances
   start; on another box they stay stopped (`Failed to restore: Recipe not found: <id>`) until the
   recipe is installed.
-- **What it holds**: `devices.json`, `zones.json`, `equipments.json`, `modes.json`, `recipes.json` and
-  `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
+- **What it holds**: `devices.json`, `zones.json`, `equipments.json`, `modes.json`,
+  `mode-impacts.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
   network file and `wifi.json` (the box only), **encrypted**. Never in it: the account
   (`auth.json`: a restore keeps the box's own account, and its sessions end with the restart, so
   the user logs in again) and the network setting (`auto`, `wifi`, `ethernet`: the box's hardware
   link). A home file the box has never written is absent from the file, and a restore of an archive
-  without one removes the box's own (an archive from a release before the modes restores with no mode).
-  A release before spec 062 refuses an archive that holds `modes.json` (`unknown file`): restore it
-  on a release that knows the file.
+  without one removes the box's own (an archive from a release before the modes restores with no mode,
+  one from before spec 071 with no impact). A release before spec 062 refuses an archive that holds
+  `modes.json`, and one before spec 071 an archive that holds `mode-impacts.json` (`unknown file`):
+  restore it on a release that knows the file.
 - **The format**: the magic `SOLITEBK`, the format number (1), the key derivation's iterations
   (100,000 at export; a restore accepts 10,000 to 400,000), a random salt and nonce, a key check;
   then each file as chunks of at most 4096 bytes; then a manifest (JSON: the version, Solite's
@@ -826,7 +849,7 @@ token:
   newer format (400 `Backup made by a newer version of Solite`), a body that ends early (400
   `Invalid backup: truncated`), a changed byte anywhere or bytes after the end (400 `Invalid
   backup: <reason>`), an unknown or repeated file name, a secret stored plain, a file over 1 MiB,
-  more than 8 files, a chunk over 4096 bytes, iterations out of range, a body over 2 MiB (413
+  more than 9 files, a chunk over 4096 bytes, iterations out of range, a body over 2 MiB (413
   `Backup too large`). The staged copies are then removed. The refusal is answered first, then the box reads and drops
   what is left of the declared body (about 10 s at most, plus one receive wait of 5 s) before it
   closes the connection: the client gets the refusal's answer, not a reset (not on the 413, where
@@ -1452,9 +1475,19 @@ copy embedded in the radio image at build time.
   with every device offline it shows a minimal row (muted icon, name, badge, no reading or control);
   a disabled one has no control, keeps its readings and is not dimmed. A refused order shows the
   box's text under the row for 5 s, for every control of the row.
+- **The room's modes** (spec 071, as Sowel's `ZoneModesSection`): the first slice of the Behaviours
+  panel, shown when the box has a mode: "Modes" with "N active" (else the number of modes
+  configured here) and a "+" that lists the modes with no impact in this room. A mode with an
+  impact here is a row as Sowel's: its name (green with a green edge and an "Active" badge when
+  it is on), "N actions" and "globally active", and a gear that opens its editor: the actions as
+  rows (an order reads "Garage light, Off"; the pencil edits an order or a toggle, the bin removes
+  one), "Add action" (an order of one of the room's equipments with its value, or a recipe of the
+  room enabled or disabled), and **Delete** for the whole impact. Every change is saved at once
+  (`PUT`, or `DELETE` when the last action is removed); the box's refusal (a full file, a backup
+  running) shows in the editor and the actions stay as they were.
 - **The room's recipes** (spec 070, as Sowel's `ZoneRecipesSection`): in the right column, Sowel's
-  **Behaviours** panel ("Comportements") with the number of the room's recipe instances (the box
-  has no modes slice), and inside it the **Recipes** slice (the chef hat, its count, a "+"). The
+  **Behaviours** panel ("Comportements") with the number of the room's recipe instances plus the
+  modes configured here, and inside it, under the Modes slice, the **Recipes** slice (the chef hat, its count, a "+"). The
   slice is shown when the box has at least one recipe installed or the room holds an instance.
   Each instance is a row as Sowel's: the recipe's icon tile (a red dot when it is in alarm), its
   name (French from the recipe's `i18n.fr`) as a button that opens the journal, a second line with

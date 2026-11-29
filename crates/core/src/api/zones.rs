@@ -31,6 +31,8 @@ pub fn route(
             None => error(404, "Zone not found"),
         },
         (["zones", _, "recipe-proposals"], _) => method_not_allowed(),
+        (["zones", id, "mode-impacts"], "GET") => super::modes::zone_impacts(home, id),
+        (["zones", _, "mode-impacts"], _) => method_not_allowed(),
         (["zones", id], "GET") => match home.zones().with_children(id) {
             Some(tree) => json(200, &tree),
             None => error(404, "Zone not found"),

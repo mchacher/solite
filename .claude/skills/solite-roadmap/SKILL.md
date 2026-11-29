@@ -33,7 +33,8 @@ The file is `docs/roadmap.md`: the current milestone and its increments, the nex
 one line each, the **inbox** of new needs not yet placed, what is done, and a log of every change.
 Its view for users is `docs/roadmap.html`: one table, a row per feature in the words of an end
 user (what they can do), its status (done, in progress, next, later) and its specs; past and
-future, short, no jargon. It follows `docs/roadmap.md` in every change of it, and its
+future, short, no jargon. It is online at https://mchacher.github.io/solite/, deployed by
+`.github/workflows/pages.yml` on every push to main that changes it. It follows `docs/roadmap.md` in every change of it, and its
 `Updated <date>` line is not older than the last spec of the index. `scripts/check-docs.sh` also
 refuses it when a spec of the index is in no row's Specs cell (from the day the spec is written),
 or when the done rows are not in build order (by the first spec of each row).

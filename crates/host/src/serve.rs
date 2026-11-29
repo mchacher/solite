@@ -627,6 +627,8 @@ pub fn serve<T: RadioTransport>(
         guard.set_script_files(Arc::new(solite_core::recipes::script::StorageFiles(
             FileStore::new(data),
         )));
+        // The modes' impacts are read from their file when needed, never held (spec 071).
+        guard.set_impact_storage(Arc::new(FileStore::new(data)));
         let runtimes: Arc<dyn ScriptRuntimes> = Arc::new(SystemRuntimes);
         for line in guard.load_installed_scripts(
             &store,

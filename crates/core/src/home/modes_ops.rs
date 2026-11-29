@@ -48,6 +48,7 @@ impl Home {
     pub fn delete_mode(&mut self, id: &str) -> Outcome<()> {
         let mode = self.modes.delete(id)?;
         self.modes_changed = true;
+        self.drop_impacts(|i| i.mode_id == mode.id);
         self.live.emit(Topic::Modes, || EngineEvent::ModeRemoved {
             mode_id: mode.id,
             mode_name: mode.name,
@@ -57,13 +58,21 @@ impl Home {
 
     /// Activates or deactivates a mode (Sowel's `activateMode` and `deactivateMode`): the events
     /// are sent, and the file marked, only when the state changed. Activating a grouped mode
-    /// sends one `mode.deactivated` for each other active mode of its group first.
+    /// sends one `mode.deactivated` for each other active mode of its group first (nothing of
+    /// theirs runs), then runs the mode's impacts, then sends `mode.activated` (Sowel's order).
+    /// Turning a mode off runs nothing. The call sites that turn a mode on: this method, called by
+    /// `POST /modes/:id/activate` only (`apply_mode_to_zone` runs one impact without turning a
+    /// mode on).
     pub fn set_mode_active(&mut self, id: &str, active: bool, now: u64) -> Outcome<()> {
         let changes = self.modes.set_active(id, active, now)?;
         if !changes.is_empty() {
             self.modes_changed = true;
         }
         for (mode, on) in changes {
+            if on {
+                let count = self.run_mode_impacts(&mode, now);
+                log::info!("mode {} activated, {count} impacts run", mode.name);
+            }
             self.live.emit(Topic::Modes, || {
                 if on {
                     EngineEvent::ModeActivated {
@@ -89,6 +98,7 @@ impl Home {
                 log::warn!("factory reset: mode {id}: {}", e.message);
             }
         }
+        self.remove_impacts_file();
     }
 
     /// True when the modes changed since they were last taken.

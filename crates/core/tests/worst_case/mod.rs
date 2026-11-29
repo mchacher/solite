@@ -136,3 +136,46 @@ pub fn created_id(reply: &solite_core::api::Response) -> String {
     let value: Value = serde_json::from_str(reply.body.as_ref().unwrap()).unwrap();
     value["id"].as_str().unwrap().to_string()
 }
+
+/// A data folder on the disk, for the files the home reads when it needs them (the modes' impacts,
+/// spec 071): they must not sit in the test's memory, which is what is measured.
+pub struct DiskFiles(pub std::path::PathBuf);
+
+impl solite_core::engine::Storage for DiskFiles {
+    fn read(&self, name: &str) -> Result<Option<String>, String> {
+        match std::fs::read_to_string(self.0.join(name)) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{name}: cannot read: {e}")),
+        }
+    }
+
+    fn read_capped(&self, name: &str, max: usize) -> Result<Option<String>, String> {
+        if let Ok(meta) = std::fs::metadata(self.0.join(name))
+            && meta.len() > max as u64
+        {
+            return Ok(None);
+        }
+        self.read(name)
+    }
+
+    fn write(
+        &self,
+        name: &str,
+        next: &mut dyn FnMut() -> std::io::Result<Option<String>>,
+    ) -> Result<(), String> {
+        use std::io::Write;
+        let temporary = self.0.join(format!("{name}.tmp"));
+        let mut file = std::fs::File::create(&temporary).map_err(|e| e.to_string())?;
+        while let Some(chunk) = next().map_err(|e| e.to_string())? {
+            file.write_all(chunk.as_bytes())
+                .map_err(|e| e.to_string())?;
+        }
+        drop(file);
+        std::fs::rename(&temporary, self.0.join(name)).map_err(|e| e.to_string())
+    }
+
+    fn locate(&self, name: &str) -> String {
+        self.0.join(name).display().to_string()
+    }
+}
