@@ -22,8 +22,8 @@
 //! script recipe holds), to read the script's memory at the bound: `script sizes: ...`.
 //!
 //! `scripts/qemu.sh` fails when the line is missing, the three instances' peak (the `scripts:`
-//! line's) passes 75 % of the script memory limit, the internal RAM's minimum is under 64 KB, or
-//! either stack keeps less than 2 KB unused.
+//! line's) passes 75 % of the script memory limit, the four instances' peak passes that limit, the
+//! internal RAM's minimum is under 64 KB, or either stack keeps less than 2 KB unused.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -675,22 +675,6 @@ pub fn run(
     };
     log::info!("{}", script_phase_line(MOTION_SCRIPT, &phase));
 
-    // 4. Four instances, the most one script recipe holds: its memory at the bound.
-    delete_all(home, MOTION_SCRIPT);
-    for i in 0..MAX_INSTANCES_PER_SCRIPT {
-        let (_, params) = &originals[i % originals.len()];
-        create(home, MOTION_SCRIPT, params)?;
-    }
-    replay(home, clocks, start)?;
-    let (held_max, peak_max) = stats_of(home, MOTION_SCRIPT).ok_or("script phase: no counters")?;
-    log::info!(
-        "script sizes: {MOTION_SCRIPT} loaded {} B, 3 instances {held3} B (peak {peak3} B), {MAX_INSTANCES_PER_SCRIPT} instances {held_max} B (peak {peak_max} B)",
-        summary.runtime_bytes,
-    );
-    for line in scripts::lines_of(&lock(home)) {
-        log::info!("{line}");
-    }
-
     // The engine study (spec 057), on a `script` thread: before the last line the run waits for.
     if let Err(e) = job_thread::run_borrowed(
         c"script",
@@ -701,9 +685,16 @@ pub fn run(
         log::warn!("engine study: {e}");
     }
 
-    // 5. A script at the source bound (32 KB), with as many instances: a third script recipe
-    // beside `motion-light` and the depth script, its memory read the same way.
+    // 4. Each script at its bound of `MAX_INSTANCES_PER_SCRIPT` instances (4, the most one script
+    // recipe holds), in one replay of the scenario (spec 076, D103; two replays before): four
+    // `motion-light` instances, and a script at the source bound (32 KB) with as many, a third
+    // script recipe beside `motion-light` and the depth script. Each share is counted to its own
+    // recipe, so the two read as they did apart; `qemu.sh` holds both under the share.
     delete_all(home, MOTION_SCRIPT);
+    for i in 0..MAX_INSTANCES_PER_SCRIPT {
+        let (_, params) = &originals[i % originals.len()];
+        create(home, MOTION_SCRIPT, params)?;
+    }
     let big = scripts::load_one(
         &mut lock(home),
         "big-recipe.js",
@@ -717,6 +708,14 @@ pub fn run(
         create(home, "big-recipe", params)?;
     }
     replay(home, clocks, start)?;
+    let (held_max, peak_max) = stats_of(home, MOTION_SCRIPT).ok_or("script phase: no counters")?;
+    log::info!(
+        "script sizes: {MOTION_SCRIPT} loaded {} B, 3 instances {held3} B (peak {peak3} B), {MAX_INSTANCES_PER_SCRIPT} instances {held_max} B (peak {peak_max} B)",
+        summary.runtime_bytes,
+    );
+    for line in scripts::lines_of(&lock(home)) {
+        log::info!("{line}");
+    }
     let (held_big, peak_big) = stats_of(home, "big-recipe").ok_or("script phase: no counters")?;
     log::info!(
         "script sizes: big-recipe {} B of source, loaded {} B, {MAX_INSTANCES_PER_SCRIPT} instances {held_big} B (peak {peak_big} B)",
@@ -724,8 +723,9 @@ pub fn run(
         big.runtime_bytes,
     );
 
-    // 6. Eight scripts in the engine's one runtime (spec 058): the catalogue's seven and the 32 KB
-    // script, the 32 KB script with its 4 instances and `motion-light` with 2.
+    // 5. Eight scripts in the engine's one runtime (spec 058): the catalogue's seven and the 32 KB
+    // script, the 32 KB script with its 4 instances and `motion-light` with 1 (its four are gone).
+    delete_all(home, MOTION_SCRIPT);
     eight_scripts(home, clocks, start, &runtimes, &clock, &originals)
 }
 

@@ -275,8 +275,9 @@ fw_check_recipe_install() {
 # bytes of their stack unused, the home's heap with the realistic home's three instances running
 # (`heap peak <n> KB` of the line: free before the engine started minus the lowest free of the phase)
 # is at most SCRIPT_PHASE_HEAP_LIMIT_KB, the 32 KB script's instances (`script sizes: big-recipe`, spec 053) peak under the limit, the depth script called the engine at its deepest on both (and the
-# create on the script thread answered 201), and the three instances' peak (`script sizes:` line, in bytes) is at
-# most 75 % of the script memory limit (SCRIPT_MEMORY_LIMIT in the core). Prints the reason and
+# create on the script thread answered 201), the three instances' peak (`script sizes:` line, in bytes) is at
+# most 75 % of the script memory limit (SCRIPT_MEMORY_LIMIT in the core), and the four instances' peak
+# (same line, spec 076) at most that limit. Prints the reason and
 # returns 1 otherwise.
 # D27's 350 KB for the engine plus the 224 KB share of one recipe (spec 046 R8, D81) plus what the
 # engine's one runtime adds (spec 058, D88), measured in QEMU: the empty context kept first, 26,308
@@ -314,6 +315,10 @@ fw_check_script_phase() {
   sizes=$(grep -a 'script sizes: motion-light' "$1" | tail -n 1)
   peak3=$(echo "$sizes" | sed -n 's/.*3 instances [0-9]* B (peak \([0-9]*\) B).*/\1/p')
   [ -n "$peak3" ] || { echo "cannot read the three instances' peak from the sizes line: $sizes"; return 1; }
+  # Four instances, the most one script holds: its worst case, held under the share (spec 076, D103).
+  peak4=$(echo "$sizes" | sed -n 's/.*4 instances [0-9]* B (peak \([0-9]*\) B).*/\1/p')
+  [ -n "$peak4" ] || { echo "cannot read the four instances' peak from the sizes line: $sizes"; return 1; }
+  [ "$peak4" -le $((limit * 1024)) ] || { echo "four motion-light instances peak at $peak4 bytes, above the $limit KB script memory limit."; return 1; }
   big=$(grep -a 'script sizes: big-recipe' "$1" | tail -n 1)
   peak_big=$(echo "$big" | sed -n 's/.*instances [0-9]* B (peak \([0-9]*\) B).*/\1/p')
   [ -n "$peak_big" ] || { echo "cannot read the peak of the 32 KB script's instances from its sizes line (script sizes: big-recipe): $big"; return 1; }

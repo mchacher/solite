@@ -2237,3 +2237,21 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   change at the normal level now waits for QEMU (about 9 to 12 minutes instead of 7).
 - **Amends**: D87's "critical ... the touched groups in full, QEMU included" (QEMU now follows its
   own group) and its release and CI paths; D34's "QEMU in the firmware job".
+
+## D103: QEMU's data partition made on the host, the four-instance replays merged and gated (spec 076)
+
+- **Date**: 2026-11-29. The user asked for the shortest QEMU run ("lot B", full autonomy).
+- **Context**: after D102 the CI's qemu job set a critical pull request's time (10.5 of 10.6 min).
+  Of its 421 s of emulation, 124 s went to formatting the blank data partition and writing the
+  realistic home's five files to the emulator's slow flash, before any measure; and two replays
+  (four `motion-light` instances, then a 32 KB script with four) took about 40 s each, the first
+  read by no check (161.5 KB of the 224 KB share).
+- **Choice**: `scripts/qemu.sh` makes the sim image's data partition on the host with ESP-IDF's
+  `wl_fatfsgen.py` from the firmware's `SEED` files and merges it into the flash image; the
+  firmware, unchanged, mounts it and seeds nothing, and the run fails if the log shows a format or
+  a seed. The script phase plays the four `motion-light` instances and the 32 KB script's four in
+  one replay (each share is its own recipe's, D88), and `qemu.sh` holds the four instances' peak
+  under the script memory limit. The box's image (`--box`) keeps its blank partition: it checks the
+  first boot. Measured on the Mac: the engine's and the scripts' figures unchanged to the byte.
+- **Rejected**: a faster scenario for the replays (the peaks could fall: not without proof); the
+  engine study out of the image (about 5 s, for a feature flag).
