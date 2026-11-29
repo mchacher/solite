@@ -5,7 +5,7 @@
 #   sh scripts/box.sh identify [--port <device>] [--baud <rate>]
 #   sh scripts/box.sh backup --out <folder> [--dry-run]
 #   sh scripts/box.sh restore <backup file> [--dry-run]
-#   sh scripts/box.sh flash --image box|sim|radio [--backup <backup file>] [--keep-storage] [--dry-run]
+#   sh scripts/box.sh flash --image box|sim|radio [--backup <backup file>] [--keep-storage] [--no-reset] [--dry-run]
 #   sh scripts/box.sh wifi [--forget] [--from-file <settings file>] [--port <device>]
 #   sh scripts/box.sh pair [--port <device>]   (opens the pairing window for 180 s, on the radio image)
 #   sh scripts/box.sh log --image box|sim|radio [--seconds <n>] [--replug] [--expect-kept]
@@ -25,8 +25,9 @@
 # download mode (esptool resets it through the USB bridge; else hold the button while plugging the
 # cable); log needs a normal boot. The radio image (spec 021) is read from firmware/target/radio
 # (built with the command `flash` prints when it is missing); `flash --image radio` does not reset
-# the box (`--after no_reset`): the first boot, and its pairing window, is the one `log --image
-# radio` captures, 300 s by default, shown live.
+# the box when `--no-reset` is given (`--after no_reset`): the first boot, and its pairing window, is
+# the one `log --image radio` captures, 300 s by default, shown live. Without it the box resets at
+# the end, and boots the new image by itself.
 #
 # backup, restore and flash print what they will do; backup and restore then ask for the last 6 hex
 # digits of the box's MAC address on the terminal (/dev/tty, never standard input): with no terminal,
@@ -90,6 +91,7 @@ SECONDS_=
 REPLUG=false
 KEPT=false
 KEEP_STORAGE=false
+NO_RESET=false
 FORGET=false
 FROM_FILE=
 RAW=false
@@ -110,6 +112,7 @@ while [ $# -gt 0 ]; do
     --expect-kept) KEPT=true; shift ;;
     --raw) RAW=true; shift ;;
     --keep-storage) KEEP_STORAGE=true; shift ;;
+    --no-reset) NO_RESET=true; shift ;;
     --forget) FORGET=true; shift ;;
     --budget) [ $# -ge 2 ] && [ -n "$2" ] || usage "--budget needs a value"; BUDGET=$2; shift 2 ;;
     --no-flush) FLUSH=false; shift ;;
@@ -160,6 +163,51 @@ resolve_port() {
 
 # esptool on the port, at the baud rate.
 esp() { $ESPTOOL --chip esp32 --port "$PORT" --baud "$BAUD" "$@"; }
+
+# `esp write_flash ...` with a progress bar on the terminal: $1 the log file (esptool's whole output),
+# the rest the arguments of esp. esptool prints "Writing at 0x... (NN %)" once per region (the
+# bootloader, the table, the application): the bar shows the region being written from the address of
+# that line, and a line per 25 % when the output is not a terminal. Returns esptool's status.
+esp_write_with_progress() {
+  _log=$1
+  shift
+  : >"$_log"
+  esp "$@" >"$_log" 2>&1 &
+  _pid=$!
+  _last=
+  while kill -0 "$_pid" 2>/dev/null; do
+    progress_draw "$_log"
+    sleep 1
+  done
+  wait "$_pid"
+  _code=$?
+  progress_draw "$_log"
+  [ -t 1 ] && [ -n "$_last" ] && printf '\n'
+  return "$_code"
+}
+
+# One state of the bar, from the last "Writing at 0x... (NN %)" line of the log $1.
+progress_draw() {
+  _line=$(grep -o 'Writing at 0x[0-9a-fA-F]*\.*\.* ([0-9]* %)' "$1" 2>/dev/null | tail -n 1)
+  [ -n "$_line" ] || return 0
+  _addr=$(printf '%s' "$_line" | sed 's/^Writing at \(0x[0-9a-fA-F]*\).*/\1/')
+  _pct=$(printf '%s' "$_line" | sed 's/.*(\([0-9]*\) %)$/\1/')
+  _a=$((_addr))
+  if [ "$_a" -lt 32768 ]; then _what=bootloader
+  elif [ "$_a" -lt 65536 ]; then _what="partition table"
+  else _what=application; fi
+  _key="$_what $((_pct / 25))"
+  if [ -t 1 ]; then
+    [ "$_key" = "$_last" ] && [ "$_pct" -lt 100 ] && return 0
+    _filled=$((_pct * 30 / 100))
+    _bar=$(printf '%*s' "$_filled" '' | tr ' ' '#')$(printf '%*s' $((30 - _filled)) '' | tr ' ' '-')
+    printf '\r  write %-15s [%s] %3d %%' "$_what" "$_bar" "$_pct"
+  else
+    [ "$_key" = "$_last" ] && return 0
+    echo "  write $_what: $_pct %"
+  fi
+  _last=$_key
+}
 
 sha256_of() {
   if command -v shasum >/dev/null 2>&1; then
@@ -332,7 +380,7 @@ cmd_restore() {
   echo "  the box then reboots on its original firmware"
   go_on
 
-  if ! esp write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x0 "$FILE" >"$WORK/restore.log" 2>&1; then
+  if ! esp_write_with_progress "$WORK/restore.log" write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x0 "$FILE"; then
     echo "box: the restore failed (log: $WORK/restore.log)." >&2
     echo "box: run restore again at --baud 115200, or use Sonoff's web flasher (docs/hardware.md)." >&2
     echo "box: the ROM bootloader cannot be overwritten by a flash write: download mode stays reachable." >&2
@@ -374,8 +422,11 @@ cmd_flash() {
   elif [ "$IMAGE" = radio ]; then
     BUILD=$RADIO_BUILD
     IMAGE_DIR=$RADIO_TARGET_DIR
-    # The box is not reset at the end: the first boot is `log`'s, which captures its window.
+    # The erases leave the box in download mode (no boot of an older image in between); the write
+    # resets it at the end, unless --no-reset: then the first boot is `log`'s, which captures its window.
     AFTER="--after no_reset"
+    WRITE_AFTER=hard_reset
+    $NO_RESET && WRITE_AFTER=no_reset
   else
     BUILD="cd firmware && cargo build --release --features flash-saves"
   fi
@@ -442,11 +493,13 @@ cmd_flash() {
     esp $AFTER erase_region "$off" "$(printf '0x%x' "$size")" >"$WORK/erase-$part.log" 2>&1 \
       || box_fail "the erase of $part failed (log: $WORK/erase-$part.log)."
   done
-  esp $AFTER write_flash --flash_mode keep --flash_freq keep --flash_size keep \
-    0x1000 "$BOOTLOADER" 0x8000 "$TABLE" "$APP_OFFSET" "$APP" >"$WORK/flash.log" 2>&1 \
+  esp_write_with_progress "$WORK/flash.log" ${WRITE_AFTER:+--after $WRITE_AFTER} write_flash --flash_mode keep --flash_freq keep --flash_size keep \
+    0x1000 "$BOOTLOADER" 0x8000 "$TABLE" "$APP_OFFSET" "$APP" \
     || box_fail "the flash failed (log: $WORK/flash.log); the box may not start: flash again, or restore the backup."
-  if [ "$IMAGE" = radio ]; then
+  if [ "$IMAGE" = radio ] && $NO_RESET; then
     echo "box: flashed; the box is not reset. Capture its first boot and its pairing window: sh scripts/box.sh log --image radio"
+  elif [ "$IMAGE" = radio ]; then
+    echo "box: flashed; the box resets and boots the new image. Read its boot: sh scripts/box.sh log --image radio"
   else
     echo "box: flashed; the box resets. Check it: sh scripts/box.sh log --image $IMAGE"
   fi

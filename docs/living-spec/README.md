@@ -2273,9 +2273,11 @@ Python environment in `firmware/.embuild/`. The port is `--port`, or the only US
   update over the air cannot bring it. The radio image is read
   from `firmware/target/radio`, a build without the marker `radio: uart ` is refused with the
   build command, a radio build without the embedded interface (its ELF lacks the marker
-  `solite-ui `) is refused with the build command, and the box and sim images refuse a radio build; the box is not reset at the end
-  (`--after no_reset`): the first boot, and its pairing window, is the one `log --image radio`
-  captures.
+  `solite-ui `) is refused with the build command, and the box and sim images refuse a radio build; the box resets at the end and boots the new
+  image, or, with `--no-reset` (`--after no_reset`), is left as it is: the first boot, and its pairing
+  window, is then the one `log --image radio` captures. The write shows a progress bar for each part
+  (bootloader, partition table, application) on a terminal, a line per 25 % otherwise; `restore` shows
+  it too.
 - `log --image box|sim|radio [--seconds <n>] [--replug] [--expect-kept]` resets the box, captures its
   serial output and checks it as `scripts/qemu.sh` checks QEMU's (banner, memory, `storage:`,
   `network:`, then `radio: none` or the `engine:` and `saves:` lines); it also fails on `psram none`,

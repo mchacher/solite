@@ -148,8 +148,9 @@ radio bridge on TCP 6638** for as long as it lasts. No command writes an eFuse.
    unless its row above has a restore date; the command also refuses when the build is not the image asked for or does not fit the `ota_0` slot, erases `nvs`, `otadata`
    and `storage` (unless `--keep-storage`, radio image only; the original firmware's settings, which may hold Wi-Fi credentials, are lost unless a backup was made),
    writes the bootloader, the table of `firmware/partitions.csv` (decision D25) and the application, then
-   resets the box; the radio image is read from `firmware/target/radio` and leaves the box unreset
-   (`--after no_reset`), so that its first boot, and its pairing window, are the ones of `log`.
+   resets the box; the radio image is read from `firmware/target/radio` and resets the box too, unless
+   `--no-reset` (`--after no_reset`) leaves it as it is, so that its first boot, and its pairing window,
+   are the ones of `log`. A progress bar shows each part being written (bootloader, table, application).
 6. **Check the boot**: `sh scripts/box.sh log --image box|sim|radio` checks the serial log as
    `scripts/qemu.sh` checks QEMU's (the radio image's 300 seconds are shown as they come); `--expect-kept` on the second boot of the box's image checks that the partition was
    kept. A boot loop or a panic fails with the last lines: flash the other image, restore a backup, or
