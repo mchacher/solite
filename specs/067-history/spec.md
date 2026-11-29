@@ -128,3 +128,9 @@ section's worst case), `docs/sowel-subset.md` (three routes), `docs/memory-budge
 On the Mac: `cargo run -p solite-host -- --sim scenarios/garage.json --serve --speed 10`, open the
 equipment of the sensor: a "Last 24 hours" line with a curve, after a few simulated half hours.
 `curl .../api/v1/history/<id>/temperature` shows the points.
+
+Box (2026-11-29, release 0.10.0 over the air from 0.9.0, updated by the user from the Settings
+page): `GET /history/:id` answers 200 with Sowel's shape for both equipments; their lists are empty,
+as specified, since the garage's devices (a motion sensor and a relay) have no numeric data. The
+curve itself is checked on the Mac. Memory: internal RAM lowest 90 KB, largest block 46 KB, the
+shared runtime 568 KB of 896 KB, 7 recipes installed. Spec 067 is done.
