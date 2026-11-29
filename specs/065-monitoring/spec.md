@@ -79,3 +79,9 @@ update card shows "Writing the update: 40 %" beside the count.
 - The session: see D92 for each point and its reason (the one integration `solite`, `error` in
   safe mode; uptime from an `Instant`; events from the core, not the host or the firmware; about
   twelve progress events an update; `restart` operation never sent).
+
+Box (2026-11-29, release 0.8.0 over the air from 0.7.0): `GET /health` without a token answers 200
+`{status: "ok", uptime}` only; with a token, the devices (2 online), the integration, the version;
+`GET /system/supervisor` answers normal mode, the boot asked, no restart in the hour or the day.
+The update events are covered by the tests (the box's run had no WebSocket client). Spec 065 is
+done.
