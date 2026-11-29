@@ -3,7 +3,7 @@ import { MobileDrawer, Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
 import { AttachedBanner } from "./components/layout/AttachedBanner";
 import { TopBarFrame } from "./components/layout/TopBarFrame";
-import { ZonePage } from "./components/home/ZonePage";
+import { NoRoomState, ZonePage } from "./components/home/ZonePage";
 import { DevicesPage } from "./components/devices/DevicesPage";
 import { DiscoveryPage } from "./components/discovery/DiscoveryPage";
 import { adminPageFromHash, detailIdFromHash } from "./components/layout/admin-nav-items";
@@ -91,7 +91,6 @@ function Screen() {
 
 /** The home screen: the sidebar of rooms and devices, and the page of the selected one. */
 function Home() {
-  const { t } = useTranslation();
   const tree = useZones((s) => s.tree);
   const zonesLoading = useZones((s) => s.loading);
   const zonesError = useZones((s) => s.error);
@@ -177,7 +176,7 @@ function Home() {
               empty={onlyRoot && !equipments.some((e) => e.zoneId === zone.id)}
             />
           ) : (
-            loaded && !error && <p className="text-body text-text-secondary">{t("app.noRoom")}</p>
+            loaded && !error && <NoRoomState />
           )}
         </main>
       </div>

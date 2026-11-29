@@ -244,7 +244,7 @@ export function AddBindingModal({
                           </span>
                           {orderItem?.min !== undefined && orderItem?.max !== undefined && (
                             <span className="text-micro text-text-tertiary ml-1">
-                              · [{orderItem.min}–{orderItem.max}]
+                              [{orderItem.min}, {orderItem.max}]
                             </span>
                           )}
                         </div>
@@ -252,7 +252,7 @@ export function AddBindingModal({
                           <span className="text-caption tabular-nums text-text-secondary">
                             {dataItem.value !== null && dataItem.value !== undefined
                               ? String(dataItem.value)
-                              : "—"}
+                              : ""}
                           </span>
                         )}
                       </button>

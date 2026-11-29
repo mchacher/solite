@@ -1,7 +1,64 @@
 // Subset of Sowel ui/src/components/equipments/useEquipmentState.ts (Sowel commit 5da84dc1, UI
-// 1.87.0): `computeElapsed` and `formatElapsed`, copied unchanged. The hook itself (thermostat,
-// gate and shutter state) is not used by Solite's screen.
-import { formatDuration } from "../../lib/format";
+// 1.87.0): `computeElapsed`, `formatElapsed` and `formatValue`, copied unchanged, and the hook,
+// cut (spec 069) to the eight types of the box (light, switch, shutter, sensor, button,
+// thermostat). Cuts: the other types' flags, the door and awning, and the low-battery alerts
+// store (the box keeps no alert feed: a sensor's battery shows from its own battery binding).
+import type { ReactNode } from "react";
+import type { DataBindingWithValue, EquipmentWithDetails } from "../../types";
+import { TYPE_ICONS } from "./equipment-type-meta";
+import { ShutterIcon } from "../icons/ShutterIcons";
+import { getSensorIcon, getSensorBindings, getAllBatteryBindings } from "./sensorUtils";
+import { formatDataValue, formatDuration } from "../../lib/format";
+import { isRunning } from "./equipment-running";
+
+export function useEquipmentState(equipment: EquipmentWithDetails) {
+  const isLight =
+    equipment.type === "light_onoff" ||
+    equipment.type === "light_dimmable" ||
+    equipment.type === "light_color";
+  const isShutter = equipment.type === "shutter";
+  const isSensor = equipment.type === "sensor";
+  const isThermostat = equipment.type === "thermostat";
+  // A switch (smart plug) is an ON/OFF relay: the control surface of a light, kept as its own
+  // flag so it is not styled with the light glow.
+  const isSwitch = equipment.type === "switch";
+
+  // `light_state` is the canonical ON/OFF data category of every relay-style equipment.
+  const stateBinding: DataBindingWithValue | null =
+    equipment.dataBindings.find((b) => b.category === "light_state" || b.alias === "state") ?? null;
+  const isOn = stateBinding ? stateBinding.value === true || stateBinding.value === "ON" : false;
+
+  const shutterPositionBinding = isShutter
+    ? equipment.dataBindings.find((db) => db.category === "shutter_position")
+    : null;
+  const shutterPosition =
+    shutterPositionBinding && typeof shutterPositionBinding.value === "number"
+      ? shutterPositionBinding.value
+      : null;
+
+  const sensorBindings = isSensor ? getSensorBindings(equipment.dataBindings) : [];
+  const batteryBindings = isSensor ? getAllBatteryBindings(equipment.dataBindings) : [];
+
+  const iconElement: ReactNode = isSensor
+    ? getSensorIcon(equipment.dataBindings)
+    : isShutter
+      ? ShutterIcon({ size: 18, strokeWidth: 1.5, position: shutterPosition })
+      : TYPE_ICONS[equipment.type];
+
+  return {
+    isLight,
+    isSwitch,
+    isShutter,
+    isSensor,
+    isThermostat,
+    stateBinding,
+    isOn,
+    sensorBindings,
+    batteryBindings,
+    iconElement,
+    running: isRunning(equipment),
+  };
+}
 
 /** Compute elapsed seconds from an ISO timestamp. */
 export function computeElapsed(iso: string | null): number {
@@ -13,4 +70,17 @@ export function computeElapsed(iso: string | null): number {
 /** Elapsed seconds by the shared duration rule: « 45 s », « 2 min 30 s », « 35 min », « 1 h 05 ». */
 export function formatElapsed(s: number): string {
   return formatDuration(s);
+}
+
+/** Format a data value for inline display: numbers by their unit's rule (lib/format). */
+export function formatValue(value: unknown, unit?: string): string {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "boolean" ||
+    typeof value === "number"
+  ) {
+    return formatDataValue(value, unit);
+  }
+  return String(value);
 }

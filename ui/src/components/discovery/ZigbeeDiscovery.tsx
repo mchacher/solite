@@ -41,7 +41,7 @@ export function ZigbeeDiscovery() {
           {open ? (
             <>
               {t("devices.pairing.open")}
-              {" · "}
+              {", "}
               <span className="tabular-nums">
                 {t("devices.pairing.seconds", { count: remaining })}
               </span>

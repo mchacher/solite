@@ -238,7 +238,7 @@ export function DeviceSelector({
                         <span className="font-mono">{d.key}</span>
                         <span className="text-text-tertiary">({d.category})</span>
                         <span className="text-text-secondary">
-                          {d.value !== null && d.value !== undefined ? String(d.value) : "—"}
+                          {d.value !== null && d.value !== undefined ? String(d.value) : ""}
                         </span>
                         {d.unit && <span>{d.unit}</span>}
                       </div>

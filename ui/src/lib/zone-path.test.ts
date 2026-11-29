@@ -10,7 +10,7 @@ import {
 } from "./zone-path";
 import type { ZoneWithChildren } from "../types";
 
-/** Minimal zone node — only the fields the flattener reads. */
+/** Minimal zone node, only the fields the flattener reads. */
 function zone(id: string, name: string, children: ZoneWithChildren[] = []): ZoneWithChildren {
   return {
     id,
@@ -39,7 +39,7 @@ const labelOf = (id: string) => zones.find((z) => z.id === id)?.label;
 const pathOf = (id: string) => zones.find((z) => z.id === id)?.path;
 
 describe("flattenZonesWithPath", () => {
-  it("leaves a unique name alone — no noise where there is no ambiguity", () => {
+  it("leaves a unique name alone, no noise where there is no ambiguity", () => {
     expect(labelOf("m-grenier")).toBe("Grenier");
     expect(labelOf("maison")).toBe("Maison");
   });
@@ -147,7 +147,7 @@ describe("zoneChainMap", () => {
 describe("equipmentLabelMap", () => {
   const chains = zoneChainMap(zones);
 
-  it("leaves a unique name bare — a compact dropdown has no room to waste", () => {
+  it("leaves a unique name bare, a compact dropdown has no room to waste", () => {
     const labels = equipmentLabelMap(
       [
         { id: "s1", name: "Hygro salon", zoneId: "maison" },
@@ -170,9 +170,9 @@ describe("equipmentLabelMap", () => {
       ],
       chains,
     );
-    expect(labels.get("v1")).toBe("VMC — Salle de bain");
-    expect(labels.get("v2")).toBe("VMC — Étage");
-    expect(labels.get("v3")).toBe("VMC — Grenier");
+    expect(labels.get("v1")).toBe("VMC, Salle de bain");
+    expect(labels.get("v2")).toBe("VMC, Étage");
+    expect(labels.get("v3")).toBe("VMC, Grenier");
   });
 
   it("walks up only for the candidates that need it", () => {
@@ -183,8 +183,8 @@ describe("equipmentLabelMap", () => {
       ],
       chains,
     );
-    expect(labels.get("t1")).toBe("Température — Maison › Salle de bain");
-    expect(labels.get("t2")).toBe("Température — RDC › Salle de bain");
+    expect(labels.get("t1")).toBe("Température, Maison › Salle de bain");
+    expect(labels.get("t2")).toBe("Température, RDC › Salle de bain");
   });
 
   it("falls back to the bare name when the zone is gone", () => {
@@ -196,7 +196,7 @@ describe("equipmentLabelMap", () => {
       chains,
     );
     expect(labels.get("o1")).toBe("VMC");
-    expect(labels.get("o2")).toBe("VMC — Maison");
+    expect(labels.get("o2")).toBe("VMC, Maison");
   });
 
   it("cannot separate two equipments sharing a name and a zone", () => {
@@ -207,8 +207,8 @@ describe("equipmentLabelMap", () => {
       ],
       chains,
     );
-    expect(labels.get("c1")).toBe("VMC — Maison");
-    expect(labels.get("c2")).toBe("VMC — Maison");
+    expect(labels.get("c1")).toBe("VMC, Maison");
+    expect(labels.get("c2")).toBe("VMC, Maison");
   });
 });
 
@@ -254,7 +254,7 @@ describe("equipmentZoneQualifiers", () => {
 describe("groupEquipmentsByZone", () => {
   const eq = (id: string, zoneId: string) => ({ id, zoneId });
 
-  it("keeps homonym zones apart — the bug the name-keyed grouping had", () => {
+  it("keeps homonym zones apart, the bug the name-keyed grouping had", () => {
     const groups = groupEquipmentsByZone(
       [eq("a", "m-sdb"), eq("b", "rdc-sdb"), eq("c", "et-sdb")],
       zones,
@@ -295,5 +295,15 @@ describe("groupEquipmentsByZone", () => {
 
   it("returns nothing for no equipments", () => {
     expect(groupEquipmentsByZone([], zones)).toEqual([]);
+  });
+});
+
+describe("the texts of spec 069 (R5)", () => {
+  it("the path separator and the empty mark have no middle dot and no em dash", async () => {
+    const { EQUIPMENT_ZONE_SEPARATOR } = await import("./zone-path");
+    const { EMPTY, formatNumber, formatTime } = await import("./format");
+    for (const text of [EQUIPMENT_ZONE_SEPARATOR, EMPTY, formatNumber(null), formatTime(null)]) {
+      expect(text).not.toMatch(/[\u00b7\u2014]/);
+    }
   });
 });

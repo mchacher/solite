@@ -44,3 +44,39 @@ describe("messages of the Settings pages", () => {
     }
   });
 });
+
+// Spec 069, R5: the same rule for every message the zone page, the equipment rows, the pills, the
+// zone tree, the equipment and device lists and pages use (in practice, every message).
+describe("every message", () => {
+  for (const [name, messages] of [
+    ["English", en],
+    ["French", fr],
+  ] as const) {
+    it(`${name} has no middle dot and no em dash`, () => {
+      const bad = Object.keys(messages).filter((key) => /[\u00b7\u2014]/.test(messages[key]!));
+      expect(bad).toEqual([]);
+    });
+  }
+
+  it("has the keys of the zone page and its rows in both languages", () => {
+    for (const key of [
+      "equipments.noEquipments",
+      "equipments.noEquipmentsMessage",
+      "zones.empty.title",
+      "zones.empty.message",
+      "app.openTopology",
+      "app.toggleZone",
+      "controls.open",
+      "controls.close",
+      "controls.stop",
+      "controls.openedAt",
+      "thermostat.target",
+      "thermostat.setpointDown",
+      "thermostat.setpointUp",
+      "setpoint.failed",
+    ]) {
+      expect(en[key], key).toBeTruthy();
+      expect(fr[key], key).toBeTruthy();
+    }
+  });
+});

@@ -1,6 +1,7 @@
 // Ported from Sowel ui/src/components/home/ZoneAggregationPills.tsx (Sowel commit 5da84dc1, UI
 // 1.87.0). Cuts: the sparkline of each sensor pill (it reads the history, which the tool has not),
-// and the shutter and water-valve pills (the tool has no such equipment, and their icons are not ported).
+// and the water-valve pill (the tool has no such equipment). Spec 069: the shutter pill is back
+// (the box has shutters since spec 050); no middle dot and no em dash in what it shows (R5).
 import { Fragment, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -17,6 +18,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { ZoneAggregatedData } from "../../types";
+import { ShutterIcon } from "../icons/ShutterIcons";
 import {
   formatDuration,
   formatPercent,
@@ -75,6 +77,7 @@ export function ZoneAggregationPills({ data, zoneId }: ZoneAggregationPillsProps
     return names && names.length > 0 ? names : undefined;
   };
   const offlineLights = unavail("light_state");
+  const offlineShutters = unavail("shutter_position");
 
   // ── Cluster 1: Sensors (passive measurement) ────────────────
   const sensorPills: StatusItem[] = [];
@@ -120,7 +123,7 @@ export function ZoneAggregationPills({ data, zoneId }: ZoneAggregationPillsProps
 
   if (data.motionSensors > 0) {
     const label = data.motion ? t("aggregation.motion") : t("aggregation.calm");
-    const suffix = duration ? ` · ${duration}` : "";
+    const suffix = duration ? `, ${duration}` : "";
     counterPills.push({
       key: "motion",
       icon: <PersonStanding size={14} strokeWidth={1.5} />,
@@ -140,11 +143,44 @@ export function ZoneAggregationPills({ data, zoneId }: ZoneAggregationPillsProps
     counterPills.push({
       key: "lights",
       icon: <Lightbulb size={14} strokeWidth={1.5} />,
-      label: data.lightsTotal > 0 ? `${data.lightsOn}/${data.lightsTotal}` : "—",
+      label: data.lightsTotal > 0 ? `${data.lightsOn}/${data.lightsTotal}` : "",
       variant: isOn ? "active" : "default",
       iconTint: "text-text-tertiary",
       valueTint: "text-text-tertiary",
       unavailable: offlineLights,
+    });
+  }
+
+  // A room whose shutters are all offline keeps a greyed pill, as the lights do (#1134).
+  if (data.shuttersTotal === 0 && offlineShutters) {
+    counterPills.push({
+      key: "shutters",
+      icon: <ShutterIcon size={14} strokeWidth={1.5} position={null} />,
+      label: "",
+      variant: "default",
+      iconTint: "text-text-tertiary",
+      valueTint: "text-text-tertiary",
+      unavailable: offlineShutters,
+    });
+  }
+
+  if (data.shuttersTotal > 0) {
+    const someOpen = data.shuttersOpen > 0;
+    const pos = data.averageShutterPosition;
+    // Compared once rounded, as shown: an average of 99.6 reads « Ouvert », not « 100 % ».
+    const shownPos = pos !== null ? Math.round(pos) : null;
+    const positionSuffix =
+      shownPos !== null
+        ? `, ${shownPos === 0 ? t("controls.closed") : shownPos === 100 ? t("controls.opened") : formatPercent(shownPos)}`
+        : "";
+    counterPills.push({
+      key: "shutters",
+      icon: <ShutterIcon size={14} strokeWidth={1.5} position={pos} />,
+      label: `${data.shuttersOpen}/${data.shuttersTotal}${positionSuffix}`,
+      variant: "default",
+      iconTint: "text-text-secondary",
+      valueTint: someOpen ? "text-text" : "text-text-tertiary",
+      unavailable: offlineShutters,
     });
   }
 
@@ -325,7 +361,7 @@ function StripPill({ item, namesId, namesShown, onToggleNames }: StripPillProps)
   const offline = item.unavailable
     ? t("zones.aggregate.offline", { names: item.unavailable.join(", ") })
     : undefined;
-  const title = [item.name, offline].filter(Boolean).join(" · ") || undefined;
+  const title = [item.name, offline].filter(Boolean).join(", ") || undefined;
   const iconClass = v.icon || item.iconTint || "text-text-tertiary";
   const valueClass = v.value || item.valueTint || "text-text";
   const hasMobileOverride = item.mobileLabel !== undefined;

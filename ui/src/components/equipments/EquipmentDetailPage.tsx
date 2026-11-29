@@ -287,7 +287,7 @@ export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
             </div>
             <p className="text-small text-text-secondary wrap-anywhere">
               {label ? t(label) : equipment.type}
-              {room && ` · ${room.name}`}
+              {room && `, ${room.name}`}
               {!equipment.enabled && (
                 <span className="text-warning-ink ml-2">{t("common.disabled")}</span>
               )}
@@ -424,12 +424,12 @@ export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
                         <span className="font-mono font-medium text-primary">{binding.alias}</span>
                         <span className="text-text-tertiary">({binding.category})</span>
                         <span className="text-text-tertiary">
-                          · {binding.deviceName} · {binding.key}
+                          {binding.deviceName}, {binding.key}
                         </span>
                         <span className="ml-auto tabular-nums text-text">
                           {binding.value !== null && binding.value !== undefined
                             ? String(binding.value)
-                            : "—"}
+                            : t("common.none")}
                           {binding.unit && (
                             <span className="text-text-tertiary ml-0.5">{binding.unit}</span>
                           )}
@@ -468,7 +468,7 @@ export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
                         </span>
                         <span className="text-text-tertiary">({binding.type})</span>
                         <span className="text-text-tertiary">
-                          · {binding.deviceName} · {binding.key}
+                          {binding.deviceName}, {binding.key}
                         </span>
                         <RemoveButton
                           className="ml-auto"
@@ -726,7 +726,7 @@ export function DevicesSection({
                     </div>
                     <span className="text-micro text-text-tertiary flex-shrink-0">
                       {dev.data > 0 && t("equipments.dataCount", { count: dev.data })}
-                      {dev.data > 0 && dev.orders > 0 && " · "}
+                      {dev.data > 0 && dev.orders > 0 && ", "}
                       {dev.orders > 0 && t("equipments.orderCount", { count: dev.orders })}
                     </span>
                   </div>

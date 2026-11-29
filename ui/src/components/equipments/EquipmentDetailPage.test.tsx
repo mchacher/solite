@@ -106,7 +106,7 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
   it("shows the header, the light's control and the configuration rows", () => {
     setup([boundLight()]);
     expect(screen.getByRole("heading", { level: 1, name: "Garage light" })).toBeTruthy();
-    expect(screen.getByText(/Light \(On\/Off\) · Garage/)).toBeTruthy();
+    expect(screen.getByText(/Light \(On\/Off\), Garage/)).toBeTruthy();
     // Sowel's full control: a button showing the light's state (off here).
     expect(screen.getByRole("button", { name: "Off" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 3, name: "Controls" })).toBeTruthy();
@@ -114,6 +114,8 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
       expect(screen.getByRole("button", { name: row })).toBeTruthy();
     }
     expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+    // Spec 069, R5: no middle dot and no em dash in what the page shows.
+    expect(document.body.textContent).not.toMatch(/[\u00b7\u2014]/);
   });
 
   it("shows Disabled in the header and no control for a disabled equipment", () => {
@@ -437,10 +439,12 @@ describe("DevicesSection", () => {
     expect(screen.getByText("Probe").closest("a")!.getAttribute("href")).toBe("#/devices/d1");
     expect(screen.getByText("Motion").closest("a")!.getAttribute("href")).toBe("#/devices/d2");
     expect(screen.getByText("2 data")).toBeTruthy();
-    expect(screen.getByText("1 data · 1 order")).toBeTruthy();
+    expect(screen.getByText("1 data, 1 order")).toBeTruthy();
     expect(screen.getByText(/ago/)).toBeTruthy();
     expect(screen.getByText("never")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Change devices" })).toBeTruthy();
+    // Spec 069, R5: no middle dot and no em dash in what the page shows.
+    expect(document.body.textContent).not.toMatch(/[\u00b7\u2014]/);
   });
 
   it("says No device with an Add button when nothing is bound", () => {

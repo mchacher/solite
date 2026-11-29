@@ -1,50 +1,40 @@
-// Solite's own file: the page of one zone. Sowel's HomePage (451 lines) pulls about 35 modules,
-// the 11-store WebSocket and a router; this one keeps its parts (the title, Sowel's
-// ZoneHeroLead and ZoneAggregationPills, Sowel's Panel with the equipments grouped by family) and
-// nothing else; its "Add equipment" button opens Sowel's equipment form with this room chosen
-// (spec 018); under the equipments, the room's Recipes panel (spec 024).
+// Solite's own file: the page of one zone, laid out as Sowel's HomePage (451 lines, about 35
+// modules, the 11-store WebSocket and a router; spec 069): the header (the name from `lg`, Sowel's
+// ZoneHeroLead from `sm`), Sowel's ZoneAggregationPills, then two columns: Sowel's Panel with its
+// "+" and the equipments grouped by family (ZoneEquipmentsView) on the left, the room's Recipes
+// panel (spec 024) on the right. Cut: the zone commands, the modes, the Activity panel (the box has
+// none of them). The "+" opens Sowel's equipment form with this room chosen (spec 018).
 import { useState } from "react";
-import {
-  Box,
-  CircleDot,
-  Droplet,
-  DoorClosed,
-  Gauge,
-  Lightbulb,
-  Monitor,
-  Plus,
-  Thermometer,
-  ToggleRight,
-  Tv,
-  WashingMachine,
-  Zap,
-} from "lucide-react";
+import { Home, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { EquipmentWithDetails, ZoneAggregatedData, ZoneWithChildren } from "../../types";
-import { SECTIONS, sectionOf, type SectionId } from "../../lib/equipment-family";
-import { EquipmentRow } from "./EquipmentRow";
-import { Panel, SliceHeader } from "./Panel";
+import { Panel } from "./Panel";
 import { ZoneAggregationPills } from "./ZoneAggregationPills";
 import { ZoneHeroLead } from "./ZoneHeroLead";
+import { ZoneEquipmentsView } from "./ZoneEquipmentsView";
 import { NewEquipmentForm } from "../equipments/NewEquipmentForm";
 import { ZoneRecipesSection } from "../recipes/ZoneRecipesSection";
+import { HashLink } from "../ui/HashLink";
 
-// One icon for each section of Sowel's ZoneEquipmentsView (its openings icon is a shutter, which
-// the tool has not).
-const SECTION_ICONS: Record<SectionId, React.ReactNode> = {
-  lighting: <Lightbulb size={16} strokeWidth={1.5} />,
-  openings: <DoorClosed size={16} strokeWidth={1.5} />,
-  climate: <Thermometer size={16} strokeWidth={1.5} />,
-  water: <Droplet size={16} strokeWidth={1.5} />,
-  energy: <Zap size={16} strokeWidth={1.5} />,
-  sensors: <Gauge size={16} strokeWidth={1.5} />,
-  media: <Tv size={16} strokeWidth={1.5} />,
-  appliances: <WashingMachine size={16} strokeWidth={1.5} />,
-  plugs: <ToggleRight size={16} strokeWidth={1.5} />,
-  controls: <CircleDot size={16} strokeWidth={1.5} />,
-  displays: <Monitor size={16} strokeWidth={1.5} />,
-  other: <Box size={16} strokeWidth={1.5} />,
-};
+/** Sowel's empty state of a home with no zone (HomePage's `NoZonesState`), with a link to the Topology page. */
+export function NoRoomState() {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col items-center justify-center py-20 text-center">
+      <div className="w-16 h-16 rounded-full bg-border-light flex items-center justify-center mb-4">
+        <Home size={28} strokeWidth={1.5} className="text-text-tertiary" />
+      </div>
+      <h3 className="text-lead font-medium text-text mb-1">{t("zones.empty.title")}</h3>
+      <p className="text-small text-text-secondary max-w-[320px]">{t("zones.empty.message")}</p>
+      <HashLink
+        href="#/zones"
+        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-small font-medium text-white bg-primary-fill rounded-sm hover:bg-primary-fill-hover transition-colors duration-150"
+      >
+        {t("app.openTopology")}
+      </HashLink>
+    </div>
+  );
+}
 
 export function ZonePage({
   zone,
@@ -58,63 +48,63 @@ export function ZonePage({
   /** The equipments of this zone, not of its sub-zones. */
   equipments: EquipmentWithDetails[];
   onExecuteOrder: (equipmentId: string, alias: string, value: unknown) => Promise<void>;
-  /** The text shown when the tool has no room yet (only the root zone). */
+  /** True when the tool has no room yet (only the root zone). */
   empty?: boolean;
 }) {
   const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
-  const groups = SECTIONS.map((section) => ({
-    ...section,
-    equipments: equipments.filter((eq) => sectionOf(eq) === section.id),
-  })).filter((g) => g.equipments.length > 0);
+
+  if (empty) return <NoRoomState />;
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-display font-semibold text-text">{zone.name}</h1>
-          <ZoneHeroLead zone={zone} aggData={aggregate} />
-        </div>
-        <button
-          onClick={() => setAdding(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-primary text-white text-small font-medium hover:bg-primary-hover"
+    <div>
+      {/* Zone header: the lead from 640 px, the name from 1024 px (below it the top bar names the
+          room). */}
+      <div className="hidden sm:block max-w-[1200px] mb-3">
+        <h1 className="hidden lg:block">{zone.name}</h1>
+        <ZoneHeroLead zone={zone} aggData={aggregate} />
+      </div>
+
+      <div className="max-w-[1200px] mb-5">
+        {aggregate && <ZoneAggregationPills data={aggregate} zoneId={zone.id} />}
+      </div>
+
+      {/* Equipments (left) and the Recipes panel (right): two columns on a desktop, stacked on a
+          phone. `min-w-0` keeps long content from overriding the 1.5fr / 1fr ratio. */}
+      <div className="max-w-[1200px] grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] items-start gap-6">
+        <Panel
+          title={t("app.equipments")}
+          count={equipments.length > 0 ? equipments.length : undefined}
+          headerRight={
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-sm border border-border bg-surface text-text-secondary hover:text-primary hover:border-primary transition-colors duration-150"
+              title={t("equipments.createEquipment")}
+              aria-label={t("equipments.createEquipment")}
+            >
+              <Plus size={16} strokeWidth={1.5} />
+            </button>
+          }
         >
-          <Plus size={16} strokeWidth={1.5} />
-          {t("equipments.addEquipment")}
-        </button>
-      </header>
-      {aggregate && <ZoneAggregationPills data={aggregate} zoneId={zone.id} />}
-      {empty ? (
-        <p className="text-body text-text-secondary">{t("app.noRoom")}</p>
-      ) : groups.length === 0 ? (
-        <p className="text-body text-text-secondary">{t("app.noEquipment")}</p>
-      ) : (
-        <Panel title={t("app.equipments")} count={equipments.length}>
-          {groups.map((group) => (
-            <div key={group.id}>
-              <SliceHeader
-                icon={SECTION_ICONS[group.id]}
-                label={t(group.labelKey)}
-                count={group.equipments.length}
-                family={group.family}
-              />
-              <div className="slice-rows">
-                {group.equipments.map((eq) => (
-                  <EquipmentRow key={eq.id} equipment={eq} onExecuteOrder={onExecuteOrder} />
-                ))}
-              </div>
-            </div>
-          ))}
+          <ZoneEquipmentsView
+            zoneName={zone.name}
+            equipments={equipments}
+            onExecuteOrder={onExecuteOrder}
+            onAdd={() => setAdding(true)}
+          />
         </Panel>
-      )}
-      {!empty && (
-        <ZoneRecipesSection
-          zoneId={zone.id}
-          zoneName={zone.name}
-          equipments={equipments}
-          aggregate={aggregate}
-        />
-      )}
+
+        <div className="space-y-6 min-w-0">
+          <ZoneRecipesSection
+            zoneId={zone.id}
+            zoneName={zone.name}
+            equipments={equipments}
+            aggregate={aggregate}
+          />
+        </div>
+      </div>
+
       {adding && <NewEquipmentForm defaultZoneId={zone.id} onClose={() => setAdding(false)} />}
     </div>
   );

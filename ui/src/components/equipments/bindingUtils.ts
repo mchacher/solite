@@ -1,5 +1,5 @@
 // Subset of Sowel ui/src/components/equipments/bindingUtils.ts (Sowel commit 5da84dc1, UI 1.87.0):
-// `findOrderByCategory`, `findMainOnOffOrder` and `relayStateOn`, copied unchanged with the
+// `findOrderByCategory`, `findMainOnOffOrder`, `relayStateOn` and `allSupportStop` (Sowel's lib/binding-utils.ts), copied unchanged with the
 // minimal binding types they take; and, for the eight types that have Sowel's binding rules (specs
 // 019 and 027), the binding plan: `RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`,
 // `STANDARD_ALIASES`, `ORDER_CATEGORY_ALIASES`, `DATA_CATEGORY_ALIASES`, `TYPE_CATEGORY_ALIASES`
@@ -119,6 +119,31 @@ export function relayStateOn(
   const state = bindings.find((b) => b.alias === "state" || b.category === "light_state");
   if (!state) return false;
   return state.value === true || String(state.value).toUpperCase() === "ON";
+}
+
+/** The minimal shape `allSupportStop` needs. */
+interface EquipmentLikeForStopCheck {
+  orderBindings: readonly { alias: string; category?: string; enumValues?: string[] }[];
+}
+
+/**
+ * Ported from Sowel ui/src/lib/binding-utils.ts (spec 069), unchanged: true unless at least one of
+ * the given equipments' shutter move order signals "no real Stop" by omitting "STOP" from its
+ * enumValues (some bridges cannot stop the motor mid-travel). The shutter's own control makes the
+ * same check for its Stop button.
+ */
+export function allSupportStop(equipments: readonly EquipmentLikeForStopCheck[]): boolean {
+  for (const eq of equipments) {
+    const moveBinding =
+      eq.orderBindings.find(
+        (ob) => ob.category === "pool_cover_move" || ob.category === "shutter_move",
+      ) ?? eq.orderBindings.find((ob) => ob.alias === "state" || /shutter\d*_state/.test(ob.alias));
+    if (!moveBinding) continue; // no move order at all: irrelevant to Stop
+    if (moveBinding.enumValues && !moveBinding.enumValues.some((v) => v.toUpperCase() === "STOP")) {
+      return false;
+    }
+  }
+  return true;
 }
 
 // ============================================================

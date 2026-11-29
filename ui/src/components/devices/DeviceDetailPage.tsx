@@ -287,6 +287,7 @@ function OrdersTable({ orders }: { orders: DeviceOrder[] }) {
 }
 
 function OrderRange({ order }: { order: DeviceOrder }) {
+  const { t } = useTranslation();
   if (order.enumValues && order.enumValues.length > 0) {
     return (
       <div className="flex flex-wrap gap-1">
@@ -305,11 +306,11 @@ function OrderRange({ order }: { order: DeviceOrder }) {
   if (order.min !== undefined || order.max !== undefined) {
     return (
       <span className="tabular-nums text-caption text-text-secondary">
-        {order.min ?? "—"}–{order.max ?? "—"}
+        {order.min ?? ""}–{order.max ?? ""}
         {order.unit ? ` ${order.unit}` : ""}
       </span>
     );
   }
 
-  return <span className="text-caption text-text-tertiary">—</span>;
+  return <span className="text-caption text-text-tertiary">{t("common.none")}</span>;
 }

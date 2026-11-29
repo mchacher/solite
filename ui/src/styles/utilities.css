@@ -1,6 +1,7 @@
 /* Ported from Sowel ui/src/index.css (Sowel commit 5da84dc1, UI 1.87.0): the `card`, `panel-lid`,
    `slices` and `slice-rows` utilities, unchanged, which the ported Panel and ZoneAggregationPills
-   use. The rest of Sowel's index.css is not ported (docs/design-system.md). */
+   use; and, from spec 069, at the end of the file: `animate-glow`, the range slider and the `hit-44` and
+   `hit-group` utilities. The rest of Sowel's index.css is not ported (docs/design-system.md). */
 
 /* A card (spec 196, decision pr7-bordures): a surface without a border. In
    light it floats on the tinted page with a soft shadow (sh-1); in dark the
@@ -70,5 +71,187 @@
     height: 1px;
     background-color: var(--color-border-light);
     pointer-events: none;
+  }
+}
+
+/* Ported from Sowel ui/src/index.css (spec 069): the lit light's glow ring (spec 099), the range
+   slider (native styling stripped, drawn with the tokens), and the touch hit areas (spec 196,
+   decision pr1-cibles) that the ported rows' sliders and steppers use. */
+.animate-glow {
+  animation: glow 3.2s ease-in-out infinite;
+}
+
+@layer components {
+  /* Sowel slider — mock parity (.eq__slider).
+   * Track 5px, fill via CSS variable --fill-pct (% string set inline),
+   * fill color via --fill-color (defaults to primary). Thumb is a 12px
+   * white circle with 2px colored border. */
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 5px;
+    background: transparent;
+    cursor: pointer;
+    --slider-fill: linear-gradient(
+      to right,
+      var(--fill-color, var(--color-primary)) 0%,
+      var(--fill-color, var(--color-primary)) var(--fill-pct, 0%),
+      var(--n-100) var(--fill-pct, 0%),
+      var(--n-100) 100%
+    );
+  }
+
+  input[type="range"]:focus {
+    outline: none;
+  }
+
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 5px;
+    border-radius: 9999px;
+    background: var(--slider-fill);
+  }
+
+  input[type="range"]::-moz-range-track {
+    height: 5px;
+    border-radius: 9999px;
+    background: var(--slider-fill);
+    border: none;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--n-0);
+    border: 2px solid var(--fill-color, var(--color-primary));
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+    margin-top: -3.5px; /* (track_h - thumb_h) / 2 */
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--n-0);
+    border: 2px solid var(--fill-color, var(--color-primary));
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  }
+
+  /* Legacy class aliases — variant colors are now passed via the
+   * --fill-color CSS variable (set inline). These are kept so existing
+   * `slider-active` callers keep working with no JS change required. */
+  input[type="range"].slider-active {
+    --fill-color: var(--color-active);
+  }
+
+  /* Slim variant — smaller thumb + thinner track for dashboard widgets */
+  input[type="range"].slider-slim::-webkit-slider-runnable-track {
+    height: 3px;
+  }
+
+  input[type="range"].slider-slim::-moz-range-track {
+    height: 3px;
+  }
+
+  input[type="range"].slider-slim::-webkit-slider-thumb {
+    width: 12px;
+    height: 12px;
+    margin-top: -4.5px;
+  }
+
+  input[type="range"].slider-slim::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+  }
+
+  /* Vertical slider (dashboard light tiles: `writing-mode: vertical-lr;
+   * direction: rtl`, length from the element's `h-*`). The track runs along
+   * the height, so its thickness is a width, and the fill rises from the
+   * bottom. 20 px wide so a finger can take it. */
+  input[type="range"].slider-vertical {
+    width: 20px;
+    --slider-fill: linear-gradient(
+      to top,
+      var(--fill-color, var(--color-primary)) 0%,
+      var(--fill-color, var(--color-primary)) var(--fill-pct, 0%),
+      var(--n-100) var(--fill-pct, 0%),
+      var(--n-100) 100%
+    );
+  }
+
+  input[type="range"].slider-vertical::-webkit-slider-runnable-track {
+    width: 3px;
+    height: 100%;
+    margin: 0 auto;
+  }
+
+  input[type="range"].slider-vertical::-moz-range-track {
+    width: 3px;
+    height: 100%;
+  }
+
+  input[type="range"].slider-vertical::-webkit-slider-thumb {
+    margin-top: 0;
+    margin-left: -4.5px; /* (track_w - thumb_w) / 2 */
+  }
+
+  /* Touch screens (spec 196, decision pr1-cibles) — the drawing stays a 5 px
+   * track (3 px slim), but the input itself is 28 px tall so a finger anywhere
+   * on the line grabs it, and the thumb grows to 22 px (20 px slim). Vertical
+   * sliders keep their own geometry. */
+  @media (pointer: coarse) {
+    input[type="range"]:not(.slider-vertical) {
+      height: 28px;
+    }
+
+    input[type="range"]:not(.slider-vertical)::-webkit-slider-thumb {
+      width: 22px;
+      height: 22px;
+      margin-top: -8.5px; /* (5 - 22) / 2 */
+    }
+
+    input[type="range"]:not(.slider-vertical)::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+    }
+
+    input[type="range"].slider-slim:not(.slider-vertical)::-webkit-slider-thumb {
+      width: 20px;
+      height: 20px;
+      margin-top: -8.5px; /* (3 - 20) / 2 */
+    }
+
+    input[type="range"].slider-slim:not(.slider-vertical)::-moz-range-thumb {
+      width: 20px;
+      height: 20px;
+    }
+  }
+}
+
+@utility hit-44 {
+  @media (pointer: coarse) {
+    position: relative;
+
+    &::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
+@utility hit-group {
+  @media (pointer: coarse) {
+    isolation: isolate;
+
+    & > .hit-44::after {
+      z-index: -1;
+    }
   }
 }
