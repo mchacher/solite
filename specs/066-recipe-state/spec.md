@@ -90,3 +90,8 @@ Sowel leaves the stale key until the recipe rewrites it. Solite does the same (R
 ## How the user will check it
 On the Mac: `cargo run -p solite-host -- --sim scenarios/garage.json --serve`, make the light go
 on by motion, stop and start the host: the instance's log and state are still there.
+
+Box (2026-11-29, release 0.9.0 over the air from 0.8.0): the garage's `motion-light` instance had
+1 log line; after `POST /system/restart` it has 2 (the kept one and the new start's): the log
+survives a restart. Memory unchanged (internal lowest 90 KB, the shared runtime 568 KB). Spec 066
+is done.
