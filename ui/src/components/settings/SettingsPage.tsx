@@ -538,6 +538,8 @@ function UpdateSection() {
 
   useEffect(() => {
     alive.current = true;
+    // An old error (another client's, an earlier visit) is not this card's to show.
+    useUpdateEvents.getState().clear();
     getSystemVersion()
       .then((v) => alive.current && setInfo(v))
       .catch(() => {});
@@ -569,6 +571,7 @@ function UpdateSection() {
 
   const check = async () => {
     setNotice(null);
+    useUpdateEvents.getState().clear();
     setChecking(true);
     try {
       setInfo(await checkSystemVersion());
@@ -660,6 +663,7 @@ function UpdateSection() {
   const install = async () => {
     if (!file) return;
     setUploading(true);
+    useUpdateEvents.getState().clear();
     setMessage(null);
     setInstalled(false);
     try {
@@ -749,7 +753,7 @@ function UpdateSection() {
           {boxProgress && ` · ${boxProgress}`}
         </p>
       )}
-      {boxError && (
+      {boxError && !notice && (
         <p data-testid="update-event-error" className="text-small text-error mt-3" role="status">
           {boxError}
         </p>

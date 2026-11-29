@@ -683,6 +683,17 @@ describe("SettingsPage, Update card, a release (spec 040, R4)", () => {
     await tick(0);
   });
 
+  it("shows a failure once (the notice wins) and drops an old event error at mount", async () => {
+    useUpdateEvents.setState({ error: "Old failure" });
+    await open({ [PULL]: { status: 500, body: { error: "Download failed: x" } } });
+    await screen.findByText("Version 0.2.0 is available");
+    expect(screen.queryByTestId("update-event-error")).toBeNull();
+    await confirmUpdate();
+    act(() => useUpdateEvents.setState({ error: "Download failed: x" }));
+    await screen.findByRole("status");
+    expect(screen.queryByTestId("update-event-error")).toBeNull();
+  });
+
   it("reads the version again when an update is announced", async () => {
     box.info = { ...AVAILABLE, latest: null, updateAvailable: false, releaseUrl: null };
     await open();

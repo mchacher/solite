@@ -1324,3 +1324,19 @@ fn an_uploaded_update_sends_its_progress_and_a_bad_one_sends_one_error() {
         ]
     );
 }
+
+#[test]
+fn an_upload_refused_409_because_the_image_is_not_confirmed_sends_no_error() {
+    let keys = keys();
+    let updates = updates(&keys);
+    let mut home = Home::new(T0);
+    home.set_update_status(updates.status());
+    let hub = home.live();
+    let client = hub.connect().unwrap();
+    let mut adapter = FakeAdapter::new();
+    adapter.pending = true;
+    let bytes = file(&keys, newer(), &image(5000));
+    let (status, _) = install(&updates, &bytes, &mut adapter);
+    assert_eq!(status, 409);
+    assert!(hub.take_batch(client).is_none());
+}

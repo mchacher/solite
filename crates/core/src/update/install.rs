@@ -189,7 +189,10 @@ impl Updates {
         match self.claim() {
             Ok(guard) => {
                 let response = self.install_claimed(guard, source, adapter, None);
-                self.report_failure(&response);
+                // A 409 (the running image is not confirmed yet) is a refusal, not a failure.
+                if response.status != 409 {
+                    self.report_failure(&response);
+                }
                 response
             }
             Err(refusal) => {

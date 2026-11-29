@@ -253,6 +253,8 @@ the last check (`null` and `false` before one), without Sowel's two Docker field
 above the running version (Sowel has no such rule). The settings `update.manifestUrl` and
 `update.autoCheck` are Solite's own (D67).
 
+Difference of value in the health (D92), no new name: another method than `GET` on `/api/v1/health` answers 405, as every route of the box (Sowel's server answers 404); a request with a token is refused the extra fields while no account exists.
+
 Differences of value in the restart (D79), none a new name or shape: `POST /api/v1/system/restart` is Sowel's
 route (it restarts Sowel's container through docker, answers `{success, message}` and refuses with 400, 403, 409 and 503
 of its own); Solite's restarts the box, answers the same shape, 200 `{"success": true, "message": "Restarting"}`, and refuses with 409 while an update, an
