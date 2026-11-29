@@ -7,6 +7,14 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.10.0 (2026-11-29)
+
+24 hours of history.
+
+- **The last 24 hours of a sensor**: an equipment's page draws the curve of its temperature,
+  humidity, light, power... (a point every half hour, up to 8 curves on the box), as in Sowel.
+  The curves start again after a restart.
+
 ## 0.9.0 (2026-11-29)
 
 Recipes remember.
