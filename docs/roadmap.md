@@ -286,6 +286,7 @@ is the framing note, `inputs/note-de-cadrage-mini-sowel.md`.
 
 | Date | Need | Came from |
 | ---- | ---- | --------- |
+| 2026-11-29 | **The worst case's margin is 2.2 KB** under the 1 MiB ceiling after spec 067 (1,046,370 B): the next feature that holds memory must free some first (a bound to lower, a representation to pack). And `memory_worst_case.rs`'s queue-fill phase stops filling when a `temperature` data is rank 1 of the lights' devices (0 to 15): cause not found (spec 067 put it on 16 to 24) | Spec 067 |
 | 2026-11-29 | **Modes in the backup**: `modes.json` (spec 061) is not in the `/backup` archive yet, so a restore leaves the box's modes as they were instead of the saved ones; adding a file to the archive follows D54 (an older release refuses an archive with a file it does not know). Next, as its own small spec | Spec 061 |
 | 2026-11-28 | `sh scripts/box.sh log` restarts the Dongle Max when it opens the port on macOS, though DTR and RTS are set low before the open: it is not read-only. Make it so (pyserial's open order, or `stty`), or say so in `CLAUDE.md`'s commands. | Spec 056, box run |
 | 2026-11-28 | **Recipe actions, as Sowel's**: a recipe's `actions` (for `presence-thermostat`, `set_mode`, the mode switch on its card) through the script API, the recipe routes and the interface; served without them today. | Spec 055 |

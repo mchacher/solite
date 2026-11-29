@@ -90,6 +90,9 @@ function useFlash(): [string | null, (text: string) => void] {
   return [text, show];
 }
 
+/** The aliases the engine records whatever their category (`history::recorded`). */
+const HISTORY_ALIASES = new Set(["setpoint", "power"]);
+
 /** The categories the engine records (`history::recorded`): the numeric measures, not the counters. */
 const HISTORY_CATEGORIES = new Set([
   "temperature",
@@ -250,7 +253,9 @@ export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
   const label = TYPE_LABELS[equipment.type];
   const sensorBindings = getSensorBindings(equipment.dataBindings);
   // The data the box keeps 24 hours of (spec 067): the numbers of these categories.
-  const historyBindings = equipment.dataBindings.filter((b) => HISTORY_CATEGORIES.has(b.category));
+  const historyBindings = equipment.dataBindings.filter(
+    (b) => HISTORY_ALIASES.has(b.alias) || HISTORY_CATEGORIES.has(b.category),
+  );
   const showLight =
     SWITCHABLE.includes(equipment.type) &&
     equipment.enabled &&

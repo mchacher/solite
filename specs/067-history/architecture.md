@@ -16,7 +16,9 @@
 
 ## Decisions
 - **Mean per half hour, 8 series, 48 buckets**: the memory decides (D94). The worst case had 4.5 KB
-  under the ceiling; 8 series x 48 x 8 bytes is 3 KB plus the series' own fields, measured 3.8 KB.
+  under the ceiling; a series is packed (48 `f32` means in a ring, the number of the last bucket, a count: about 230
+  bytes), so 8 series are about 1.9 KB. A first version with a `VecDeque` of 8-byte buckets and an
+  `f64` sum took 3.8 KB, leaving 1.6 KB under the ceiling: too little, so it was packed.
   Doubling a bound (16 series, or min and max kept) would exceed the ceiling, which is not raised.
 - **Recording in `Home::measures`**, where the events of the clients and the recipes are made: the
   one place that sees a reading with its device data (type, category) and the equipments. The
@@ -34,6 +36,6 @@
   noted in D94, to revisit if `1d` is used.
 
 ## Memory
-`History` is 8 x (series 100 bytes + a `VecDeque` of 48 x 8 bytes), about 3.8 KB, in the worst
+`History` is 8 x about 230 bytes (a packed series), about 1.9 KB, in the worst
 case and the realistic home alike. A query builds a `Vec` of at most 49 buckets and the points
 (at most 49): about 2 KB, short-lived, on an HTTP worker.

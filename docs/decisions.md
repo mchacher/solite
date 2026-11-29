@@ -2008,13 +2008,13 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   `luminosity`, `power`, `current` and the aliases `setpoint` and `power` (Sowel's defaults ON that the
   box has, without the cumulative `energy` and the slow `battery`, `voltage`, `shutter_position`)
   are recorded as the **mean of each half hour**, in a ring of 48 buckets (24 hours), for **8
-  series** at most (`MAX_HISTORY_SERIES`, `MAX_HISTORY_BUCKETS`): 8 bytes a bucket, 3.8 KB measured
-  in the worst case, the first 8 (equipment, alias) to report keep their place, stale ones are
+  series** at most (`MAX_HISTORY_SERIES`, `MAX_HISTORY_BUCKETS`): a series packed in about 230 bytes (48
+  `f32` means in a ring), about 1.9 KB in the worst case, the first 8 (equipment, alias) to report keep their place, stale ones are
   dropped when a place is wanted. Three of Sowel's routes are served in Sowel's shapes (the aliases
   of an equipment, the 24 h sparkline, the series with `from`, `to`, `aggregation`); `status`,
   `retention`, `bindings`, the `PUT` flag and the zone sparkline are not.
 - **Why 30 minutes and the mean**: Sowel's sparkline is `aggregateWindow(every: 30m, fn: mean)`, 48
-  points: the box's bucket is exactly it. Min and max per bucket would double the bytes; the min
+  points: the box's bucket is exactly it. Min and max per bucket would double the bytes (and keeping them is not affordable); the min
   and max of an hour or a day are those of its half-hour means.
 - **Deviations from Sowel, written**: (1) `aggregation=raw` (and `auto` up to 6 h) answers the
   half-hour buckets, with `resolution: "raw"`: Sowel's raw is every reading, the box keeps none;
@@ -2028,6 +2028,9 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **The interface**: Sowel's `Sparkline` (pure SVG, 60 lines) unchanged in the equipment page's
   Values card; no chart library (recharts is far over the 170 KB first-load budget).
 - **Memory**: the worst case counts the 8 full series (16 wanted, 50 half hours of reports):
-  1,046,918 bytes against 1,048,576, **1.6 KB left**. The next feature that needs memory in the
+  1,046,370 bytes against 1,048,576, **2.2 KB left** (a first version with 8-byte buckets and
+  an `f64` sum left 1.6 KB, so the series were packed; the fixture's nine `temperature` devices
+  have the catalog's short key, which saves about 600 bytes, added back by a 1 KB ballast so the
+  worst case is never lighter than before). The next feature that needs memory in the
   worst case must free some first.
 

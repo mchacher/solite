@@ -4,11 +4,8 @@
 //! the box serves the subset of its read routes that fits (`api/history.rs`). Nothing here is
 //! written to flash: a restart empties it (spec 067, "RAM only").
 //!
-//! Memory: a series holds at most `MAX_HISTORY_BUCKETS` closed buckets of 8 bytes (a bucket number
-//! and a mean as `f32`) and the one bucket being filled; so at most about 4 KB for the 8 series,
-//! counted in `crates/core/tests/memory_worst_case.rs`.
-
-use std::collections::VecDeque;
+//! Memory: a series is packed in about 230 bytes (48 `f32` means in a ring, the number of the last
+//! bucket, a count); so about 1.9 KB for the 8 series, counted in `crates/core/tests/memory_worst_case.rs`.
 
 use crate::devices::Id;
 use crate::equipments::Alias;
@@ -24,34 +21,24 @@ pub const BUCKET_MS: u64 = 30 * 60_000;
 
 const DAY_MS: u64 = 86_400_000;
 
-/// A closed bucket: the number of its half hour (milliseconds since the epoch divided by
-/// `BUCKET_MS`) and the mean of its readings.
+/// A bucket as the queries see it: the number of its half hour (milliseconds since the epoch
+/// divided by `BUCKET_MS`) and the mean of its readings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Bucket {
     number: u32,
     mean: f32,
 }
 
-/// The bucket being filled.
-#[derive(Debug, Clone, Copy)]
-struct Open {
-    number: u32,
-    sum: f64,
-    count: u32,
-}
-
-impl Open {
-    fn mean(&self) -> f32 {
-        (self.sum / f64::from(self.count.max(1))) as f32
-    }
-}
-
+/// One series, packed: 48 slots of an `f32` mean (NaN: no reading), the slot of bucket `n` being
+/// `n % 48`; the number of the last bucket, and how many readings its mean holds (0: the series
+/// is empty). The last bucket is the one being filled: its mean is a running mean.
 #[derive(Debug)]
 struct Series {
     equipment: Id,
     alias: Alias,
-    closed: VecDeque<Bucket>,
-    open: Option<Open>,
+    last: u32,
+    count: u16,
+    slots: [f32; MAX_HISTORY_BUCKETS],
 }
 
 impl Series {
@@ -59,69 +46,69 @@ impl Series {
         Series {
             equipment,
             alias,
-            closed: VecDeque::with_capacity(MAX_HISTORY_BUCKETS),
-            open: None,
+            last: 0,
+            count: 0,
+            slots: [f32::NAN; MAX_HISTORY_BUCKETS],
         }
     }
 
-    /// The last bucket number written, closed or open.
-    fn last_number(&self) -> Option<u32> {
-        self.open
-            .map(|o| o.number)
-            .or_else(|| self.closed.back().map(|b| b.number))
+    fn slot(number: u32) -> usize {
+        number as usize % MAX_HISTORY_BUCKETS
     }
 
     fn add(&mut self, number: u32, value: f64) {
-        if self.last_number().is_some_and(|last| number < last) {
-            // The clock went back: the reading belongs to no bucket that can still be written.
-            return;
-        }
-        match &mut self.open {
-            Some(open) if open.number == number => {
-                open.sum += value;
-                open.count = open.count.saturating_add(1);
+        let value = value as f32;
+        if self.count == 0 {
+            self.start(number, value);
+        } else if number < self.last {
+            // The clock went back. By one bucket: the reading belongs to a closed bucket, it is
+            // dropped. By more (a wrong time corrected): the series is of a time that did not
+            // happen, it starts again.
+            if self.last - number > 1 {
+                self.start(number, value);
             }
-            _ => {
-                if let Some(open) = self.open.take() {
-                    self.closed.push_back(Bucket {
-                        number: open.number,
-                        mean: open.mean(),
-                    });
-                }
-                self.open = Some(Open {
-                    number,
-                    sum: value,
-                    count: 1,
-                });
+        } else if number == self.last {
+            self.count = self.count.saturating_add(1);
+            let slot = &mut self.slots[Series::slot(number)];
+            *slot += (value - *slot) / f32::from(self.count);
+        } else {
+            // The buckets between have no reading: their slots are emptied (at most all 48).
+            let gap = (number - self.last).min(MAX_HISTORY_BUCKETS as u32);
+            for k in 1..=gap {
+                self.slots[Series::slot(self.last + k)] = f32::NAN;
             }
-        }
-        // The window: a day of half hours ending at this bucket.
-        let oldest = number.saturating_sub(MAX_HISTORY_BUCKETS as u32 - 1);
-        while self.closed.front().is_some_and(|b| b.number < oldest) {
-            self.closed.pop_front();
-        }
-        while self.closed.len() > MAX_HISTORY_BUCKETS {
-            self.closed.pop_front();
+            if number - self.last >= MAX_HISTORY_BUCKETS as u32 {
+                self.slots = [f32::NAN; MAX_HISTORY_BUCKETS];
+            }
+            self.slots[Series::slot(number)] = value;
+            self.last = number;
+            self.count = 1;
         }
     }
 
-    /// The buckets of the last 24 hours at `now`, the open one last.
+    fn start(&mut self, number: u32, value: f32) {
+        self.slots = [f32::NAN; MAX_HISTORY_BUCKETS];
+        self.slots[Series::slot(number)] = value;
+        self.last = number;
+        self.count = 1;
+    }
+
+    /// The buckets of the last 24 hours at `now`, the oldest first, the open one last. A bucket
+    /// after `now` (a clock that was ahead) is not served.
     fn buckets(&self, now: u64) -> Vec<Bucket> {
+        if self.count == 0 {
+            return Vec::new();
+        }
         let current = bucket_of(now);
         let oldest = current.saturating_sub(MAX_HISTORY_BUCKETS as u32 - 1);
-        let mut out: Vec<Bucket> = self
-            .closed
-            .iter()
-            .filter(|b| b.number >= oldest)
-            .copied()
-            .collect();
-        if let Some(open) = self.open.filter(|o| o.number >= oldest) {
-            out.push(Bucket {
-                number: open.number,
-                mean: open.mean(),
-            });
-        }
-        out
+        let first = self.last.saturating_sub(MAX_HISTORY_BUCKETS as u32 - 1);
+        (first..=self.last)
+            .filter(|n| (oldest..=current).contains(n))
+            .filter_map(|number| {
+                let mean = self.slots[Series::slot(number)];
+                (!mean.is_nan()).then_some(Bucket { number, mean })
+            })
+            .collect()
     }
 }
 
@@ -228,6 +215,9 @@ impl History {
                         "history: {MAX_HISTORY_SERIES} series taken, {alias:?} not recorded"
                     );
                     return;
+                }
+                if self.series.capacity() == 0 {
+                    self.series.reserve_exact(MAX_HISTORY_SERIES);
                 }
                 self.series.push(Series::new(equipment, alias.clone()));
                 self.series.len() - 1

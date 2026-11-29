@@ -1366,7 +1366,7 @@ Three routes, Sowel's (`src/api/routes/history.ts`), behind the home's password:
 
 The equipment's page shows, under the values of a sensor, a "Last 24 hours" line with the
 sparkline of each recorded measure. The history is counted in the memory budget's worst case
-(8 series full, 3.8 KB): see "Stays within a memory budget".
+(8 series full, 1.9 KB): see "Stays within a memory budget".
 
 ### Shows its resources
 

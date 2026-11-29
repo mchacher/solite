@@ -306,3 +306,24 @@ fn an_iso_range_selects_the_buckets_inside_it() {
     let values: Vec<f64> = points(&body).iter().map(|p| p.1).collect();
     assert_eq!(values, [1.0, 2.0]);
 }
+
+#[test]
+fn a_clock_that_was_ahead_then_corrected_starts_the_series_again() {
+    let (mut rig, equipment) = rig_with_sensor();
+    rig.now = START + 2 * 24 * HOUR;
+    rig.report(&temperature(0x50, 10.0));
+    rig.now = START + HOUR;
+    rig.report(&temperature(0x50, 20.0));
+    let (_, body) = get(
+        &mut rig,
+        &format!("/api/v1/history/sparkline/{equipment}/temperature"),
+    );
+    assert_eq!(body, json!({"values": [20.0]}), "the future is gone");
+    rig.now += BUCKET_MS;
+    rig.report(&temperature(0x50, 22.0));
+    let (_, body) = get(
+        &mut rig,
+        &format!("/api/v1/history/sparkline/{equipment}/temperature"),
+    );
+    assert_eq!(body, json!({"values": [20.0, 22.0]}));
+}

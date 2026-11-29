@@ -45,13 +45,16 @@ history is therefore **small and bounded by constants**, in RAM.
 ### R2: the resolution and the bound
 - A series is a ring of **half-hour buckets** holding the **mean** of the readings of that half
   hour: at most `MAX_HISTORY_BUCKETS` = 48 closed buckets (24 hours) plus the one being filled.
-  A bucket is 8 bytes (a bucket number and an `f32`). So 8 series are about 4 KB in all, measured
-  in `memory_worst_case.rs` (3.8 KB).
+  A series is packed: 48 `f32` means in a ring (the slot of bucket `n` is `n % 48`), the number of
+  the last bucket and a count for its running mean: about 230 bytes, so about 1.9 KB for the 8
+  series, counted in `memory_worst_case.rs`, which has 2.2 KB left under its ceiling.
 - Why 30 minutes: it is Sowel's sparkline window (`aggregateWindow(every: 30m, fn: mean)`, 48
   points), so the sparkline route is exact; 48 buckets per series fit the budget. Why the mean
-  only (no min and max kept): 8 bytes per bucket instead of 16; the minimum and maximum of an
+  only (no min and max kept): 4 bytes per bucket instead of 8; the minimum and maximum of an
   hour or a day are those of its half-hour means.
-- A reading older than the bucket being filled (the clock went back) is dropped.
+- A reading older than the bucket being filled is dropped when the clock went back by one
+  bucket; when it went back by more (a wrong time corrected), the series starts again, so a
+  clock that was ahead never freezes it. A bucket after `now` is not served.
 
 ### R3: the routes (Sowel's `src/api/routes/history.ts`, behind the home's password as all)
 - `GET /history/:equipmentId` -> `{aliases: string[]}`: the aliases of the equipment that have
@@ -104,7 +107,7 @@ section's worst case), `docs/sowel-subset.md` (three routes), `docs/memory-budge
 - [x] A flood of reports (12 sensors, 24 series wanted, 40 hours, a report a minute) holds 8
       series and at most 48 buckets each.
 - [x] A series whose equipment is gone frees its place for a new one.
-- [x] A clock not set records nothing.
+- [x] A clock not set records nothing; a clock that was ahead then corrected restarts the series.
 - [x] The routes refuse as Sowel's: 404, 400 on `aggregation` and on a bad date, an alias bound
       to nothing, `status` and `retention` 404, `PUT` 405; an ISO range (colons escaped) selects.
 - [x] The worst case of the engine, with the 8 series full (16 wanted, 50 half hours of
