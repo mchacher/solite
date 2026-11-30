@@ -169,11 +169,99 @@ fn a_motion_event_through_the_script_with_three_instances() {
 #[test]
 #[ignore = "slow: a measurement, run in release with --nocapture; figures in docs/memory-budget.md"]
 fn one_motion_event_to_the_most_instances() {
-    // A script recipe holds at most 6 instances (D85).
+    // A script recipe holds at most `MAX_INSTANCES_PER_SCRIPT` instances (4).
     let count = solite_core::recipes::MAX_INSTANCES_PER_SCRIPT;
     let mut built = with_instances(count);
     let (mean, longest) = motion_batches(&mut built.home);
     println!(
         "lock per motion batch, {count} instances of motion-light: mean {mean:.1} us, longest {longest:.1} us"
+    );
+}
+
+#[test]
+#[ignore = "slow: a measurement, run in release with --nocapture; figures in docs/memory-budget.md"]
+fn one_motion_event_wakes_the_sixteen_instances() {
+    use realistic::request;
+
+    let mut built = with_instances(0);
+    // The 8 script recipes the home holds: `motion-light` (loaded by the builder) and seven copies
+    // under other ids, as the box installs them.
+    let ids = [
+        "motion-light",
+        "motion-light-b",
+        "motion-light-c",
+        "motion-light-d",
+        "motion-light-e",
+        "motion-light-f",
+        "motion-light-g",
+        "motion-light-h",
+    ];
+    assert_eq!(ids.len(), solite_core::recipes::MAX_SCRIPT_RECIPES);
+    for id in &ids[1..] {
+        realistic::install_motion_light_as(&mut built.home, id, 0);
+    }
+    // 16 instances, 2 per recipe, all on the first zone and its lights.
+    let mut random = realistic::random();
+    for id in ids {
+        for _ in 0..2 {
+            let body = serde_json::json!({
+                "recipeId": id,
+                "params": {"zone": built.zone_ids[0], "lights": built.lights,
+                           "timeout": "20s", "maxOnDuration": "5m"}
+            })
+            .to_string();
+            let created = solite_core::api::handle(
+                &mut built.home,
+                &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
+                T0,
+                &mut random,
+            );
+            assert_eq!(created.status, 201, "{created:?}");
+        }
+    }
+    // One motion report wakes the 16 at once: the orders they queue are part of the measure. The
+    // queue of the core's orders holds at most `MAX_UNATTENDED`; the rest is refused (a figure,
+    // not a gate).
+    let mut now = T0 + 1000;
+    built
+        .home
+        .measures(
+            &report(10, "motion", MeasureValue::Bool(true), ""),
+            now,
+            &mut random,
+        )
+        .unwrap();
+    built.home.recompute(now);
+    built.home.tick(now);
+    built.home.run_recipes(now, now);
+    let queued = built.home.orders().unattended_len();
+    let cap = solite_core::orders::MAX_UNATTENDED;
+    println!("orders queued by the first wake: {queued} of {cap} ({})", {
+        if queued >= cap {
+            "queue full, the rest refused"
+        } else {
+            "none refused"
+        }
+    });
+    now += 1000;
+    let (mean, longest) = {
+        let hub = built.home.live();
+        let client = hub.connect().expect("a free slot");
+        assert!(hub.subscribe(
+            client,
+            r#"{"type":"subscribe","topics":["devices","equipments","zones","recipes"]}"#
+        ));
+        time_turns(
+            &mut built.home,
+            client,
+            |turn| {
+                let sensor = [10u8, 20, 30][turn % 3];
+                report(sensor, "motion", MeasureValue::Bool(turn % 2 == 0), "")
+            },
+            &mut now,
+        )
+    };
+    println!(
+        "lock per motion batch, 16 instances of 8 recipes: mean {mean:.1} us, longest {longest:.1} us"
     );
 }

@@ -36,7 +36,8 @@ use solite_core::auth::BootPresence;
 use solite_core::backup::{BackupFiles, Pacing};
 use solite_core::devices::lock;
 use solite_core::engine::{
-    self, Clocks, DEFINITION_DELAY_MS, RunError, SaveControl, Saver, Storage, load_home,
+    self, Clocks, DEFINITION_DELAY_MS, LoadMeter, RunError, SaveControl, Saver, Storage, load_home,
+    load_line,
 };
 use solite_core::heap_line;
 use solite_core::home::Home;
@@ -75,6 +76,9 @@ pub static PAIR_ASKED: AtomicBool = AtomicBool::new(false);
 /// The saves held and flushed by the console's `saves hold` and `saves flush` (spec 025): in RAM
 /// only, so every boot starts with saves not held.
 pub static SAVES: SaveControl = SaveControl::new();
+
+/// The engine's load meter (spec 080): written by the engine's loop, read by the heap printer.
+static LOAD: LoadMeter = LoadMeter::new();
 
 /// The pair-watch thread's ticks (500 ms) between two asks of the automatic release check (spec
 /// 039 R6): about once a minute.
@@ -165,6 +169,7 @@ impl RadioTransport for Link {
         if let Some(line) = self.uart.serial_report(running) {
             log::info!("{line}");
             log::info!("{}", heap_line(&heap_stats()));
+            log::info!("{}", load_line(&LOAD.snapshot()));
             for line in crate::scripts::lines() {
                 log::info!("{line}");
             }
@@ -474,7 +479,7 @@ fn drive(
         };
         // The update's probation counts the engine's loop as healthy while it runs (spec 032 R5).
         ENGINE_RUNNING.store(true, Ordering::SeqCst);
-        let ran = engine::run(
+        let ran = engine::run_metered(
             radio,
             home,
             saver,
@@ -483,6 +488,7 @@ fn drive(
             &mut fill,
             true,
             &mut |line| show(line),
+            &LOAD,
         );
         ENGINE_RUNNING.store(false, Ordering::SeqCst);
         let error = match ran {

@@ -8,8 +8,9 @@ exists: the target architecture is decision D1, and what comes next is in the ro
 ```
           crates/core  (Rust library: name, version, banner, memory line;
                         radio/: ASH, EZSP, ZDO, ZCL, the coordinator;
-                        engine/: the radio loop and the saver; no socket, no
-                        clock, no random source, no file)
+                        engine/: the radio loop, the saver and the load
+                        meter; no socket, no wall clock, no random source,
+                        no file; the meter reads std's monotonic Instant)
                   │                         │
      crates/host (Rust, Mac)          firmware/ (Rust std on ESP-IDF, ESP32)
      prints the banner; with          banner, memory, data partition (FAT),
