@@ -2332,3 +2332,28 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   ceiling); the aggregation's `Index` (data by id, rebuilt on every recompute and on `GET
   /zones/aggregation`) is now sized once instead of growing by doubling, which held two tables
   at once: 4,104 bytes freed, 1,045,501 bytes, 3,075 under the ceiling (not raised).
+
+## D106: The language picker as Sowel's: the theme kept in the browser, the language applied at login (spec 078)
+
+- **Date**: 2026-11-30. The user asked for it (roadmap, after the local users): "each person picks
+  French or English in their settings, exactly as in Sowel; the choice follows them from one
+  browser to another."
+- **Context**: Sowel v1.92.0's `PreferencesSection` (My account, Profile) sets the language and
+  the theme and sends both to `PUT /me/preferences`; Sowel keeps the theme in the account but
+  applies it from the browser's `sowel_theme`, and applies the language from the browser too.
+- **Choice**: the card is ported unchanged, with its eight keys, in French and English. The
+  language is kept in the account (spec 077's field: the first account's in `auth.json`, the
+  others' in `users.json`) and the interface applies it at login, at setup and at the first
+  refresh of a page load, storing it in `solite_language`: so it follows the person. The later
+  refreshes (every 15 minutes) apply nothing, so a choice whose request failed is not reverted
+  until the next reload or login (which applies the account's language).
+  The theme stays in the browser (`sowel_theme`, applied at start by `main.tsx`, Sowel's line);
+  `PUT /me/preferences` accepts `theme` and ignores it.
+- **Why the theme is not kept in the account**: it would need a new field in the first account,
+  whose `auth.json` an older image must still read (D54: a release reads what its successor
+  wrote, and an update that fails rolls back to an image that knows no new field); and Sowel does
+  not apply it from the account either.
+- **Divergences from Sowel**: the theme is accepted and not kept; the language is applied at
+  login (Sowel applies it from the browser only); a failed preferences request is caught (Sowel's
+  click leaves an unhandled rejection), shows nothing and the choice stays in this browser until the next reload or login.
+- **Cost**: 0.8 KB gzip in the first load; no memory (nothing new is stored).

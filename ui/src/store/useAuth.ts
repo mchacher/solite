@@ -2,6 +2,7 @@
 // `localStorage` under Sowel's keys, a refresh on 401. Cuts: the second factor and the trusted
 // device. Spec 077 (Sowel commit e706a146): `updatePreferences`, `fetchMe` and `changePassword`;
 // the `User` comes with every login, setup and refresh answer, so the role is known after a reload.
+// Spec 078: the account's language is applied at login, setup and the first refresh of a page load.
 // Added: one refresh in flight at a time (the live connection and the client share it), and `setupRequired`, set again when the host says the home was reset.
 import { create } from "zustand";
 import type { User, UserPreferences } from "../types";
@@ -16,6 +17,7 @@ import {
   getMe,
   updateMyPreferences,
 } from "../api/auth";
+import { changeLanguage } from "../i18n";
 import { ApiError, setAccessToken, setOnSetupRequired, setOnUnauthorized } from "../api/client";
 
 interface AuthState {
@@ -26,6 +28,8 @@ interface AuthState {
   loading: boolean;
   /** The status could not be read (the host is unreachable). */
   unreachable: boolean;
+  /** The account's language was applied since the page loaded (a later refresh applies none). */
+  languageApplied: boolean;
 
   checkStatus: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
@@ -65,6 +69,12 @@ function getStoredRefreshToken(): string | null {
   return localStorage.getItem(STORAGE_KEY_REFRESH);
 }
 
+/** The language the account keeps, applied and stored in `solite_language` (it follows the person). */
+function applyAccountLanguage(user: User): void {
+  const language = user.preferences?.language;
+  if (language === "en" || language === "fr") changeLanguage(language);
+}
+
 let inFlight: Promise<boolean> | null = null;
 
 export const useAuth = create<AuthState>((set, get) => {
@@ -85,6 +95,7 @@ export const useAuth = create<AuthState>((set, get) => {
     setupRequired: null,
     loading: true,
     unreachable: false,
+    languageApplied: false,
 
     checkStatus: async () => {
       set({ loading: true, unreachable: false });
@@ -107,13 +118,21 @@ export const useAuth = create<AuthState>((set, get) => {
     login: async (username, password) => {
       const tokens = await authLogin(username, password);
       saveTokens(tokens.accessToken, tokens.refreshToken);
-      set({ user: tokens.user, isAuthenticated: true, loading: false });
+      applyAccountLanguage(tokens.user);
+      set({ user: tokens.user, isAuthenticated: true, loading: false, languageApplied: true });
     },
 
     setup: async (data) => {
       const tokens = await authSetup(data);
       saveTokens(tokens.accessToken, tokens.refreshToken);
-      set({ user: tokens.user, isAuthenticated: true, setupRequired: false, loading: false });
+      applyAccountLanguage(tokens.user);
+      set({
+        user: tokens.user,
+        isAuthenticated: true,
+        setupRequired: false,
+        loading: false,
+        languageApplied: true,
+      });
     },
 
     logout: async () => {
@@ -140,7 +159,10 @@ export const useAuth = create<AuthState>((set, get) => {
       inFlight = authRefresh(refreshToken)
         .then((tokens) => {
           saveTokens(tokens.accessToken, tokens.refreshToken);
-          set({ user: tokens.user, isAuthenticated: true, loading: false });
+          // Only the first refresh of a page load: a later one must not revert a choice whose
+          // request failed.
+          if (!get().languageApplied) applyAccountLanguage(tokens.user);
+          set({ user: tokens.user, isAuthenticated: true, loading: false, languageApplied: true });
           return true;
         })
         .catch((err: unknown) => {

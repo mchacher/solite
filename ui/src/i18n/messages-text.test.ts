@@ -142,3 +142,22 @@ describe("the dashboard's texts", () => {
     });
   }
 });
+
+describe("the Preferences card keys (spec 078)", () => {
+  const KEYS = [
+    "settings.preferences",
+    "settings.language",
+    "settings.languageEn",
+    "settings.languageFr",
+    "settings.theme",
+    "settings.themeLight",
+    "settings.themeSystem",
+    "settings.themeDark",
+  ];
+  it("are in both languages, with no middle dot or em dash", () => {
+    for (const messages of [en, fr]) {
+      for (const key of KEYS) expect(messages[key], key).toBeTruthy();
+      expect(KEYS.filter((key) => /[·—]/.test(messages[key]!))).toEqual([]);
+    }
+  });
+});

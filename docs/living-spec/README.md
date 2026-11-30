@@ -138,7 +138,7 @@ Each of the three programs starts and says which tool it is, with its version:
   buffers from PSRAM.
   The box's files are saved through a temporary file (`<name>.tmp`), synced then renamed to `<name>.new`: FatFS refuses a rename onto an existing file, so a save deletes the old one then renames `.new`; a read that finds `<name>` missing and `<name>.new` present recovers it and logs a line, and deletes any `.tmp` (a write that did not end, never promoted).
 - **In the browser**: the home screen (see "Shows the home in the browser"), in Sowel's Hybrid or
-  Dark theme as the system asks.
+  Dark theme (Light, System or Dark, kept in the browser, the system's by default).
 
 ### Chooses its network
 
@@ -543,7 +543,7 @@ and a person at the box confirms (decisions D47 to D49).
   change close every session of that account and its open live connections. Unknown body fields are ignored, as Sowel's.
 - **Sowel's `/me` routes** (every account): `GET /api/v1/me` → the session's `User`; `PUT
   /api/v1/me` `{displayName}` → the `User`; `PUT /api/v1/me/preferences` `{preferences: {language}}`
-  (`fr` or `en`, other keys dropped) → the `User`; `PUT /api/v1/me/password` `{currentPassword,
+  (`fr` or `en`, other keys, `theme` included, accepted and dropped) → the `User`; `PUT /api/v1/me/password` `{currentPassword,
   newPassword}` → `{success, accessToken, refreshToken, expiresIn, user}`, the account's other
   sessions closed (401 `Current password is incorrect`, 401 `Invalid or expired token` for an account disabled or deleted while it hashed, 409 `Users file is full`; two hashes, 2 to 3 s on the box, counted
   with the attempts). The first account's changes are written to `auth.json` by the saver, the
@@ -1539,8 +1539,15 @@ copy embedded in the radio image at build time.
   enabled controls off, and no trash. A forgotten password: the administrator deletes the account
   and makes it again.
 - **My account** (`#/settings`, spec 077, Sowel's page, every account): two tabs, **Profile** (the
-  user name and role, read only; the display name, editable) and **Security** (the password:
-  current, new, confirmation).
+  user name and role, read only; the display name, editable; then Sowel's **Preferences** card,
+  spec 078: the language, English or Français, and the theme, Light, System or Dark) and
+  **Security** (the password: current, new, confirmation). A language click changes the whole
+  interface at once, is kept in the browser (`solite_language`) and sent to the account
+  (`PUT /me/preferences`), so it follows the person: the interface applies the account's language
+  at login, at setup and at the first refresh of a page load (a later refresh applies none, so a
+  choice whose request failed stays until the next reload or login, which applies the account's
+  language). A theme click applies at once and is kept in the browser
+  (`sowel_theme`, applied at start); it is sent with the preferences and the box ignores it.
 - **A standard user** (spec 077) sees what Sowel shows them: no Administration block on a
   desktop, and Home Topology and Equipments as plain links in the phone's drawer; the update
   failure's reason is for administrators only; no update pill or red dot; an administration address sends them to the
@@ -1866,7 +1873,7 @@ copy embedded in the radio image at build time.
   30 s) and reloads everything when it is back.
 - **A light's button** sends the order (`ON` or `OFF`); the button waits, and the light shows its
   new state when the device confirms it; a refusal shows its text for 5 s.
-- **Language**: French when the browser is in French, English otherwise (the first-start and login screens included).
+- **Language**: before any login (the first-start and login screens), French when the browser is in French, English otherwise; after a login, the account's language, kept in the account, applied at login in any browser and kept in the browser's `solite_language`. An account made on the Users page or at setup starts in French (Sowel's default) until its person chooses in My account.
 - The pages carry headers that forbid showing them inside another site's page.
 
 ### Runs without the dongle
@@ -2649,3 +2656,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 073 | The menu, Administration and Settings as Sowel's v1.92.0: Home and Modes on top, Administration in captioned groups (Property, Connections, System), the Settings page and its tabs replaced by the pages Property, Sowel, Version, Resources and Backup, the update dot on Version and the Administration title, old `#/settings` links redirected |
 | 075 | The dashboard as Sowel's: the home page's grid of equipment and zone tiles with their controls, its edit mode, Sowel's `/dashboard/widgets` routes, the widgets in `dashboard-widgets.json` never held in RAM; the zone orders allowed while attached |
 | 077 | Local users as Sowel's: up to 8 accounts (the first in `auth.json`, the others in `users.json`, never held in RAM), the admin and standard roles with Sowel's allow-list, the `/users` and `/me` routes, the Users page and My account, what a standard user sees |
+| 078 | The language picker as Sowel's: My account's Preferences card (language, theme), the language kept in the account and applied at login in any browser, the theme kept in the browser, `theme` accepted and ignored by `PUT /me/preferences` |

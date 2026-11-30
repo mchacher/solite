@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authTokens, mockApi, resetStores, standardTokens, storeSession } from "../test-utils";
+import i18n, { setLanguage } from "../i18n";
 import { useAuth } from "./useAuth";
 
 afterEach(() => {
@@ -130,5 +131,40 @@ describe("auth store", () => {
     expect(useAuth.getState().user?.displayName).toBe("Lea M");
     await useAuth.getState().updatePreferences({ language: "fr" });
     expect(useAuth.getState().user?.preferences.language).toBe("fr");
+  });
+});
+
+describe("the account's language (spec 078)", () => {
+  const withLanguage = (language: "fr" | "en", role: "admin" | "standard" = "admin") => {
+    const tokens = authTokens("a1", "r1", role);
+    return { ...tokens, user: { ...tokens.user, preferences: { language } } };
+  };
+
+  it("login applies the account's language and stores it in solite_language", async () => {
+    setLanguage("fr");
+    mockApi({ "POST /api/v1/auth/login": { body: withLanguage("en") } });
+    await useAuth.getState().login("admin", "12345678");
+    expect(i18n.language).toBe("en");
+    expect(localStorage.getItem("solite_language")).toBe("en");
+  });
+
+  it("setup applies it too", async () => {
+    mockApi({ "POST /api/v1/auth/setup": { body: withLanguage("fr") } });
+    await useAuth.getState().setup({ username: "admin", password: "12345678", displayName: "A" });
+    expect(i18n.language).toBe("fr");
+    expect(localStorage.getItem("solite_language")).toBe("fr");
+  });
+
+  it("the first refresh of a page applies it, a second one in the same page applies nothing", async () => {
+    storeSession();
+    mockApi({
+      "POST /api/v1/auth/refresh": [{ body: withLanguage("en") }, { body: withLanguage("fr") }],
+    });
+    setLanguage("fr");
+    await useAuth.getState().refreshSession();
+    expect(i18n.language).toBe("en");
+    await useAuth.getState().refreshSession();
+    expect(i18n.language).toBe("en");
+    expect(localStorage.getItem("solite_language")).toBe("en");
   });
 });

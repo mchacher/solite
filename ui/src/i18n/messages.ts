@@ -11,6 +11,7 @@
 //   forecast and awning keys cut (the box serves none), the ellipsis written "...";
 // - `nav.users`, `nav.settings`, `account.*` and the `settings.*` keys of the Users page
 //   and My account (spec 077): Sowel's (commit e706a146), unchanged;
+// - `settings.preferences`, `settings.language*`, `settings.theme*` (spec 078): Sowel's, unchanged;
 // - `update.*` say "Solite" where Sowel says "Sowel";
 // - punctuation: no middle dot, no em dash and no ellipsis character in displayed text.
 
@@ -633,6 +634,14 @@ export const en: Messages = {
   "account.tabs.security": "Security",
   "settings.profile": "Profile",
   "settings.role": "Role",
+  "settings.preferences": "Preferences",
+  "settings.language": "Language",
+  "settings.languageEn": "English",
+  "settings.languageFr": "Français",
+  "settings.theme": "Theme",
+  "settings.themeLight": "Light",
+  "settings.themeSystem": "System",
+  "settings.themeDark": "Dark",
   "settings.enabled": "Enabled",
   "settings.changePassword": "Change password",
   "settings.currentPassword": "Current password",
@@ -1272,6 +1281,14 @@ export const fr: Messages = {
   "account.tabs.security": "Sécurité",
   "settings.profile": "Profil",
   "settings.role": "Rôle",
+  "settings.preferences": "Préférences",
+  "settings.language": "Langue",
+  "settings.languageEn": "English",
+  "settings.languageFr": "Français",
+  "settings.theme": "Thème",
+  "settings.themeLight": "Clair",
+  "settings.themeSystem": "Système",
+  "settings.themeDark": "Sombre",
   "settings.enabled": "Actif",
   "settings.changePassword": "Changer le mot de passe",
   "settings.currentPassword": "Mot de passe actuel",
