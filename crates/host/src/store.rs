@@ -136,11 +136,7 @@ impl Storage for FileStore {
         if let Ok(meta) = fs::metadata(&path)
             && meta.len() > max as u64
         {
-            log::warn!(
-                "{}: {} bytes, over {max}: ignored",
-                path.display(),
-                meta.len()
-            );
+            engine::warn_over_cap_once(&path.display().to_string(), meta.len(), max);
             return Ok(None);
         }
         self.read(name)

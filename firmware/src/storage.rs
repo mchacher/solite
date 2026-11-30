@@ -222,7 +222,7 @@ impl Storage for FatStorage {
         if let Ok(meta) = fs::metadata(self.dir.join(name))
             && meta.len() > max as u64
         {
-            log::warn!("{name}: {} bytes, over {max}: ignored", meta.len());
+            solite_core::engine::warn_over_cap_once(name, meta.len(), max);
             return Ok(None);
         }
         Ok(self.read(name)?.filter(|text| text.len() <= max))

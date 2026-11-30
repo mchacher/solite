@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authTokens, mockApi, resetStores, storeSession } from "../test-utils";
 import { useZones } from "../store/useZones";
 import { useAuth } from "../store/useAuth";
-import { ApiError, fetchJSON, fetchPublic } from "./client";
+import { ApiError, AttachedError, fetchJSON, fetchPublic, setReadOnly } from "./client";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -158,5 +158,26 @@ describe("client", () => {
       fetchJSON("/api/v1/system/factory-reset", { method: "POST", body: "{}" }),
     ).rejects.toThrow("Press the button on the box, then try again");
     expect(useAuth.getState().isAuthenticated).toBe(true);
+  });
+
+  it("attached to Sowel (spec 075): the four widget writes are refused, a zone order is sent", async () => {
+    const api = mockApi({
+      "POST /api/v1/zones/z1/orders/allLightsOff": { body: { executed: 1, errors: 0 } },
+    });
+    setReadOnly(true);
+    const writes: [string, string][] = [
+      ["POST", "/api/v1/dashboard/widgets"],
+      ["PATCH", "/api/v1/dashboard/widgets/w1"],
+      ["DELETE", "/api/v1/dashboard/widgets/w1"],
+      ["PUT", "/api/v1/dashboard/widgets/order"],
+    ];
+    for (const [method, url] of writes) {
+      await expect(fetchJSON(url, { method, body: "{}" })).rejects.toBeInstanceOf(AttachedError);
+    }
+    expect(api.calls).toEqual([]);
+    await expect(
+      fetchJSON("/api/v1/zones/z1/orders/allLightsOff", { method: "POST" }),
+    ).resolves.toEqual({ executed: 1, errors: 0 });
+    expect(api.count("POST /api/v1/zones/z1/orders/allLightsOff")).toBe(1);
   });
 });

@@ -6,6 +6,7 @@
 
 mod auth_ops;
 mod cursor;
+mod dashboard_ops;
 mod equipment_ops;
 pub mod events;
 mod impact_ops;
@@ -120,6 +121,8 @@ pub struct Home {
     impact_files: Option<impact_ops::ImpactFiles>,
     /// A file of impacts that cannot be read was logged: said once, until a write mends it.
     impacts_warned: Cell<bool>,
+    /// The same for `dashboard-widgets.json` (spec 075), read through the same storage handle.
+    widgets_warned: Cell<bool>,
     /// The orders waiting for the radio (spec 011): at most `MAX_ORDERS` of the API, and
     /// `MAX_UNATTENDED` of the core's own.
     orders: OrderQueue,
@@ -297,6 +300,7 @@ impl Home {
             modes_changed: false,
             impact_files: None,
             impacts_warned: Cell::new(false),
+            widgets_warned: Cell::new(false),
             orders,
             recipes,
             recipes_changed: false,
@@ -695,6 +699,7 @@ impl Home {
         self.zones_changed = true;
         if let Some((zone_id, zone_name)) = gone {
             self.drop_impacts(|i| i.zone_id == zone_id);
+            self.drop_widgets(|w| w.zone_id == Some(zone_id));
             self.live.emit(Topic::Zones, || EngineEvent::ZoneRemoved {
                 zone_id,
                 zone_name,

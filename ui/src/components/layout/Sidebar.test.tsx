@@ -32,7 +32,7 @@ describe("Sidebar, Administration section", () => {
   it("is closed on a room page, with the room marked and no entry", () => {
     show();
     expect(title().getAttribute("aria-expanded")).toBe("false");
-    expect(entries()).toEqual(["Home", "Garage", "House", "Modes"]);
+    expect(entries()).toEqual(["Dashboard", "Home", "Garage", "House", "Modes"]);
     const marked = screen.getAllByRole("link").filter((a) => a.getAttribute("aria-current"));
     expect(marked.map((a) => a.textContent)).toEqual(["Garage"]);
   });
@@ -54,7 +54,7 @@ describe("Sidebar, Administration section", () => {
     ]);
     expect(title().getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(title());
-    expect(entries()).toEqual(["Home", "Garage", "House", "Modes"]);
+    expect(entries()).toEqual(["Dashboard", "Home", "Garage", "House", "Modes"]);
   });
 
   it("shows Home with the tree, Modes, then Administration under its three captions, then Log out; no Settings, no Energy", () => {

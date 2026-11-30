@@ -1,5 +1,5 @@
 {
-  "commit": "ac08a331",
+  "commit": "c9b916c8",
   "unions": {
     "DataCategory": [
       "action",
@@ -184,6 +184,19 @@
     ]
   },
   "interfaces": {
+    "DashboardWidget": [
+      "config",
+      "createdAt",
+      "displayOrder",
+      "equipmentId",
+      "family",
+      "icon",
+      "id",
+      "label",
+      "recipeInstanceId",
+      "type",
+      "zoneId"
+    ],
     "DataBinding": [
       "alias",
       "deviceDataId",

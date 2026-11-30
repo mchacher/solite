@@ -11,6 +11,7 @@ import { useEquipments } from "./store/useEquipments";
 import { useZoneAggregation } from "./store/useZoneAggregation";
 import { useZones } from "./store/useZones";
 import { useModes } from "./store/useModes";
+import { useDashboard } from "./store/useDashboard";
 import { useRecipes } from "./store/useRecipes";
 import { useDevices } from "./store/useDevices";
 import { useDeviceDetail } from "./store/useDeviceDetail";
@@ -23,6 +24,7 @@ import type {
   Device,
   DataType,
   DeviceData,
+  DashboardWidget,
   DeviceOrder,
   EquipmentWithDetails,
   OrderBindingWithDetails,
@@ -278,6 +280,7 @@ export function resetStores(): void {
   disconnect();
   useZones.setState({ tree: [], loading: false, error: null });
   useModes.setState({ modes: [], loading: false, error: null, loaded: false });
+  useDashboard.setState({ widgets: [], loading: false, loaded: false, error: null });
   useEquipments.setState({ equipments: [], loading: false, error: null, loaded: false });
   useZoneAggregation.setState({ data: {}, loading: false, error: null });
   useLive.setState({ status: "connecting" });
@@ -565,4 +568,35 @@ export const fixtures = {
 export async function openSocket(): Promise<void> {
   await vi.waitFor(() => expect(FakeWebSocket.instances.length).toBeGreaterThan(0));
   act(() => FakeWebSocket.last.open());
+}
+
+/** An order binding of an equipment, as `GET /api/v1/equipments` gives it (spec 075 tile tests). */
+export function orderBinding(
+  equipmentId: string,
+  alias: string,
+  type: DataType,
+  extra: Partial<OrderBindingWithDetails> = {},
+): OrderBindingWithDetails {
+  return {
+    id: `ob-${equipmentId}-${alias}`,
+    equipmentId,
+    deviceOrderId: "do",
+    alias,
+    deviceId: "d",
+    deviceName: "Device",
+    key: alias,
+    type,
+    ...extra,
+  };
+}
+
+/** A widget of the dashboard, as `GET /api/v1/dashboard/widgets` gives it. */
+export function dashboardWidget(id: string, extra: Partial<DashboardWidget> = {}): DashboardWidget {
+  return {
+    id,
+    type: "equipment",
+    displayOrder: 0,
+    createdAt: "2026-11-29T10:00:00.000Z",
+    ...extra,
+  };
 }

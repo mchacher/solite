@@ -51,6 +51,7 @@ async function boot(home: Parameters<typeof homeRoutes>[0], extra: Record<string
 
 describe("App", () => {
   it("shows the zones as a tree, indented by depth, and the first zone with equipments", async () => {
+    window.location.hash = "#/zone/garage";
     await boot({
       zones: tree(),
       equipments: [
@@ -76,13 +77,16 @@ describe("App", () => {
 
   it("shows Sowel's not-found card, not another zone, for a zone id that is gone", async () => {
     window.location.hash = "#/zone/nowhere";
-    await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
+    await boot(
+      { zones: tree(), equipments: [light("l", "House light", "house", false)] },
+      { "GET /api/v1/dashboard/widgets": { body: [] } },
+    );
     expect(await screen.findByText("Zone not found")).toBeTruthy();
     expect(screen.getByText("This zone may have been deleted.")).toBeTruthy();
     expect(screen.queryByText("House light")).toBeNull();
-    // The way out is a link to the home page, which then picks a zone.
+    // The way out is a link to the home page: the dashboard (spec 075).
     fireEvent.click(screen.getByRole("link", { name: "Back to Home" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "House" })).toBeTruthy();
+    expect(await screen.findByText("No widgets configured")).toBeTruthy();
     expect(screen.queryByText("Zone not found")).toBeNull();
   });
 
@@ -102,6 +106,7 @@ describe("App", () => {
   });
 
   it("shows a centred spinner while the zones are read, then the zone", async () => {
+    window.location.hash = "#/zone/house";
     let answer: () => void = () => {};
     const pending = new Promise<void>((resolve) => (answer = resolve));
     const routes = homeRoutes({
@@ -138,6 +143,7 @@ describe("App", () => {
   });
 
   it("selects the root and says there is no room yet when there is only the root zone", async () => {
+    window.location.hash = "#/zone/root";
     await boot({ zones: [zone("root", "Home")] });
     // Sowel's empty state, with a link to the Topology page.
     expect(await screen.findByText("Welcome to Home")).toBeTruthy();
@@ -148,6 +154,7 @@ describe("App", () => {
   });
 
   it("shows the root's equipments, not 'No room yet', when only the root exists", async () => {
+    window.location.hash = "#/zone/root";
     await boot({
       zones: [zone("root", "Home")],
       equipments: [light("l", "Root light", "root", false)],
@@ -157,11 +164,13 @@ describe("App", () => {
   });
 
   it("says there is no room when the API has no zone at all", async () => {
+    window.location.hash = "#/zone/%";
     await boot({ zones: [] });
     expect(await screen.findByText("Welcome to Home")).toBeTruthy();
   });
 
   it("sets the hash when a zone is clicked and follows hashchange", async () => {
+    window.location.hash = "#/zone/garage";
     await boot({
       zones: tree(),
       equipments: [
@@ -178,7 +187,7 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Garage" })).toBeTruthy();
   });
 
-  it("shows the not-found card when the zone shown is removed, and Back to Home picks the first zone", async () => {
+  it("shows the not-found card when the zone shown is removed, and Back to Home opens the dashboard", async () => {
     window.location.hash = "#/zone/house";
     const routes = homeRoutes({
       zones: tree(),
@@ -189,6 +198,7 @@ describe("App", () => {
     });
     let zones = tree();
     routes["GET /api/v1/zones"] = () => ({ body: zones });
+    routes["GET /api/v1/dashboard/widgets"] = { body: [] };
     mockApi(routes);
     storeSession();
     render(<App />);
@@ -200,7 +210,7 @@ describe("App", () => {
     );
     expect(await screen.findByText("Zone not found")).toBeTruthy();
     fireEvent.click(screen.getByRole("link", { name: "Back to Home" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Garage" })).toBeTruthy();
+    expect(await screen.findByText("No widgets configured")).toBeTruthy();
   });
 
   it("shows the first zone with equipments for a malformed hash, without crashing", async () => {
@@ -210,6 +220,7 @@ describe("App", () => {
   });
 
   it("hides the sidebar below md and opens the zones in a drawer from the menu button", async () => {
+    window.location.hash = "#/zone/house";
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
     await screen.findByRole("heading", { level: 1, name: "House" });
     const aside = nav().closest("aside")!;
@@ -224,12 +235,13 @@ describe("App", () => {
       within(drawer)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["Home", "Garage", "House", "Modes"]); // Garage is folded: the active room is House
+    ).toEqual(["Dashboard", "Home", "Garage", "House", "Modes"]); // Garage is folded: the active room is House
     fireEvent.click(within(drawer).getByRole("button", { name: "Close the menu" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("shows the mark and the wordmark in the sidebar and the drawer, not in the top bar", async () => {
+    window.location.hash = "#/zone/house";
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
     await screen.findByRole("heading", { level: 1, name: "House" });
     expect(within(nav().closest("aside")!).getByRole("img", { name: "Solite" })).toBeTruthy();
@@ -241,6 +253,7 @@ describe("App", () => {
   });
 
   it("shows the top bar with the home's name and the room the page shows, and no connection strip", async () => {
+    window.location.hash = "#/zone/house";
     await boot({
       zones: tree(),
       equipments: [light("l", "House light", "house", false)],
@@ -250,7 +263,7 @@ describe("App", () => {
     const bar = screen.getByTestId("topbar-frame");
     await waitFor(() => expect(bar.textContent).toContain("Annex"));
     expect(bar.querySelector(".text-lead")!.textContent).toBe("Annex");
-    // No zone in the address: the room shown (the first with equipments), never the hash alone.
+    // The room of the address, named after the home.
     expect(bar.querySelector(".text-micro")!.textContent).toBe("House");
     expect(screen.queryByText(/Connection lost/)).toBeNull();
   });
@@ -286,6 +299,7 @@ describe("App", () => {
   });
 
   it("closes the drawer when a zone is picked in it", async () => {
+    window.location.hash = "#/zone/house";
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
     await screen.findByRole("heading", { level: 1, name: "House" });
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
@@ -318,6 +332,7 @@ describe("App", () => {
   });
 
   it("updates the aggregate and the light live, without reloading", async () => {
+    window.location.hash = "#/zone/garage";
     await boot({
       zones: tree(),
       equipments: [light("l", "Garage light", "garage", false)],
@@ -350,7 +365,55 @@ describe("App", () => {
     expect(window.location.hash).toBe("#/zone/garage");
   });
 
+  it.each(["", "#", "#/", "#/dashboard"])(
+    "opens the dashboard at the address %j, with Dashboard first in the menu and marked (spec 075)",
+    async (hash) => {
+      window.location.hash = hash;
+      await boot(
+        { zones: tree(), equipments: [light("l", "Garage light", "garage", true)] },
+        { "GET /api/v1/dashboard/widgets": { body: [] } },
+      );
+      expect(await screen.findByText("No widgets configured")).toBeTruthy();
+      const links = within(nav()).getAllByRole("link");
+      expect(links[0].textContent).toBe("Dashboard");
+      expect(links[0].getAttribute("aria-current")).toBe("page");
+      expect(links[1].textContent).toBe("Home");
+      // No room marked, and the top bar names the page.
+      expect(
+        within(nav()).getByText("Garage").closest("a")!.getAttribute("aria-current"),
+      ).toBeNull();
+      expect(screen.getByTestId("topbar-frame").textContent).toContain("Dashboard");
+    },
+  );
+
+  it("opens a room at #/zone/<id>, and the root of the tree opens the root zone", async () => {
+    await boot(
+      { zones: tree(), equipments: [light("l", "House light", "house", false)] },
+      { "GET /api/v1/dashboard/widgets": { body: [] } },
+    );
+    expect(await screen.findByText("No widgets configured")).toBeTruthy();
+    fireEvent.click(within(nav()).getByText("House"));
+    expect(await screen.findByRole("heading", { level: 1, name: "House" })).toBeTruthy();
+    fireEvent.click(within(nav()).getByText("Home"));
+    expect(window.location.hash).toBe("#/zone/root");
+    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
+  });
+
+  it("closes the drawer when Dashboard is chosen in it", async () => {
+    window.location.hash = "#/zone/house";
+    await boot(
+      { zones: tree(), equipments: [light("l", "House light", "house", false)] },
+      { "GET /api/v1/dashboard/widgets": { body: [] } },
+    );
+    await screen.findByRole("heading", { level: 1, name: "House" });
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Dashboard"));
+    expect(window.location.hash).toBe("#/dashboard");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("opens the devices page from the Administration section, and the room pages are unchanged", async () => {
+    window.location.hash = "#/zone/garage";
     await boot({ zones: tree(), equipments: [light("l", "Garage light", "garage", false)] });
     await screen.findByRole("heading", { level: 1, name: "Garage" });
     expect(within(nav()).queryByRole("link", { name: "Devices" })).toBeNull();
@@ -453,6 +516,7 @@ describe("App", () => {
   );
 
   it("lists the Administration entries in Sowel's groups and order", async () => {
+    window.location.hash = "#/zone/house";
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
     await screen.findByRole("heading", { level: 1, name: "House" });
     fireEvent.click(within(nav()).getByRole("button", { name: "Administration" }));
@@ -478,6 +542,7 @@ describe("App", () => {
   });
 
   it("has no loose Administration entry under the rooms", async () => {
+    window.location.hash = "#/zone/house";
     await boot({ zones: tree(), equipments: [light("l", "House light", "house", false)] });
     await screen.findByRole("heading", { level: 1, name: "House" });
     for (const name of [

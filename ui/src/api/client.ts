@@ -29,10 +29,15 @@ export function setReadOnly(value: boolean): void {
   readOnly = value;
 }
 
-/** What an attached box's interface may still send: orders, recipe actions, session, detach, updates. */
+/**
+ * What an attached box's interface may still send: orders (an equipment's and a zone's, spec 075),
+ * recipe actions, session, detach, updates. The dashboard's widget writes are not in the list:
+ * attached, the page reads only.
+ */
 const WRITABLE_WHILE_ATTACHED = [
   /^\/api\/v1\/auth\//,
   /^\/api\/v1\/equipments\/[^/?]+\/orders\/[^/?]+$/,
+  /^\/api\/v1\/zones\/[^/?]+\/orders\/[^/?]+$/,
   /^\/api\/v1\/recipe-instances\/[^/?]+\/actions$/,
   /^\/api\/v1\/system\/sowel$/,
   /^\/api\/v1\/system\/(update|restart|version\/check)$/,

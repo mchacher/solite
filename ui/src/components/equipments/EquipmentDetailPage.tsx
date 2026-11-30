@@ -103,7 +103,14 @@ const HISTORY_CATEGORIES = new Set([
   "current",
 ]);
 
-export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
+export function EquipmentDetailPage({
+  equipmentId,
+  from = null,
+}: {
+  equipmentId: string;
+  /** The page the link came from (`#/equipments/<id>?from=dashboard`): Back returns there. */
+  from?: "dashboard" | null;
+}) {
   const { t } = useTranslation();
   const equipments = useEquipments((s) => s.equipments);
   const loaded = useEquipments((s) => s.loaded);
@@ -263,7 +270,7 @@ export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
 
   return (
     <div>
-      <BackLink room={room} />
+      <BackLink room={room} from={from} />
 
       {/* Header: min-w-0 down the chain and wrap-anywhere, so a long name wraps on a phone. */}
       <div className="flex items-start justify-between gap-3 mb-4 sm:mb-8">
@@ -577,9 +584,26 @@ export function EquipmentDetailPage({ equipmentId }: { equipmentId: string }) {
   );
 }
 
-/** Back to the equipment's room (Sowel's fallback), "Equipments" when the room is unknown. */
-function BackLink({ room }: { room: { id: string; name: string } | null }) {
+/**
+ * Back to the page the link came from (the dashboard, Sowel's `equipmentLinkState`), else to the
+ * equipment's room (Sowel's fallback), "Equipments" when the room is unknown.
+ */
+function BackLink({
+  room,
+  from = null,
+}: {
+  room: { id: string; name: string } | null;
+  from?: "dashboard" | null;
+}) {
   const { t } = useTranslation();
+  if (from === "dashboard") {
+    return (
+      <HashLink href="#/dashboard" className={BACK_LINK}>
+        <ArrowLeft size={14} strokeWidth={1.5} />
+        {t("nav.dashboard")}
+      </HashLink>
+    );
+  }
   return (
     <HashLink href={room ? hashForZone(room.id) : "#/equipments"} className={BACK_LINK}>
       <ArrowLeft size={14} strokeWidth={1.5} />

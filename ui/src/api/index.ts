@@ -2,6 +2,7 @@
 // the screen uses.
 export * from "./zones";
 export * from "./modes";
+export * from "./dashboard";
 export * from "./equipments";
 export * from "./history";
 export * from "./devices";

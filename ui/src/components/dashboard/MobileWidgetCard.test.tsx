@@ -1,0 +1,126 @@
+// The phone's tiles (spec 075, Sowel's MobileWidgetCard and detail sheet cut to the box's types):
+// a light toggles on a tap, a shutter opens its sheet.
+import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetStores, zone } from "../../test-utils";
+import { WidgetGrid } from "./WidgetGrid";
+import { MobileZoneCard } from "./MobileZoneCard";
+import {
+  button,
+  equipmentWidget,
+  light,
+  sensor,
+  shutter,
+  thermostat,
+  zoneWidget,
+} from "./tile-fixtures";
+import type { EquipmentWithDetails, DashboardWidget } from "../../types";
+
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  resetStores();
+  vi.unstubAllGlobals();
+});
+
+function grid(widgets: DashboardWidget[], equipments: EquipmentWithDetails[], execute = vi.fn()) {
+  const room = zone("z", "Room");
+  render(
+    <WidgetGrid
+      widgets={widgets}
+      equipmentMap={new Map(equipments.map((e) => [e.id, e]))}
+      zoneMap={new Map([["z", room]])}
+      zoneLabels={new Map([["z", "Room"]])}
+      equipmentZones={new Map()}
+      equipments={equipments}
+      editMode={false}
+      onExecuteOrder={execute}
+      onReorder={() => {}}
+      onDelete={() => {}}
+      onWrite={async () => {}}
+    />,
+  );
+  return execute;
+}
+
+describe("the phone's tiles", () => {
+  it("an on/off light toggles on a tap", () => {
+    const execute = grid([equipmentWidget("w", "l")], [light("l", "Lamp", "z", false)]);
+    fireEvent.click(screen.getByRole("button", { name: /Lamp/ }));
+    expect(execute).toHaveBeenCalledWith("l", "state", "ON");
+  });
+
+  it("a shutter tap opens the detail sheet with the shutter's controls", async () => {
+    const execute = grid([equipmentWidget("w", "sh")], [shutter("sh", "Shutter", "z", 40)]);
+    fireEvent.click(screen.getByRole("button", { name: /Shutter/ }));
+    // The sheet is a lazy chunk: it shows when loaded, titled with the tile's name.
+    expect(await screen.findByRole("heading", { name: "Shutter" })).toBeTruthy();
+    const sheet = screen.getByRole("heading", { name: "Shutter" }).closest(".animate-slide-up")!;
+    const buttons = Array.from(sheet.querySelectorAll("button"));
+    // close, open, stop, close of the shutter
+    expect(buttons.length).toBe(4);
+    fireEvent.click(buttons[1]);
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("sh", "state", "OPEN"));
+  });
+
+  it("a button is a sensor, as Sowel's: its drawing and its last action", () => {
+    grid([equipmentWidget("w", "b")], [button("b", "Switch button", "z")]);
+    // No tap leads anywhere for a button: its card is not a button, but it shows what a sensor's does.
+    const tile = screen.getByText("Switch button").closest(".card, div")!.parentElement!;
+    expect(tile.querySelector("svg")).not.toBeNull();
+    expect(tile.textContent).toContain("single");
+  });
+
+  it("joins the state lines with an en dash, as Sowel's joinStateLines", () => {
+    grid([equipmentWidget("w", "s")], [sensor("s", "Climate", "z")]);
+    const line = screen.getByText(/12\.6.*59/);
+    expect(line.textContent).toMatch(/^12\.6.{1,2}\u2013 59/);
+    expect(line.textContent).not.toContain(",");
+  });
+
+  it("a thermostat that is off reads 'temperature – off'", () => {
+    const eq = thermostat("th", "Heating", "z");
+    eq.dataBindings.push({
+      ...eq.dataBindings[0],
+      id: "run",
+      alias: "state",
+      category: "light_state",
+      value: false,
+      unit: undefined,
+    });
+    grid([equipmentWidget("w", "th")], [eq]);
+    const tile = screen.getByRole("button", { name: /Heating/ });
+    expect(tile.textContent).toMatch(/\u2013 off/);
+  });
+
+  it("a zone tile opens its sheet, named by its text then the gesture", async () => {
+    grid([zoneWidget("w", "z", "lights")], [light("l", "Lamp", "z", true)]);
+    const tile = screen.getByRole("button", { name: /^Room.*1.*, open details$/ });
+    fireEvent.click(tile);
+    expect(await screen.findByText("All lights off")).toBeTruthy();
+  });
+});
+
+describe("MobileZoneCard", () => {
+  it("keeps the title and the state in its name, then the gesture", () => {
+    const room = zone("z", "Salon");
+    render(
+      <MobileZoneCard
+        widget={zoneWidget("w", "z", "lights")}
+        zone={room}
+        equipments={[light("l", "Lamp", "z", true)]}
+        onClick={() => {}}
+      />,
+    );
+    const button = screen.getByRole("button", { name: /^Salon.*1.*, open details$/ });
+    expect(button.getAttribute("aria-label")).toBeNull();
+  });
+});

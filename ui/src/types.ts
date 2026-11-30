@@ -692,3 +692,33 @@ export interface ZoneModeImpact {
 export interface ModeWithDetails extends Mode {
   impacts: ZoneModeImpact[];
 }
+
+// ============================================================
+// Dashboard Widget (spec 075)
+// ============================================================
+
+// Sowel's `WidgetFamily`, `WidgetConfig` and `DashboardWidget` (src/shared/types.ts, Sowel commit
+// e706a146), cut to what the box serves: the four families lights, shutters, heating and sensors.
+// `recipeInstanceId` stays (a `recipe` widget is a valid value of the type, never stored here).
+export type WidgetFamily = "lights" | "shutters" | "heating" | "sensors";
+
+export interface WidgetConfig {
+  /** Sensor widget: list of binding aliases to display (undefined = show all) */
+  visibleBindings?: string[];
+  /** Sowel's timed tile (spec 174): kept as given, the box has no timed command. */
+  timed?: boolean;
+}
+
+export interface DashboardWidget {
+  id: string;
+  type: "equipment" | "zone" | "recipe";
+  label?: string;
+  icon?: string;
+  config?: WidgetConfig;
+  equipmentId?: string;
+  zoneId?: string;
+  recipeInstanceId?: string;
+  family?: WidgetFamily;
+  displayOrder: number;
+  createdAt: string;
+}

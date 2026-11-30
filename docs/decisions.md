@@ -2255,3 +2255,32 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   first boot. Measured on the Mac: the engine's and the scripts' figures unchanged to the byte.
 - **Rejected**: a faster scenario for the replays (the peaks could fall: not without proof); the
   engine study out of the image (about 5 s, for a feature flag).
+## D104: The dashboard as Sowel's: equipment and zone tiles, the widgets in a file never held in RAM (spec 075)
+
+- **Date**: 2026-11-29. The user asked for it: Sowel's home page, "strictly Sowel's, no more",
+  only for the equipments the box serves, the zone tiles in, no recipe tile, the edit mode as
+  Sowel's.
+- **Context**: the box had no overview (its home was the first room's page); the engine's worst
+  case had 1.7 KB left under the 1 MiB ceiling (D23), which is not raised.
+- **Choice**: Sowel's `DashboardWidget` and its five routes (`src/api/routes/dashboard.ts`, Sowel
+  commit `e706a146`), the page and its components ported from Sowel's `DashboardPage.tsx` and
+  `components/dashboard/` with their classes, cut to the eight types with rules and the four
+  families Sowel's route accepts (`lights`, `shutters`, `heating`, `sensors`). The widgets live in
+  `dashboard-widgets.json` and go through the impacts' storage handle (D98): read on demand, never
+  held, on the box from a thread whose stack is in internal RAM. The edit mode (with Sowel's
+  `@dnd-kit` for drag and drop), the Add window and the phone's sheet are a lazy chunk.
+- **Divergences from Sowel**: at most 16 widgets and a 4 KiB file (409 `Dashboard is full`), a
+  label of 64 characters, an icon of 32, 8 shown values of 32 characters (400); an equipment of a
+  type without rules is refused (400 `Equipment type not supported on the dashboard`; Sowel pins
+  any type but `display`); a recipe widget is never stored (no recipe of the box declares a
+  `tile`, so Sowel's own answers, 400, are the only ones; Sowel hides the Recipe tab in that
+  case too); no timed tile. Unknown body fields are ignored, as Sowel's, unlike Solite's other
+  routes.
+- **Attached to Sowel**: the guard stays in the interface's client (D91): the widget writes were
+  already refused there; the zone orders join the writes it allows, as the equipment orders (they
+  had been refused since spec 072, against the living spec).
+- **Memory**: the worst case went from 1,046,882 to 1,047,343 bytes (1,233 under the ceiling)
+  with the file at its cap; with the impacts' 32 and 8 KiB it read 1,052,382, over it, hence 16
+  and 4 KiB.
+- **Not done**: a live event for widget changes (Sowel has none); recipe tiles, timed tiles and
+  unserved types wait in the roadmap's inbox.

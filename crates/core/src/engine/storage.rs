@@ -26,6 +26,9 @@ pub const MODES_FILE: &str = "modes.json";
 /// What the modes do in each zone (spec 071), a JSON array of at most `MAX_IMPACTS`, never held in
 /// RAM: read when a route or an activation needs it.
 pub const MODE_IMPACTS_FILE: &str = "mode-impacts.json";
+/// The dashboard's widgets (spec 075), a JSON array of at most `MAX_WIDGETS`, never held in RAM:
+/// read when a route needs it.
+pub const DASHBOARD_FILE: &str = "dashboard-widgets.json";
 /// The home's settings (spec 026), a JSON object of at most six strings.
 pub const SETTINGS_FILE: &str = "settings.json";
 /// The home's account and its password hash (spec 029), or `{"version":1}` for none.
@@ -76,6 +79,23 @@ impl WriteCounter {
 /// The line logged after each write: `flash: <n> writes since boot`.
 pub fn flash_line(count: u32) -> String {
     format!("flash: {count} writes since boot")
+}
+
+/// Files already reported as over their cap, so a read repeated at every request logs once.
+/// Bound: a handful of file names (the engine's files), 16 at most.
+static OVER_CAP_LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Logs, once per file, that `name` is `bytes` long, over `max`, and ignored. A storage calls it
+/// when `read_capped` refuses a file by its size (the dashboard's, the impacts').
+pub fn warn_over_cap_once(name: &str, bytes: u64, max: usize) {
+    let mut logged = OVER_CAP_LOGGED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if logged.iter().any(|n| n == name) || logged.len() >= 16 {
+        return;
+    }
+    logged.push(name.to_string());
+    log::warn!("{name}: {bytes} bytes, over {max}: ignored");
 }
 
 /// The engine's named files.

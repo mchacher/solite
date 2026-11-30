@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 import { LogOut, Shield, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { FlatZone } from "../../zones";
-import { groupAdminNavItems, MODES_NAV_ITEM, type AdminPage } from "./admin-nav-items";
+import {
+  DASHBOARD_NAV_ITEM,
+  groupAdminNavItems,
+  MODES_NAV_ITEM,
+  type AdminPage,
+} from "./admin-nav-items";
 import { SidebarItem } from "./SidebarItem";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { SidebarSeparator } from "./SidebarSeparator";
@@ -12,7 +17,7 @@ import { useAuth } from "../../store/useAuth";
 import { useRecipeUpdates } from "./useRecipeUpdates";
 import { useUpdateAvailable } from "../../hooks/useUpdateAvailable";
 
-/** The page shown: an administration page, or `null` for a room's page. */
+/** The page shown: the dashboard, an administration page, or `null` for a room's page. */
 export type Page = AdminPage;
 
 type Zones = { zones: FlatZone[]; activeId: string | null; page?: Page | null };
@@ -30,10 +35,12 @@ function Brand() {
  */
 function AdminSection({ page, onPick }: { page: Page | null; onPick?: () => void }) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(page !== null && page !== "modes");
+  const [expanded, setExpanded] = useState(
+    page !== null && page !== "modes" && page !== "dashboard",
+  );
   const recipeUpdateCount = useRecipeUpdates();
   const updateAvailable = useUpdateAvailable();
-  const adminPage = page !== null && page !== "modes";
+  const adminPage = page !== null && page !== "modes" && page !== "dashboard";
   useEffect(() => {
     if (adminPage) setExpanded(true);
   }, [adminPage]);
@@ -128,9 +135,17 @@ function Nav({ zones, activeId, page, onPick }: Zones & { onPick?: () => void })
   const { t } = useTranslation();
   return (
     <nav aria-label={t("app.mainNav")} className="flex-1 min-h-0 flex flex-col">
-      {/* Maison with its rooms, then Modes, scroll alone; Administration and Log out stay pinned at
-          the bottom, as Sowel's sidebar (spec 047, spec 073). */}
+      {/* Accueil (the dashboard), Maison with its rooms, then Modes, scroll alone; Administration
+          and Log out stay pinned at the bottom, as Sowel's sidebar (spec 047, 073, 075). */}
       <div className="flex-1 min-h-0 overflow-y-auto py-3 px-2">
+        <SidebarSectionHeader
+          to={DASHBOARD_NAV_ITEM.to}
+          label={t(DASHBOARD_NAV_ITEM.labelKey)}
+          icon={<DASHBOARD_NAV_ITEM.icon size={16} strokeWidth={1.5} />}
+          active={page === "dashboard"}
+          onClick={onPick}
+        />
+        <SidebarSeparator />
         <ZoneTree zones={zones} activeId={page ? null : activeId} onPick={onPick} />
         <SidebarSeparator />
         <SidebarSectionHeader

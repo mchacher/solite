@@ -1,4 +1,4 @@
-// Ported from Sowel ui/src/lib/format.ts (Sowel commit 5da84dc1, UI 1.87.0). Unchanged.
+// Ported from Sowel ui/src/lib/format.ts (Sowel commit 5da84dc1, UI 1.87.0). Unchanged, but `EMPTY` is the en dash of Sowel commit e706a146 (spec 075).
 import i18n from "../i18n";
 import { dateLocale } from "./locale";
 
@@ -37,7 +37,7 @@ export const MINUS = "\u2212";
 /** The dash between the two ends of a range. */
 export const RANGE_DASH = "\u2013";
 /** What a missing value reads as. */
-export const EMPTY = "";
+export const EMPTY = "\u2013";
 
 /** A number and its unit, apart, for layouts that style them differently. */
 export interface QuantityParts {

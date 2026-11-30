@@ -1,0 +1,34 @@
+{
+  "radio": { "ezsp": 13, "stack": "7.4.4.0", "eui64": "8C6FB9FFFE750001", "network": "none" },
+  "devices": [
+    { "id": "relay", "kind": "relay", "eui64": "00124B0075000001" },
+    { "id": "dimmer", "kind": "dimmer", "eui64": "00124B0075000002" },
+    { "id": "bulb", "kind": "color-light", "eui64": "00124B0075000003" },
+    { "id": "shutter", "kind": "shutter", "eui64": "00124B0075000004" },
+    { "id": "thermostat", "kind": "thermostat", "eui64": "00124B0075000005" },
+    { "id": "th", "kind": "temperature-humidity", "eui64": "00124B0075000006" },
+    { "id": "plug", "kind": "plug", "eui64": "00124B0075000007" },
+    { "id": "btn", "kind": "button", "eui64": "00124B0075000008" }
+  ],
+  "events": [
+    { "at": "2s", "device": "relay", "do": "join" },
+    { "at": "4s", "device": "dimmer", "do": "join" },
+    { "at": "6s", "device": "bulb", "do": "join" },
+    { "at": "8s", "device": "shutter", "do": "join" },
+    { "at": "10s", "device": "thermostat", "do": "join" },
+    { "at": "12s", "device": "th", "do": "join" },
+    { "at": "14s", "device": "plug", "do": "join" },
+    { "at": "16s", "device": "btn", "do": "join" },
+    { "at": "30s", "device": "relay", "do": "report", "light_state": "on" },
+    { "at": "30s", "device": "dimmer", "do": "report", "light_state": "on" },
+    { "at": "30s", "device": "bulb", "do": "report", "light_state": "off", "color_temp": 370 },
+    { "at": "32s", "device": "shutter", "do": "report", "position": 60 },
+    { "at": "34s", "device": "thermostat", "do": "report", "temperature": 18.5, "setpoint": 19 },
+    { "at": "36s", "device": "th", "do": "report", "temperature": 19.5, "humidity": 54.5 },
+    { "at": "38s", "device": "plug", "do": "report", "light_state": "on", "power": 120.5, "current": 0.52, "energy": 12.34 },
+    { "at": "1m", "device": "th", "do": "report", "temperature": 19.6, "humidity": 54.1 },
+    { "at": "1m", "device": "thermostat", "do": "report", "temperature": 19.2 },
+    { "at": "1m30s", "device": "plug", "do": "report", "power": 98, "current": 0.43 },
+    { "at": "2m", "device": "btn", "do": "report", "action": "toggle" }
+  ]
+}

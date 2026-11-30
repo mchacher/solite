@@ -18,6 +18,29 @@
   animation: slide-up 0.25s ease-out;
 }
 
+/* The jiggle of a phone's dashboard in edit mode (Sowel's `animate-jiggle`, index.css, spec 075). */
+@keyframes jiggle {
+  0%,
+  100% {
+    transform: rotate(-0.7deg);
+  }
+  50% {
+    transform: rotate(0.7deg);
+  }
+}
+
+.animate-jiggle {
+  animation: jiggle 0.3s ease-in-out infinite;
+}
+
+.animate-jiggle:nth-child(2n) {
+  animation-delay: 0.15s;
+}
+
+.animate-jiggle:nth-child(3n) {
+  animation-duration: 0.35s;
+}
+
 /* The drawer of the sidebar below lg (Sowel's `animate-slide-left`). */
 @keyframes slide-left {
   from {

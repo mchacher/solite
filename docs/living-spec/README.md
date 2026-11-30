@@ -604,8 +604,9 @@ A box becomes an annex of a Sowel: Sowel is then its master and the box's own in
 - **The interface** (the Sowel page, "Link with Sowel"): "Attach to Sowel" shows the code and its
   remaining time; attached, the card names the Sowel and the date and offers "Detach" (with a
   confirmation). While attached, a banner under the top bar says so, and the interface's client
-  refuses every write but the orders, the recipe actions, the login, the detach, the update, its
-  check and the restart, with the text "This box is attached to Sowel: change it there, or detach
+  refuses every write but the orders (an equipment's and a zone's), the recipe actions, the login,
+  the detach, the update, its check and the restart (the dashboard's tiles are edited on Sowel's
+  side then, not here), with the text "This box is attached to Sowel: change it there, or detach
   it first".
 - mDNS is not announced: Sowel is given the box's address.
 
@@ -658,6 +659,24 @@ enabled and disabled (see "Shows the home in the browser").
   and **never held in RAM**: each request or activation reads the file (its size first; a file
   over its cap or that does not parse is no impact, logged once, and rewritten at the next change)
   and drops it.
+- **The dashboard's widgets** (spec 075): Sowel's `DashboardWidget` (`id`, `type` `equipment` or
+  `zone`, `label`, `icon`, `config` with `visibleBindings` and `timed`, `equipmentId`, `zoneId`,
+  `family` `lights`, `shutters`, `heating` or `sensors`, `displayOrder`, `createdAt`), at Sowel's
+  routes: `GET /api/v1/dashboard/widgets` (by `displayOrder`, then `createdAt`), `POST` (201, at
+  the end of the order), `PATCH /api/v1/dashboard/widgets/:id` (`label`, `icon`, `config`: absent
+  keeps, `null` clears; an empty label is kept and not answered), `DELETE` (204) and
+  `PUT /api/v1/dashboard/widgets/order` (`{order: [ids]}`, each id its index, unknown ids ignored,
+  `{ok: true}`). Refused: an unknown equipment or zone (400 `Equipment not found`, `Zone not
+  found`), an equipment of a type without rules (400 `Equipment type not supported on the
+  dashboard`), a recipe widget (400 `Recipe instance not found` or `Recipe declares no tile`: no
+  recipe of the box declares one), a family other than the four (400), an unknown widget (404
+  `Widget not found`), a 17th widget or a file past 4 KiB (409 `Dashboard is full`), a label over
+  64 characters, an icon over 32, more than 8 shown values or one over 32 characters (400).
+  Unknown fields are ignored, as Sowel's. Deleting an equipment or a zone deletes its widgets; a
+  widget whose equipment or zone is gone is not answered and dropped at the next change; the
+  factory reset deletes them. Kept in `dashboard-widgets.json` (at most 16, 4 KiB), in the backup
+  archive, and **never held in RAM**, as the impacts. No live event: another browser sees a change
+  when it reads the list again.
 - **Equipments**: a device removed takes its bindings away from the equipments, each of which then
   gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
   by (`GET /api/v1/equipments?type=`); eight have Sowel's binding rules (`light_onoff`,
@@ -828,14 +847,16 @@ token:
   start; on another box they stay stopped (`Failed to restore: Recipe not found: <id>`) until the
   recipe is installed.
 - **What it holds**: `devices.json`, `zones.json`, `equipments.json`, `modes.json`,
-  `mode-impacts.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
+  `mode-impacts.json`, `dashboard-widgets.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
   network file and `wifi.json` (the box only), **encrypted**. Never in it: the account
   (`auth.json`: a restore keeps the box's own account, and its sessions end with the restart, so
   the user logs in again) and the network setting (`auto`, `wifi`, `ethernet`: the box's hardware
   link). A home file the box has never written is absent from the file, and a restore of an archive
   without one removes the box's own (an archive from a release before the modes restores with no mode,
-  one from before spec 071 with no impact). A release before spec 062 refuses an archive that holds
-  `modes.json`, and one before spec 071 an archive that holds `mode-impacts.json` (`unknown file`):
+  one from before spec 071 with no impact, one from before spec 075 with an empty dashboard). A
+  release before spec 062 refuses an archive that holds `modes.json`, one before spec 071 an
+  archive that holds `mode-impacts.json`, and one before spec 075 an archive that holds
+  `dashboard-widgets.json` (`unknown file`):
   restore it on a release that knows the file.
 - **The format**: the magic `SOLITEBK`, the format number (1), the key derivation's iterations
   (100,000 at export; a restore accepts 10,000 to 400,000), a random salt and nonce, a key check;
@@ -1456,19 +1477,43 @@ copy embedded in the radio image at build time.
   refresh refused clears the tokens and shows the login screen, a 403 `setupRequired` shows the
   first-start screen. `/ws` offers `bearer.none` and `bearer.<access>`; a close 4001 refreshes the
   token and reconnects.
-- **Sidebar**: on a phone, behind the top bar's menu button, in a drawer that closes when a room is
-  picked; the Solite mark (Sowel's smiling house with an antenna) and the wordmark "solite" above the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then Modes, then, pinned at the bottom of the column under a line, the Administration section (spec 073, as Sowel's, v1.92.0): its title (a shield; its red dot below), then three captioned groups, **Property** (Property, Home Topology, Equipments, Devices), **Connections** (Discovery, Plugins with the count of installed recipes the catalogue has newer as a badge, Sowel) and **System** (Version, Resources, Backup), in French Logement, Connexions, Système; Sowel's Energy group and the pages of features the box lacks are not there, and there is no Settings or My account entry (the box has one account); open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title (Modes, on top, does not open it); the root of the tree is Sowel's "Home" entry (the Home icon), which opens the root zone; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
-  (`#/zone/<id>`); at first the first room with equipments. The Solite mark is in the sidebar and the drawer, not in the phone's top bar.
+- **Sidebar**: on a phone, behind the top bar's menu button, in a drawer that closes when an entry is
+  picked; the Solite mark (Sowel's smiling house with an antenna) and the wordmark "solite", then Sowel's **Dashboard** entry
+  ("Accueil" in French, the `LayoutDashboard` icon) that opens the dashboard, a line, then the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then Modes, then, pinned at the bottom of the column under a line, the Administration section (spec 073, as Sowel's, v1.92.0): its title (a shield; its red dot below), then three captioned groups, **Property** (Property, Home Topology, Equipments, Devices), **Connections** (Discovery, Plugins with the count of installed recipes the catalogue has newer as a badge, Sowel) and **System** (Version, Resources, Backup), in French Logement, Connexions, Système; Sowel's Energy group and the pages of features the box lacks are not there, and there is no Settings or My account entry (the box has one account); open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title (Modes, on top, does not open it); the root of the tree is Sowel's "Home" entry ("Maison", the Home icon), which opens the root zone; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
+  (`#/zone/<id>`); an address with no page (`#/`, none) and `#/dashboard` open the dashboard. The Solite mark is in the sidebar and the drawer, not in the phone's top bar.
 - **Top bar**: on every page of the home, the home's name (the Property page's name, "Home" when none, a
-  grey placeholder while it loads) and where you are (the room's path, or the administration
-  page); on the right the home's time when the browser sits in another time zone, the sunrise and
+  grey placeholder while it loads) and where you are (the room's path, "Dashboard" on the dashboard,
+  or the administration page); on the right the home's time when the browser sits in another time zone, the sunrise and
   sunset of the root zone with a sun by day and a moon by night ("Set the location", a link to
   `#/house`, when no location is set; nothing while the box's clock is not set), and the link
   indicator: nothing while connected and for 3 s after, then "Connecting..." or "Disconnected". On
   a phone the bar holds the menu button, the home's name with the page under it, and the
   indicators as icons. The name and the time zone are read again when the connection opens and
   after the Property page saves.
-- **The room** (spec 069, as Sowel's home page): the room's name as the title from `lg` (below it the top
+- **The dashboard** (spec 075, Sowel's home page, "Accueil" in French): a grid of tiles of the same height,
+  two columns on a phone, three from `sm`, four from `lg`, in the order the administrator set.
+  From `lg` the title and Sowel's lights line of the whole home above it. A tile is an equipment
+  or a zone and a family, with Sowel's look and controls: a light (on or off by a click, its
+  brightness for a dimmer or a colour bulb), a shutter (its position, open, stop, close), a
+  thermostat (temperature, setpoint stepper), a sensor or a button (its values or its last
+  action, or the ones chosen; a low battery drawn), a plug (on or off); the mode of the recipes
+  driving it as a pill. A zone tile covers the zone and its sub-zones: lights (how many on, all
+  on, all off, the brightness when every light dims), shutters (how many open and their mean
+  position, open and close all, stop when every one can), heating (mean temperature, on and off,
+  the setpoint stepper), sensors (the zone's values); "No equipment" when the zone has none of
+  the family. An equipment offline keeps its last values, as in Sowel. On a phone, Sowel's cards: a tap
+  acts at once or opens the tile's sheet with its controls. A box with no tile shows Sowel's empty
+  state and its "Add a widget" button; a read error shows "Retry"; a spinner while it loads. A
+  tile's title opens the equipment's page, whose Back link returns to the dashboard (the address
+  carries `?from=dashboard`). The phone's card joins its state lines with " – " and writes an
+  unknown value "–", as Sowel.
+  **Edit mode** ("Edit", or "Edit the dashboard" under the grid on a phone, then "Done"): drag a tile to
+  reorder (or the keyboard), rename it in place, change its icon, choose a sensor's shown values,
+  remove it (a refused change is shown above the grid); "Add a widget" opens Sowel's window with two tabs, Equipment (a room, then its
+  equipments of the eight types with rules) and Zone (a room and one of the four families). The
+  edit mode, its window and the phone's sheet load on first use. Attached to Sowel the page has no
+  edit button; its tiles still act.
+- **The room** (spec 069, as Sowel's zone page): the room's name as the title from `lg` (below it the top
   bar names the room) and Sowel's lights line ("1 light on") from `sm`; Sowel's pills (temperature,
   humidity, luminosity, motion, lights, and for a room with shutters "<open>/<total>, <position>"
   with a comma); then two columns from `lg` (one on a phone), in a 1,200 px wide block:
@@ -1612,7 +1657,7 @@ copy embedded in the radio image at build time.
   text. At most 64 devices chosen; a warning when they give more than
   8 values, of which only 8 are bound.
 - **Equipment page** (`#/equipments/<id>`): a back link to the equipment's room ("Equipments" when
-  its room is unknown); the header: the type's icon, the name, the status badge (with its reason),
+  its room is unknown), or to the dashboard when the page was opened from a dashboard tile; the header: the type's icon, the name, the status badge (with its reason),
   and under it the type, the room and "Disabled" when it is, with an **Edit** button (name and
   room, the type locked). **Controls**, only while it is enabled: a light, plug or switch whose
   on/off order is bound has its power button (`ON`/`OFF`; a refusal shows its text for 5 s); an
@@ -2486,7 +2531,7 @@ measures, measured on the Mac. It shares the box's 2 MB
 of PSRAM and its internal RAM item by item, and `docs/hardware.md` is the sheet of the Dongle Max's
 wiring and its risks.
 
-No mode exists in the tool; no recipe is built in (`motion-light` is a script recipe, installed from
+No recipe is built in (`motion-light` is a script recipe, installed from
 the catalogue or a file); the host keeps the devices,
 zones, equipments, recipe instances, the account and the network backup, makes and restores the full backup, serves Sowel's device, zone,
 equipment and recipe API, its live events and the interface (above), executes equipment orders, runs the recipe instances,
@@ -2540,3 +2585,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 067 | The last 24 hours of the numeric data: 8 series of half-hour means in RAM, Sowel's three `/history` read routes, a sparkline on the equipment page |
 | 068 | Settings as Sowel's: two tabs (General, System), the version badge, the update pill and dot, the update overlay, the Resources as four bars, the Backup on its own page |
 | 073 | The menu, Administration and Settings as Sowel's v1.92.0: Home and Modes on top, Administration in captioned groups (Property, Connections, System), the Settings page and its tabs replaced by the pages Property, Sowel, Version, Resources and Backup, the update dot on Version and the Administration title, old `#/settings` links redirected |
+| 075 | The dashboard as Sowel's: the home page's grid of equipment and zone tiles with their controls, its edit mode, Sowel's `/dashboard/widgets` routes, the widgets in `dashboard-widgets.json` never held in RAM; the zone orders allowed while attached |

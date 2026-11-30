@@ -4,7 +4,7 @@
 // thermostat). Cuts: the other types' flags, the door and awning, and the low-battery alerts
 // store (the box keeps no alert feed: a sensor's battery shows from its own battery binding).
 import type { ReactNode } from "react";
-import type { DataBindingWithValue, EquipmentWithDetails } from "../../types";
+import type { BatteryAlert, DataBindingWithValue, EquipmentWithDetails } from "../../types";
 import { TYPE_ICONS } from "./equipment-type-meta";
 import { ShutterIcon } from "../icons/ShutterIcons";
 import { getSensorIcon, getSensorBindings, getAllBatteryBindings } from "./sensorUtils";
@@ -47,6 +47,11 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
       ? ShutterIcon({ size: 18, strokeWidth: 1.5, position: shutterPosition })
       : TYPE_ICONS[equipment.type];
 
+  // Sowel reads the active low-battery alert of the equipment's devices from its alerts store;
+  // the box keeps no alert feed, so the alert is always absent and the tile shows the battery
+  // from its own battery binding under 30 %.
+  const batteryAlert: BatteryAlert | null = null;
+
   return {
     isLight,
     isSwitch,
@@ -57,6 +62,7 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
     isOn,
     sensorBindings,
     batteryBindings,
+    batteryAlert,
     iconElement,
     running: isRunning(equipment),
     // The tile takes its family's pale at rest and its fill while the equipment runs.
