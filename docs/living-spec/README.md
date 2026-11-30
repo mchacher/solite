@@ -2209,7 +2209,8 @@ the flash.
   it the **bare safe mode**, where the home's files are not even read.
 - **The safe mode.** The console, the update thread, the Wi-Fi station and the server run as usual;
   the engine thread does not start (no radio reset, no loop, no saver, no boot marker, no pairing,
-  no recipe). The home is loaded and served, so one can log in, look for a release and install an update; a home that
+  no recipe). The home is loaded (on a `safe-home` thread whose 32 KB stack is in internal RAM, as
+  the engine thread's, logged `safe-home: thread stack <n> of 32768 bytes never used` by the job thread) and served, so one can log in, look for a release and install an update; a home that
   cannot be loaded is replaced in RAM by an empty one (logged), and the stored files are never
   touched. Every request that is not a `GET` is refused with 503 but the account's, the update's, the release check's (`POST /api/v1/system/version/check`),
   the restart's (`POST /api/v1/system/restart`, D79) and a script recipe's uninstall (`POST /api/v1/plugins/:id/uninstall`);

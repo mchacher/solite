@@ -213,7 +213,12 @@ fn run_radio() {
         // Safe mode: no engine thread, no radio. The API serves the saved home, refuses the
         // changes (the core's gate) and shows the supervisor's status.
         radio_engine::STOPPED.store(true, Ordering::SeqCst);
-        let home = safe_home(mode == Mode::SafeBare);
+        let Some(home) = safe_home(mode == Mode::SafeBare) else {
+            // No home to serve: the box idles until the safe mode's retry restarts it.
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            }
+        };
         let hub = solite_core::devices::lock(&home).live();
         let _ = sender.send(wifi::Event::Home(radio_engine::Shared { home, hub }));
         drop(sender);
@@ -255,40 +260,63 @@ fn run_radio() {
 /// home that cannot be read: the error is logged). Presence is set as the engine does; no recipe
 /// starts and no radio is driven.
 #[cfg(feature = "radio")]
-fn safe_home(bare: bool) -> std::sync::Arc<std::sync::Mutex<solite_core::home::Home>> {
+fn safe_home(bare: bool) -> Option<std::sync::Arc<std::sync::Mutex<solite_core::home::Home>>> {
     use solite_core::auth::BootPresence;
     use solite_core::engine::load_home;
     use solite_core::home::Home;
     use solite_core::radio::serial::ResetReason;
     use std::sync::{Arc, Mutex};
 
-    let started = std::time::Instant::now();
-    let mono = move || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let wall = radio_engine::wall_ms();
-    let mut home = if bare {
-        Home::new(wall)
-    } else {
-        match load_home(&storage::FatStorage::new(), wall) {
-            Ok(home) => home,
-            Err(e) => {
-                log::error!("safe mode: the home cannot be read ({e}), serving an empty one");
+    // The home is built where the engine thread builds it in normal mode: on a stack of its size
+    // in internal RAM (it reads the flash, D59), never on the main task's 8 KB, which a `Home`
+    // overflows (the safe mode's crash loop of 2026-11-30). The thread ends with the build.
+    let built = job_thread::run(
+        c"safe-home",
+        radio_engine::STACK_BYTES,
+        job_thread::StackPlace::Internal,
+        move || {
+            let started = std::time::Instant::now();
+            let mono = move || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let wall = radio_engine::wall_ms();
+            let mut home = if bare {
                 Home::new(wall)
-            }
+            } else {
+                match load_home(&storage::FatStorage::new(), wall) {
+                    Ok(home) => home,
+                    Err(e) => {
+                        log::error!(
+                            "safe mode: the home cannot be read ({e}), serving an empty one"
+                        );
+                        Home::new(wall)
+                    }
+                }
+            };
+            home.orders().set_clock(Arc::new(mono));
+            home.set_presence(BootPresence::new(
+                radio_engine::reset_reason() == ResetReason::PowerOn,
+                Arc::new(mono),
+            ));
+            supervisor::set_supervision(&mut home);
+            ota::share_status(&mut home);
+            // The installed script recipes are shown refused (`Safe mode: not loaded`), and the
+            // uninstall stays the way out of one that breaks the engine (spec 042 R3.8).
+            scripts::load_installed(&mut home);
+            Arc::new(Mutex::new(home))
+        },
+    );
+    let home = match built {
+        Ok(Some(home)) => home,
+        Ok(None) => {
+            log::error!("safe mode: the home's build ended on a panic");
+            return None;
+        }
+        Err(e) => {
+            log::error!("safe mode: cannot build the home: {e}");
+            return None;
         }
     };
-    home.orders().set_clock(Arc::new(mono));
-    home.set_presence(BootPresence::new(
-        radio_engine::reset_reason() == ResetReason::PowerOn,
-        Arc::new(mono),
-    ));
-    supervisor::set_supervision(&mut home);
-    ota::share_status(&mut home);
-    // The installed script recipes are shown refused (`Safe mode: not loaded`), and the uninstall
-    // stays the way out of one that breaks the engine (spec 042 R3.8).
-    scripts::load_installed(&mut home);
-    let home = Arc::new(Mutex::new(home));
     supervisor::watch_home(&home);
-    home
+    Some(home)
 }
 
 #[cfg(not(any(feature = "sim", feature = "radio")))]
