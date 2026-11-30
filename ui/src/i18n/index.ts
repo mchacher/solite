@@ -2,7 +2,9 @@
 // 67 KB of locales): a `t()` over the two small dictionaries of `messages.ts`, with the same
 // default export (`i18n.language`, `i18n.t`) so that Sowel's `lib/format.ts` and `lib/api-error.ts`
 // are ported unchanged. The language of `localStorage["solite_language"]` first, else French when
-// `navigator.language` starts with `fr`, English otherwise.
+// `navigator.language` starts with `fr`, English otherwise. `changeLanguage` (i18next's, spec 078)
+// sets and stores the language and tells the listeners, which `useTranslation` uses to render
+// the app again.
 import { en, fr, type Messages } from "./messages";
 
 export type Language = "en" | "fr";
@@ -44,6 +46,27 @@ export function setLanguage(language: Language): void {
   }
 }
 
+const listeners = new Set<() => void>();
+
+/** Calls `listener` after every `changeLanguage`; returns what stops it. */
+export function subscribeLanguage(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Sets the language, keeps it in `localStorage["solite_language"]` and tells the listeners. */
+export function changeLanguage(language: Language): void {
+  setLanguage(language);
+  try {
+    localStorage.setItem("solite_language", language);
+  } catch {
+    // storage blocked: the language holds for this page only
+  }
+  listeners.forEach((listener) => listener());
+}
+
 function interpolate(text: string, variables: Record<string, unknown>): string {
   return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (whole, name: string) =>
     name in variables ? String(variables[name]) : whole,
@@ -71,6 +94,9 @@ const i18n = {
     return current;
   },
   t,
+  changeLanguage: (language: string): void => {
+    if (language === "en" || language === "fr") changeLanguage(language);
+  },
   /** i18next's `getFixedT`, for Sowel's `formatRelativeTime`: the one `t` whatever the language. */
   getFixedT: (...languages: string[]): TFunction => {
     void languages;

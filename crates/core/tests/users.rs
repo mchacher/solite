@@ -864,6 +864,25 @@ fn preferences_keep_fr_and_en_refuse_other_languages_and_drop_other_keys() {
 }
 
 #[test]
+fn preferences_with_a_theme_store_the_language_and_ignore_the_theme() {
+    // Sowel's interface sends `{...preferences, theme}` and `{...preferences, language}` (spec 078).
+    let server = Server::with_users(&[local(1, "lea", Role::Standard, true)]);
+    let lea = server.token("lea");
+    let (status, me) = server.call(
+        "PUT",
+        "/api/v1/me/preferences",
+        &lea,
+        json!({"preferences": {"language": "en", "theme": "dark"}}),
+    );
+    assert_eq!(
+        (status, me["preferences"].clone()),
+        (200, json!({"language": "en"}))
+    );
+    assert_eq!(server.file().of("lea").language, Language::En);
+    assert!(!server.files.text(USERS_FILE).unwrap().contains("theme"));
+}
+
+#[test]
 fn the_password_change_checks_the_current_password_and_the_new_ones_bounds() {
     let server = Server::with_users(&[local(1, "lea", Role::Standard, true)]);
     let lea = server.token("lea");

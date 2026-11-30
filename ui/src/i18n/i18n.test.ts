@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import i18n, { detectLanguage, setLanguage, t } from "./index";
+import i18n, { detectLanguage, setLanguage, subscribeLanguage, t } from "./index";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -80,5 +80,35 @@ describe("spec 018 keys", () => {
     expect(keys.length).toBeGreaterThan(60);
     for (const key of keys) expect(fr[key], key).toBeTruthy();
     for (const key of Object.keys(fr)) expect(en[key], key).toBeTruthy();
+  });
+});
+
+describe("changeLanguage (spec 078)", () => {
+  afterEach(() => localStorage.removeItem("solite_language"));
+
+  it("switches t(), stores solite_language and tells the listeners", () => {
+    const heard = vi.fn();
+    const stop = subscribeLanguage(heard);
+    setLanguage("fr");
+    i18n.changeLanguage("en");
+    expect(t("controls.turnOn")).toBe("Turn on");
+    expect(localStorage.getItem("solite_language")).toBe("en");
+    expect(document.documentElement.lang).toBe("en");
+    expect(heard).toHaveBeenCalledTimes(1);
+    i18n.changeLanguage("fr");
+    expect(t("controls.turnOn")).toBe("Allumer");
+    expect(heard).toHaveBeenCalledTimes(2);
+    stop();
+    i18n.changeLanguage("en");
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a language the box does not have", () => {
+    const heard = vi.fn();
+    const stop = subscribeLanguage(heard);
+    i18n.changeLanguage("de");
+    expect(i18n.language).toBe("en");
+    expect(heard).not.toHaveBeenCalled();
+    stop();
   });
 });

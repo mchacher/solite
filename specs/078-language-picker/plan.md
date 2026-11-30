@@ -2,10 +2,10 @@
 
 ## Steps
 
-- [ ] 1. Living spec updated
-- [ ] 2. Core: not applicable but one test (the theme ignored by `PUT /me/preferences`)
-- [ ] 3. Interface: `changeLanguage` and the re-render; `main.tsx`'s theme; the Preferences card; the language at login
-- [ ] 4. Docs: subset, design system, D106, "No longer true" search
+- [x] 1. Living spec updated
+- [x] 2. Core: not applicable but one test (the theme ignored by `PUT /me/preferences`)
+- [x] 3. Interface: `changeLanguage` and the re-render; `main.tsx`'s theme; the Preferences card; the language at login
+- [x] 4. Docs: subset, design system, D106, "No longer true" search
 - [ ] 5. Screenshots: My account's Profile with the card, in English and French, Hybrid and Dark
 
 ## Test plan

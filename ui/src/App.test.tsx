@@ -7,6 +7,7 @@ import {
   openSocket,
   storeSession,
   aggregate,
+  authTokens,
   device,
   deviceWithData,
   homeRoutes,
@@ -319,9 +320,11 @@ describe("App", () => {
   });
 
   it("names the navigation in the language of the page", async () => {
-    setLanguage("fr");
+    // The first refresh of the page applies the account's language (spec 078).
+    const tokens = authTokens();
+    const french = { ...tokens, user: { ...tokens.user, preferences: { language: "fr" } } };
     try {
-      await boot({ zones: tree() });
+      await boot({ zones: tree() }, { "POST /api/v1/auth/refresh": { body: french } });
       expect(await screen.findByRole("navigation", { name: "Principale" })).toBeTruthy();
     } finally {
       setLanguage("en");
@@ -461,6 +464,24 @@ describe("App", () => {
       expect(marked).toHaveLength(1);
     },
   );
+
+  // Spec 078: one click on Français changes the sidebar and the top bar with the page.
+  it("a language click in My account changes the sidebar and the top bar at once", async () => {
+    window.location.hash = "#/settings";
+    await boot(
+      { zones: tree(), equipments: [], settings: {} },
+      { "PUT /api/v1/me/preferences": { body: {} } },
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: "My account" })).toBeTruthy();
+    const header = screen.getByRole("banner");
+    expect(within(nav()).getByRole("link", { name: "Dashboard" })).toBeTruthy();
+    expect(header.textContent).toContain("Home");
+    fireEvent.click(screen.getByRole("button", { name: "Français" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Mon compte" })).toBeTruthy();
+    expect(within(nav()).getByRole("link", { name: "Accueil" })).toBeTruthy();
+    expect(within(nav()).queryByRole("link", { name: "Dashboard" })).toBeNull();
+    expect(header.textContent).toContain("Maison");
+  });
 
   // Spec 077, R6: Sowel's `legacySettingsTarget`; an old link of a standard user stays on My account.
   it.each([

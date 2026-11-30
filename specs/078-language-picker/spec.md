@@ -81,13 +81,14 @@ Search: `solite_language`, `browser's language`, `prefers-color-scheme`, `no pre
 - [ ] A language click changes the whole interface at once and survives a reload.
 - [ ] A theme click applies at once and survives a reload.
 - [ ] A login in a fresh browser applies the account's language.
-- [ ] A refresh after a failed language request keeps this browser's choice.
+- [ ] A later refresh (not the page's first) after a failed language request keeps this browser's choice.
 - [ ] `PUT /me/preferences` with `theme` and `language: "en"` stores the language, ignores the theme.
 
 ## Edge cases
 
 - An account that never chose: `fr` (Sowel's default) at its login.
-- The request fails: nothing shown, the choice stays in this browser until the next login.
+- The request fails: nothing shown, the choice stays in this browser until the next reload or
+  login (the first refresh of a page applies the account's language).
 - Attached to Sowel: `PUT /me/preferences` is allowed (spec 077).
 - A standard user: the card is theirs, as Sowel's.
 

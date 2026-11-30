@@ -7,6 +7,7 @@ import { setAccessToken, setReadOnly } from "./api/client";
 import { useSowel } from "./store/useSowel";
 import { useUpdateEvents } from "./store/useUpdateEvents";
 import { useAuth } from "./store/useAuth";
+import { setLanguage } from "./i18n";
 import { useEquipments } from "./store/useEquipments";
 import { useZoneAggregation } from "./store/useZoneAggregation";
 import { useZones } from "./store/useZones";
@@ -308,7 +309,9 @@ export function resetStores(): void {
     setupRequired: null,
     loading: true,
     unreachable: false,
+    languageApplied: false,
   });
+  setLanguage("en");
   useDevices.setState({ devices: {}, loading: false, error: null });
   useDeviceDetail.getState().clear();
   useRecipes.setState({

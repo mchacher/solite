@@ -153,3 +153,81 @@ describe("settings-tab (Sowel's lib)", () => {
     }
   });
 });
+
+describe("SettingsPage, the Preferences card (spec 078)", () => {
+  const lea = () => standardTokens().user;
+
+  it("shows two language buttons and three theme buttons, the current ones marked", () => {
+    asStandardUser();
+    localStorage.setItem("sowel_theme", "dark");
+    render(<SettingsPage />);
+    expect(screen.getByRole("heading", { name: "Preferences" })).toBeTruthy();
+    const marked = (name: string) =>
+      screen.getByRole("button", { name }).className.includes("bg-primary-fill");
+    expect(["English", "Français"].map(marked)).toEqual([true, false]);
+    expect(["Light", "System", "Dark"].map(marked)).toEqual([false, false, true]);
+  });
+
+  it("Français: the page is in French at once and PUT /me/preferences carries the language", async () => {
+    asStandardUser();
+    const api = mockApi({
+      "PUT /api/v1/me/preferences": { body: { ...lea(), preferences: { language: "fr" } } },
+    });
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Français" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Mon compte" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Préférences" })).toBeTruthy();
+    await waitFor(() => expect(api.count("PUT /api/v1/me/preferences")).toBe(1));
+    expect(api.calls.find((c) => c.key === "PUT /api/v1/me/preferences")?.body).toEqual({
+      preferences: { language: "fr" },
+    });
+    expect(localStorage.getItem("solite_language")).toBe("fr");
+  });
+
+  it("Dark: data-theme is dark, sowel_theme is dark, the theme is sent with the preferences", async () => {
+    asStandardUser();
+    const api = mockApi({
+      "PUT /api/v1/me/preferences": { body: { ...lea(), preferences: { language: "en" } } },
+    });
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("sowel_theme")).toBe("dark");
+    await waitFor(() => expect(api.count("PUT /api/v1/me/preferences")).toBe(1));
+    expect(api.calls.find((c) => c.key === "PUT /api/v1/me/preferences")?.body).toEqual({
+      preferences: { language: "en", theme: "dark" },
+    });
+    document.documentElement.dataset.theme = "hybrid";
+  });
+
+  it("a theme click before the language request answers sends the language on screen", async () => {
+    asStandardUser();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const api = mockApi({
+      "PUT /api/v1/me/preferences": async () => {
+        await gate;
+        return { body: { ...lea(), preferences: { language: "fr" } } };
+      },
+    });
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Français" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sombre" }));
+    await waitFor(() => expect(api.count("PUT /api/v1/me/preferences")).toBe(2));
+    expect(api.calls[1]?.body).toEqual({ preferences: { language: "fr", theme: "dark" } });
+    release();
+    document.documentElement.dataset.theme = "hybrid";
+  });
+
+  it("a failed request shows nothing and the language stays", async () => {
+    asStandardUser();
+    const api = mockApi({ "PUT /api/v1/me/preferences": { status: 500, body: { error: "x" } } });
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Français" }));
+    await waitFor(() => expect(api.count("PUT /api/v1/me/preferences")).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole("heading", { level: 1, name: "Mon compte" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(localStorage.getItem("solite_language")).toBe("fr");
+  });
+});

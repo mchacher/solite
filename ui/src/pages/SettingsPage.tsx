@@ -1,15 +1,17 @@
 // Ported from Sowel ui/src/pages/SettingsPage.tsx (Sowel commit e706a146, UI 1.92.0, spec 220):
-// My account, classes and texts unchanged (spec 077). Cuts: the Notifications tab, the
-// `PreferencesSection` (language and theme: the next feature), `TwoFactorSection` and
-// `ApiTokensSection`, the tab bar's scroll-into-view (two tabs never overflow). Changed: no
+// My account, classes and texts unchanged (spec 077); the `PreferencesSection` unchanged
+// (spec 078). Cuts: the Notifications tab, `TwoFactorSection` and `ApiTokensSection`, the tab bar's scroll-into-view (two tabs never overflow). Changed: no
 // router, so the page takes the hash address (`?tab=`) and an old link is sent on with
-// `window.location.replace`; the new password is checked at 8 characters (the box's rule, 8 to
+// `window.location.replace`; the language is kept under `solite_language`
+// (`changeLanguage` stores it, so Sowel's `sowel_language` line is not repeated; a failed
+// request is caught, where Sowel's click leaves an unhandled rejection); the new password is checked at 8 characters (the box's rule, 8 to
 // 128; Sowel's is 6) with Sowel's `auth.passwordTooShort`; the success message shows (Sowel resets
 // it at once); Lucide icons with `strokeWidth` 1.5.
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../store/useAuth";
+import { setTheme, type ThemeSetting } from "../theme";
 import { updateMe } from "../api";
 import type { User } from "../types";
 import { initialAccountTab, legacySettingsTarget, tabFromHash } from "../lib/settings-tab";
@@ -25,9 +27,10 @@ const MIN_PASSWORD = 8;
  * in the Administration pages; an old `?tab=` link to one of them is sent on.
  */
 export function SettingsPage({ hash = "" }: { hash?: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const user = useAuth((s) => s.user);
   const fetchMe = useAuth((s) => s.fetchMe);
+  const updatePreferences = useAuth((s) => s.updatePreferences);
   const isAdmin = user?.role === "admin";
   const param = tabFromHash(hash);
   const legacyTarget = legacySettingsTarget(param, isAdmin);
@@ -87,6 +90,31 @@ export function SettingsPage({ hash = "" }: { hash?: string }) {
               onSave={async (displayName) => {
                 await updateMe({ displayName });
                 await fetchMe();
+              }}
+            />
+            <PreferencesSection
+              language={
+                user?.preferences?.language ?? (i18n.language.startsWith("fr") ? "fr" : "en")
+              }
+              onLanguageChange={async (lang) => {
+                i18n.changeLanguage(lang);
+                if (user) {
+                  // A failed request shows nothing and the choice stays in this browser.
+                  await updatePreferences({ ...user.preferences, language: lang }).catch(() => {});
+                }
+              }}
+              theme={
+                user?.preferences?.theme ??
+                (localStorage.getItem("sowel_theme") as ThemeSetting | null) ??
+                "system"
+              }
+              onThemeChange={async (theme) => {
+                setTheme(theme);
+                if (user) {
+                  // The language on screen, not the account's: a choice not yet answered stays.
+                  const language = i18n.language.startsWith("fr") ? "fr" : "en";
+                  await updatePreferences({ ...user.preferences, language, theme }).catch(() => {});
+                }
               }}
             />
           </div>
@@ -165,6 +193,68 @@ function ProfileSection({
             {saving ? t("common.saving") : t("common.save")}
           </button>
         )}
+      </div>
+    </section>
+  );
+}
+
+// ============================================================
+// Preferences
+// ============================================================
+
+function PreferencesSection({
+  language,
+  onLanguageChange,
+  theme,
+  onThemeChange,
+}: {
+  language: string;
+  onLanguageChange: (lang: "fr" | "en") => Promise<void>;
+  theme: ThemeSetting;
+  onThemeChange: (theme: ThemeSetting) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <section className="card p-5">
+      <h2 className="text-body font-semibold text-text mb-4">{t("settings.preferences")}</h2>
+      <div className="space-y-4">
+        <div>
+          <label className={FIELD_LABEL}>{t("settings.language")}</label>
+          <div className="flex gap-2">
+            {(["en", "fr"] as const).map((lang) => (
+              <button
+                key={lang}
+                onClick={() => onLanguageChange(lang)}
+                className={`px-4 py-2 text-small font-medium rounded-sm border transition-colors cursor-pointer ${
+                  language === lang
+                    ? "bg-primary-fill text-white border-primary-fill"
+                    : "bg-background text-text-secondary border-border hover:border-primary hover:text-text"
+                }`}
+              >
+                {lang === "en" ? t("settings.languageEn") : t("settings.languageFr")}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <label className={FIELD_LABEL}>{t("settings.theme")}</label>
+          <div className="flex gap-2">
+            {(["light", "system", "dark"] as const).map((opt) => (
+              <button
+                key={opt}
+                onClick={() => onThemeChange(opt)}
+                className={`px-4 py-2 text-small font-medium rounded-sm border transition-colors cursor-pointer ${
+                  theme === opt
+                    ? "bg-primary-fill text-white border-primary-fill"
+                    : "bg-background text-text-secondary border-border hover:border-primary hover:text-text"
+                }`}
+              >
+                {t(`settings.theme${opt.charAt(0).toUpperCase() + opt.slice(1)}`)}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </section>
   );

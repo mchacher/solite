@@ -208,7 +208,7 @@ interface's files).
 | `DELETE /api/v1/users/:id` | Deletes an account and ends its sessions (Sowel's route, D105) |
 | `GET /api/v1/me` | The session's own `User` (Sowel's route, D105) |
 | `PUT /api/v1/me` | The own display name (Sowel's route, D105) |
-| `PUT /api/v1/me/preferences` | The own language (Sowel's route, `language` only, D105) |
+| `PUT /api/v1/me/preferences` | The own language (Sowel's route, `language` kept, `theme` accepted and ignored, D105, D106) |
 | `PUT /api/v1/me/password` | The own password, new session answered (Sowel's route, D105) |
 
 ## Equipment types with behaviour
@@ -231,7 +231,7 @@ The types with Sowel's binding rules (`equipments::rules`) and proposed by recog
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D105).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -312,7 +312,7 @@ account` for a role or `enabled` that really changes, and for its deletion); a d
 answers 403 `Account disabled` after the password was checked (Sowel's answers before, which tells
 a stranger the name exists); passwords of 8 to 128 characters (Sowel: 6); user names and display
 names of 1 to 64 characters without a control character; `preferences` limited to `language`
-(`fr` or `en`); `PUT /users/:id` answers 500 `Users file unreadable`, as every write of `/users`,
+(`fr` or `en`; `theme`, which Sowel's interface sends, is accepted and not kept, the interface keeps it in the browser, D106); `PUT /users/:id` answers 500 `Users file unreadable`, as every write of `/users`,
 for a file that cannot be understood (nothing is overwritten); 8 sessions in all, shared by every
 account; `GET /system/resources`, `GET /system/supervisor` and the `GET` of the pairing window are
 administrator-only (Sowel has no such routes) while `GET /system/sowel` stays open to every role;
