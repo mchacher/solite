@@ -14,8 +14,8 @@ use mem_storage::MemStorage;
 use serde_json::json;
 use solite_core::devices::lock;
 use solite_core::engine::{
-    self, Clocks, DEVICES_FILE, EQUIPMENTS_FILE, RECIPES_FILE, RETRY_MS, Saver, ZONES_FILE,
-    load_home,
+    self, Clocks, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, RECIPES_FILE, RETRY_MS, Saver,
+    ZONES_FILE, load_home,
 };
 use solite_core::home::{Home, Phase};
 use solite_core::radio::{NetworkSettings, Radio, RadioTransport, TransportError};
@@ -935,14 +935,17 @@ fn a_wall_clock_that_jumps_forward_by_56_years_does_not_stop_the_engine() {
     let data = devices[0]["data"].as_array().unwrap();
     let temperature = data.iter().find(|d| d["key"] == "temperature").unwrap();
     assert_eq!(temperature["value"], json!(30));
+    // The readings go to their own file (spec 082); the jump moved `createdAt`, a definition, so
+    // `devices.json` was written at the jump, before the value reported after it.
+    assert!(storage.text(DEVICES_FILE).is_some());
     let saved: serde_json::Value =
-        serde_json::from_str(&storage.text(DEVICES_FILE).unwrap()).unwrap();
-    let saved_data = saved[0]["data"].as_array().unwrap();
+        serde_json::from_str(&storage.text(DEVICE_VALUES_FILE).unwrap()).unwrap();
+    let saved_data = saved["devices"][0]["data"].as_array().unwrap();
     let saved_temperature = saved_data
         .iter()
-        .find(|d| d["key"] == "temperature")
+        .find(|d| d[0] == "temperature")
         .expect("the temperature is saved");
-    assert_eq!(saved_temperature["value"], json!(30));
+    assert_eq!(saved_temperature[1], json!(30));
 }
 
 /// A home with a zone and a device changed, a storage, a saver behind a gate the test opens, and

@@ -137,9 +137,10 @@ fn a_home_of_fifty_devices_ten_zones_and_fifty_equipments_answers_under_300_kb()
     }
     // The save path: each file is written chunk by chunk from a cursor, as the host's saver
     // does; one chunk alive at a time.
-    let mut sizes_saved = [0usize; 3];
+    let mut sizes_saved = [0usize; 4];
     let mut cursors = [
         ListCursor::saved_devices(&home),
+        ListCursor::saved_values(&home),
         home.take_zones_cursor()
             .expect("the zones are to be written"),
         home.take_equipments_cursor()
@@ -150,8 +151,17 @@ fn a_home_of_fifty_devices_ten_zones_and_fifty_equipments_answers_under_300_kb()
             *size += chunk.len();
         }
     }
-    let (saved_devices, saved_zones, saved_equipments) =
-        (sizes_saved[0], sizes_saved[1], sizes_saved[2]);
+    let (saved_devices, saved_values, saved_zones, saved_equipments) = (
+        sizes_saved[0],
+        sizes_saved[1],
+        sizes_saved[2],
+        sizes_saved[3],
+    );
+    // Spec 082: the readings' file is a fraction of `devices.json` (a fifth to a quarter).
+    assert!(
+        saved_values * 3 < saved_devices,
+        "device-values.json {saved_values} bytes against devices.json {saved_devices}"
+    );
     // The recipes' list and file, one chunk at a time like the others.
     let mut recipes_listed = 0;
     let mut cursor = ListCursor::recipe_instances(&home);
@@ -171,7 +181,7 @@ fn a_home_of_fifty_devices_ten_zones_and_fifty_equipments_answers_under_300_kb()
     assert!(in_flight.len() > 50);
     assert_eq!(hub.close_request(client), None);
     println!(
-        "memory ceiling: WebSocket client queue {queued_events} events, {queued_bytes} bytes, one event of {} bytes in flight; peak {peak} bytes ({} KB), with every log entry at 200 bytes {worst} bytes ({} KB), logs {log_bytes} bytes, GET /recipe-instances {recipes_listed} bytes, recipes.json {recipes_saved} bytes, GET /equipments {body_len} bytes (streamed), GET /devices {} bytes (streamed), devices.json {saved_devices} bytes, zones.json {saved_zones} bytes, equipments.json {saved_equipments} bytes, ceiling {CEILING_BYTES}",
+        "memory ceiling: WebSocket client queue {queued_events} events, {queued_bytes} bytes, one event of {} bytes in flight; peak {peak} bytes ({} KB), with every log entry at 200 bytes {worst} bytes ({} KB), logs {log_bytes} bytes, GET /recipe-instances {recipes_listed} bytes, recipes.json {recipes_saved} bytes, GET /equipments {body_len} bytes (streamed), GET /devices {} bytes (streamed), devices.json {saved_devices} bytes, device-values.json {saved_values} bytes, zones.json {saved_zones} bytes, equipments.json {saved_equipments} bytes, ceiling {CEILING_BYTES}",
         in_flight.len(),
         peak / 1024,
         worst / 1024,

@@ -175,6 +175,23 @@ impl Home {
         self.users_warned.set(false);
     }
 
+    /// The factory reset: `device-values.json` is deleted too, so the readings of the devices
+    /// forgotten are not applied to a device paired again with the same id (spec 082). A failure
+    /// is logged: the load skips the entries whose device is not found.
+    pub(super) fn remove_device_values_file(&self) {
+        let Some(storage) = self.impact_storage() else {
+            return;
+        };
+        let state = self.backup_state();
+        let Some(_writing) = state.try_write().filter(|_| !state.is_pending()) else {
+            log::warn!("device-values: file not deleted, a backup or a restore is on");
+            return;
+        };
+        if let Err(reason) = storage.remove(crate::engine::DEVICE_VALUES_FILE) {
+            log::warn!("device-values: file not deleted: {reason}");
+        }
+    }
+
     // ---- Last logins ----
 
     /// The last login of an account since the start, in milliseconds since 1970.

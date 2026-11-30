@@ -491,9 +491,11 @@ mod tests {
         let mut saver = Saver::new(FileStore::new(&dir), 0);
         lock(&home).devices.mark_values_changed();
         saver.tick(&home, 1, true).unwrap();
-        for name in ["devices.json", "zones.json", "equipments.json"] {
+        // The readings go to their own file (spec 082); no definition is unsaved here.
+        for name in ["device-values.json", "zones.json", "equipments.json"] {
             assert!(dir.join(name).exists(), "{name}");
         }
+        assert!(!dir.join("devices.json").exists(), "no definition to write");
         // Nothing changed: the files are not rewritten.
         fs::remove_file(dir.join("zones.json")).unwrap();
         saver.tick(&home, 2, false).unwrap();
@@ -509,7 +511,7 @@ mod tests {
         let mut saver = Saver::devices_only(FileStore::new(&dir), 0);
         lock(&home).devices.mark_values_changed();
         saver.tick(&home, 1, true).unwrap();
-        assert!(dir.join("devices.json").exists());
+        assert!(dir.join("device-values.json").exists());
         assert!(!dir.join("zones.json").exists() && !dir.join("equipments.json").exists());
         assert_eq!(lock(&home).changes(), (true, true), "left for --serve");
     }

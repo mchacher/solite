@@ -241,10 +241,16 @@ impl Storage for FatStorage {
         flash_allowed()?;
         let path = self.dir.join(name);
         let temporary = self.dir.join(temporary_name(name));
-        counted(
-            put(&path, &temporary, next)
-                .map_err(|e| format!("{}: {}: cannot write: {e}", what(name), path.display())),
-        )
+        // The write's time beside the count (spec 082): what the radio waits for, file by file.
+        let started = std::time::Instant::now();
+        let result = put(&path, &temporary, next)
+            .map_err(|e| format!("{}: {}: cannot write: {e}", what(name), path.display()));
+        log::info!(
+            "{} ({name}, {} ms)",
+            flash_line(WRITES.record()),
+            started.elapsed().as_millis()
+        );
+        result
     }
 
     fn locate(&self, name: &str) -> String {

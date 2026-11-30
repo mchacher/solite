@@ -1,7 +1,8 @@
-//! When the devices are written to storage, so the box's flash lasts: a change of definitions at
-//! the saver's next write (after its definition delay when one is set, spec 025), values and
-//! `lastSeen` every 10 minutes when they changed, and on stop or a flush. The storage is an
-//! adapter; only one thread (the radio loop) writes.
+//! When the devices are written to storage, so the box's flash lasts: a change of definitions to
+//! `devices.json` at the saver's next write (after its definition delay when one is set, spec
+//! 025), the readings (values, `lastSeen`, status) to the compact `device-values.json` every 10
+//! minutes when they changed, and both on stop or a flush (spec 082). The storage is an adapter;
+//! only one thread (the radio loop) writes.
 
 use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -38,39 +39,78 @@ pub fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Debug)]
 pub struct WritePolicy {
     last_write: u64,
+    /// `last_write` before the write in progress: a failed write gives it back, so the readings
+    /// stay as due as they were (the saver's retry delay keeps it from a tight loop).
+    before: u64,
 }
 
 impl WritePolicy {
     /// `now` is the start time in milliseconds: the first value write is 10 minutes later.
     pub fn new(now: u64) -> Self {
-        WritePolicy { last_write: now }
+        WritePolicy {
+            last_write: now,
+            before: now,
+        }
     }
 
     /// The values' interval starts again from `now` (the clock was just set: the time it started
     /// from is meaningless).
     pub fn restart(&mut self, now: u64) {
         self.last_write = now;
+        self.before = now;
     }
 
-    /// True when a write is due now: a change of definitions at once, changed values after the
-    /// interval since the last write, or when `stopping`.
-    fn is_due(&self, devices: &Devices, now: u64, stopping: bool) -> bool {
-        let (definitions, values) = devices.changes();
-        let values_due =
-            values && (stopping || now.saturating_sub(self.last_write) >= VALUE_WRITE_INTERVAL_MS);
-        definitions || values_due
-    }
-
-    /// Like `due`, but the file is written chunk by chunk from a cursor (nothing is ever built
-    /// whole), the flags being cleared at once: a change made while it is written is due again.
-    /// `forced` (a stop or a flush) makes changed values due before their interval.
-    pub fn due_stream(&mut self, home: &mut Home, now: u64, forced: bool) -> Option<ListCursor> {
-        if !self.is_due(&home.devices, now, forced) {
+    /// `devices.json`, when a definition is unsaved (the caller delays it, D40): written chunk by
+    /// chunk from a cursor (nothing is ever built whole), both flags cleared at once (the file
+    /// carries the readings too, so the readings' interval starts again); a change made while it
+    /// is written is due again.
+    pub fn devices_due_stream(&mut self, home: &mut Home, now: u64) -> Option<ListCursor> {
+        if !home.devices.changes().0 {
             return None;
         }
-        home.devices.clear_changes();
+        home.devices.clear_definitions_and_values();
+        self.before = self.last_write;
         self.last_write = now;
         Some(ListCursor::saved_devices(home))
+    }
+
+    /// True when `device-values.json` is due: readings unsaved and `forced`, or the interval since
+    /// the last write of the readings passed.
+    pub fn values_due(&self, devices: &Devices, now: u64, forced: bool) -> bool {
+        devices.changes().1
+            && (forced || now.saturating_sub(self.last_write) >= VALUE_WRITE_INTERVAL_MS)
+    }
+
+    /// `device-values.json`, when readings are unsaved and `forced` (a stop or a flush) or the
+    /// interval since the last write of the readings has passed: the values flag is cleared at
+    /// once, so a reading changed while it is written is due again.
+    pub fn values_due_stream(
+        &mut self,
+        home: &mut Home,
+        now: u64,
+        forced: bool,
+    ) -> Option<ListCursor> {
+        if !self.values_due(&home.devices, now, forced) {
+            return None;
+        }
+        home.devices.clear_values();
+        self.before = self.last_write;
+        self.last_write = now;
+        Some(ListCursor::saved_values(home))
+    }
+
+    /// The write of `devices.json` failed: the definitions and the readings it held are unsaved
+    /// again. The saver tries again after `RETRY_MS`.
+    pub fn devices_failed(&mut self, devices: &mut Devices) {
+        devices.mark_definitions_changed();
+        devices.mark_values_changed();
+        self.last_write = self.before;
+    }
+
+    /// The write of `device-values.json` failed: the readings are unsaved again.
+    pub fn values_failed(&mut self, devices: &mut Devices) {
+        devices.mark_values_changed();
+        self.last_write = self.before;
     }
 
     /// The snapshot to write now, or `None`. A change of definitions is due at once; changed
@@ -246,4 +286,80 @@ pub fn parse_list(json: &str) -> Result<Vec<DeviceWithDetails>, String> {
     let list = de.deserialize_seq(ListVisitor).map_err(|e| e.to_string())?;
     de.end().map_err(|e| e.to_string())?;
     Ok(list)
+}
+
+// ---- `device-values.json` (spec 082): the readings apart from the definitions ----
+
+/// The version `device-values.json` is written in; another is ignored at load.
+pub const VALUES_VERSION: u32 = 1;
+
+/// True when a device has a reading to write: it was seen, or one of its data has a value. A
+/// device that never spoke has none and is left out of `device-values.json`.
+pub fn has_reading(item: &DeviceWithDetails) -> bool {
+    item.device.last_seen.is_some() || item.data.iter().any(|d| !d.value.is_null())
+}
+
+/// One device as `device-values.json` keeps it: its status and times, and for each data that has
+/// a value `[key, value, lastUpdated, lastChanged]` (times in epoch milliseconds).
+pub fn values_item(item: &DeviceWithDetails) -> impl Serialize + '_ {
+    ValuesOut {
+        id: item.device.id,
+        status: item.device.status,
+        last_seen: item.device.last_seen,
+        updated_at: item.device.updated_at,
+        data: ValuesData(&item.data),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ValuesOut<'a> {
+    id: Id,
+    status: super::model::DeviceStatus,
+    last_seen: Option<u64>,
+    updated_at: u64,
+    data: ValuesData<'a>,
+}
+
+struct ValuesData<'a>(&'a [DeviceData]);
+
+impl Serialize for ValuesData<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(
+            self.0
+                .iter()
+                .filter(|d| !d.value.is_null())
+                .map(|d| (&*d.key, &d.value, d.last_updated, d.last_changed)),
+        )
+    }
+}
+
+/// One device read from `device-values.json`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ValuesIn {
+    pub id: Id,
+    pub status: super::model::DeviceStatus,
+    #[serde(default)]
+    pub last_seen: Option<u64>,
+    #[serde(default)]
+    pub updated_at: Option<u64>,
+    #[serde(default)]
+    pub data: Vec<(String, serde_json::Value, Option<u64>, Option<u64>)>,
+}
+
+#[derive(Deserialize)]
+struct ValuesFileIn {
+    version: u32,
+    devices: Vec<ValuesIn>,
+}
+
+/// The devices' readings read back from `device-values.json`; the error says why the file is not
+/// usable (not JSON, another version).
+pub(crate) fn parse_values(json: &str) -> Result<Vec<ValuesIn>, String> {
+    let file: ValuesFileIn = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    if file.version != VALUES_VERSION {
+        return Err(format!("version {} is not {VALUES_VERSION}", file.version));
+    }
+    Ok(file.devices)
 }

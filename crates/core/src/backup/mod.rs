@@ -47,6 +47,10 @@ pub const MAX_ARCHIVE_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
 /// The most files of an archive: the ten names of `ARCHIVE_FILES`, each once.
 pub const MAX_FILES: usize = 10;
+/// Files that are not in an archive and that a restore always removes: the readings of the home
+/// replaced must never be applied over the restored one (spec 082). Known by the marker's emitter
+/// and by `parse_marker`, which counts them in its step bound.
+pub const EXTRA_REMOVALS: [&str; 1] = [crate::engine::DEVICE_VALUES_FILE];
 /// The longest manifest, in bytes: ten entries of about 120 bytes, with room.
 pub const MAX_MANIFEST_BYTES: usize = 4096;
 /// The size of the one buffer an export or a restore holds, and the longest chunk of a file.

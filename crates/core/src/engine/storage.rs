@@ -5,7 +5,7 @@ use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::auth::{Account, SowelLink};
-use crate::devices::{Devices, parse_list};
+use crate::devices::{Devices, parse_list, parse_values};
 use crate::equipments::{self, StoredEquipment};
 use crate::home::Home;
 use crate::modes::{self, Modes};
@@ -15,6 +15,13 @@ use crate::zones::{self, Zone};
 
 /// The devices, as Sowel's `DeviceWithDetails` list.
 pub const DEVICES_FILE: &str = "devices.json";
+/// The devices' readings (spec 082): status, `lastSeen` and each data's value and times, a JSON
+/// object of at most `MAX_VALUES_FILE_BYTES`, rewritten every 10 minutes. Not in the backup; a
+/// restore removes it.
+pub const DEVICE_VALUES_FILE: &str = "device-values.json";
+/// The most `device-values.json` is read at, in bytes: 64 devices of 8 data at their longest
+/// values take about 44 KB (measured by `memory_worst_case.rs`); a longer file is not one this build wrote and is ignored.
+pub const MAX_VALUES_FILE_BYTES: usize = 128 * 1024;
 /// The zones.
 pub const ZONES_FILE: &str = "zones.json";
 /// The equipments with their bindings.
@@ -264,6 +271,32 @@ pub fn load_devices(
     parse_list(&text).map_err(|e| cannot_read(storage, "devices", DEVICES_FILE, e))
 }
 
+/// Applies `device-values.json` over the devices (spec 082 R3). Never an error: a missing file
+/// changes nothing; one that cannot be read, is not JSON or has another version is logged once
+/// and ignored, `devices.json`'s readings standing; entries of a device or a key that is gone are
+/// counted in one line.
+pub fn apply_device_values(storage: &dyn Storage, devices: &mut Devices) {
+    let text = match storage.read_capped(DEVICE_VALUES_FILE, MAX_VALUES_FILE_BYTES) {
+        Ok(Some(text)) => text,
+        Ok(None) => return,
+        Err(e) => {
+            log::warn!("devices: values file ignored: {e}");
+            return;
+        }
+    };
+    match parse_values(&text) {
+        Ok(file) => {
+            let skipped = devices.apply_values(file);
+            if skipped > 0 {
+                log::warn!(
+                    "devices: values file: {skipped} entries skipped (device or key not found)"
+                );
+            }
+        }
+        Err(e) => log::warn!("devices: values file ignored: {e}"),
+    }
+}
+
 /// The modes, and true when one was dropped (a duplicate, or past the bound); none when there is
 /// no file. A file that cannot be read or parsed is an error.
 pub fn load_modes(storage: &dyn Storage) -> Result<(Modes, bool), String> {
@@ -360,7 +393,8 @@ pub fn drop_foreign_users(storage: &dyn Storage, first: Option<&crate::devices::
 /// The whole home, made consistent; a file that cannot be read stops everything. The recipe
 /// instances are loaded, not started: the caller starts them (`Home::start_recipes`).
 pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
-    let devices = Devices::from_list(load_devices(storage)?);
+    let mut devices = Devices::from_list(load_devices(storage)?);
+    apply_device_values(storage, &mut devices);
     let mut home = Home::from_parts(
         devices,
         load_zones(storage)?,
