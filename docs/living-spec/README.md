@@ -2390,9 +2390,11 @@ takes reports of a flaw privately (spec 079, D107).
   like any other check, until an update or an ignore with its reason.
 - **Updates.** Dependabot (`.github/dependabot.yml`) checks the two Rust trees, the three npm
   folders and the GitHub actions (the workflows and the composite action) every Monday. A version
-  is proposed 14 days after its release; a security update has no such wait. The minor and patch
-  updates of a folder come in one pull request, a major one alone; an action changed in both
-  folders comes in one pull request. Their commits read `chore(deps): ...` and `chore(ci): ...`.
+  is proposed 14 days after its release; a security update has no such wait. For cargo and for
+  npm, the minor and patch updates of all their folders come in one pull request, a major one
+  alone; TypeScript's major versions are ignored (typescript-eslint refuses TypeScript 7). Every
+  action update, majors included, comes in one pull request across the workflows and the composite
+  action. Their commits read `chore(deps): ...` and `chore(ci): ...`.
   A test checks that every folder holding a `Cargo.lock` or a `package-lock.json` and every
   composite action is listed.
 - **Pinned actions.** Every `uses:` of the workflows and of the composite action is a local action
