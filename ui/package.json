@@ -21,7 +21,7 @@
     "@dnd-kit/utilities": "3.2.2",
     "lucide-react": "^1.77.0",
     "preact": "^11.2.0",
-    "zustand": "^5.0.16"
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
