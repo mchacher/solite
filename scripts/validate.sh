@@ -1,6 +1,7 @@
 #!/bin/sh
 # The verdict, one command: docs, format, lint, types, the Sowel contract, tests, UI budget, the four ESP32 firmware
 # images (the box's, the one QEMU runs, the measuring one, the radio one) and the engine's run in QEMU.
+# The dependency audit, which reads online databases, is a group of its own (`--only audit`).
 # QuickJS (script recipes, spec 041) is in the radio image and the QEMU image's script build only: a
 # symbol search of each ELF proves the box's, the plain sim and the measuring images carry none.
 #
@@ -9,6 +10,11 @@
 #   sh scripts/validate.sh --only rust|ui|firmware|qemu
 #                                   one group of the verdict, for the CI's parallel jobs: the four
 #                                   together are exactly the full run (qemu: the engine's run in QEMU)
+#   sh scripts/validate.sh --only audit
+#                                   the dependency audit (spec 079, D107), alone, whatever the change
+#                                   and the other options: cargo-deny on both Rust trees (deny.toml),
+#                                   npm audit (high and above) in the three npm folders; the CI's
+#                                   fifth job, on every run; no other run includes it
 #   sh scripts/validate.sh --only e2e
 #                                   opt-in, in no other run and not in the CI (it needs a browser):
 #                                   the simulated path driven in headless Chromium
@@ -49,12 +55,41 @@ while [ $# -gt 0 ]; do
     --base) base="$2"; shift 2 ;;
     --only)
       only="$2"
-      case "$only" in rust | ui | firmware | qemu | e2e) ;; *) echo "validate: --only takes rust, ui, firmware, qemu or e2e" >&2; exit 2 ;; esac
+      case "$only" in rust | ui | firmware | qemu | e2e | audit) ;; *) echo "validate: --only takes rust, ui, firmware, qemu, e2e or audit" >&2; exit 2 ;; esac
       shift 2
       ;;
     *) echo "validate: unknown option $1 (--fast, --skip-slow, --changed, --pre-merge, --base <ref>, --only <group>)" >&2; exit 2 ;;
   esac
 done
+
+# The audit group (spec 079, D107): it reads RustSec's database and npm's registry, so an advisory
+# published today turns it red with no change here. It runs before the scope, whatever the files
+# changed and the other options, and stops at the first check that fails, with its exit status.
+# cargo-deny runs `cargo metadata` from each manifest's folder, where rustup would take
+# firmware/rust-toolchain.toml's `esp` channel (not installed by the CI's audit job, and not
+# needed to read a lockfile): RUSTUP_TOOLCHAIN holds the root's channel for both trees.
+if [ "$only" = audit ]; then
+  deny_version=$(sed -n 's/^ *DENY_VERSION: *//p' .github/workflows/ci.yml 2>/dev/null | head -n 1)
+  if ! command -v cargo-deny >/dev/null 2>&1; then
+    echo "validate: cargo-deny is missing. Install it: cargo install cargo-deny --locked --version ${deny_version:-<DENY_VERSION of .github/workflows/ci.yml>}" >&2
+    exit 1
+  fi
+  toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml 2>/dev/null | head -n 1)
+  if [ -z "$toolchain" ]; then
+    echo "validate: rust-toolchain.toml names no channel: the audit needs the root's toolchain" >&2
+    exit 1
+  fi
+  for manifest in Cargo.toml firmware/Cargo.toml; do
+    printf '\n== Audit: the Rust dependencies of %s (toolchain %s)\n' "$manifest" "$toolchain"
+    RUSTUP_TOOLCHAIN="$toolchain" cargo-deny --manifest-path "$manifest" --config deny.toml --locked check
+  done
+  for dir in ui tools/z2m-coverage tools/e2e; do
+    printf '\n== Audit: the npm packages of %s\n' "$dir"
+    (cd "$dir" && npm audit --audit-level=high)
+  done
+  printf '\nvalidate --only audit: OK\n'
+  exit 0
+fi
 
 # --changed and --pre-merge: the groups, the level, the images and the box's script tests from the
 # change's files (scripts/scope.sh). Every other run takes everything.

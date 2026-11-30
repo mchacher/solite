@@ -358,6 +358,22 @@ fn the_hooks_and_other_workflows_run_the_rust_group() {
 }
 
 #[test]
+fn the_audits_policy_and_dependabot_run_the_rust_group() {
+    for file in [
+        "deny.toml",
+        ".github/dependabot.yml",
+        "SECURITY.md",
+        ".claude/agents/code-reviewer.md",
+    ] {
+        assert_eq!(
+            scope(&[file]),
+            expect("rust", "normal", "none", "no"),
+            "{file}"
+        );
+    }
+}
+
+#[test]
 fn an_unknown_file_runs_every_build_group() {
     assert_eq!(
         scope(&["Makefile"]),

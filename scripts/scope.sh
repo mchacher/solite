@@ -122,6 +122,8 @@ while IFS= read -r f; do
   case "$f" in
     docs/sowel-subset.md) rule "rust" none normal no ;;
     docs/living-spec/*) rule "rust" none docs no ;;
+    # Read by repo_security.rs (spec 079): the security policy and the review's security list.
+    SECURITY.md | .claude/agents/code-reviewer.md) rule "rust" none normal no ;;
     docs/* | specs/* | inputs/* | *.md) rule "" none docs no ;;
     # tools: box_script.rs checks that only radio_uart.rs names the radio's pins in firmware/src.
     firmware/* | vendor/* | Cargo.lock | rust-toolchain.toml) rule "rust firmware qemu" all critical yes ;;
@@ -147,6 +149,8 @@ while IFS= read -r f; do
     scripts/box.sh | scripts/box-session.sh | scripts/demo-garage.sh | scripts/measure-api.sh) rule "rust" none normal yes ;;
     scripts/release.sh | release/* | .github/workflows/release.yml) rule "rust" none critical no ;;
     scripts/* | .github/workflows/ci.yml | .github/actions/*) rule "rust ui firmware qemu" all critical yes ;;
+    # The audit's policy (spec 079): the audit job runs on every pull request whatever its files.
+    deny.toml) rule "rust" none normal no ;;
     .githooks/* | .github/*) rule "rust" none normal no ;;
     *) rule "rust ui firmware" all normal no ;;
   esac

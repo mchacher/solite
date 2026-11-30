@@ -2357,3 +2357,32 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   login (Sowel applies it from the browser only); a failed preferences request is caught (Sowel's
   click leaves an unhandled rejection), shows nothing and the choice stays in this browser until the next reload or login.
 - **Cost**: 0.8 KB gzip in the first load; no memory (nothing new is stored).
+
+## D107: The dependencies audited on every run, Dependabot with a two-week wait, every action pinned by hash (spec 079, amends D102)
+
+- **Date**: 2026-11-30. Increment K1 of milestone K, from `inputs/note-durcissement-ci.md`; built
+  in autonomy, the user's review afterwards.
+- **Context**: Solite publishes a signed firmware others flash, and its CI checked no dependency
+  for a known flaw; 27 action references followed a moving tag (`@v4`), `release.yml` included,
+  which runs with the signing key. A first audit found two advisories, neither reachable by
+  Solite.
+- **Choice**: an `audit` group of `validate.sh` (`--only audit`): cargo-deny on both Rust trees
+  with one `deny.toml` (advisories, unmaintained and unsound crates transitive included, yanked
+  versions; licences compatible with AGPL-3.0-only; no `*` version; crates.io only), then
+  `npm audit --audit-level=high` in the three npm folders, development packages included. It runs
+  alone, whatever the change and the other options, and in a fifth CI job on every event (D102's
+  four groups and jobs are unchanged): it reads online databases, so it is no part of the other
+  runs, and its failure cancels no other job; a red audit blocks the merge. cargo-deny is the
+  release archive, its version and SHA-256 written once in `ci.yml` and checked before it runs.
+  An advisory Solite cannot reach is ignored in `deny.toml` with its reason (RUSTSEC-2026-0620,
+  the AVX-512 backend of `curve25519-dalek`; RUSTSEC-2026-0543, `chrono` at build time only).
+  Dependabot watches the two Rust trees, the three npm folders and the actions weekly, with a
+  14-day cooldown: a tool or version is taken two weeks after its release (cargo-deny 0.21.0 for
+  that reason); security updates have no wait. Every action is pinned by its commit hash, a test
+  refusing any other form. `SECURITY.md` names GitHub's private vulnerability reporting as the
+  channel, and the code review gets a security list.
+- **Rejected**: `taiki-e/install-action` to install cargo-deny (one third-party action more, with
+  the runner's token); the audit in the full run (it would make the verdict depend on the network);
+  `curve25519-dalek` 5.1.0 at once (one day old, for a backend Solite never selects: Dependabot's
+  security update brings it); Renovate (an app to install); allowing wildcards rather than marking
+  Solite's crates `publish = false`.

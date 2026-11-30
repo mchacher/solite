@@ -17,7 +17,7 @@ Templates for the feature workflow: [SKILL.md](SKILL.md).
 
 ## Commit scopes
 
-`core`, `host`, `firmware`, `ui`, `tools`, `docs`, `ci`. Example: `feat(core): zones aggregate motion`.
+`core`, `host`, `firmware`, `ui`, `tools`, `docs`, `ci`, `deps` (Dependabot's updates). Example: `feat(core): zones aggregate motion`.
 
 ## spec.md
 

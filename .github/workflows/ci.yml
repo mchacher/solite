@@ -1,10 +1,13 @@
-# The verdict of CLAUDE.md: sh scripts/validate.sh, cut into four jobs that run side by side
+# The verdict of CLAUDE.md: sh scripts/validate.sh, cut into four jobs that run side by side, and an audit job
 # (`--only rust`, `--only ui`, `--only firmware`, `--only qemu`): together they are exactly the full
 # run, and the slowest one sets the time. Pull requests run it scaled to their files (`--pre-merge`,
 # `scripts/scope.sh`, D87 and D102); pushes to main with `--skip-slow` (no slow Rust test, no QEMU
 # run, so no qemu job); every night, and by hand (Run workflow), the full verdict runs on main.
 # Caches are saved on main only (D102): a cache a pull request saves is readable by that pull
 # request alone. On a pull request, a failed job cancels the run.
+# A fifth job, audit (`--only audit`, spec 079, D107), checks the dependencies against online
+# databases on every run, whatever the change; its own failure cancels nothing.
+# Every action is pinned by its commit hash (crates/host/tests/repo_security.rs).
 name: CI
 
 on:
@@ -34,6 +37,10 @@ env:
   SCOPE: ${{ github.event_name == 'pull_request' && format('--pre-merge --base origin/{0}', github.base_ref) || '' }}
   BASE_REF: ${{ github.base_ref }}
   ESPUP_VERSION: v0.19.0
+  # cargo-deny for the audit job: the release's Linux archive and its SHA-256, both bumped by hand
+  # (Dependabot does not see them); a release at least two weeks old (D107).
+  DENY_VERSION: 0.21.0
+  DENY_SHA256: a2170b854ff697e79e39c4c538981c9c1bdd803addbae6719a4cb66b4585a903
 
 jobs:
   rust:
@@ -44,7 +51,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
@@ -78,11 +85,11 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -115,7 +122,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
@@ -144,7 +151,7 @@ jobs:
         run: rustup toolchain install
 
       # The radio image embeds the built interface (spec 023 R7.4): validate builds ui/dist first.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.scope.outputs.run == 'true'
         with:
           node-version: 24
@@ -171,7 +178,7 @@ jobs:
       - name: ESP32 toolchain cache
         if: steps.scope.outputs.run == 'true'
         id: esp-toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/esp
@@ -197,7 +204,7 @@ jobs:
       - name: ESP-IDF download cache
         if: steps.scope.outputs.run == 'true'
         id: esp-idf
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: firmware/.embuild
           key: esp-idf-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml') }}-${{ hashFiles('firmware/Cargo.lock') }}
@@ -210,7 +217,7 @@ jobs:
 
       - name: ESP-IDF download cache (saved on main)
         if: steps.scope.outputs.run == 'true' && github.ref == 'refs/heads/main' && steps.esp-idf.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: firmware/.embuild
           key: esp-idf-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml') }}-${{ hashFiles('firmware/Cargo.lock') }}
@@ -234,7 +241,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
@@ -277,7 +284,7 @@ jobs:
       - name: ESP32 toolchain cache
         if: steps.scope.outputs.run == 'true'
         id: esp-toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.rustup/toolchains/esp
@@ -298,7 +305,7 @@ jobs:
 
       - name: ESP-IDF download cache
         if: steps.scope.outputs.run == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: firmware/.embuild
           key: esp-idf-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml') }}-${{ hashFiles('firmware/Cargo.lock') }}
@@ -310,7 +317,7 @@ jobs:
       # firmware build has downloaded ESP-IDF, which the installer needs) and this step saves it.
       - name: QEMU download cache
         if: steps.scope.outputs.run == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: firmware/.embuild/espressif/tools/qemu-xtensa
           key: qemu-xtensa-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml') }}
@@ -324,3 +331,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || true
+
+  # The dependency audit (spec 079 R4, D107): both Rust trees against RustSec, the licences, bans
+  # and sources of deny.toml, and npm's known flaws in the three npm folders. On every run, whatever
+  # the change: an advisory arrives with no change in the repository. No "Stop the run" step: an
+  # advisory says nothing of the change, the other jobs still give its verdict.
+  audit:
+    name: validate (audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # cargo-deny reads `cargo metadata`: the root's toolchain only (validate.sh sets
+      # RUSTUP_TOOLCHAIN to it for the firmware's tree too).
+      - name: Rust, at the version pinned in rust-toolchain.toml
+        run: rustup toolchain install
+
+      - name: cargo-deny, its archive checked against its SHA-256 before it runs
+        run: |
+          name="cargo-deny-${DENY_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL -o "$RUNNER_TEMP/$name.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${DENY_VERSION}/$name.tar.gz"
+          echo "${DENY_SHA256}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/$name/cargo-deny" "$HOME/.cargo/bin/cargo-deny"
+          cargo-deny --version
+
+      # npm audit reads the lockfiles: no npm ci, no cache.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Validate
+        run: sh scripts/validate.sh --only audit

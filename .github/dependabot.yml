@@ -1,0 +1,58 @@
+# Dependabot (spec 079 R5, D107): every dependency tree of Solite, checked weekly. A version is
+# proposed 14 days after its release (the two-week rule of the tools the CI downloads; security
+# updates have no cooldown); in each entry, the minor and patch updates come in one pull request
+# per folder, a major one alone. Each pull request goes through the whole CI and is merged by the
+# maintainer like any other. crates/host/tests/repo_security.rs checks that every lockfile folder
+# and every composite action is named, in this block-list form.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directories:
+      - "/"
+      - "/firmware"
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+
+  - package-ecosystem: npm
+    directories:
+      - "/ui"
+      - "/tools/z2m-coverage"
+      - "/tools/e2e"
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+
+  # One pull request per action across both folders (group-by): release_workflow.rs requires the
+  # same rust-cache commit in ci.yml, release.yml and the composite action.
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/.github/actions/firmware-toolchain"
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    groups:
+      actions:
+        group-by: dependency-name
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(ci)
