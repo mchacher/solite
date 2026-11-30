@@ -1,0 +1,61 @@
+# cargo-deny's policy for Solite's two Rust workspaces: the Mac's (this folder) and the
+# firmware's (`firmware/`, its own Cargo.lock), both checked with this file (spec 079):
+#   cargo-deny --manifest-path Cargo.toml --config deny.toml --locked check
+#   cargo-deny --manifest-path firmware/Cargo.toml --config deny.toml --locked check
+# with RUSTUP_TOOLCHAIN set to the root's channel: cargo-deny runs `cargo metadata` from the
+# manifest's folder, where rustup would take firmware/rust-toolchain.toml's `esp` channel, which the
+# CI's audit job does not install and which is not needed to read a lockfile. Run by `sh scripts/validate.sh --only audit`, in a CI job of its own (D107).
+
+[graph]
+all-features = true
+
+[advisories]
+# The RustSec database, fetched at every run: a new advisory turns the check red with no change in
+# the repository; it is then fixed by an update, or ignored here with its reason.
+version = 2
+yanked = "deny"
+# Transitive dependencies included, not only the direct ones.
+unmaintained = "all"
+unsound = "all"
+# Every ignore names the advisory, why Solite is not exposed, and what removes it (a test checks
+# each has a reason). An ignore no longer needed is shown as `advisory-not-detected`.
+ignore = [
+    # curve25519-dalek 5.0.0 (through ed25519-dalek, the update and recipe signatures): a wrong
+    # result in the AVX-512 backend only. Solite never selects it: no `curve25519_dalek_backend`
+    # cfg, no `target-cpu=native`; the box is Xtensa, the Mac ARM. The fix, 5.1.0, was published on
+    # 2026-11-29; Dependabot's security update proposes it (no cooldown for those): this line goes
+    # with its merge.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend never selected; removed when 5.1.0 is merged" },
+    # chrono, unmaintained: a build dependency of esp-idf-sys (through build-time), run on the
+    # build machine only, never in the image; removed when esp-idf-sys drops it.
+    { id = "RUSTSEC-2026-0543", reason = "build-time only, through esp-idf-sys; no upstream replacement" },
+]
+
+[licenses]
+version = 2
+# Licences compatible with AGPL-3.0-only, the licence of Solite's own crates.
+allow = [
+    "AGPL-3.0-only",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "Unlicense",
+]
+confidence-threshold = 0.9
+
+[bans]
+# Two versions of one crate are common in the firmware's ESP-IDF tree: shown, not refused.
+multiple-versions = "warn"
+# A dependency with `*` as its version is refused; a path dependency between Solite's own crates
+# (all `publish = false`) is not a wildcard.
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

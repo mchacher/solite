@@ -2358,6 +2358,54 @@ or not a valid Ed25519 key, an unreadable file, a file shorter than the 128-byte
 header, an image shorter or longer than the header says, or a digest that differs: exit 2 with
 `update-verify: <reason>`. One of `--update-verify` and `--public-key` without the other: usage, exit 2.
 
+### Audits its dependencies and takes flaw reports
+
+The released firmware is built from third-party code; Solite checks it on every run of its CI and
+takes reports of a flaw privately (spec 079, D107).
+
+- **The audit.** `sh scripts/validate.sh --only audit` runs
+  `cargo-deny --manifest-path <tree> --config deny.toml --locked check` on both Rust trees
+  (`Cargo.toml`, `firmware/Cargo.toml`) with the root's toolchain (`RUSTUP_TOOLCHAIN`, read from
+  `rust-toolchain.toml`: the firmware's `esp` channel is not needed to read its lockfile), then `npm audit --audit-level=high` in `ui/`,
+  `tools/z2m-coverage/` and `tools/e2e/` (development packages included). It stops at the first
+  check that fails, with that check's exit status, and ends with `validate --only audit: OK`. It
+  runs whatever the change and the other options: a docs-only pull request runs it in full.
+  Without `cargo-deny` on the PATH it fails, exit 1, and prints the command that installs the
+  version the CI uses. No other run of `validate.sh` includes it.
+- **The policy, `deny.toml`.** Advisories of RustSec's database, read at each run: a
+  vulnerability, an unmaintained or unsound crate, direct or transitive, and a yanked version are
+  refused. Licences allowed: AGPL-3.0-only, MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception,
+  BSD-3-Clause, ISC, Unicode-3.0, Zlib, Unlicense. A `*` version is refused (Solite's own crates
+  are `publish = false`, so their path dependencies are not); two versions of one crate are shown,
+  not refused. crates.io is the only source.
+- **An ignored advisory** is written in `deny.toml` with its reason (a test checks each has one).
+  Ignored: RUSTSEC-2026-0620 (`curve25519-dalek` 5.0.0, a wrong result in the AVX-512 backend,
+  which Solite never selects; the box is Xtensa, the Mac ARM) and RUSTSEC-2026-0543 (`chrono`,
+  unmaintained, a build dependency of `esp-idf-sys` that never reaches an image). An ignore no
+  longer needed shows as `advisory-not-detected` in the audit's output.
+- **In the CI.** The job `validate (audit)` of `ci.yml` runs on every pull request, push to `main`,
+  night and manual run, with `contents: read` only and 10 minutes at most. It downloads cargo-deny
+  (the version and the SHA-256 in `ci.yml`'s `DENY_VERSION` and `DENY_SHA256`) and refuses an
+  archive whose SHA-256 differs. Its failure cancels no other job; a red audit blocks the merge
+  like any other check, until an update or an ignore with its reason.
+- **Updates.** Dependabot (`.github/dependabot.yml`) checks the two Rust trees, the three npm
+  folders and the GitHub actions (the workflows and the composite action) every Monday. A version
+  is proposed 14 days after its release; a security update has no such wait. The minor and patch
+  updates of a folder come in one pull request, a major one alone; an action changed in both
+  folders comes in one pull request. Their commits read `chore(deps): ...` and `chore(ci): ...`.
+  A test checks that every folder holding a `Cargo.lock` or a `package-lock.json` and every
+  composite action is listed.
+- **Pinned actions.** Every `uses:` of the workflows and of the composite action is a local action
+  or `owner/repo@<commit hash> # vX.Y.Z`; a test refuses any other form, with the file and the
+  line.
+- **Reporting a flaw.** `SECURITY.md` names the supported version (the latest release, a fix being
+  a new signed release), what is in scope, and the private channel: GitHub's private vulnerability
+  reporting (the Security tab), never a public issue; an answer within 7 days and a fix or a plan
+  within 30, as an indication.
+- **The review.** The code-review agent checks, on every change, that outside input is bounded
+  and validated, that no `unsafe` appears outside the firmware's adapters, that no secret reaches a
+  log, that a new route is behind the authentication, and that a new dependency passes the audit.
+
 ### Flashes the box and brings it back
 
 `sh scripts/box.sh <command> [--port <device>] [--baud <rate>]` works on the Dongle Max over USB,

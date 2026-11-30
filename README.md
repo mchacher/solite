@@ -66,6 +66,7 @@ sh scripts/box-session.sh --yes-flash --backup <file>   # the whole box session 
 cd tools/z2m-coverage && npm run report           # the Zigbee2MQTT coverage report
 sh scripts/release.sh <x.y.z> --key-file <file>   # a signed release, locally (the CI's release.yml does it on a tag; docs/release.md)
 sh scripts/validate.sh                            # every check, the slow tests and QEMU included: must be green before a commit
+sh scripts/validate.sh --only audit               # the dependency audit (cargo-deny, npm audit), online; needs cargo-deny (it prints the command that installs the CI's version)
 ```
 
 The firmware is flashed only through `sh scripts/box.sh flash`, run by the user. A backup of the original

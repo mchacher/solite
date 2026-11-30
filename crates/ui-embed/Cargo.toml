@@ -4,6 +4,7 @@ description = "Packs the built interface (ui/dist) as gzip files a firmware buil
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 repository.workspace = true
 
 [lints]

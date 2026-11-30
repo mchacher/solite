@@ -54,6 +54,16 @@ For a **feature**:
   or the radio; no allocation per event that could grow without limit.
 - **Signing and secrets**: signatures verified before any downloaded file is used; no key,
   password or token in the code or the tests.
+- **Security** (spec 079):
+  - input from outside (radio frames, HTTP and WebSocket bodies, files read back from `/data`,
+    update and recipe files, backup archives) bounded and validated before use;
+  - no new `unsafe` outside the firmware's adapters (D11);
+  - no secret, token, password or key in a log line or an error message;
+  - a new route behind the authentication and the role allow-list;
+  - a new dependency justified (licence, maintenance, what it pulls in) and passing
+    `sh scripts/validate.sh --only audit`; a new GitHub action pinned by its commit hash;
+  - nothing that weakens a signature, a hash, a check or an ignore of `deny.toml` without its
+    reason.
 - **Interface**: Sowel's tokens and theme classes only, no raw colour, Sowel's scales (the lint
   checks them); a Sowel component ported keeps its classes; `docs/design-system.md` and the
   style files updated in the same change as a new colour, token or component; first load still

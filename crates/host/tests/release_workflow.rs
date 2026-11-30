@@ -421,7 +421,7 @@ fn no_cache_is_saved_and_third_party_actions_are_pinned() {
         assert!(!code.contains("actions/cache/save"), "{name}");
         for l in code.lines().filter(|l| l.contains("uses:")) {
             let spec = l.split("uses:").nth(1).unwrap().trim();
-            if spec.starts_with("./") || spec.starts_with("actions/") {
+            if spec.starts_with("./") {
                 continue;
             }
             let at = spec.split('@').nth(1).unwrap_or("");
@@ -435,7 +435,7 @@ fn no_cache_is_saved_and_third_party_actions_are_pinned() {
     }
     let rust_caches = action.matches("Swatinem/rust-cache@").count();
     assert_eq!(action.matches("save-if: \"false\"").count(), rust_caches);
-    assert!(action.contains("actions/cache/restore@v4"));
+    assert!(action.contains("actions/cache/restore@"));
     assert!(action.contains("GITHUB_TOKEN: ${{ github.token }}"));
     assert!(!code_lines(&action).join("\n").contains("secrets."));
     // The rust-cache of the sign job is restore-only too.
