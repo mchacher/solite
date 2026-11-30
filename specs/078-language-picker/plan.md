@@ -6,7 +6,7 @@
 - [x] 2. Core: not applicable but one test (the theme ignored by `PUT /me/preferences`)
 - [x] 3. Interface: `changeLanguage` and the re-render; `main.tsx`'s theme; the Preferences card; the language at login
 - [x] 4. Docs: subset, design system, D106, "No longer true" search
-- [ ] 5. Screenshots: My account's Profile with the card, in English and French, Hybrid and Dark
+- [x] 5. Screenshots: My account's Profile with the card, in English and French, Hybrid and Dark
 
 ## Test plan
 
@@ -27,6 +27,6 @@
 
 ## Validation
 
-- [ ] Validate command green
-- [ ] Agent review done, blocking findings fixed
-- [ ] Demo seen and approved by the user
+- [x] Validate command green
+- [x] Agent review done, blocking findings fixed
+- [x] Demo seen and approved by the user

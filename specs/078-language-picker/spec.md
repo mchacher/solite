@@ -77,12 +77,12 @@ Search: `solite_language`, `browser's language`, `prefers-color-scheme`, `no pre
 
 ## Acceptance criteria
 
-- [ ] My account shows Sowel's Preferences card (language, theme).
-- [ ] A language click changes the whole interface at once and survives a reload.
-- [ ] A theme click applies at once and survives a reload.
-- [ ] A login in a fresh browser applies the account's language.
-- [ ] A later refresh (not the page's first) after a failed language request keeps this browser's choice.
-- [ ] `PUT /me/preferences` with `theme` and `language: "en"` stores the language, ignores the theme.
+- [x] My account shows Sowel's Preferences card (language, theme).
+- [x] A language click changes the whole interface at once and survives a reload.
+- [x] A theme click applies at once and survives a reload.
+- [x] A login in a fresh browser applies the account's language.
+- [x] A later refresh (not the page's first) after a failed language request keeps this browser's choice.
+- [x] `PUT /me/preferences` with `theme` and `language: "en"` stores the language, ignores the theme.
 
 ## Edge cases
 
@@ -102,3 +102,15 @@ theme is accepted and not kept; the language is applied at login.
 On the Mac: My account, Profile: English, then Dark: the interface changes at once; reload: kept;
 log out, log in from a private window: English again (the theme is the system's there).
 Screenshots, Hybrid and Dark.
+
+### Result (2026-11-30, on the Mac, the user away: run in autonomy)
+
+On spec 075's demo data, with Léa (a standard account made on the Users page, in French, Sowel's
+default, set to English for the run): in an English browser, My account's Profile showed Sowel's
+Preferences card under the profile (English, Français; Light, System, Dark). A click on Français
+turned the whole interface French at once (the menu: Accueil, Mon compte, Se déconnecter; the top
+bar: Heure maison; the card: Langue, Thème), a click on Sombre turned it dark, and a reload kept
+both. `POST /auth/login` then answered `preferences.language` `fr` and no theme (the box ignores
+it). In a fresh English browser with nothing stored, Léa's login brought the dashboard in French
+(Accueil, Marche, Arrêt, 19,0°) in the system's light theme, as specified. The box was not
+flashed.
