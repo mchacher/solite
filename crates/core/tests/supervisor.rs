@@ -420,7 +420,7 @@ fn a_corrupt_record_is_ignored_and_the_boot_starts_a_fresh_one() {
     seal(&mut words);
     cases.push(("pending code", words));
     let mut words = good;
-    words[3] = 11;
+    words[3] = 16;
     seal(&mut words);
     cases.push(("last code", words));
     let mut words = good;
@@ -497,7 +497,7 @@ fn the_reasons_have_stable_codes_and_only_the_faults_count() {
         assert_eq!(reason.counts(), counts, "{text}");
     }
     assert_eq!(Reason::from_code(0), None);
-    assert_eq!(Reason::from_code(11), None);
+    assert_eq!(Reason::from_code(16), None);
 }
 
 // ---- The last rung ----
@@ -610,4 +610,59 @@ fn the_watchdog_timeout_is_over_five_times_the_longest_stall_and_over_a_read_sli
     const { assert!(WATCHDOG_TIMEOUT_MS >= 5 * LONGEST_STALL_MS) };
     const { assert!(WATCHDOG_TIMEOUT_MS > READ_SLICE_MS) };
     assert_eq!((WATCHDOG_TIMEOUT_MS, LONGEST_STALL_MS), (20_000, 3_800));
+}
+
+const STUCK: [(Reason, u32, &str); 5] = [
+    (Reason::ScriptStuck, 11, "script-stuck"),
+    (Reason::RecipeStuck, 12, "recipe-stuck"),
+    (Reason::LiveStuck, 13, "live-stuck"),
+    (Reason::WorkersStuck, 14, "workers-stuck"),
+    (Reason::ServerStuck, 15, "server-stuck"),
+];
+
+#[test]
+fn the_stuck_reasons_have_codes_11_to_15_texts_and_count_toward_the_safe_mode() {
+    for (reason, code, text) in STUCK {
+        assert_eq!(reason.code(), code, "{text}");
+        assert_eq!(Reason::from_code(code), Some(reason), "{text}");
+        assert_eq!(reason.text(), text);
+        assert!(reason.counts(), "{text}");
+    }
+    assert_eq!(Reason::from_code(16), None);
+    // The old ones are unchanged.
+    for (code, text) in [
+        (1, "radio-stopped"),
+        (5, "panic"),
+        (7, "brown-out"),
+        (9, "asked"),
+        (10, "safe-mode-retry"),
+    ] {
+        assert_eq!(Reason::from_code(code).unwrap().text(), text);
+    }
+}
+
+#[test]
+fn a_script_stuck_incident_is_named_at_the_next_boot() {
+    let mut fake = Fake::default();
+    let mut sup = power_on(&mut fake);
+    sup.incident(&mut fake, Reason::ScriptStuck, "no progress", &mut nothing);
+    assert_eq!(fake.words[2], 11);
+    let sup = Supervisor::boot(&mut fake, ResetReason::Software);
+    assert_eq!(sup.status().boot_cause, "script-stuck");
+    assert_eq!(sup.status().last_incident, Some("script-stuck"));
+    assert_eq!(
+        sup.lines()[0],
+        "supervisor: boot after script-stuck, 1 restarts in the last hour, 1 in the last day"
+    );
+}
+
+#[test]
+fn three_stuck_restarts_in_an_hour_enter_the_safe_mode() {
+    let mut fake = Fake::default();
+    let mut sup = power_on(&mut fake);
+    for (i, (reason, _, _)) in STUCK.iter().take(3).enumerate() {
+        sup = restart_for(&mut fake, &mut sup, MINUTE, *reason);
+        let expected = if i < 2 { Mode::Normal } else { Mode::Safe };
+        assert_eq!(sup.status().mode, expected, "restart {}", i + 1);
+    }
 }

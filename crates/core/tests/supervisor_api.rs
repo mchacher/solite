@@ -9,7 +9,7 @@ use solite_core::api::{Reach, Reply, Request, handle_guarded};
 use solite_core::auth::{Account, Language, PasswordHash};
 use solite_core::devices::Id;
 use solite_core::home::Home;
-use solite_core::supervisor::{Mode, Status};
+use solite_core::supervisor::{Mode, Reason, Status};
 use support::{HOST, PORT, T0, counter};
 
 const SUPERVISOR: &str = "/api/v1/system/supervisor";
@@ -187,4 +187,28 @@ fn in_safe_mode_the_restart_goes_through_and_another_post_is_503() {
         assert_eq!(status, 503, "{mode:?}");
         assert_eq!(body, json!({"error": SAFE_MODE_ERROR}));
     }
+}
+
+#[cfg(not(feature = "watch-hooks"))]
+#[test]
+fn without_the_feature_watch_hooks_the_hang_route_does_not_exist() {
+    let server = Server::new();
+    let (status, _) = whole(server.send("POST", "/api/v1/test/hang/script", true, b""));
+    assert_eq!(status, 404);
+}
+
+#[test]
+fn a_stuck_thread_reason_is_served_as_its_text_in_the_status() {
+    let server = Server::new();
+    server.home.lock().unwrap().set_supervision(Status {
+        mode: Mode::Normal,
+        boot_cause: Reason::ServerStuck.text(),
+        last_incident: Some(Reason::ScriptStuck.text()),
+        restarts_last_hour: 1,
+        restarts_last_day: 1,
+    });
+    let (status, body) = whole(server.send("GET", SUPERVISOR, true, b""));
+    assert_eq!(status, 200);
+    assert_eq!(body["bootCause"], "server-stuck");
+    assert_eq!(body["lastIncident"], "script-stuck");
 }

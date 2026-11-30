@@ -5,7 +5,7 @@
 #   sh scripts/box.sh identify [--port <device>] [--baud <rate>]
 #   sh scripts/box.sh backup --out <folder> [--dry-run]
 #   sh scripts/box.sh restore <backup file> [--dry-run]
-#   sh scripts/box.sh flash --image box|sim|radio [--backup <backup file>] [--keep-storage] [--no-reset] [--dry-run]
+#   sh scripts/box.sh flash --image box|sim|radio [--backup <backup file>] [--keep-storage] [--no-reset] [--hooks] [--dry-run]
 #   sh scripts/box.sh wifi [--forget] [--from-file <settings file>] [--port <device>]
 #   sh scripts/box.sh pair [--port <device>]   (opens the pairing window for 180 s, on the radio image)
 #   sh scripts/box.sh log --image box|sim|radio [--seconds <n>] [--replug] [--expect-kept]
@@ -42,6 +42,10 @@
 # from a file of the user's, outside the repository and readable by its owner only, instead (the lines
 # `SOLITE_WIFI_SSID=` and `SOLITE_WIFI_PASSWORD=`, read as text), so that a run with no terminal can put
 # the Wi-Fi back when the box loses it.
+#
+# `flash --image radio --hooks` expects the radio image built with the features `radio,watch-hooks`
+# (spec 081: the test route that hangs a thread, to prove the watch on the box); opt-in, a USB flash
+# only, never a release. It prints that build command when the image is missing or has no hooks.
 #
 # Exit codes: 0 done, 1 failed or refused at the prompt, 2 wrong usage or port, 3 the box is
 # unfit (secure boot, flash encryption, chip revision below 3, flash not 16 MB), 4 no answer from
@@ -93,6 +97,7 @@ KEPT=false
 KEEP_STORAGE=false
 NO_RESET=false
 FORGET=false
+HOOKS=false
 FROM_FILE=
 RAW=false
 FILE=
@@ -112,6 +117,7 @@ while [ $# -gt 0 ]; do
     --expect-kept) KEPT=true; shift ;;
     --raw) RAW=true; shift ;;
     --keep-storage) KEEP_STORAGE=true; shift ;;
+    --hooks) HOOKS=true; shift ;;
     --no-reset) NO_RESET=true; shift ;;
     --forget) FORGET=true; shift ;;
     --budget) [ $# -ge 2 ] && [ -n "$2" ] || usage "--budget needs a value"; BUDGET=$2; shift 2 ;;
@@ -135,6 +141,7 @@ TARGET_DIR=${SOLITE_TARGET_DIR:-$ROOT/firmware/target/xtensa-esp32-espidf/releas
 # The radio image is built into its own target folder, with its own ESP-IDF settings (spec 021).
 RADIO_TARGET_DIR=${SOLITE_RADIO_TARGET_DIR:-$ROOT/firmware/target/radio/xtensa-esp32-espidf/release}
 RADIO_BUILD='cd firmware && CARGO_TARGET_DIR=target/radio ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.radio.defaults" cargo build --release --features radio'
+RADIO_HOOKS_BUILD=$(printf '%s' "$RADIO_BUILD" | sed 's/--features radio$/--features radio,watch-hooks/')
 HARDWARE_MD=${SOLITE_HARDWARE_MD:-$ROOT/docs/hardware.md}
 FLASH_BYTES=16777216
 
@@ -407,6 +414,9 @@ cmd_flash() {
   if $KEEP_STORAGE && [ "$IMAGE" != radio ]; then
     usage "--keep-storage is for the radio image: the sim image seeds /data"
   fi
+  if $HOOKS && [ "$IMAGE" != radio ]; then
+    usage "--hooks is for the radio image (features radio,watch-hooks)"
+  fi
   identify_box
   # The backup is optional (decision of the user, 2026-11-22): the way back to Sonoff's firmware is
   # Sonoff's own reflash. A backup that is given is still checked (16 MB, this box, proven row).
@@ -421,6 +431,7 @@ cmd_flash() {
     BUILD="cd firmware && cargo build --release"
   elif [ "$IMAGE" = radio ]; then
     BUILD=$RADIO_BUILD
+    $HOOKS && BUILD=$RADIO_HOOKS_BUILD
     IMAGE_DIR=$RADIO_TARGET_DIR
     # The erases leave the box in download mode (no boot of an older image in between); the write
     # resets it at the end, unless --no-reset: then the first boot is `log`'s, which captures its window.
@@ -434,6 +445,10 @@ cmd_flash() {
   [ -f "$ELF" ] || box_fail "$ELF not found: build it with ($BUILD)."
   if [ "$IMAGE" = radio ]; then
     grep -aqF 'radio: uart ' "$ELF" || box_fail "the build is not the radio image (feature radio): build it with ($BUILD)."
+    # --hooks: the image of the thread watch's test route (the log line of the hook is in it).
+    if $HOOKS; then
+      grep -aqF 'watch-hooks: ' "$ELF" || box_fail "the build has no test hooks (feature watch-hooks): build it with ($BUILD)."
+    fi
     # The interface is embedded at build time from ui/dist (spec 023 R7.3).
     grep -aqF 'solite-ui ' "$ELF" || box_fail "the radio build has no embedded interface (no solite-ui marker): build it with (cd ui && npm ci && npm run build), then ($BUILD)."
     # The UART interrupt must run from internal RAM (sdkconfig.radio.defaults): a build made with

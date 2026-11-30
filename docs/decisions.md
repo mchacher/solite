@@ -2399,3 +2399,21 @@ the `heap:` line's `(min ...)`: a baseline is the worst seen; the means come fro
 and its timeout, idle time; what K4 to K6 must shorten is the time the loop reads nothing. Four
 `AtomicU32` of microseconds (the ESP32 has no 64-bit atomics), saturating at 71 minutes. No burst
 against the box (D39): the 16-instance burst runs on the Mac.
+
+## D109: Every permanent thread watched by liveness counters, limits in ticks, proved on the box (spec 081, amends D58)
+
+2026-11-30. Besides the engine (D58's task watchdog), the radio image watches its `script`,
+`recipe`, `live` and HTTP worker threads by a beat counter and a count of the work waiting for
+each, and its HTTP server by a call of its own `GET /api/v1/health` over `127.0.0.1` every 30 s
+from a `health` thread (6 KB in PSRAM). The supervisor's one-second tick restarts the box when a
+thread has work waiting and no beat for its limit (script 300, recipe 900, live 120, workers 120
+ticks, the workers counted only when all four slots are taken and no script or recipe job is
+pending), or when the health call fails 4 times in a row after a first success. Five reasons,
+codes 11 to 15 (`script-stuck`, `recipe-stuck`, `live-stuck`, `workers-stuck`, `server-stuck`),
+counted toward the safe mode; no save before the restart (the stuck thread may hold the home lock).
+A task watchdog per thread was refused: a thread idle on its queue would trip it. Limits in ticks,
+not in time: a late tick (an update chunk on the `ota` thread) counts once. The roadmap's "done
+when, in QEMU" is replaced by a proof on the box with a `watch-hooks` image flashed by USB (the
+QEMU image has neither these threads, nor the supervisor, nor a network); the feature is refused
+in release builds by `crates/host/tests/release_workflow.rs`. The `ota` thread, which hosts the
+tick, stays unwatched (roadmap inbox).

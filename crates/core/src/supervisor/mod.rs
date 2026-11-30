@@ -2,7 +2,15 @@
 //! 24 words that the firmware puts in RTC memory (no flash write); the boot-loop guard that turns
 //! too many restarts into a safe mode; the last rung of the engine's restart ladder; the figures
 //! of the engine's watchdog. The hardware (the RTC words, the watchdog, the restart) is behind
-//! `SupervisorAdapter`; nothing here touches it.
+//! `SupervisorAdapter`; nothing here touches it. The watch of the other permanent threads (spec
+//! 081) is in `watch`.
+
+mod watch;
+
+pub use watch::{
+    HealthFigures, LIVE_LIMIT, RECIPE_LIMIT, SCRIPT_LIMIT, SERVER_FAILURES, SERVER_SILENT_LIMIT,
+    Snapshot, Stuck, WORKERS_ALL_TAKEN, WORKERS_LIMIT, Watch, Watched,
+};
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -54,6 +62,12 @@ pub enum Reason {
     Unexpected = 8,
     Asked = 9,
     SafeModeRetry = 10,
+    /// A watched thread made no progress with work waiting (spec 081), one reason per thread.
+    ScriptStuck = 11,
+    RecipeStuck = 12,
+    LiveStuck = 13,
+    WorkersStuck = 14,
+    ServerStuck = 15,
 }
 
 impl Reason {
@@ -75,6 +89,11 @@ impl Reason {
             8 => Reason::Unexpected,
             9 => Reason::Asked,
             10 => Reason::SafeModeRetry,
+            11 => Reason::ScriptStuck,
+            12 => Reason::RecipeStuck,
+            13 => Reason::LiveStuck,
+            14 => Reason::WorkersStuck,
+            15 => Reason::ServerStuck,
             _ => return None,
         })
     }
@@ -92,6 +111,11 @@ impl Reason {
             Reason::Unexpected => "unexpected",
             Reason::Asked => "asked",
             Reason::SafeModeRetry => "safe-mode-retry",
+            Reason::ScriptStuck => "script-stuck",
+            Reason::RecipeStuck => "recipe-stuck",
+            Reason::LiveStuck => "live-stuck",
+            Reason::WorkersStuck => "workers-stuck",
+            Reason::ServerStuck => "server-stuck",
         }
     }
 

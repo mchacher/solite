@@ -28,3 +28,14 @@ fn a_guard_dropped_while_a_panic_unwinds_releases_its_slot() {
     assert!(result.is_err());
     assert!(slots.try_take().is_some(), "the slot was released");
 }
+
+#[test]
+fn taken_counts_the_slots_in_use() {
+    let slots = Slots::new(MAX_WORKERS);
+    assert_eq!(slots.taken(), 0);
+    let first = slots.try_take().unwrap();
+    let _second = slots.try_take().unwrap();
+    assert_eq!(slots.taken(), 2);
+    drop(first);
+    assert_eq!(slots.taken(), 1);
+}

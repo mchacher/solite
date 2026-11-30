@@ -11,7 +11,7 @@
 //! `LiveHub`), shared with the host's `ws.rs`.
 
 use std::ffi::{CStr, c_void};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -35,6 +35,7 @@ use solite_core::live::session::{
     REASON_INVALID_TOKEN, TICK_MS, bearer_token, close_reason, origin_allowed,
 };
 use solite_core::live::{ClientId, LiveHandle, MAX_CLIENTS};
+use solite_core::supervisor::Watched;
 
 /// The live thread's stack, in internal RAM.
 const LIVE_STACK_BYTES: usize = 4 * 1024;
@@ -467,13 +468,21 @@ fn close_open(live: &Live, fd: i32, closed: &Arc<AtomicBool>) {
 /// Every `TICK_MS`: for each client, a close asked by the hub, its batch, a ping every
 /// `PING_SECONDS`. The table's lock is never held while sending (the server's task, which sends,
 /// takes it when a socket closes).
+/// Set once the `live` thread runs: clients of `/ws` count as waiting only then (a failed spawn
+/// leaves clients connected and nothing to beat).
+static STARTED: AtomicBool = AtomicBool::new(false);
+
 fn live_loop() {
+    STARTED.store(true, Ordering::SeqCst);
     let Some(live) = LIVE.get() else {
         return;
     };
     let mut last_ping = Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(TICK_MS));
+        // The test hook (`watch-hooks`): a hung live thread parks at its next turn.
+        crate::liveness::park_if_hung(Watched::Live);
+        crate::liveness::beat(Watched::Live);
         let ping = last_ping.elapsed() >= Duration::from_secs(PING_SECONDS);
         if ping {
             last_ping = Instant::now();
@@ -502,6 +511,24 @@ fn live_loop() {
             }
         }
     }
+}
+
+/// The clients connected now, for the watch (spec 081): the last count when the table is busy at
+/// this very moment (the watch never waits on a lock the server's task may hold).
+pub fn clients() -> u32 {
+    if !STARTED.load(Ordering::SeqCst) {
+        return 0;
+    }
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    let count = match SESSIONS.try_lock() {
+        Ok(sessions) => u32::try_from(sessions.len()).unwrap_or(u32::MAX),
+        Err(std::sync::TryLockError::Poisoned(p)) => {
+            u32::try_from(p.into_inner().len()).unwrap_or(u32::MAX)
+        }
+        Err(std::sync::TryLockError::WouldBlock) => return LAST.load(Ordering::Relaxed),
+    };
+    LAST.store(count, Ordering::Relaxed);
+    count
 }
 
 /// Registers `/ws` on the server and starts the live thread on core 0.

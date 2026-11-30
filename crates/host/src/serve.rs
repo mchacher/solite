@@ -317,6 +317,7 @@ fn answer(
         ),
         Reply::Order(_)
         | Reply::ZoneOrder(_)
+        | Reply::Hang(_)
         | Reply::Static(_)
         | Reply::StaticError(_)
         | Reply::Update
@@ -484,12 +485,14 @@ fn answer_streamed(
             status: 501,
             body: Some(HOST_NO_RESTART.to_string()),
         },
-        Reply::List(_) | Reply::Order(_) | Reply::ZoneOrder(_) | Reply::Static(_) => {
-            solite_core::api::Response {
-                status: 500,
-                body: Some(r#"{"error":"Internal error"}"#.to_string()),
-            }
-        }
+        Reply::List(_)
+        | Reply::Order(_)
+        | Reply::ZoneOrder(_)
+        | Reply::Hang(_)
+        | Reply::Static(_) => solite_core::api::Response {
+            status: 500,
+            body: Some(r#"{"error":"Internal error"}"#.to_string()),
+        },
     };
     let answer = match response.body {
         Some(text) => Response::from_string(text)

@@ -490,3 +490,26 @@ fn the_firmware_and_sign_jobs_refuse_a_tag_without_the_recipe_keys_public_file_a
     assert!(!dry.contains("release/recipe-key.pub"));
     assert!(!text.contains("SOLITE_RECIPE_KEY"));
 }
+
+/// Spec 081 R6: the test hooks of the thread watch (`watch-hooks`) are in no release build: not in
+/// the release script, not in the workflow or its toolchain action, and in no `default` feature.
+#[test]
+fn the_watch_hooks_feature_is_in_no_release_build() {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/release.sh");
+    for path in [WORKFLOW, ACTION, script] {
+        assert!(
+            !read(path).contains("watch-hooks"),
+            "{path} names the feature watch-hooks: it never belongs to a release build"
+        );
+    }
+    for manifest in ["crates/core", "crates/host", "firmware"] {
+        let path = format!("{}/../../{manifest}/Cargo.toml", env!("CARGO_MANIFEST_DIR"));
+        let text = read(&path);
+        assert!(
+            !text
+                .lines()
+                .any(|l| l.trim_start().starts_with("default") && l.contains("watch-hooks")),
+            "{path}: watch-hooks is in a default feature"
+        );
+    }
+}

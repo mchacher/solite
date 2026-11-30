@@ -55,6 +55,40 @@ describe("SupervisorCard", () => {
     expect(screen.getByTestId("supervisor-safe")).toBeTruthy();
   });
 
+  it("names a stuck thread in English and in French (spec 081)", async () => {
+    const body = {
+      mode: "normal",
+      bootCause: "server-stuck",
+      lastIncident: "workers-stuck",
+      restartsLastHour: 2,
+      restartsLastDay: 2,
+    };
+    mockApi({ [SUPERVISOR]: { body } });
+    render(<SupervisorCard />);
+    expect((await screen.findByTestId("supervisor-boot")).textContent).toBe(
+      "The HTTP server was stuck",
+    );
+    expect(screen.getByTestId("supervisor-incident").textContent).toBe(
+      "The HTTP workers were stuck",
+    );
+    cleanup();
+    vi.spyOn(navigator, "language", "get").mockReturnValue("fr-FR");
+    const { setLanguage, detectLanguage } = await import("../../i18n");
+    setLanguage(detectLanguage());
+    try {
+      mockApi({ [SUPERVISOR]: { body } });
+      render(<SupervisorCard />);
+      expect((await screen.findByTestId("supervisor-boot")).textContent).toBe(
+        "Le serveur HTTP était bloqué",
+      );
+      expect(screen.getByTestId("supervisor-incident").textContent).toBe(
+        "Les fils HTTP étaient bloqués",
+      );
+    } finally {
+      setLanguage("en");
+    }
+  });
+
   it("shows the error when the status cannot be read", async () => {
     mockApi({ [SUPERVISOR]: { status: 500, body: { error: "Internal error" } } });
     render(<SupervisorCard />);

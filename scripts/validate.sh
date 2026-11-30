@@ -187,6 +187,10 @@ if want rust; then
   step "Sowel contract"
   cargo test -p solite-core --features script-recipes --quiet --test sowel_contract -- --nocapture solite_is_a_subset_of_sowel
 
+  # Spec 081: the thread watch's test hooks, a feature no other run enables (required-features).
+  step "Rust: the watch's test hooks (feature watch-hooks)"
+  cargo test -p solite-core --features watch-hooks --quiet --test watch_hooks
+
   # The test binaries three at a time (scripts/lib/rust-tests.sh, spec 074 R2).
   if [ "$mode" = changed ] && ! printf ' %s ' "$touched" | grep -q ' firmware '; then
     # The changed crates' own tests (a change that reaches no firmware image: no other crate depends on them).
