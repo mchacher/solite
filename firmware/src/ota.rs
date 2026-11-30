@@ -43,7 +43,7 @@ const STOP_WAIT: Duration = Duration::from_secs(10);
 /// The answer of an installation leaves the socket this long before the restart.
 const ANSWER_FLUSH: Duration = Duration::from_millis(500);
 
-/// Set while the engine's loop runs (`engine::run` entered, not yet returned).
+/// Set while the engine's loop runs (`engine::run_metered` entered, not yet returned).
 pub static ENGINE_RUNNING: AtomicBool = AtomicBool::new(false);
 /// Set once the API server has started.
 pub static API_LISTENING: AtomicBool = AtomicBool::new(false);

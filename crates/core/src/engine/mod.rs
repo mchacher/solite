@@ -1,14 +1,17 @@
 //! The engine's loop, shared by the Mac and the ESP32: poll the radio, apply activity, routes and
 //! measures, recompute, tick, run the recipes, run the orders, save what is due. Radio, storage,
 //! clocks and random source reach it as a transport, a `Storage` and closures; what it shows goes
-//! to a sink, never to the terminal.
+//! to a sink, never to the terminal. Its load meter (`load`) times the loop with std's monotonic
+//! clock (`Instant`), which needs no adapter.
 
+pub mod load;
 mod saver;
 mod storage;
 
 use std::fmt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 pub use saver::{
     DEFINITION_DELAY_MS, FLUSH_ASKED_LINE, HOLD_LINE, RECIPE_STATE_INTERVAL_MS, RETRY_MS,
@@ -22,6 +25,8 @@ pub use storage::{
     load_recipes, load_settings, load_sowel_link, load_zones, recover_interrupted_save,
     script_file, temporary_name, warn_over_cap_once,
 };
+
+pub use load::{LoadMeter, LoadSnapshot, load_line};
 
 use crate::devices::lock;
 use crate::home::{Home, Phase};
@@ -96,23 +101,62 @@ pub fn run<T: RadioTransport, C: FnMut() -> u64, S: Storage>(
     verbose: bool,
     sink: &mut dyn FnMut(&str),
 ) -> Result<bool, RunError> {
+    run_metered(
+        radio,
+        home,
+        saver,
+        clocks,
+        stop,
+        fill,
+        verbose,
+        sink,
+        &LoadMeter::new(),
+    )
+}
+
+/// `run`, recording in `load` the four longest times of the loop (spec 080): the wait for the home
+/// lock, the hold of it, the stretch away from the radio (from the end of one `poll_pairing` to
+/// the start of the next; the first turn of a call records none, so no stretch spans a restart)
+/// and the save step.
+#[allow(clippy::too_many_arguments)]
+pub fn run_metered<T: RadioTransport, C: FnMut() -> u64, S: Storage>(
+    radio: &mut Radio<T, C>,
+    home: &Mutex<Home>,
+    saver: &mut Saver<S>,
+    clocks: &Clocks,
+    stop: &AtomicBool,
+    fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>,
+    verbose: bool,
+    sink: &mut dyn FnMut(&str),
+    load: &LoadMeter,
+) -> Result<bool, RunError> {
     // The orders of the API (and of the core) wait in this queue; the radio loop is the only one
     // that sends them.
     let orders = lock(home).orders().clone();
     orders.set_clock(clocks.monotonic.clone());
     lock(home).pairing_mut().set_clock(clocks.monotonic.clone());
     let mut runner = OrderRunner::new();
+    // The end of the last `poll_pairing`; none before the first one of this call.
+    let mut polled_at: Option<Instant> = None;
     while !stop.load(Ordering::SeqCst) {
         // The watchdog of the box's engine thread (spec 036 R8): fed at each turn.
         saver.feed();
         pairing_step(radio, home, clocks, sink)?;
-        let events = radio.poll_pairing()?;
+        if let Some(at) = polled_at {
+            load.record_away(at.elapsed());
+        }
+        let polled = radio.poll_pairing();
+        polled_at = Some(Instant::now());
+        let events = polled?;
         let activity = radio.take_activity();
         let routes = radio.take_routes();
         let now = (clocks.now)();
         let busy = radio.busy_devices();
-        let pings = {
+        let waiting = Instant::now();
+        let (pings, held) = {
             let mut guard = lock(home);
+            let held = Instant::now();
+            load.record_lock_wait(held.duration_since(waiting));
             // The clock first: a date taken while it was not set moves before anything reads it.
             guard.observe_wall(now);
             // The announces first: a device's power source is known when it is added.
@@ -146,8 +190,9 @@ pub fn run<T: RadioTransport, C: FnMut() -> u64, S: Storage>(
             // The recipes get the events of this batch (and of the API's edits since the last
             // turn), then the timers that are due fire. Their orders join the queue below.
             guard.run_recipes((clocks.monotonic)(), now);
-            guard.devices.due_pings(now)
+            (guard.devices.due_pings(now), held)
         };
+        load.record_lock_held(held.elapsed());
         // A quiet mains device is pinged before it is called offline; the answer comes through
         // the polls as any message. Best effort: a ping that fails is logged, the loop goes on
         // (a dead radio link is caught by the next poll).
@@ -170,7 +215,10 @@ pub fn run<T: RadioTransport, C: FnMut() -> u64, S: Storage>(
                 }
             }
         }
-        saver.tick(home, now, false)?;
+        let saving = Instant::now();
+        let saved = saver.tick(home, now, false);
+        load.record_save(saving.elapsed());
+        saved?;
     }
     // Joining is never left open: closed on stop too (best effort).
     let open = matches!(lock(home).pairing().phase(), Phase::Open { .. });

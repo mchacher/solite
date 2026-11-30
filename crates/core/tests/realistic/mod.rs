@@ -186,3 +186,27 @@ pub fn build(random: &mut impl FnMut(&mut [u8]) -> Result<(), String>) -> Realis
         instance_ids,
     }
 }
+
+/// Installs a copy of the `motion-light` script under another id, as the box installs a recipe:
+/// the id replaced in the text, the source not kept (spec 058). A `description_pad` above 0 adds
+/// a description of that many bytes (a definition padded towards its bound).
+pub fn install_motion_light_as(home: &mut Home, id: &str, description_pad: usize) {
+    let motion_light = include_str!("../../../../recipes/scripts/motion-light.js");
+    let mut text = motion_light.replace("id: \"motion-light\"", &format!("id: \"{id}\""));
+    if description_pad > 0 {
+        let pad = "d".repeat(description_pad);
+        // The later key wins in the object literal.
+        text = text.replace(
+            "icon: \"Lightbulb\",",
+            &format!("icon: \"Lightbulb\", description: \"{pad}\","),
+        );
+    }
+    let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
+    home.load_installed_script_recipe(
+        &text,
+        solite_core::update::Version::new(1, 1, 2),
+        std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
+        clock,
+    )
+    .unwrap();
+}

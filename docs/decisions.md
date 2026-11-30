@@ -2386,3 +2386,16 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   `curve25519-dalek` 5.1.0 at once (one day old, for a backend Solite never selects: Dependabot's
   security update brings it); Renovate (an app to install); allowing wildcards rather than marking
   Solite's crates `publish = false`.
+
+## D108: The engine's load meter: a `load:` line of its own, maxima since boot, the stretch away from the radio (spec 080)
+
+2026-11-30. The engine's loop measures, since boot, its longest wait for the home lock, its
+longest hold of it, its longest stretch between two reads of the radio and its longest save, and
+the box logs them in a `load:` line right after each `heap:` line (the QEMU image and the host once
+at the end of a run). A line of its own, not fields added to `heap:`: that line has five parsers
+(`scripts/lib/firmware.sh`, `scripts/box-session.sh`, tests) and none moves. Maxima since boot, as
+the `heap:` line's `(min ...)`: a baseline is the worst seen; the means come from the Mac's
+`lock_time` tests. "Away from the radio" rather than a whole turn: a turn includes the radio's read
+and its timeout, idle time; what K4 to K6 must shorten is the time the loop reads nothing. Four
+`AtomicU32` of microseconds (the ESP32 has no 64-bit atomics), saturating at 71 minutes. No burst
+against the box (D39): the 16-instance burst runs on the Mac.

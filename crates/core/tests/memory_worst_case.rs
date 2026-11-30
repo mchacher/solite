@@ -211,6 +211,7 @@
 //! - `supervisor.rs::MAX_KEPT`: six restart times (48 bytes) in the supervisor's record, which
 //!   lives in RTC memory (96 bytes in all), not in the heap: nothing to drive here.
 
+mod realistic;
 mod worst_case;
 
 use peak_alloc::PeakAlloc;
@@ -496,7 +497,6 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     // script recipes the engine holds (spec 058), 2 in each: the `motion-light` script and seven
     // copies of it under other ids.
     // The Rust side of the instances is what this counts; QuickJS's own memory is not seen here.
-    let motion_light = include_str!("../../../recipes/scripts/motion-light.js");
     let recipe_ids = [
         "motion-light",
         "motion-light-b",
@@ -509,24 +509,13 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     ];
     assert_eq!(recipe_ids.len(), solite_core::recipes::MAX_SCRIPT_RECIPES);
     for id in recipe_ids {
-        // Every definition at its bound (`MAX_INFO_BYTES`): a description pads it (the later key
-        // wins in the object literal).
-        let pad = "d".repeat(solite_core::recipes::script::MAX_INFO_BYTES - 2_800);
-        let text = motion_light
-            .replace("id: \"motion-light\"", &format!("id: \"{id}\""))
-            .replace(
-                "icon: \"Lightbulb\",",
-                &format!("icon: \"Lightbulb\", description: \"{pad}\","),
-            );
-        let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
-        // Installed, as on the box: the source is not kept (spec 058).
-        home.load_installed_script_recipe(
-            &text,
-            solite_core::update::Version::new(1, 1, 2),
-            std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
-            clock,
-        )
-        .unwrap();
+        // Every definition at its bound (`MAX_INFO_BYTES`): a description pads it. Installed, as
+        // on the box: the source is not kept (spec 058).
+        realistic::install_motion_light_as(
+            &mut home,
+            id,
+            solite_core::recipes::script::MAX_INFO_BYTES - 2_800,
+        );
     }
     let mut instance_ids = Vec::new();
     for n in 0..MAX_INSTANCES {

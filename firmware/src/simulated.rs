@@ -20,7 +20,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use esp_idf_svc::sys::esp_fill_random;
 use solite_core::EngineStats;
 use solite_core::devices::lock;
-use solite_core::engine::{self, Clocks, DEVICES_FILE, Saver, Storage, load_home};
+use solite_core::engine::{
+    self, Clocks, DEVICES_FILE, LoadMeter, Saver, Storage, load_home, load_line,
+};
 use solite_core::radio::{Radio, RadioTransport, TransportError};
 use solite_sim::{Clock, Scenario, SimTransport};
 
@@ -293,8 +295,9 @@ pub fn run(before: usize) -> Result<(), String> {
         }
     };
     go.store(true, Ordering::SeqCst);
-    engine::run(
-        &mut radio, &home, &mut saver, &clocks, &stop, &mut fill, true, &mut count,
+    let load = LoadMeter::new();
+    engine::run_metered(
+        &mut radio, &home, &mut saver, &clocks, &stop, &mut fill, true, &mut count, &load,
     )?;
     #[cfg(not(feature = "flash-saves"))]
     {
@@ -317,6 +320,7 @@ pub fn run(before: usize) -> Result<(), String> {
             stats.total_ms
         );
     }
+    log::info!("{}", load_line(&load.snapshot()));
     // The FAT partition after the last save: the figure of the realistic home.
     match crate::storage::usage() {
         Ok((used, total)) => log::info!(

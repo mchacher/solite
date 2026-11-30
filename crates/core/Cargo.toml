@@ -79,6 +79,10 @@ name = "engine"
 required-features = ["script-recipes"]
 
 [[test]]
+name = "engine_load"
+required-features = ["script-recipes"]
+
+[[test]]
 name = "equipments"
 required-features = ["script-recipes"]
 

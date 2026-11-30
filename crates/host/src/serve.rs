@@ -29,7 +29,7 @@ use solite_core::api::{
 use solite_core::auth::AlwaysConfirmed;
 use solite_core::backup::{ArchiveReader, MAX_ARCHIVE_BYTES};
 use solite_core::devices::lock;
-use solite_core::engine::{self, Clocks, DEFINITION_DELAY_MS, Saver};
+use solite_core::engine::{self, Clocks, DEFINITION_DELAY_MS, LoadMeter, Saver, load_line};
 use solite_core::home::Home;
 use solite_core::radio::{Radio, RadioTransport, identity_lines, network_line};
 use solite_core::recipes::ScriptClock;
@@ -789,7 +789,8 @@ fn radio_loop<T: RadioTransport>(
         monotonic: Arc::new(monotonic_ms),
     };
     health.engine.store(true, Ordering::SeqCst);
-    let result = engine::run(
+    let load = LoadMeter::new();
+    let result = engine::run_metered(
         &mut radio,
         home,
         saver,
@@ -798,8 +799,10 @@ fn radio_loop<T: RadioTransport>(
         &mut fill,
         verbose,
         &mut |line| println!("{line}"),
+        &load,
     )
     .map_err(String::from);
+    log::info!("{}", load_line(&load.snapshot()));
     health.engine.store(false, Ordering::SeqCst);
     result
 }

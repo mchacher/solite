@@ -60,7 +60,7 @@ Each of the three programs starts and says which tool it is, with its version:
   with a power-on reset opens pairing for 180 seconds, and so does the serial console's `pair` line
   at any time (see "Pairs a device"). Every 240 seconds it
   logs `serial: <baud> baud, rx buffer 4096 B, highest <n> B, full <k> times` and `heap: internal
-  <n> KB free (min <m> KB), largest block <l> KB, psram <p> KB free (min <q> KB), largest block <r> KB, engine stack <s> KB unused of 32 KB, http stack <s> KB unused of <t> KB`.
+  <n> KB free (min <m> KB), largest block <l> KB, psram <p> KB free (min <q> KB), largest block <r> KB, engine stack <s> KB unused of 32 KB, http stack <s> KB unused of <t> KB`, and `load: longest since boot: lock wait <a> ms, lock held <b> ms, away from the radio <c> ms, save <d> ms`: the engine's longest wait for the home lock, its longest hold of it, its longest stretch without reading the radio and its longest save, since the boot.
   The radio image is a development image: its API is open on the local network (decision D33).
   It writes a change of definitions (a device, a zone, an equipment, a binding, a recipe instance)
   2 seconds after it first sees it unsaved, so a burst of changes gives one write per file; a stop
@@ -102,6 +102,7 @@ Each of the three programs starts and says which tool it is, with its version:
   stack, standing for the TLS handshake a box runs there and the image, with no network, cannot
   (D68's margin); the signature check after the download is deeper still, so 1024 bytes is what
   is left at the deepest point (8336 unused measured).
+  At the end of the scenario, after the saves, the image logs the same `load:` line once.
   After the `engine:` line the image QEMU runs (built with the scripts, never flashed on the box)
   loads the `motion-light` script and starts the realistic home's three kept `motion-light`
   instances (stopped until then with `Recipe not found: motion-light`, as on a box that has not
@@ -1883,6 +1884,7 @@ copy embedded in the radio image at build time.
 ones, play a scenario file; the lines are the same, `radio: sim <scenario>` first. The simulated
 radio runs on the Mac, in the emulated ESP32, and in the measuring image, which is built for the Dongle Max.
 `--speed <1..100>` runs the scenario's clock faster (the pairing time is not affected).
+When the engine's run ends (the scenario's end, or the stop of `--serve`), the host logs the same `load:` line once.
 
 A scenario (JSON, at most 1 MB) names the radio (EZSP version 13 to 19, stack version, address,
 `"network": "none"` or `"formed"`), up to 64 devices and up to 10 000 events: `join` (as soon as
