@@ -1,7 +1,7 @@
 # Dependabot (spec 079 R5, D107): every dependency tree of Solite, checked weekly. A version is
 # proposed 14 days after its release (the two-week rule of the tools the CI downloads; security
-# updates have no cooldown); in each entry, the minor and patch updates come in one pull request
-# per folder, a major one alone. Each pull request goes through the whole CI and is merged by the
+# updates have no cooldown); for cargo and npm, the minor and patch updates come in one pull
+# request, a major one alone; the actions, all in one pull request. Each pull request goes through the whole CI and is merged by the
 # maintainer like any other. crates/host/tests/repo_security.rs checks that every lockfile folder
 # and every composite action is named, in this block-list form.
 version: 2
@@ -35,12 +35,19 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+    # TypeScript 7: typescript-eslint 8.73 refuses it (its peer range stops below 7, npm ci
+    # fails); the major versions wait until typescript-eslint accepts them (PRs 149, 150 closed).
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 5
     commit-message:
       prefix: chore(deps)
 
-  # One pull request per action across both folders (group-by): release_workflow.rs requires the
-  # same rust-cache commit in ci.yml, release.yml and the composite action.
+  # Every action in one pull request, across both folders, majors included: actions/cache,
+  # cache/restore and cache/save must move together (a cache saved by one version is restored by
+  # the other), and release_workflow.rs requires the same rust-cache commit in ci.yml, release.yml
+  # and the composite action. Majors are read before the merge (their release notes).
   - package-ecosystem: github-actions
     directories:
       - "/"
@@ -52,7 +59,7 @@ updates:
       default-days: 14
     groups:
       actions:
-        group-by: dependency-name
+        patterns: ["*"]
     open-pull-requests-limit: 5
     commit-message:
       prefix: chore(ci)
