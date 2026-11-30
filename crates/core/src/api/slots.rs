@@ -40,6 +40,11 @@ impl Slots {
             taken: Arc::clone(&self.taken),
         })
     }
+
+    /// The slots taken now (spec 081: the workers' watch reads it each second).
+    pub fn taken(&self) -> usize {
+        self.taken.load(Ordering::SeqCst).min(self.max)
+    }
 }
 
 impl Drop for SlotGuard {

@@ -4,14 +4,14 @@
 //! the Mac; this file gives them the hardware.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use esp_idf_svc::sys::{esp_restart, esp_task_wdt_add, esp_task_wdt_delete, esp_task_wdt_reset};
 use solite_core::devices::lock;
 use solite_core::home::Home;
 use solite_core::supervisor::{
-    Mode, RECORD_WORDS, Reason, Status, Supervisor, SupervisorAdapter, last_rung,
+    Mode, RECORD_WORDS, Reason, Status, Supervisor, SupervisorAdapter, Watch, Watched, last_rung,
 };
 
 use crate::radio_engine::{STOP, reset_reason};
@@ -38,6 +38,10 @@ static HOME: OnceLock<Arc<Mutex<Home>>> = OnceLock::new();
 const STATUS_REFRESH_S: u64 = 60;
 /// The tick's run time at the last refresh, in seconds.
 static REFRESHED_S: AtomicU32 = AtomicU32::new(0);
+
+/// The watch of the other threads (spec 081), moved once a second by `tick`. Only the tick locks
+/// it.
+static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
 
 /// What the core's supervisor gets: the RTC words, the watchdog's feed, the restart.
 pub struct Adapter;
@@ -113,7 +117,10 @@ fn refresh_home() {
         return;
     };
     let current = status();
-    lock(home).set_supervision(current);
+    // Not `lock`: a stuck thread may hold the home, and the watch after this must still run.
+    if let Ok(mut home) = home.try_lock() {
+        home.set_supervision(current);
+    }
 }
 
 /// Called about once a second by the OTA thread: moves the supervisor's clock and, in safe mode,
@@ -129,6 +136,37 @@ pub fn tick() {
         REFRESHED_S.store(run_s, Ordering::Relaxed);
         refresh_home();
     }
+    watch_threads();
+}
+
+/// One step of the threads' watch (spec 081): the beats and the waiting callers, and the health
+/// call's figures. A thread found stuck is logged and the box restarts with its reason, without a
+/// save (the engine's state is not what is stuck, and the save may be what waits). The watch is
+/// latched by the core after the first find.
+fn watch_threads() {
+    let stuck = {
+        let mut guard = WATCH.lock().unwrap_or_else(PoisonError::into_inner);
+        let watch = guard.get_or_insert_with(Watch::new);
+        watch.check(crate::liveness::snapshot(), crate::health::figures())
+    };
+    let Some(stuck) = stuck else {
+        return;
+    };
+    let thread = stuck.watched.name();
+    let detail = if stuck.watched == Watched::Server {
+        let failures = crate::health::figures().failures;
+        format!(
+            "{thread} stuck: {failures} health calls failed, {} s of silence",
+            stuck.still_ticks
+        )
+    } else {
+        format!(
+            "{thread} stuck: no progress for {} s with {} waiting",
+            stuck.still_ticks, stuck.waiting
+        )
+    };
+    log::warn!("supervisor: {detail}");
+    last_rung_restart(stuck.reason, &detail, &mut || Ok(()));
 }
 
 /// Writes `asked` as the reason of the restart that follows (the console, an update, a restore,

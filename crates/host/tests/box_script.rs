@@ -418,6 +418,8 @@ enum Build {
     Radio,
     /// A radio build without the embedded interface (spec 023 R7.3).
     RadioWithoutUi,
+    /// The radio image built with `watch-hooks`: its application holds the hook's log line.
+    RadioHooks,
 }
 
 impl Build {
@@ -427,6 +429,9 @@ impl Build {
             Build::Sim => "solite-firmware: scenario: started\n",
             Build::Measuring => "solite-firmware: scenario: started saves: written to flash\n",
             Build::Radio => "solite-firmware: radio: uart  baud solite-ui 4 files, 54 KB\n",
+            Build::RadioHooks => {
+                "solite-firmware: radio: uart  baud solite-ui 4 files, 54 KB watch-hooks: parks\n"
+            }
             Build::RadioWithoutUi => "solite-firmware: radio: uart  baud\n",
         }
     }
@@ -2297,6 +2302,35 @@ fn pair_prints_a_failure_and_exits_1() {
         "{}",
         run.text
     );
+}
+
+#[test]
+fn flash_radio_hooks_wants_the_image_built_with_watch_hooks() {
+    let (env, f, _) = ready("radio");
+    env.set_radio_build(Build::Radio);
+    let out = env.go(&args_of(
+        &env.port(),
+        &["flash", "--image", "radio", "--hooks", "--backup", &f],
+    ));
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(out.text.contains("radio,watch-hooks"), "{}", out.text);
+    assert!(!out.text.contains("to go on:") && !env.wrote());
+    // The image with the hooks passes the check (dry run: nothing written).
+    env.set_radio_build(Build::RadioHooks);
+    let out = env.go(&args_of(
+        &env.port(),
+        &[
+            "flash",
+            "--image",
+            "radio",
+            "--hooks",
+            "--backup",
+            &f,
+            "--dry-run",
+        ],
+    ));
+    assert_eq!(out.code, 0, "{}", out.text);
+    assert!(!env.wrote());
 }
 
 // ---- The radio image with Wi-Fi (spec 023) ------------------------------------------------

@@ -2140,7 +2140,7 @@ application image of the slot, as `esptool elf2image` writes it, the same as `sc
   length). The threads log `<name>: thread stack <n> of 20480 bytes never used`; a thread that
   cannot start answers 503 `Busy, try again`. After a success of an upload or of a pull the answer is sent, then the engine stops (its
   final save runs) and the box restarts, logged `restarting`. Its start lines are the host's. A restart the supervisor makes before the confirmation
-  (a panic, a watchdog, the last rung of the ladder) rolls the image back like any other restart,
+  (a panic, a watchdog, the last rung of the ladder, a stuck thread) rolls the image back like any other restart,
   and an image that boots into the safe mode is not healthy (its engine's loop does not run): it
   rolls back 300 s after its start like any image that does not confirm.
 - **Restarts on request.** `POST /api/v1/system/restart` (Sowel's route, Solite's answer, D79; the session's, 401 without;
@@ -2172,9 +2172,10 @@ when a client listens, and the restart route sends none (Sowel's `operation: "re
 
 ### Supervises its engine
 
-The radio image watches its own engine. When the engine thread ends on an error, or stops answering,
-the whole box restarts and says why; too many restarts put the box in a **safe mode** that keeps the
-way in. Nothing of this writes the flash.
+The radio image watches its engine and its other permanent threads. When the engine thread ends on
+an error, or stops answering, or when another watched thread hangs, the whole box restarts and says
+why; too many restarts put the box in a **safe mode** that keeps the way in. Nothing of this writes
+the flash.
 
 - **The reasons.** Every restart has a reason, a short text kept across the restart: `radio-stopped`
   (the radio's restart ladder refused a 4th restart in 10 minutes), `radio-silent` (the radio answers
@@ -2183,7 +2184,9 @@ way in. Nothing of this writes the flash.
   ended on a panic), `watchdog` (a watchdog reset the chip), `brown-out` (the supply dropped),
   `unexpected` (a software or other reset that nothing of Solite asked for), `asked` (a restart
   asked on purpose: the console's restart, an installed update, a restore, an update's rollback)
-  and `safe-mode-retry`. A power-on (power, reset button, USB reset) is not a restart: its cause
+  and `safe-mode-retry`; and one per watched thread that hung, `script-stuck`, `recipe-stuck`,
+  `live-stuck`, `workers-stuck` and `server-stuck` (see "The other threads"), counted like the
+  faults. A power-on (power, reset button, USB reset) is not a restart: its cause
   is `power-on`, and it clears everything the supervisor kept. A brown-out is shown but never
   counted, nor are `asked` and `safe-mode-retry`.
 - **The last rung.** The radio's ladder runs first (at most 3 restarts of the radio in 10 minutes).
@@ -2224,11 +2227,42 @@ way in. Nothing of this writes the flash.
 - **Panics.** A panic aborts (the target's strategy); ESP-IDF prints the panic and restarts the
   chip, and the next boot reads the reset reason `panic` and counts it. Nothing catches a panic.
 - **The watchdog.** The engine thread is subscribed to the task watchdog, whose timeout is 20
-  seconds and which restarts the chip. The engine feeds it at every read of the radio's serial link
+  seconds and which restarts the chip (the other threads are watched by counters, see "The other
+  threads"). The engine feeds it at every read of the radio's serial link
   (every 50 ms at most, so every radio wait), at each turn of its loop, before each file the saver
   writes and before each step of the radio's restart ladder. What blocks without reading the radio
   is a flash write, the longest known being the 3.8 s save of a 98 KB `devices.json`. The two idle
   tasks stay watched with the same timeout and restart the chip too.
+- **The other threads** (spec 081). The `script` and `recipe` threads, the `live` thread and the
+  four HTTP workers each keep a liveness counter (bumped when a job ends or a loop turns) and a
+  count of the work waiting for them (the requests waiting for the script or recipe thread, the
+  connected live clients, the worker slots taken). The supervisor's one-second tick declares a
+  thread stuck when its counter has not moved for its limit while work waits: 300 ticks for
+  `script`, 900 for `recipe`, 120 for `live` and for the workers (work waits for the workers only
+  when all four slots are taken). The limits are counted in ticks, so a late tick counts once; a
+  thread with no work waiting is never stuck, however long it is silent. When two are stuck the
+  first of `script`, `recipe`, `live`, `workers` is named; the workers are not counted while the
+  script or recipe thread has work waiting and is still (a hung script thread blocks the workers
+  that wait for it, which must read `script-stuck`). The restart is the last rung's: the log line `supervisor: <thread> stuck: no
+  progress for <n> s with <w> waiting` (for the server: `supervisor: server stuck: <f> health
+  calls failed, <s> s of silence`), the reason in the RTC record, `supervisor: restarting the
+  box after <reason>: <detail>`, no save first (the stuck thread may hold the home's lock); a stop
+  asked by an update or the console wins, and the watch says nothing more once it has named a
+  thread. The `ota` thread (which hosts the tick), the console, `pair-watch` and the short job
+  threads are not watched.
+- **The health call** (spec 081). Once the HTTP server runs, in normal and in safe mode, a `health`
+  thread calls the box's own `GET /api/v1/health` over `127.0.0.1` every 30 seconds (connect,
+  write and read timeouts of 5 s, the socket closed after each call). Any status line is a
+  success (a 503 too: the server answered); a refused connection, a timeout or no status line is a
+  failure; a socket that cannot be made (none free) is neither, and is not counted. The server is
+  declared stuck (`server-stuck`) after 4 consecutive failures (about 2 minutes) or when no call has
+  ended for 120 ticks, but only once a call has succeeded since the boot: a loopback that never
+  answered logs `health: loopback unreachable` once and restarts nothing.
+- **The test hooks** (spec 081, a build feature). An image built with the feature `watch-hooks`
+  (USB flash only, `box.sh flash --image radio --hooks`, never a release or an update; the release scripts and the CI workflow never name
+  it) serves `POST /api/v1/test/hang/<thread>` (`script`, `recipe`, `live`, `workers` or `server`),
+  administrator only, answering 202: the thread parks at its next job. Without the feature the
+  route does not exist (404).
 - **The status.** `GET /api/v1/system/supervisor`, behind the token, answers 200 `{"mode":
   "normal"|"safe"|"safe-bare", "bootCause": "<reason>"|"power-on", "lastIncident":
   "<reason>"|null, "restartsLastHour": <n>, "restartsLastDay": <n>}`; `lastIncident` is the last

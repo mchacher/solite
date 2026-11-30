@@ -40,6 +40,10 @@ radio = ["scripts"]
 # ELF for QuickJS, and the radio image's for the script's id).
 scripts = ["solite-core/script-recipes", "dep:rquickjs", "dep:serde_json"]
 
+# The thread watch's test hooks (spec 081 R6): `POST /api/v1/test/hang/<thread>` hangs one
+# thread so the watch can be proved on the box. A test image only, never default, never released.
+watch-hooks = ["solite-core/watch-hooks"]
+
 [dependencies]
 solite-core = { path = "../crates/core" }
 # QuickJS-ng. `bindgen`: the bindings are made for the target (the build variables are in

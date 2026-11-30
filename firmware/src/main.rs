@@ -12,11 +12,15 @@ mod console;
 #[cfg(feature = "radio")]
 mod fetch;
 #[cfg(feature = "radio")]
+mod health;
+#[cfg(feature = "radio")]
 mod http_server;
 #[cfg(any(feature = "radio", feature = "sim"))]
 mod job_thread;
 #[cfg(feature = "radio")]
 mod live_ws;
+#[cfg(feature = "radio")]
+mod liveness;
 #[cfg(feature = "sim")]
 mod measure;
 mod memory;

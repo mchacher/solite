@@ -16,6 +16,9 @@ workspace = true
 # program always enables it (its dependency below), so `cargo test --workspace` runs the tests that
 # need it (`required-features`); `cargo test -p solite-core` alone skips them.
 script-recipes = ["dep:rquickjs", "dep:scoped-tls-hkt"]
+# The test hooks of the thread watch (spec 081 R6): `POST /api/v1/test/hang/<thread>`. Never a
+# default feature and never in a release build (the test `crates/host/tests/release_workflow.rs` refuses it there).
+watch-hooks = []
 
 [dependencies]
 log = "0.4"
@@ -153,3 +156,7 @@ required-features = ["script-recipes"]
 [[test]]
 name = "mode_impacts"
 required-features = ["script-recipes"]
+
+[[test]]
+name = "watch_hooks"
+required-features = ["watch-hooks"]

@@ -42,15 +42,18 @@ use solite_core::backup::{BackupTicket, CHUNK_BYTES};
 use solite_core::devices::lock;
 use solite_core::home::Home;
 use solite_core::recipes::install::{JobEnv, RecipeTicket, ScriptThread};
+use solite_core::supervisor::Watched;
 use solite_core::update::MAX_UPLOAD_BYTES;
 use solite_core::update::release::{Limits, ReleaseTicket};
 
 use crate::backup_files::{BoxPacing, data_files};
 use crate::fetch::EspFetcher;
+use crate::health;
 use crate::job_thread::{
     self, BACKUP_STACK_BYTES, FETCH_STACK_BYTES, StackPlace, UPDATE_STACK_BYTES, stack_unused,
 };
 use crate::live_ws;
+use crate::liveness;
 use crate::ota;
 use crate::radio_engine::{Shared, fill, wall_ms};
 use crate::scripts::SCRIPT_THREAD_STACK_BYTES;
@@ -145,12 +148,15 @@ fn script_loop(jobs: Receiver<Work>) {
         return;
     };
     while let Ok(work) = jobs.recv() {
+        // The test hook (`watch-hooks`): a hung thread parks at its next job.
+        liveness::park_if_hung(Watched::Script);
         let job = match work {
             Work::Request(job) => job,
             // A step of a recipe job: a script's load, swap or unload, which needs this stack.
             Work::Call(CallJob { call, done }) => {
                 call.invoke();
                 let _ = done.send(());
+                liveness::beat(Watched::Script);
                 continue;
             }
         };
@@ -169,6 +175,7 @@ fn script_loop(jobs: Receiver<Work>) {
         let reply = handle_guarded(&api.home, &request, wall_ms(), &mut random);
         // A worker that gave up waiting has dropped its end: nothing to tell.
         let _ = job.reply.send(reply);
+        liveness::beat(Watched::Script);
     }
 }
 
@@ -214,6 +221,7 @@ static RECIPE_THREAD: Mutex<()> = Mutex::new(());
 /// as for `script_loop`: no `catch_unwind`; the thread ends only if its channel closes.
 fn recipe_loop(jobs: Receiver<RecipeWork>) {
     while let Ok(work) = jobs.recv() {
+        liveness::park_if_hung(Watched::Recipe);
         let RecipeWork {
             raw,
             ticket,
@@ -229,6 +237,7 @@ fn recipe_loop(jobs: Receiver<RecipeWork>) {
             stack_unused()
         );
         let _ = done.send(());
+        liveness::beat(Watched::Recipe);
     }
 }
 
@@ -267,6 +276,8 @@ fn run_on_recipe_thread(
     let jobs = RECIPE_JOBS
         .get()
         .ok_or_else(|| "recipe: its thread is not running".to_string())?;
+    // Counted as waiting before the lock, until the answer or a failed send (spec 081 R2).
+    let _waiting = liveness::waiting(Watched::Recipe);
     let _one = RECIPE_THREAD.lock().unwrap_or_else(PoisonError::into_inner);
     let (done, wait) = sync_channel(1);
     let work = RecipeWork {
@@ -284,6 +295,7 @@ fn run_on_recipe_thread(
 /// the thread is not there (it could not start, or it ended).
 fn run_on_script_thread(request: &Request<'_>) -> Option<Reply> {
     let jobs = SCRIPT_JOBS.get()?;
+    let _waiting = liveness::waiting(Watched::Script);
     let _one = SCRIPT_THREAD.lock().unwrap_or_else(PoisonError::into_inner);
     let (reply, wait) = sync_channel(1);
     let job = ScriptJob {
@@ -308,6 +320,7 @@ fn on_script_thread(job: &mut dyn FnMut()) {
     let Some(jobs) = SCRIPT_JOBS.get() else {
         return;
     };
+    let _waiting = liveness::waiting(Watched::Script);
     let _one = SCRIPT_THREAD.lock().unwrap_or_else(PoisonError::into_inner);
     let (done, wait) = sync_channel(1);
     // SAFETY: only the lifetime of the trait object is erased: this function waits for `done`
@@ -623,6 +636,7 @@ extern "C" fn static_entry(request: *mut httpd_req_t) -> esp_err_t {
             | Reply::UpdatePull(_)
             | Reply::VersionCheck(_)
             | Reply::Restart
+            | Reply::Hang(_)
             | Reply::RecipeJob(_)
             | Reply::CatalogueRefresh(_)
             | Reply::BackupExport(_)
@@ -927,6 +941,8 @@ fn answer_restore(
 /// A worker's answer to one request, as the host's `answer` (`crates/host/src/serve.rs`).
 fn answer(job: Job, buffer: &mut [u8], api: &Api) {
     let Job { raw, head, _slot } = job;
+    // The test hook (`watch-hooks`): a hung worker parks at its next job, its slot taken.
+    liveness::park_if_hung(Watched::Workers);
     // The update's and the backup's bodies are files of megabytes: they are not read here (spec 032
     // R6, spec 035), the core answers the gate first, and the body streams into the installation
     // or the restore.
@@ -1093,6 +1109,25 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
             );
             restart = !RESTARTING.swap(true, Ordering::SeqCst);
         }
+        // The thread watch's test hook (spec 081 R6): answered 202, then the thread is flagged;
+        // it parks at its next job. Only a `watch-hooks` build gets this reply from the core.
+        Reply::Hang(thread) => {
+            raw.answer(
+                &Response {
+                    status: 202,
+                    body: Some(r#"{"success":true,"message":"Hanging"}"#.to_string()),
+                },
+                &[],
+            );
+            // Only a hook build logs it: `box.sh flash --hooks` checks for this text in the image.
+            #[cfg(feature = "watch-hooks")]
+            {
+                log::warn!("watch-hooks: {} will hang", thread.name());
+                liveness::hang(thread);
+            }
+            #[cfg(not(feature = "watch-hooks"))]
+            let _ = thread;
+        }
         Reply::VersionCheck(ticket) => {
             let lent = Lent(&raw);
             let ran = job_thread::run(
@@ -1172,6 +1207,14 @@ fn body_buffer() -> Result<&'static mut [u8], String> {
     Ok(buffer)
 }
 
+/// The API workers' slots taken now (spec 081: the watch reads it each second); 0 before the
+/// server starts.
+pub fn workers_taken() -> u32 {
+    API.get().map_or(0, |api| {
+        u32::try_from(api.slots.taken()).unwrap_or(u32::MAX)
+    })
+}
+
 /// Starts the 4 workers on core 0, their stacks in PSRAM, each with its own body buffer.
 fn start_workers(jobs: Receiver<Job>) -> Result<(), String> {
     let jobs = Arc::new(Mutex::new(jobs));
@@ -1206,6 +1249,7 @@ fn start_workers(jobs: Receiver<Job>) -> Result<(), String> {
                     };
                     if let Some(api) = API.get() {
                         answer(job, buffer, api);
+                        liveness::beat(Watched::Workers);
                     }
                     unused.fetch_min(stack_unused(), Ordering::Relaxed);
                 }
@@ -1323,5 +1367,7 @@ pub fn start(shared: Shared, name: &'static str, port: u16) -> Result<Server, St
         register(handle, c"/*", method, api_entry)?;
     }
     ota::API_LISTENING.store(true, Ordering::SeqCst);
+    // The server runs: its health call starts (spec 081 R3), in normal and safe mode.
+    health::start(port);
     Ok(Server { handle })
 }

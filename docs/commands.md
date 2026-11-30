@@ -41,7 +41,7 @@ its own group (`--only audit`).
 
 ```
 . "$HOME/export-esp.sh" && cd firmware && cargo build --release [--features sim]   # ESP32 firmware (radio image: README)
-sh scripts/box.sh identify|log                   # the Dongle Max over USB, read-only (backup, restore, flash, wifi: the user runs them, or says yes; `wifi --from-file ~/.config/solite/wifi.env` puts the Wi-Fi back with no terminal)
+sh scripts/box.sh identify|log                   # the Dongle Max over USB, read-only (backup, restore, flash, wifi: the user runs them, or says yes; `flash --image radio --hooks` is the radio image built with `radio,watch-hooks`, for the thread watch's proof, USB only; `wifi --from-file ~/.config/solite/wifi.env` puts the Wi-Fi back with no terminal)
 sh scripts/box.sh saves --budget <n> -- <command>  # one test on the box, saves held then flushed once (D39: no loop on the box)
 sh scripts/box.sh pair                           # opens Zigbee pairing 180 s, resets the box: the user runs it
 sh scripts/box-session.sh --yes-flash --backup <file> | --api-only <port>  # the box session in one pass (the user types it, D55) | its API checks on the Mac

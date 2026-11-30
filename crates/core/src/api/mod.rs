@@ -40,7 +40,7 @@ use crate::failure::Failure;
 use crate::home::Home;
 use crate::orders::{OrderWait, ZoneOrderTicket};
 use crate::recipes::install::{Op, RecipeTicket};
-use crate::supervisor::Mode;
+use crate::supervisor::{Mode, Watched};
 use crate::update::release::ReleaseTicket;
 
 /// Request bodies over this many bytes are refused (413): 32 KB, the longest script, and the 128
@@ -223,6 +223,10 @@ pub enum Reply {
     /// caller answers Sowel's 200 `{"success": true, "message": "Restarting"}`, then restarts the box as after an update (the
     /// host cannot: 501).
     Restart,
+    /// `POST /test/hang/<thread>` of a build with the feature `watch-hooks` (spec 081 R6), admin
+    /// only: the caller answers 202, then makes that thread hang (the firmware's hook). Never
+    /// returned without the feature.
+    Hang(Watched),
     /// `GET /backup` with its gate passed (spec 035, R1): the caller reads the header
     /// `X-Backup-Password` and calls `BackupTicket::export`, then streams the archive it returns,
     /// the home's lock being released.
@@ -371,6 +375,8 @@ pub fn handle(home: &mut Home, request: &Request, now: u64, random: Random) -> R
             error(501, UPDATES_NEED_STREAMING)
         }
         Reply::Restart => error(501, RESTARTS_NEED_STREAMING),
+        // Not reachable: only the gate returns it.
+        Reply::Hang(_) => error(404, "Not found"),
         Reply::RecipeJob(_) | Reply::CatalogueRefresh(_) => error(501, RECIPES_NEED_STREAMING),
         Reply::BackupExport(_) | Reply::BackupRestore { .. } => error(501, BACKUPS_NEED_STREAMING),
         Reply::List(mut cursor) => {
@@ -477,6 +483,11 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
     if let Some(refusal) = users::standard_refusal(&identity, request) {
         return Reply::Whole(refusal);
     }
+    // The test hook of the thread watch (spec 081 R6): admin only, accepted in safe mode too.
+    #[cfg(feature = "watch-hooks")]
+    if let Some(reply) = hang_reply(request) {
+        return reply;
+    }
     // In safe mode nothing is accepted that would never run or never be saved (spec 036 R5); the
     // restore (`POST /backup`) is refused here, before its body is read.
     if let Some(refusal) = safe_mode_refusal(&guard, request) {
@@ -546,6 +557,28 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
         ));
     }
     dispatch(&mut guard, request, now, random, true)
+}
+
+/// `POST /test/hang/<thread>` (spec 081 R6), only in a build with the feature `watch-hooks`:
+/// `Reply::Hang` for an administrator (403 for a user: the role gate refuses every write that is
+/// not in Sowel's standard allowlist before this runs), 404 for an unknown thread. `None` for any other path.
+#[cfg(feature = "watch-hooks")]
+fn hang_reply(request: &Request) -> Option<Reply> {
+    let path = request.path.split(['?', '#']).next().unwrap_or("");
+    let rest = path
+        .strip_prefix(PREFIX)
+        .and_then(|rest| rest.strip_prefix('/'))?;
+    let segments: Vec<&str> = rest.split('/').collect();
+    let ["test", "hang", name] = segments.as_slice() else {
+        return None;
+    };
+    if request.method != "POST" {
+        return Some(Reply::Whole(method_not_allowed()));
+    }
+    Some(match Watched::from_name(name) {
+        Some(thread) => Reply::Hang(thread),
+        None => Reply::Whole(error(404, "Not found")),
+    })
 }
 
 /// The 503 of the safe mode (spec 036 R5, D58): every request that is not a `GET` but the

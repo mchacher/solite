@@ -139,6 +139,7 @@ impl Server {
             | Reply::UpdatePull(_)
             | Reply::VersionCheck(_)
             | Reply::Restart
+            | Reply::Hang(_)
             | Reply::RecipeJob(_)
             | Reply::CatalogueRefresh(_)
             | Reply::BackupExport(_)
