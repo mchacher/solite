@@ -72,6 +72,6 @@ choice recorded here and in D107. The spec review's five questions were settled 
 
 ## Validation
 
-- [ ] Validate command green
-- [ ] Agent review done, blocking findings fixed
-- [ ] Demo seen and approved by the user
+- [x] Validate command green
+- [x] Agent review done, blocking findings fixed
+- [x] Demo seen and approved by the user

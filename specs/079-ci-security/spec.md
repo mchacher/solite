@@ -190,14 +190,14 @@ group at the normal level (the code review's finding: as docs they ran no test).
 
 ## Acceptance criteria
 
-- [ ] `sh scripts/validate.sh --only audit` is green on the Mac with cargo-deny 0.21.0.
-- [ ] The pull request shows `validate (audit)` green: the proof that the CI's toolchain reads
+- [x] `sh scripts/validate.sh --only audit` is green on the Mac with cargo-deny 0.21.0.
+- [x] The pull request shows `validate (audit)` green: the proof that the CI's toolchain reads
       the firmware's tree from the root; its duration reported (the 10-minute timeout is the gate).
-- [ ] No `uses:` with a tag left in `.github/`; the pin test passes, and fails on a tag put back.
-- [ ] Each pin's hash is the commit of its version tag (`git ls-remote` in the demo).
-- [ ] `.github/dependabot.yml` names every lockfile folder and the composite action (its test).
-- [ ] `SECURITY.md` and the review's security list exist (their test).
-- [ ] Before the merge, the user has turned on private vulnerability reporting (the channel
+- [x] No `uses:` with a tag left in `.github/`; the pin test passes, and fails on a tag put back.
+- [x] Each pin's hash is the commit of its version tag (`git ls-remote` in the demo).
+- [x] `.github/dependabot.yml` names every lockfile folder and the composite action (its test).
+- [x] `SECURITY.md` and the review's security list exist (their test).
+- [x] Before the merge, the user has turned on private vulnerability reporting (the channel
       `SECURITY.md` names), read back with `gh api`.
 
 ## Edge cases
@@ -225,6 +225,9 @@ group at the normal level (the code review's finding: as docs they ran no test).
 None: nothing exposed changes.
 
 ## How the user will check it
+
+Result, 2026-11-30 (Mac): `validate.sh --only audit` green with cargo-deny 0.21.0 (both trees `advisories ok, bans ok, licenses ok, sources ok` with the root's toolchain 1.100; `found 0 vulnerabilities` in the three npm folders); the pin test failed on `pages.yml:35` with a tag put back, then passed; every hash checked against its tag with `git ls-remote` by the code review; the settings read with `gh api` after the user turned them on: private vulnerability reporting, Dependabot alerts and security updates on. The pull request's `validate (audit)` job is the CI's proof.
+
 
 1. On the Mac: `sh scripts/validate.sh --only audit`, its two cargo-deny verdicts and the three
    npm audits.
