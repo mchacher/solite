@@ -250,7 +250,7 @@ cd ui && npx vitest run src/<path>/<Name>.test.tsx              # one UI test fi
 | Involves a choice someone could question later | `docs/decisions.md`: a new decision |
 | Was on the roadmap, or reveals new items | `docs/roadmap.html` (its row, and the notes below it) |
 | Changes how to install, run or use the tool | `README.md` |
-| Changes a command or a rule Claude must know | `CLAUDE.md` |
+| Changes a command or a rule Claude must know | `docs/commands.md` (every command), `CLAUDE.md` (a rule, an everyday command) |
 | Adds a colour, a token or a component, or changes the interface's budget | `docs/design-system.md`, and the token or theme file in `ui/src/styles/` |
 | Mirrors a new Sowel type, field or event, or diverges from Sowel | The spec names the Sowel file; a divergence gets a decision in `docs/decisions.md` |
 | Needs something on the Sowel side | A line in the roadmap inbox: "Sowel issue: ...", for the user to open |

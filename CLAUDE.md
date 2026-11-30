@@ -18,6 +18,7 @@ about 150 lines**: a subject that grows moves to `docs/` or becomes a check.
 | How the interface looks                      | [docs/design-system.md](docs/design-system.md) |
 | How specs are reviewed, code built and reviewed | [.claude/agents/](.claude/agents/)       |
 | How agents are run (models, output, briefs) | [docs/agents.md](docs/agents.md)             |
+| Every command (run, test, box, release)      | [docs/commands.md](docs/commands.md)        |
 | Sowel's model, API and recipes (the contract) | The Sowel repository, see "Sowel contract" below |
 
 ## True north
@@ -50,37 +51,22 @@ the interface, with Sowel's design system. Details and reasons: decision D1.
 
 ## Commands
 
+Every command: [docs/commands.md](docs/commands.md). The everyday ones:
+
 ```
-cd ui && npm ci && cd ../tools/z2m-coverage && npm ci   # once, after a clone (same in tools/e2e, the browser test)
-cargo run -p solite-host                     # the host program (Mac)
-cargo run -p solite-host -- --radio tcp://<address>:6638 [--pair|--listen]   # identify the Dongle Max's radio | start the network and pair | show the measures
-cargo run -p solite-host -- --sim scenarios/garage.json --pair 30|--serve --speed 10 [--recipe-script recipes/scripts/motion-light.js]   # no dongle | API, interface :8080 (+ a JavaScript script recipe)
-SOLITE_PASSWORD=<password> sh scripts/demo-garage.sh [port | address[:port]]    # the demo garage, through the API
-SOLITE_PASSWORD=<password> sh scripts/measure-api.sh <address>[:port] [--keep]  # the 17 requests of an equipment with 8 + 8 bindings (Mac sim; box: once per milestone)
-cd ui && npm run dev                             # the interface in development, :5173 (host on :8080)
-cargo test --workspace [-- --include-ignored]     # Rust tests (core, host); the ignored ones are the slow ones
-cargo test -p solite-core --test banner; cd ui && npx vitest run src/App.test.tsx   # one Rust, one UI test file
-cd tools/z2m-coverage && npm run report          # the Zigbee2MQTT coverage report
-sh scripts/qemu.sh                               # the engine run in the firmware, in Espressif's QEMU
-sh scripts/box.sh identify|log                   # the Dongle Max over USB, read-only (backup, restore, flash, wifi: the user runs them, or says yes; `wifi --from-file ~/.config/solite/wifi.env` puts the Wi-Fi back with no terminal)
-sh scripts/box.sh saves --budget <n> -- <command>  # one test on the box, saves held then flushed once (D39: no loop on the box)
-sh scripts/box.sh pair                           # opens Zigbee pairing 180 s, resets the box: the user runs it
-sh scripts/box-session.sh --yes-flash --backup <file> | --api-only <port>  # the box session in one pass (the user types it, D55) | its API checks on the Mac
-. "$HOME/export-esp.sh" && cd firmware && cargo build --release [--features sim]   # ESP32 firmware (radio image: README)
-sh scripts/release.sh <x.y.z> --key-file <file>   # a signed release, locally (the CI's release.yml does it on a tag; needs release/recipe-key.pub; script recipes: `solite-host --recipe-sign|--recipe-verify`)
-sh scripts/validate.sh --changed | --pre-merge   # while developing: the touched groups' quick tests | before the merge: scaled to the change (QEMU when it can move the engine's memory, slow tests at critical: D102)
-sh scripts/validate.sh [--fast] [--skip-slow] [--only rust|ui|firmware|qemu|e2e|audit]  # the verdict; --fast: pre-commit hook; --only: one group (CI jobs), e2e opt-in, audit: the dependencies, online, cargo-deny needed (D107); --skip-slow: no slow test, no QEMU (main; nightly: full)
 sh scripts/quiet.sh <command>                    # ALWAYS for long output: log file, one verdict line
+cargo run -p solite-host -- --sim scenarios/garage.json --serve --speed 10   # no dongle: API and interface on :8080
+cd ui && npm run dev                             # the interface in development, :5173 (host on :8080)
+cargo test -p solite-core --test banner; cd ui && npx vitest run src/App.test.tsx   # one Rust, one UI test file
+sh scripts/validate.sh --changed | --pre-merge   # while developing | before the merge, scaled to the change (D102)
+sh scripts/validate.sh [--only rust|ui|firmware|qemu|e2e|audit]   # the verdict | one group (the CI's jobs)
 ```
 
-`sh scripts/validate.sh` is the verdict: docs, format, lint, types, the Sowel contract, tests, UI size budget, the four
-ESP32 firmware images and the engine's run in QEMU; the dependency audit is its own group (`--only audit`). **Tests by stage** (D87): while developing,
-targeted tests and `--changed`; before the merge, `--pre-merge` (the pull request's CI runs it,
-scaled by `scripts/scope.sh`, D102); the full run on main every night and before a box session. After a
-fresh clone: `git config core.hooksPath .githooks` (Claude's commit hook also sets it). **Never
-flash the Dongle Max** without the user's explicit yes (their own `--yes-flash` on `box-session.sh`, typed
-by them, is one, for that run; never add the flag yourself): its original firmware exposes the radio
-over TCP for development (decision D6).
+**Tests by stage** (D87): while developing, targeted tests and `--changed`; before the merge,
+`--pre-merge` (the pull request's CI runs it); the full run on main every night and before a box
+session. **Never flash the Dongle Max** without the user's explicit yes (their own `--yes-flash` on
+`box-session.sh`, typed by them, is one, for that run; never add the flag yourself): its original
+firmware exposes the radio over TCP for development (decision D6).
 
 ## How we work
 
@@ -101,12 +87,11 @@ over TCP for development (decision D6).
   paths of one computer. It finds words, not truth: every change also searches for and corrects
   what it makes false elsewhere (feature skill 3.4, fix skill), and the code review checks it.
 - **Git**: never commit to `main` except trivial fixes (the hook asks the user to confirm) and
-  `docs/roadmap.html` alone, committed and pushed to `main` directly, no pull request, no CI (D101);
-  branches `feat/`, `fix/`, `docs/`, `chore/`; conventional commits in English, scopes in
-  `.claude/skills/solite-feature/reference.md`; remote `origin` on GitHub, pull requests
-  with `gh pr create`, CI runs `sh scripts/validate.sh`, `--pre-merge` on pull requests, in full every night (D9, D34, D87); **no AI attribution line** (no
-  `Co-Authored-By`, no "Generated with"); never push, merge or publish without the user's explicit
-  yes.
+  `docs/roadmap.html` alone, pushed directly, no pull request (D101); branches `feat/`, `fix/`,
+  `docs/`, `chore/`; conventional commits in English, scopes in
+  `.claude/skills/solite-feature/reference.md`; pull requests with `gh pr create` (D9); **no AI
+  attribution line** (no `Co-Authored-By`, no "Generated with"); never push, merge or publish
+  without the user's explicit yes.
 - **Agents (strict, read [docs/agents.md](docs/agents.md))**: Sonnet in the session, Opus only for
   a hard spec, arbitration and `code-reviewer`; write `model:` on every agent; a command that can print
   more than a few lines runs as `sh scripts/quiet.sh <command>`; one agent, one subject, a brief

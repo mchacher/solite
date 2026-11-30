@@ -6,7 +6,8 @@ Templates for the feature workflow: [SKILL.md](SKILL.md).
 
 | Topic | Path |
 | --- | --- |
-| Rules and commands | `CLAUDE.md` |
+| Rules, everyday commands | `CLAUDE.md` |
+| Every command | `docs/commands.md` |
 | What the tool does | `docs/living-spec/` |
 | Specs | `specs/NNN-name/`, index in `docs/specs-index.md` |
 | Decisions, roadmap, architecture | `docs/decisions.md`, `docs/roadmap.html`, `docs/architecture.md` |
