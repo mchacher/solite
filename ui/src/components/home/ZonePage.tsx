@@ -19,6 +19,7 @@ import { executeZoneOrder } from "../../api/zones";
 import { allSupportStop } from "../equipments/bindingUtils";
 import { ZoneRecipesSection } from "../recipes/ZoneRecipesSection";
 import { HashLink } from "../ui/HashLink";
+import { useAuth } from "../../store/useAuth";
 
 /** Sowel's empty state of a home with no zone (HomePage's `NoZonesState`), with a link to the Topology page. */
 export function NoRoomState() {
@@ -100,6 +101,8 @@ export function ZonePage({
   empty?: boolean;
 }) {
   const { t } = useTranslation();
+  // The "+" and the empty state's link are the administrator's, as Sowel's `isAdmin` (spec 077).
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
   const [adding, setAdding] = useState(false);
   const [commandLoading, setCommandLoading] = useState<ZoneOrder | null>(null);
   const scope = allEquipments ?? equipments;
@@ -158,22 +161,24 @@ export function ZonePage({
           title={t("app.equipments")}
           count={equipments.length > 0 ? equipments.length : undefined}
           headerRight={
-            <button
-              type="button"
-              onClick={() => setAdding(true)}
-              className="w-8 h-8 inline-flex items-center justify-center rounded-sm border border-border bg-surface text-text-secondary hover:text-primary hover:border-primary transition-colors duration-150"
-              title={t("equipments.createEquipment")}
-              aria-label={t("equipments.createEquipment")}
-            >
-              <Plus size={16} strokeWidth={1.5} />
-            </button>
+            isAdmin ? (
+              <button
+                type="button"
+                onClick={() => setAdding(true)}
+                className="w-8 h-8 inline-flex items-center justify-center rounded-sm border border-border bg-surface text-text-secondary hover:text-primary hover:border-primary transition-colors duration-150"
+                title={t("equipments.createEquipment")}
+                aria-label={t("equipments.createEquipment")}
+              >
+                <Plus size={16} strokeWidth={1.5} />
+              </button>
+            ) : undefined
           }
         >
           <ZoneEquipmentsView
             zoneName={zone.name}
             equipments={equipments}
             onExecuteOrder={onExecuteOrder}
-            onAdd={() => setAdding(true)}
+            onAdd={isAdmin ? () => setAdding(true) : undefined}
           />
         </Panel>
 

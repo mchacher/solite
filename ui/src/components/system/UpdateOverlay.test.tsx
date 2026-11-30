@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../App";
-import { mockApi, resetStores, type Route } from "../../test-utils";
+import { asStandardUser, authTokens, mockApi, resetStores, type Route } from "../../test-utils";
+import { useAuth } from "../../store/useAuth";
 import { useLive } from "../../store/useLive";
 import { useUpdateEvents } from "../../store/useUpdateEvents";
 import { UpdateOverlay } from "./UpdateOverlay";
@@ -176,6 +177,7 @@ describe("UpdateOverlay, the swap (spec 068, R2.5)", () => {
 describe("UpdateOverlay, the failure (spec 068, R2.7)", () => {
   it("shows the failed overlay with the text and the hint; Close clears the failure and the state", () => {
     box(() => 0);
+    useAuth.setState({ user: authTokens().user });
     render(<UpdateOverlay />);
     act(() => {
       useUpdateEvents.setState({ inProgress: true });
@@ -191,5 +193,19 @@ describe("UpdateOverlay, the failure (spec 068, R2.7)", () => {
     expect(screen.queryByText("Update failed")).toBeNull();
     expect(useUpdateEvents.getState().failure).toBeNull();
     expect(useUpdateEvents.getState().inProgress).toBe(false);
+  });
+
+  it("shows a standard user the outcome but not the reason", () => {
+    box(() => 0);
+    asStandardUser();
+    render(<UpdateOverlay />);
+    act(() => {
+      useUpdateEvents.getState().setFailure({ message: "Truncated update", operation: "update" });
+    });
+    expect(screen.getByText("Update failed")).toBeTruthy();
+    expect(screen.queryByText("Truncated update")).toBeNull();
+    expect(
+      screen.getByText("Solite still runs the previous version; nothing was installed."),
+    ).toBeTruthy();
   });
 });

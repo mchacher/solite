@@ -35,11 +35,39 @@ struct FileUser {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FilePassword {
+pub(super) struct FilePassword {
     scheme: String,
     iterations: u32,
     salt: String,
     hash: String,
+}
+
+impl FilePassword {
+    pub(super) fn of(password: &PasswordHash) -> Self {
+        FilePassword {
+            scheme: SCHEME.to_string(),
+            iterations: password.iterations,
+            salt: hex(&password.salt),
+            hash: hex(&password.hash),
+        }
+    }
+
+    /// The hash, when the scheme, the iterations, the salt and the hash follow the file's rules.
+    pub(super) fn parse(self) -> Result<PasswordHash, String> {
+        if self.scheme != SCHEME {
+            return Err(format!("unknown scheme {}", self.scheme));
+        }
+        if !(MIN_ITERATIONS..=MAX_ITERATIONS).contains(&self.iterations) {
+            return Err(format!("invalid iterations {}", self.iterations));
+        }
+        let salt = unhex::<16>(&self.salt).ok_or("invalid salt")?;
+        let hash = unhex::<32>(&self.hash).ok_or("invalid hash")?;
+        Ok(PasswordHash {
+            iterations: self.iterations,
+            salt,
+            hash,
+        })
+    }
 }
 
 /// The account of a file's text, `None` for `{"version":1}`. A text that is not this file's
@@ -64,25 +92,14 @@ pub fn parse_file(text: &str) -> Result<Option<Account>, String> {
         return Err("invalid displayName".into());
     }
     let language = Language::parse(&user.language).ok_or("invalid language")?;
-    if password.scheme != SCHEME {
-        return Err(format!("unknown scheme {}", password.scheme));
-    }
-    if !(MIN_ITERATIONS..=MAX_ITERATIONS).contains(&password.iterations) {
-        return Err(format!("invalid iterations {}", password.iterations));
-    }
-    let salt = unhex::<16>(&password.salt).ok_or("invalid salt")?;
-    let hash = unhex::<32>(&password.hash).ok_or("invalid hash")?;
+    let password = password.parse()?;
     Ok(Some(Account {
         id: user.id,
         username: user.username,
         display_name: user.display_name,
         language,
         created_at: user.created_at,
-        password: PasswordHash {
-            iterations: password.iterations,
-            salt,
-            hash,
-        },
+        password,
     }))
 }
 
@@ -97,12 +114,7 @@ pub fn to_file_json(account: Option<&Account>) -> String {
             language: a.language.as_str().to_string(),
             created_at: a.created_at,
         }),
-        password: account.map(|a| FilePassword {
-            scheme: SCHEME.to_string(),
-            iterations: a.password.iterations,
-            salt: hex(&a.password.salt),
-            hash: hex(&a.password.hash),
-        }),
+        password: account.map(|a| FilePassword::of(&a.password)),
     };
     // Plain strings and numbers: serialising cannot fail. If it did, the empty text is not a file
     // the loader accepts: the next start stops, it never reads "no account".

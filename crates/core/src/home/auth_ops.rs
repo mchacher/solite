@@ -1,4 +1,4 @@
-//! The home's side of the account (spec 029): the account, the sessions and the attempts it keeps,
+//! The home's side of the first account and of every session (spec 029, 076): the account, the sessions and the attempts it keeps,
 //! the presence that confirms a person at the box, `auth.json`'s change flag for the saver, and the
 //! factory reset. The password hash itself is computed by the API, outside the lock.
 
@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use super::{CLOCK_SET_AFTER_MS, Home, ListCursor};
 use crate::auth::{
-    ACCESS_TTL_S, Account, AuthTokens, MAX_LINK_NAME_CHARS, MAX_LINK_URL_CHARS, NeverConfirmed,
-    PairingCode, Presence, SowelLink, hash_token, link_file_json, link_text_ok, to_file_json,
-    token_hex, token_text,
+    ACCESS_TTL_S, Account, AuthTokens, Identity, MAX_LINK_NAME_CHARS, MAX_LINK_URL_CHARS,
+    NeverConfirmed, PairingCode, PasswordHash, Presence, Role, SowelLink, User, hash_token,
+    link_file_json, link_text_ok, to_file_json, token_hex, token_text,
 };
 use crate::backup::{BackupState, BackupTicket};
 use crate::devices::Id;
@@ -35,7 +35,7 @@ impl fmt::Debug for PresenceSlot {
 }
 
 /// Two tokens of 16 random bytes each.
-fn draw_tokens(random: Random) -> Outcome<([u8; 16], [u8; 16])> {
+pub(super) fn draw_tokens(random: Random) -> Outcome<([u8; 16], [u8; 16])> {
     let mut access = [0u8; 16];
     let mut refresh = [0u8; 16];
     let drawn = random(&mut access).and_then(|()| random(&mut refresh));
@@ -110,9 +110,12 @@ impl Home {
         self.sowel_changed = true;
     }
 
-    /// The last login since the start, in milliseconds since 1970 (`lastLoginAt`).
+    /// The first account's last login since the start, in milliseconds since 1970
+    /// (`lastLoginAt`).
     pub fn last_login_at(&self) -> Option<u64> {
-        self.last_login
+        self.account
+            .as_ref()
+            .and_then(|account| self.last_login_of(&account.id))
     }
 
     // ---- The presence ----
@@ -140,30 +143,58 @@ impl Home {
             || self.sowel.as_ref().is_some_and(|link| link.matches(token))
     }
 
+    /// Who this access token is: an account's session (its id and role), or the Sowel the box is
+    /// attached to. `None` for anything else.
+    pub fn identity(&self, token: &str, now: u64) -> Option<Identity> {
+        if let Some((id, role)) = self.sessions.who(token, now) {
+            return Some(Identity::Account { id, role });
+        }
+        self.sowel
+            .as_ref()
+            .is_some_and(|link| link.matches(token))
+            .then_some(Identity::Sowel)
+    }
+
+    /// The account whose live session this access token is, if any (a live connection notes it
+    /// at its handshake, spec 077).
+    pub fn session_account(&self, token: &str, now: u64) -> Option<Id> {
+        self.sessions.who(token, now).map(|(id, _)| id)
+    }
+
+    /// Ends every session of an account and closes its live connections, within a second (the
+    /// host's and the box's loops read the request at their next turn): Sowel's revocation
+    /// reaches the stream as the requests.
+    pub(super) fn close_account_sessions(&mut self, id: &Id) {
+        self.sessions.close_account(id);
+        self.live.close_account(id);
+    }
+
     /// Notes a setup or login attempt that will hash; false when `MAX_ATTEMPTS` were made in the
     /// last minute (the caller answers 429, without hashing).
     pub fn allow_attempt(&mut self, now: u64) -> bool {
         self.attempts.allow(now)
     }
 
-    /// Opens a session for the account and answers its tokens, with `lastLoginAt` set to `now`.
+    /// Opens a session for an account and answers its tokens; a login sets `lastLoginAt` to `now`.
     fn open_session(
         &mut self,
         tokens: ([u8; 16], [u8; 16]),
+        mut user: User,
         now: u64,
         logged_in: bool,
-    ) -> Option<AuthTokens> {
-        let account = self.account.as_ref()?;
-        self.sessions.open(tokens.0, tokens.1, now);
+    ) -> AuthTokens {
+        self.sessions
+            .open_as(tokens.0, tokens.1, user.id, user.role, now);
         if logged_in {
-            self.last_login = Some(now);
+            self.note_login(user.id, now);
         }
-        Some(AuthTokens {
+        user.last_login_at = self.last_login_of(&user.id);
+        AuthTokens {
             access_token: token_hex(&tokens.0),
             refresh_token: token_hex(&tokens.1),
             expires_in: ACCESS_TTL_S,
-            user: account.user(self.last_login),
-        })
+            user,
+        }
     }
 
     /// The end of the setup: the account is made (403 `Setup already completed` when one exists,
@@ -174,25 +205,44 @@ impl Home {
             return Err(Failure::new(403, "Setup already completed"));
         }
         let tokens = draw_tokens(random)?;
+        let user = account.user(None);
         self.account = Some(account);
         self.auth_changed = true;
-        self.open_session(tokens, now, true)
-            .ok_or_else(|| Failure::new(500, "Internal error"))
+        Ok(self.open_session(tokens, user, now, true))
     }
 
-    /// A login whose password was checked: a session opened. 401 `Invalid credentials` when there
-    /// is no account (the account was reset meanwhile).
-    pub fn log_in(&mut self, now: u64, random: Random) -> Outcome<AuthTokens> {
-        if self.account.is_none() {
+    /// A login whose password was checked, for the account the hash was taken from: the account
+    /// is looked at again (401 `Invalid credentials` when it is gone, has another role than the
+    /// one checked, or when there is no account; 403 `Account disabled` when it was disabled
+    /// meanwhile), a session opened. The tokens are drawn first.
+    pub fn log_in(
+        &mut self,
+        id: &Id,
+        role: Role,
+        checked: &PasswordHash,
+        now: u64,
+        random: Random,
+    ) -> Outcome<AuthTokens> {
+        let tokens = draw_tokens(random)?;
+        // The password record checked must still be the account's own: a password changed while
+        // the hash ran revokes the old one.
+        if self.password_of(id).ok().as_ref() != Some(checked) {
             return Err(Failure::new(401, "Invalid credentials"));
         }
-        let tokens = draw_tokens(random)?;
-        self.open_session(tokens, now, true)
-            .ok_or_else(|| Failure::new(500, "Internal error"))
+        let Some(user) = self.user_by_id(id).filter(|user| user.role == role) else {
+            return Err(Failure::new(401, "Invalid credentials"));
+        };
+        if !user.enabled {
+            return Err(Failure::new(403, "Account disabled"));
+        }
+        Ok(self.open_session(tokens, user, now, true))
     }
 
-    /// `POST /auth/refresh`: a live refresh token closes its session and opens a new one
-    /// (rotation); anything else is 401 `Invalid refresh token`.
+    /// `POST /auth/refresh`: a live refresh token closes its session and opens a new one for the
+    /// same account (rotation), answering the account's own `User`; anything else is 401 `Invalid
+    /// refresh token`. The account is read for that answer (the file of the other accounts is
+    /// read for it); an account that is gone or disabled had its sessions closed, so this is not
+    /// the check.
     pub fn refresh_session(
         &mut self,
         refresh_token: &str,
@@ -204,10 +254,14 @@ impl Home {
             return Err(invalid());
         }
         let tokens = draw_tokens(random)?;
-        if !self.sessions.take_refresh(refresh_token, now) {
+        let Some((id, role)) = self.sessions.take_refresh_of(refresh_token, now) else {
             return Err(invalid());
-        }
-        self.open_session(tokens, now, false).ok_or_else(invalid)
+        };
+        let user = self
+            .user_by_id(&id)
+            .filter(|user| user.role == role && user.enabled)
+            .ok_or_else(invalid)?;
+        Ok(self.open_session(tokens, user, now, false))
     }
 
     /// `POST /auth/logout`: closes the session of this refresh token (its access token with it).
@@ -230,10 +284,10 @@ impl Home {
             link.attached_at = link.attached_at.saturating_add(jump);
             self.sowel_changed = true;
         }
-        if let Some(at) = self.last_login.as_mut()
-            && *at < CLOCK_SET_AFTER_MS
-        {
-            *at = at.saturating_add(jump);
+        for (_, at) in &mut self.last_logins {
+            if *at < CLOCK_SET_AFTER_MS {
+                *at = at.saturating_add(jump);
+            }
         }
         if let Some(account) = self.account.as_mut()
             && account.created_at < CLOCK_SET_AFTER_MS
@@ -386,7 +440,7 @@ impl Home {
     /// progress` while pairing runs; else every recipe instance, equipment, device (forgotten,
     /// they stay in the Zigbee network) and zone but the root is deleted as the API's deletions
     /// do (with their live events), the root's name and description are a first start's, the
-    /// settings are emptied, the account and every session are gone. Every file is written by the
+    /// settings are emptied, the accounts (`users.json` with them) and every session are gone. Every file is written by the
     /// saver. The Zigbee network (`zigbee.json`) and the Wi-Fi settings stay.
     pub fn factory_reset(&mut self, now: u64) -> Outcome<()> {
         if self.pairing_in_progress() {
@@ -461,6 +515,7 @@ impl Home {
         }
         self.delete_all_modes();
         self.remove_widgets_file();
+        self.remove_users_file();
         let keys: Vec<String> = self.settings.to_map().keys().cloned().collect();
         if !keys.is_empty() {
             self.settings = Settings::default();
@@ -479,7 +534,7 @@ impl Home {
         self.code_attempts.clear();
         self.sessions.clear();
         self.attempts.clear();
-        self.last_login = None;
+        self.last_logins.clear();
         self.auth_changed = true;
         self.recompute(now);
         Ok(())

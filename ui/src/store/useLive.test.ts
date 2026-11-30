@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FakeWebSocket,
+  asStandardUser,
   authTokens,
   storeSession,
   aggregate,
@@ -285,6 +286,28 @@ describe("live store", () => {
     expect(useLive.getState().status).toBe("connecting");
     FakeWebSocket.last.open();
     expect(useLive.getState().status).toBe("open");
+  });
+
+  it("a standard user's start and reconnection send no read of the administrator's (spec 077)", async () => {
+    asStandardUser();
+    connect();
+    FakeWebSocket.last.open();
+    FakeWebSocket.last.drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.count("GET /api/v1/zones")).toBe(2); // the reconnection did read the home
+    for (const key of [
+      "GET /api/v1/settings",
+      "GET /api/v1/integrations/solite/permit-join",
+      "GET /api/v1/plugins",
+      "GET /api/v1/system/version",
+      "GET /api/v1/system/resources",
+      "GET /api/v1/system/supervisor",
+    ]) {
+      expect(api.count(key), key).toBe(0);
+    }
+    expect(api.count("GET /api/v1/system/timezone")).toBe(2);
   });
 
   it("reads the home settings and the time zone with the other stores, on every open (spec 037)", () => {

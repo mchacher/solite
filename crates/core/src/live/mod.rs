@@ -16,6 +16,7 @@ mod topics;
 pub use events::EngineEvent;
 pub use topics::{Topic, TopicSet, parse_subscribe, topic_of_type};
 
+use crate::devices::Id;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -70,6 +71,9 @@ struct Client {
     close: Option<u16>,
     /// Opened with the token of the Sowel the box is attached to (spec 064): a detach closes it.
     via_sowel: bool,
+    /// Opened with the access token of this account (spec 077): the end of the account's
+    /// sessions (role or `enabled` changed, deleted, password changed) closes it.
+    account: Option<Id>,
 }
 
 struct Hub {
@@ -138,6 +142,7 @@ impl LiveHub {
             batch_left: 0,
             close: None,
             via_sowel: false,
+            account: None,
         });
         Some(id)
     }
@@ -228,6 +233,29 @@ impl LiveHub {
     pub fn mark_via_sowel(&self, id: ClientId) {
         if let Some(client) = self.hub().clients.iter_mut().find(|c| c.id == id) {
             client.via_sowel = true;
+        }
+    }
+
+    /// Notes that the client was opened with this account's access token (spec 077).
+    pub fn mark_account(&self, id: ClientId, account: Id) {
+        if let Some(client) = self.hub().clients.iter_mut().find(|c| c.id == id) {
+            client.account = Some(account);
+        }
+    }
+
+    /// The end of an account's sessions: every client opened with one of its tokens is to be
+    /// closed at its next turn, as at a detach (Sowel's `onSessionsRevoked`).
+    pub fn close_account(&self, account: &Id) {
+        for client in self
+            .hub()
+            .clients
+            .iter_mut()
+            .filter(|c| c.account.as_ref() == Some(account))
+        {
+            client.queue = VecDeque::new();
+            client.bytes = 0;
+            client.batch_left = 0;
+            client.close = Some(session::CLOSE_UNAUTHENTICATED);
         }
     }
 

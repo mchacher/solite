@@ -1,8 +1,8 @@
 // Ported from Sowel ui/src/components/recipes/ZoneRecipesSection.tsx (Sowel commit 5da84dc1, UI
 // 1.87.0; spec 070). Sowel draws the Recipes slice inside its Behaviours panel (with the Modes
 // slice, spec 071: `ZoneModesSection`, above the recipes); the panel is here. Its count adds the
-// modes configured for the room to the recipe instances, as Sowel's HomePage does. Cuts: the admin check (the box has one
-// account). Kept: the mount fetch of the recipes and the instances (an install on the Plugins page raises no event),  Solite's "No recipe is installed" line with its link to the Plugins page (the box
+// modes configured for the room to the recipe instances, as Sowel's HomePage does. The "+", "Add a
+// recipe", the Modes slice and its count are the administrator's, as Sowel's `isAdmin` (spec 077). Kept: the mount fetch of the recipes and the instances (an install on the Plugins page raises no event),  Solite's "No recipe is installed" line with its link to the Plugins page (the box
 // installs its recipes, Sowel ships them), and the rows of instances whose recipe is not installed.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChefHat } from "lucide-react";
@@ -12,6 +12,7 @@ import { useRecipes } from "../../store/useRecipes";
 import { groupZoneInstances } from "../../lib/recipe-rows";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useModes } from "../../store/useModes";
+import { useAuth } from "../../store/useAuth";
 import { Panel, SliceAddButton, SliceHeader } from "../home/Panel";
 import { ZoneModesSection } from "../home/ZoneModesSection";
 import { AddRecipeForm } from "./AddRecipeForm";
@@ -39,6 +40,7 @@ export function ZoneRecipesSection({
   const recipesFailed = useRecipes((s) => s.recipesFailed);
   const fetchRecipes = useRecipes((s) => s.fetchRecipes);
   const modes = useModes((s) => s.modes);
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
   const [showPicker, setShowPicker] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const pickerWrap = useRef<HTMLDivElement>(null);
@@ -67,9 +69,14 @@ export function ZoneRecipesSection({
     () => instances.filter((instance) => instance.params.zone === zoneId),
     [instances, zoneId],
   );
+  // The Modes slice is the administrator's (Sowel's HomePage, spec 077): a standard user's count
+  // leaves the modes out.
   const zoneModes = useMemo(
-    () => modes.filter((mode) => mode.impacts.some((impact) => impact.zoneId === zoneId)).length,
-    [modes, zoneId],
+    () =>
+      isAdmin
+        ? modes.filter((mode) => mode.impacts.some((impact) => impact.zoneId === zoneId)).length
+        : 0,
+    [modes, zoneId, isAdmin],
   );
   // Instances of one recipe read as one group.
   const blocks = useMemo(() => groupZoneInstances(mine), [mine]);
@@ -89,7 +96,7 @@ export function ZoneRecipesSection({
   return (
     <>
       <Panel title={t("behaviors.title")} count={mine.length + zoneModes}>
-        <ZoneModesSection zoneId={zoneId} />
+        {isAdmin && <ZoneModesSection zoneId={zoneId} />}
         {((recipesReady && !noRecipe) || mine.length > 0) && (
           <div>
             <SliceHeader
@@ -97,7 +104,7 @@ export function ZoneRecipesSection({
               label={t("recipes.title")}
               count={mine.length}
               action={
-                !recipesReady || noRecipe ? undefined : (
+                !isAdmin || !recipesReady || noRecipe ? undefined : (
                   <div ref={pickerWrap} className="relative">
                     <SliceAddButton
                       onClick={() => setShowPicker((open) => !open)}
@@ -146,13 +153,15 @@ export function ZoneRecipesSection({
             {recipesReady && !noRecipe && mine.length === 0 && (
               <div className="flex items-center justify-center gap-2 px-4 py-3 text-caption text-text-tertiary">
                 <span>{t("recipes.noActiveRecipes", { name: zoneName })}</span>
-                <button
-                  type="button"
-                  onClick={() => setShowPicker(true)}
-                  className="text-primary hover:text-primary-hover transition-colors duration-150"
-                >
-                  {t("recipes.addRecipe")}
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPicker(true)}
+                    className="text-primary hover:text-primary-hover transition-colors duration-150"
+                  >
+                    {t("recipes.addRecipe")}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -174,12 +183,14 @@ export function ZoneRecipesSection({
         {noRecipe && (
           <div className="flex items-center justify-center gap-2 px-4 py-3 text-caption text-text-tertiary">
             <span>{t("recipes.noneInstalled")}</span>
-            <a
-              href="#/plugins"
-              className="text-primary hover:text-primary-hover transition-colors duration-150"
-            >
-              {t("recipes.openStore")}
-            </a>
+            {isAdmin && (
+              <a
+                href="#/plugins"
+                className="text-primary hover:text-primary-hover transition-colors duration-150"
+              >
+                {t("recipes.openStore")}
+              </a>
+            )}
           </div>
         )}
       </Panel>

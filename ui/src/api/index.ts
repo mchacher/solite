@@ -11,6 +11,7 @@ export * from "./recipes";
 export * from "./recipeStore";
 export * from "./settings";
 export * from "./auth";
+export * from "./users";
 export * from "./proposals";
 export * from "./sowel";
 export * from "./supervisor";

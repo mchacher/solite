@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   advance,
+  asStandardUser,
   equipment,
   light,
   mockApi,
@@ -100,6 +101,19 @@ describe("EquipmentsPage", () => {
     expect(screen.getByRole("button", { name: "Add equipment" }).className).toContain(
       "bg-primary-fill",
     );
+  });
+
+  it("a standard user (spec 077): no Add equipment, no Edit or Delete on a row, the names stay links", () => {
+    asStandardUser();
+    setup([garageLight()]);
+    expect(screen.getByRole("link", { name: "Lumière garage" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add equipment" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    cleanup();
+    setup([]);
+    expect(screen.getByText("No equipments yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create equipment" })).toBeNull();
   });
 
   it("shows Sowel's empty state with its create button", () => {

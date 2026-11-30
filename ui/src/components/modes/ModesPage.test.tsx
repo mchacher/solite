@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mockApi, resetStores, type Route } from "../../test-utils";
+import { asStandardUser, mockApi, resetStores, type Route } from "../../test-utils";
 import type { ModeWithDetails } from "../../types";
 import { ModesPage, splitGroups } from "./ModesPage";
 
@@ -86,6 +86,21 @@ describe("ModesPage", () => {
   it("turns an ungrouped mode on with its switch", async () => {
     const api = setup({ "POST /api/v1/modes/id-Away/activate": { body: { ok: true } } });
     fireEvent.click(await screen.findByRole("switch", { name: "Away" }));
+    await waitFor(() => expect(api.count("POST /api/v1/modes/id-Away/activate")).toBe(1));
+  });
+
+  it("a standard user (spec 077): no Add mode, no pencil, the switches and the group choice still send", async () => {
+    asStandardUser();
+    const api = setup({
+      "POST /api/v1/modes/id-Away/activate": { body: { ok: true } },
+      "POST /api/v1/modes/id-Night/activate": { body: { ok: true } },
+    });
+    const group = await screen.findByRole("radiogroup", { name: "Time" });
+    expect(screen.queryByRole("button", { name: "Add mode" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Edit mode/ })).toBeNull();
+    fireEvent.click(within(group).getByRole("radio", { name: "Night" }));
+    await waitFor(() => expect(api.count("POST /api/v1/modes/id-Night/activate")).toBe(1));
+    fireEvent.click(screen.getByRole("switch", { name: "Away" }));
     await waitFor(() => expect(api.count("POST /api/v1/modes/id-Away/activate")).toBe(1));
   });
 

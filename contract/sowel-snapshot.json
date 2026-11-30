@@ -181,6 +181,10 @@
       "auto",
       "env",
       "fallback"
+    ],
+    "UserRole": [
+      "admin",
+      "standard"
     ]
   },
   "interfaces": {
@@ -415,6 +419,22 @@
       "options",
       "required",
       "type"
+    ],
+    "User": [
+      "createdAt",
+      "displayName",
+      "enabled",
+      "id",
+      "lastLoginAt",
+      "preferences",
+      "role",
+      "username"
+    ],
+    "UserPreferences": [
+      "defaultZoneId",
+      "language",
+      "mfaTrustedDeviceDays",
+      "theme"
     ],
     "Zone": [
       "createdAt",

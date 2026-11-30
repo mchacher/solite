@@ -1,6 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { light, mockApi, motionLightRecipe, recipeInstance, resetStores } from "../../test-utils";
+import {
+  asStandardUser,
+  light,
+  mockApi,
+  motionLightRecipe,
+  recipeInstance,
+  resetStores,
+} from "../../test-utils";
 import { useEquipments } from "../../store/useEquipments";
 import { useModes } from "../../store/useModes";
 import { useRecipes } from "../../store/useRecipes";
@@ -80,6 +87,50 @@ describe("ZoneRecipesSection", () => {
     renderSection();
     expect(screen.getByText("Modes")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
+  });
+
+  it("a standard user (spec 077): no Add a recipe, no Modes slice, the modes out of the count", () => {
+    asStandardUser();
+    useRecipes.setState({
+      recipes: [motionLightRecipe()],
+      recipesLoaded: true,
+      instances: [recipeInstance("a", { zone: "garage", lights: ["l1"] })],
+    });
+    const stamp = "2026-11-29T00:00:00.000Z";
+    useModes.setState({
+      loaded: true,
+      modes: [
+        {
+          id: "night",
+          name: "Night",
+          active: false,
+          createdAt: stamp,
+          updatedAt: stamp,
+          impacts: [{ id: "i", modeId: "night", zoneId: "garage", actions: [] }],
+        },
+      ],
+    });
+    renderSection();
+    expect(screen.getByText("Recipes")).toBeTruthy();
+    expect(screen.queryByText("Modes")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a recipe" })).toBeNull();
+    // One instance: the count is 1 (the panel's and the slice's), not 2.
+    expect(screen.queryByText("2")).toBeNull();
+    expect(screen.getAllByText("1")).toHaveLength(2);
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("a standard user (spec 077): no Add a recipe link in a room with none, no store link", () => {
+    asStandardUser();
+    useRecipes.setState({ recipes: [motionLightRecipe()], recipesLoaded: true, instances: [] });
+    renderSection();
+    expect(screen.getByText("No active recipes for Garage")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a recipe" })).toBeNull();
+    cleanup();
+    useRecipes.setState({ recipes: [], recipesLoaded: true, instances: [] });
+    renderSection();
+    expect(screen.getByText("No recipe is installed")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("two instances of one recipe read as one group, one of another stays a single row", () => {

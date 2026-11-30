@@ -1,7 +1,8 @@
 // Ported from Sowel ui/src/components/home/ZoneModesSection.tsx (Sowel commit 5da84dc1, UI 1.87.0;
 // spec 071): the Modes slice of the Behaviours panel, its ModeRow, ImpactEditor, ActionRow,
-// SmartOrderPicker and AddActionForm, as Sowel has them in this one file. Cuts: the admin check
-// (the box has one account), the fetch when the slice mounts (the live connection reads the modes
+// SmartOrderPicker and AddActionForm, as Sowel has them in this one file. The slice is the
+// administrator's, as Sowel's `isAdmin`: `ZoneRecipesSection` mounts it for an administrator only
+// (spec 077). Cuts: the fetch when the slice mounts (the live connection reads the modes
 // when it opens and on each `mode.*` event; the slice reads them again after a change of its own,
 // which sends no event; `e.currentTarget` for `e.target` and one `<input>` per type, for Preact's
 // typings), the middle dot of the row's second line (a comma). Added: the box's

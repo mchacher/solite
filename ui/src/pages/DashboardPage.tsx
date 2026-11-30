@@ -14,6 +14,7 @@ import { useDashboard } from "../store/useDashboard";
 import { useEquipments } from "../store/useEquipments";
 import { useZones } from "../store/useZones";
 import { useSowel } from "../store/useSowel";
+import { useAuth } from "../store/useAuth";
 import { WidgetGrid } from "../components/dashboard/WidgetGrid";
 import type { EquipmentWithDetails, ZoneWithChildren, WidgetFamily } from "../types";
 import { equipmentZoneQualifiers, flattenZonesWithPath, zoneChainMap } from "../lib/zone-path";
@@ -41,8 +42,10 @@ export function DashboardPage() {
   const executeOrder = useEquipments((s) => s.executeOrder);
   const tree = useZones((s) => s.tree);
   const attached = useSowel((s) => s.link?.attached === true);
-  // Attached to Sowel the page reads only (D91); otherwise the box's one account edits it.
-  const canEdit = !attached;
+  // Only an administrator edits the page (Sowel's `isAdmin`, spec 077); attached to Sowel it reads
+  // only (D91).
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
+  const canEdit = isAdmin && !attached;
   const rootAgg = useZoneAggregation((s) => s.data[ROOT_ZONE_ID]);
 
   const [editMode, setEditMode] = useState(false);

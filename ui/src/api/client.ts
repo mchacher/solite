@@ -31,7 +31,8 @@ export function setReadOnly(value: boolean): void {
 
 /**
  * What an attached box's interface may still send: orders (an equipment's and a zone's, spec 075),
- * recipe actions, session, detach, updates. The dashboard's widget writes are not in the list:
+ * recipe actions, session, the person's own account (`/me`, spec 077: not the home's configuration),
+ * detach, updates. The dashboard's widget writes are not in the list:
  * attached, the page reads only.
  */
 const WRITABLE_WHILE_ATTACHED = [
@@ -39,6 +40,7 @@ const WRITABLE_WHILE_ATTACHED = [
   /^\/api\/v1\/equipments\/[^/?]+\/orders\/[^/?]+$/,
   /^\/api\/v1\/zones\/[^/?]+\/orders\/[^/?]+$/,
   /^\/api\/v1\/recipe-instances\/[^/?]+\/actions$/,
+  /^\/api\/v1\/me(\/preferences|\/password)?$/,
   /^\/api\/v1\/system\/sowel$/,
   /^\/api\/v1\/system\/(update|restart|version\/check)$/,
 ];
@@ -110,6 +112,22 @@ async function failure(response: Response): Promise<ApiError> {
   });
 }
 
+/**
+ * The two texts of the box's gate for a token it refuses (`Authentication required`, `Invalid or
+ * expired token`). Any other 401 (a wrong current password on `PUT /me/password`) is the route's
+ * own answer: a refresh and a repeat would only hash a second time and rotate the tokens.
+ */
+const GATE_401_TEXTS = ["Invalid or expired token", "Authentication required"];
+
+async function isGateRefusal(response: Response): Promise<boolean> {
+  const body = await response
+    .clone()
+    .json()
+    .catch(() => ({}));
+  const text = (body as { error?: unknown }).error;
+  return typeof text !== "string" || GATE_401_TEXTS.includes(text);
+}
+
 /** A burst can 429 a legitimate read, and the box answers 503 when its workers are all busy. */
 const RATE_LIMIT_MAX_WAIT_MS = 5000;
 
@@ -170,7 +188,13 @@ async function request<T>(
     return request<T>(url, options, mode, true, repeated);
   }
 
-  if (response.status === 401 && mode.refresh && onUnauthorized && !repeated) {
+  if (
+    response.status === 401 &&
+    mode.refresh &&
+    onUnauthorized &&
+    !repeated &&
+    (await isGateRefusal(response))
+  ) {
     // Another request may have refreshed the token while this one was on its way.
     const success = accessToken !== used && accessToken !== null ? true : await onUnauthorized();
     if (success) return request<T>(url, options, mode, retried, true);

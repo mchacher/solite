@@ -1,12 +1,14 @@
 // Written for Solite (spec 061). Not Sowel's ModesPage (cards with a switch each, which does not
 // show that the modes of a group exclude each other): each group is one segmented choice (a tap
 // picks the mode, a tap on the active one clears the group), the ungrouped modes are switches.
-// Editing is a modal (`ModeForm`). Sowel's tokens and classes only.
+// Editing is a modal (`ModeForm`). Sowel's tokens and classes only. "Add mode" and the pencil are
+// the administrator's, as Sowel's `isAdmin` (spec 077); the switches stay for every user.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, Layers, Loader2, Pencil, Plus } from "lucide-react";
 import type { ModeWithDetails } from "../../types";
 import { useModes } from "../../store/useModes";
+import { useAuth } from "../../store/useAuth";
 import { apiErrorStatus } from "../../lib/api-error";
 import { PageHeader, PageHeaderButton } from "../layout/PageHeader";
 import { Switch } from "../ui/Switch";
@@ -38,6 +40,7 @@ export function ModesPage() {
   const loading = useModes((s) => s.loading);
   const loaded = useModes((s) => s.loaded);
   const error = useModes((s) => s.error);
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
   const [form, setForm] = useState<{ mode: ModeWithDetails | null } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -67,17 +70,19 @@ export function ModesPage() {
     group: data.group || null,
   });
 
-  const edit = (mode: ModeWithDetails) => (
-    <button
-      type="button"
-      onClick={() => setForm({ mode })}
-      aria-label={t("modes.editMode", { name: mode.name })}
-      title={t("modes.editMode", { name: mode.name })}
-      className="p-1.5 text-text-tertiary hover:text-text-secondary transition-colors"
-    >
-      <Pencil size={14} strokeWidth={1.5} />
-    </button>
-  );
+  // The pencil is the administrator's, as Sowel's `isAdmin` (spec 077); the switches stay.
+  const edit = (mode: ModeWithDetails) =>
+    isAdmin && (
+      <button
+        type="button"
+        onClick={() => setForm({ mode })}
+        aria-label={t("modes.editMode", { name: mode.name })}
+        title={t("modes.editMode", { name: mode.name })}
+        className="p-1.5 text-text-tertiary hover:text-text-secondary transition-colors"
+      >
+        <Pencil size={14} strokeWidth={1.5} />
+      </button>
+    );
 
   return (
     <div>
@@ -85,11 +90,13 @@ export function ModesPage() {
         title={t("modes.title")}
         subtitle={modes.length > 0 ? t("modes.count", { count: modes.length }) : undefined}
         actions={
-          <PageHeaderButton
-            icon={Plus}
-            label={t("modes.addMode")}
-            onClick={() => setForm({ mode: null })}
-          />
+          isAdmin ? (
+            <PageHeaderButton
+              icon={Plus}
+              label={t("modes.addMode")}
+              onClick={() => setForm({ mode: null })}
+            />
+          ) : undefined
         }
       />
 
@@ -149,14 +156,16 @@ export function ModesPage() {
                   </button>
                 ))}
               </div>
-              <div className="flex flex-wrap items-center gap-x-3 mt-1 text-micro text-text-tertiary">
-                {group.modes.map((mode) => (
-                  <span key={mode.id} className="inline-flex items-center">
-                    {mode.name}
-                    {edit(mode)}
-                  </span>
-                ))}
-              </div>
+              {isAdmin && (
+                <div className="flex flex-wrap items-center gap-x-3 mt-1 text-micro text-text-tertiary">
+                  {group.modes.map((mode) => (
+                    <span key={mode.id} className="inline-flex items-center">
+                      {mode.name}
+                      {edit(mode)}
+                    </span>
+                  ))}
+                </div>
+              )}
             </section>
           ))}
           {ungrouped.length > 0 && (

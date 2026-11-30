@@ -2,7 +2,9 @@
 // four captioned groups, cut to the items the box has (the Energy group and the pages of features
 // the box lacks are absent; decision D100). Solite's own items stand in Sowel's groups: Discovery
 // and Sowel under Connections, Resources under System. `to` is a hash (Solite has no router) and
-// `page` the page it shows; `adminOnly` is cut (every Solite user is an administrator until J4).
+// `page` the page it shows; `adminOnly` (spec 077) is Sowel's: Topology and Equipments stay for a
+// standard user, the rest is the administrator's. Users is Sowel's System item; Sowel's Settings
+// entry (My account, `CircleUser`) sits under the Administration block, above Log out.
 // Modes is no longer an administration item (spec 073): it sits on top of the sidebar, as Sowel's.
 // The dashboard (spec 075) is the home page, `#/dashboard`, and the page of an empty address
 // (Sowel's wildcard redirect to `/dashboard`): its entry is on top of the sidebar, as Sowel's.
@@ -11,6 +13,7 @@
 import {
   Box,
   CircleArrowUp,
+  CircleUser,
   DatabaseBackup,
   Gauge,
   House,
@@ -21,6 +24,7 @@ import {
   Package,
   Radar,
   Radio,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -37,7 +41,9 @@ export type AdminPage =
   | "sowel"
   | "version"
   | "resources"
-  | "backup";
+  | "backup"
+  | "users"
+  | "settings";
 
 /** The groups of the Administration block, in display order (Sowel's `nav.group.*`, minus Energy). */
 export type AdminNavGroup = "property" | "connections" | "system";
@@ -54,26 +60,51 @@ export interface AdminNavItem {
   labelKey: string;
   icon: LucideIcon;
   group: AdminNavGroup;
+  /** Mirrors the `AdminRoute` gating in `App`: a standard user keeps Topology and Equipments. */
+  adminOnly: boolean;
 }
 
 /** Single source of truth for the Administration navigation, rendered by the sidebar and the drawer. */
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
-  { to: "#/house", page: "house", labelKey: "nav.house", icon: House, group: "property" },
-  { to: "#/zones", page: "zones", labelKey: "nav.zones", icon: Map, group: "property" },
+  {
+    to: "#/house",
+    page: "house",
+    labelKey: "nav.house",
+    icon: House,
+    group: "property",
+    adminOnly: true,
+  },
+  {
+    to: "#/zones",
+    page: "zones",
+    labelKey: "nav.zones",
+    icon: Map,
+    group: "property",
+    adminOnly: false,
+  },
   {
     to: "#/equipments",
     page: "equipments",
     labelKey: "nav.equipments",
     icon: Box,
     group: "property",
+    adminOnly: false,
   },
-  { to: "#/devices", page: "devices", labelKey: "nav.devices", icon: Radio, group: "property" },
+  {
+    to: "#/devices",
+    page: "devices",
+    labelKey: "nav.devices",
+    icon: Radio,
+    group: "property",
+    adminOnly: true,
+  },
   {
     to: "#/discovery/solite",
     page: "discovery",
     labelKey: "nav.discovery",
     icon: Radar,
     group: "connections",
+    adminOnly: true,
   },
   {
     to: "#/plugins",
@@ -81,18 +112,68 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     labelKey: "nav.plugins",
     icon: Package,
     group: "connections",
+    adminOnly: true,
   },
-  { to: "#/sowel", page: "sowel", labelKey: "nav.sowel", icon: Link2, group: "connections" },
+  {
+    to: "#/sowel",
+    page: "sowel",
+    labelKey: "nav.sowel",
+    icon: Link2,
+    group: "connections",
+    adminOnly: true,
+  },
+  // Sowel's System group starts with Users, then Version and Backup (Resources is Solite's).
+  {
+    to: "#/users",
+    page: "users",
+    labelKey: "nav.users",
+    icon: Users,
+    group: "system",
+    adminOnly: true,
+  },
   {
     to: "#/version",
     page: "version",
     labelKey: "nav.version",
     icon: CircleArrowUp,
     group: "system",
+    adminOnly: true,
   },
-  { to: "#/resources", page: "resources", labelKey: "nav.resources", icon: Gauge, group: "system" },
-  { to: "#/backup", page: "backup", labelKey: "nav.backup", icon: DatabaseBackup, group: "system" },
+  {
+    to: "#/resources",
+    page: "resources",
+    labelKey: "nav.resources",
+    icon: Gauge,
+    group: "system",
+    adminOnly: true,
+  },
+  {
+    to: "#/backup",
+    page: "backup",
+    labelKey: "nav.backup",
+    icon: DatabaseBackup,
+    group: "system",
+    adminOnly: true,
+  },
 ];
+
+/** Items a given user may navigate to: every one for an administrator, the others' for a standard user. */
+export function visibleAdminNavItems(isAdmin: boolean): AdminNavItem[] {
+  return isAdmin ? ADMIN_NAV_ITEMS : ADMIN_NAV_ITEMS.filter((item) => !item.adminOnly);
+}
+
+/** Whether a page is one of the Administration block's (not the dashboard, Modes or My account). */
+export function isAdministrationPage(page: AdminPage | null): boolean {
+  return page !== null && ADMIN_NAV_ITEMS.some((item) => item.page === page);
+}
+
+/** Sowel's Settings entry (spec 220): My account, for every role, under the Administration block. */
+export const SETTINGS_NAV_ITEM = {
+  to: "#/settings",
+  page: "settings" as const,
+  labelKey: "nav.settings",
+  icon: CircleUser,
+};
 
 /** The dashboard: the first entry of the sidebar, above Maison, as Sowel's (spec 075). */
 export const DASHBOARD_NAV_ITEM = {
@@ -114,6 +195,7 @@ export const MODES_NAV_ITEM = {
 export const PAGE_LABELS: { to: string; page: AdminPage; labelKey: string }[] = [
   DASHBOARD_NAV_ITEM,
   MODES_NAV_ITEM,
+  SETTINGS_NAV_ITEM,
   ...ADMIN_NAV_ITEMS,
 ];
 
@@ -125,16 +207,6 @@ export function groupAdminNavItems(
     ...g,
     items: items.filter((item) => item.group === g.id),
   })).filter((g) => g.items.length > 0);
-}
-
-/**
- * The address an old link lands on (spec 073, R4): `#/settings` and `?tab=general` Logement,
- * `?tab=system` Version; `null` for any other address.
- */
-export function legacyRedirect(hash: string): string | null {
-  const [address, query] = hash.split("?");
-  if (address !== "#/settings") return null;
-  return new URLSearchParams(query ?? "").get("tab") === "system" ? "#/version" : "#/house";
 }
 
 /** The lists that have a page per item: `#/<list>/<id>`. */
@@ -175,7 +247,7 @@ export function detailOriginFromHash(hash: string): "dashboard" | null {
 /**
  * The page a hash shows, `null` for a room's page (`#/zone/<id>`). An empty or bare address
  * (`""`, `#`, `#/`), `#/dashboard` and any address that names nothing show the dashboard (Sowel's
- * wildcard redirects to `/dashboard`); `#/settings` is on its way to its new page (`legacyRedirect`).
+ * wildcard redirects to `/dashboard`); `#/settings` is My account (spec 077).
  */
 export function adminPageFromHash(hash: string): AdminPage | null {
   if (hash.startsWith("#/zone/")) return null;
@@ -184,6 +256,5 @@ export function adminPageFromHash(hash: string): AdminPage | null {
   if (hash.startsWith("#/devices/")) return "devices";
   // A page's own `?query` is not part of its address.
   const address = hash.split("?")[0];
-  if (address === "#/settings") return null;
   return PAGE_LABELS.find((item) => item.to === address)?.page ?? "dashboard";
 }

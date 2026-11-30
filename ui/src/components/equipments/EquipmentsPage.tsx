@@ -2,13 +2,15 @@
 // 018): no auth, no `useWsSubscription`, no search, no singleton types; the header is written out;
 // Sowel's `EquipmentCard` is a row: name (a link to the equipment's page, ported in spec 030),
 // type, status badge, number of devices, "Edit" and "Delete"; the form sends the plan's requests
-// (decision D30).
+// (decision D30). The create buttons and the row's "Edit" and "Delete" are the administrator's,
+// as Sowel's `isAdmin` (spec 077).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import type { EquipmentWithDetails } from "../../types";
 import { useEquipments } from "../../store/useEquipments";
 import { useZones } from "../../store/useZones";
+import { useAuth } from "../../store/useAuth";
 import { apiErrorStatus, apiErrorText } from "../../lib/api-error";
 import {
   flattenZonesWithPath,
@@ -33,6 +35,7 @@ export function EquipmentsPage() {
   const loading = useEquipments((s) => s.loading);
   const error = useEquipments((s) => s.error);
   const tree = useZones((s) => s.tree);
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<EquipmentWithDetails | null>(null);
 
@@ -49,11 +52,13 @@ export function EquipmentsPage() {
         }
         actions={
           <>
-            <PageHeaderButton
-              icon={Plus}
-              label={t("equipments.addEquipment")}
-              onClick={() => setCreating(true)}
-            />
+            {isAdmin && (
+              <PageHeaderButton
+                icon={Plus}
+                label={t("equipments.addEquipment")}
+                onClick={() => setCreating(true)}
+              />
+            )}
             <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-sm bg-primary-light text-primary">
               <Box size={16} strokeWidth={1.5} />
               <span className="text-small font-medium">{equipments.length}</span>
@@ -70,7 +75,7 @@ export function EquipmentsPage() {
       ) : error && equipments.length === 0 ? (
         <ErrorState error={error} />
       ) : equipments.length === 0 ? (
-        <EmptyState onAdd={() => setCreating(true)} />
+        <EmptyState onAdd={() => setCreating(true)} canCreate={isAdmin} />
       ) : (
         <div className="space-y-6">
           {byZone.map(({ zone, equipments: zoneEquipments }) => (
@@ -118,6 +123,7 @@ function EquipmentListRow({
   onEdit: () => void;
 }) {
   const { t } = useTranslation();
+  const isAdmin = useAuth((s) => s.user?.role === "admin");
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deviceCount = new Set(
@@ -173,24 +179,26 @@ function EquipmentListRow({
         <span className="text-caption text-text-secondary">
           {t("equipments.deviceCount", { count: deviceCount })}
         </span>
-        <div className="flex items-center gap-0.5">
-          <button
-            onClick={onEdit}
-            title={t("common.edit")}
-            aria-label={t("common.edit")}
-            className="p-1.5 rounded-sm text-text-tertiary hover:text-primary hover:bg-primary-light transition-colors duration-150"
-          >
-            <Pencil size={16} strokeWidth={1.5} />
-          </button>
-          <button
-            onClick={() => void remove()}
-            title={t("common.delete")}
-            aria-label={t("common.delete")}
-            className="p-1.5 rounded-sm text-text-tertiary hover:text-error hover:bg-error/10 transition-colors duration-150 ease-out"
-          >
-            <Trash2 size={16} strokeWidth={1.5} />
-          </button>
-        </div>
+        {isAdmin && (
+          <div className="flex items-center gap-0.5">
+            <button
+              onClick={onEdit}
+              title={t("common.edit")}
+              aria-label={t("common.edit")}
+              className="p-1.5 rounded-sm text-text-tertiary hover:text-primary hover:bg-primary-light transition-colors duration-150"
+            >
+              <Pencil size={16} strokeWidth={1.5} />
+            </button>
+            <button
+              onClick={() => void remove()}
+              title={t("common.delete")}
+              aria-label={t("common.delete")}
+              className="p-1.5 rounded-sm text-text-tertiary hover:text-error hover:bg-error/10 transition-colors duration-150 ease-out"
+            >
+              <Trash2 size={16} strokeWidth={1.5} />
+            </button>
+          </div>
+        )}
       </div>
       {error && <p className="text-caption text-error mt-1">{error}</p>}
     </div>
@@ -219,7 +227,7 @@ function ZoneHeading({ chain }: { chain?: string[] }) {
   );
 }
 
-function EmptyState({ onAdd }: { onAdd: () => void }) {
+function EmptyState({ onAdd, canCreate }: { onAdd: () => void; canCreate: boolean }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center justify-center py-20 text-center">
@@ -230,12 +238,14 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
       <p className="text-small text-text-secondary max-w-[320px] mb-4">
         {t("equipments.empty.message")}
       </p>
-      <button
-        onClick={onAdd}
-        className="px-4 py-2 bg-primary-fill text-white text-small font-medium rounded-sm hover:bg-primary-fill-hover transition-colors duration-150 ease-out"
-      >
-        {t("equipments.createEquipment")}
-      </button>
+      {canCreate && (
+        <button
+          onClick={onAdd}
+          className="px-4 py-2 bg-primary-fill text-white text-small font-medium rounded-sm hover:bg-primary-fill-hover transition-colors duration-150 ease-out"
+        >
+          {t("equipments.createEquipment")}
+        </button>
+      )}
     </div>
   );
 }

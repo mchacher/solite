@@ -9,6 +9,8 @@
 //   component never fills, so the type (data, orders) is written in the text;
 // - `nav.dashboard`, `dashboard.*` (spec 075): Sowel's (commit e706a146), the recipe tile, timed,
 //   forecast and awning keys cut (the box serves none), the ellipsis written "...";
+// - `nav.users`, `nav.settings`, `account.*` and the `settings.*` keys of the Users page
+//   and My account (spec 077): Sowel's (commit e706a146), unchanged;
 // - `update.*` say "Solite" where Sowel says "Sowel";
 // - punctuation: no middle dot, no em dash and no ellipsis character in displayed text.
 
@@ -624,6 +626,22 @@ export const en: Messages = {
   "binding.missingConfirm": "Add {{count}}",
   "binding.kindData": "data",
   "binding.kindOrder": "order",
+  "nav.users": "Users",
+  "nav.settings": "My account",
+  "account.title": "My account",
+  "account.tabs.profile": "Profile",
+  "account.tabs.security": "Security",
+  "settings.profile": "Profile",
+  "settings.role": "Role",
+  "settings.enabled": "Enabled",
+  "settings.changePassword": "Change password",
+  "settings.currentPassword": "Current password",
+  "settings.newPassword": "New password",
+  "settings.confirmNewPassword": "Confirm new password",
+  "settings.passwordChanged": "Password changed successfully",
+  "settings.userManagement": "User Management",
+  "settings.addUser": "Add user",
+  "settings.deleteUserConfirm": 'Delete user "{{name}}"?',
 };
 
 export const fr: Messages = {
@@ -1247,4 +1265,20 @@ export const fr: Messages = {
   "binding.missingConfirm": "Ajouter {{count}}",
   "binding.kindData": "donnée",
   "binding.kindOrder": "commande",
+  "nav.users": "Utilisateurs",
+  "nav.settings": "Mon compte",
+  "account.title": "Mon compte",
+  "account.tabs.profile": "Profil",
+  "account.tabs.security": "Sécurité",
+  "settings.profile": "Profil",
+  "settings.role": "Rôle",
+  "settings.enabled": "Actif",
+  "settings.changePassword": "Changer le mot de passe",
+  "settings.currentPassword": "Mot de passe actuel",
+  "settings.newPassword": "Nouveau mot de passe",
+  "settings.confirmNewPassword": "Confirmer le nouveau mot de passe",
+  "settings.passwordChanged": "Mot de passe modifié avec succès",
+  "settings.userManagement": "Gestion des utilisateurs",
+  "settings.addUser": "Ajouter un utilisateur",
+  "settings.deleteUserConfirm": "Supprimer l'utilisateur « {{name}} » ?",
 };

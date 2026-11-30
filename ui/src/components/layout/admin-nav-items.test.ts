@@ -6,7 +6,8 @@ import {
   detailOriginFromHash,
   groupAdminNavItems,
   hashForDetail,
-  legacyRedirect,
+  isAdministrationPage,
+  visibleAdminNavItems,
 } from "./admin-nav-items";
 
 describe("admin-nav-items addresses (spec 030, R1)", () => {
@@ -50,7 +51,9 @@ describe("admin-nav-items addresses (spec 030, R1)", () => {
     expect(adminPageFromHash("#/sowel")).toBe("sowel");
     expect(adminPageFromHash("#/version")).toBe("version");
     expect(adminPageFromHash("#/resources")).toBe("resources");
-    expect(adminPageFromHash("#/settings")).toBeNull();
+    expect(adminPageFromHash("#/settings")).toBe("settings");
+    expect(adminPageFromHash("#/settings?tab=security")).toBe("settings");
+    expect(adminPageFromHash("#/users")).toBe("users");
     expect(adminPageFromHash("#/plugins")).toBe("plugins");
     expect(adminPageFromHash("#/modes")).toBe("modes");
     expect(adminPageFromHash("#/backup")).toBe("backup");
@@ -72,17 +75,18 @@ describe("admin-nav-items addresses (spec 030, R1)", () => {
     expect(groupAdminNavItems().map((g) => [g.id, g.items.map((i) => i.page)])).toEqual([
       ["property", ["house", "zones", "equipments", "devices"]],
       ["connections", ["discovery", "plugins", "sowel"]],
-      ["system", ["version", "resources", "backup"]],
+      ["system", ["users", "version", "resources", "backup"]],
     ]);
     expect(ADMIN_NAV_ITEMS.map((i) => i.page)).not.toContain("modes");
   });
 
-  it("sends an old #/settings link to its new page (spec 073, R4)", () => {
-    expect(legacyRedirect("#/settings")).toBe("#/house");
-    expect(legacyRedirect("#/settings?tab=general")).toBe("#/house");
-    expect(legacyRedirect("#/settings?tab=nonsense")).toBe("#/house");
-    expect(legacyRedirect("#/settings?tab=system")).toBe("#/version");
-    expect(legacyRedirect("#/version")).toBeNull();
-    expect(legacyRedirect("#/settingsx")).toBeNull();
+  it("gives a standard user Topology and Equipments only, and My account is no administration page (spec 077)", () => {
+    expect(visibleAdminNavItems(false).map((i) => i.page)).toEqual(["zones", "equipments"]);
+    expect(visibleAdminNavItems(true)).toEqual(ADMIN_NAV_ITEMS);
+    expect(isAdministrationPage("users")).toBe(true);
+    expect(isAdministrationPage("settings")).toBe(false);
+    expect(isAdministrationPage("modes")).toBe(false);
+    expect(isAdministrationPage("dashboard")).toBe(false);
+    expect(isAdministrationPage(null)).toBe(false);
   });
 });
