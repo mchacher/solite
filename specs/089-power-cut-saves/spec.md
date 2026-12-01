@@ -125,12 +125,12 @@ the merge.
    or `slots: <name>: empty`.
 7. A restore's `remove` at start (`DataFiles::remove`, `backup_files.rs`) calls the slot helper
    of R2.3 for a slotted name, through the same static handle.
-9. A save streams the saver's chunks, which take the home lock, while it holds the slots' lock;
+8. A save streams the saver's chunks, which take the home lock, while it holds the slots' lock;
    so a removal (the factory reset holds the home lock) never waits for the slots' lock: when a
    save holds it, the removal is recorded and done right after that save (`slots: <name>: emptied
    after the save in progress`), so the replaced readings never outlive it. Only a medium error
    closes and reopens the kept handle; a failed removal of an old file is logged and retried.
-8. The build refuses `CONFIG_FATFS_IMMEDIATE_FSYNC` (a `compile_error!` on its cfg): it would sync,
+9. The build refuses `CONFIG_FATFS_IMMEDIATE_FSYNC` (a `compile_error!` on its cfg): it would sync,
    so rewrite the directory, at every write.
 
 ### R4: The probe (firmware)

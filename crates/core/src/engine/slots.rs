@@ -18,8 +18,8 @@
 //! # Intended call sequence for the firmware (the old-file rule, R2)
 //!
 //! * `read(name)`: [`read_slotted`] with an [`OldFiles`] over the firmware's files.
-//! * `write(name, bytes)`: [`save_slotted`] (the old file is removed after every successful slot
-//!   save while it exists).
+//! * `write(name, chunks)`: [`save_slotted_from`] (the old file is removed after every successful
+//!   slot save while it exists; a failed removal is logged and retried, never an error).
 //! * `remove(name)`: [`remove_slotted`].
 //! * `over_cap(name)`: [`Slots::payload_cap`].
 //!
@@ -532,8 +532,8 @@ pub fn read_slotted<M: SlotMedium>(
 }
 
 /// R2.2: saves to the slots, then removes the old file when it exists, after every successful
-/// save, so a failed removal is retried by the next one. A failed removal is an error (the old
-/// file would win at the next start); the slot is saved all the same.
+/// save. The slot is saved, so a failed removal does not fail the save: it is logged and retried
+/// by the next one (until then the old file wins at a start, one cadence older at most).
 pub fn save_slotted<M: SlotMedium>(
     slots: &mut Slots<M>,
     old: &mut dyn OldFiles,
@@ -541,10 +541,18 @@ pub fn save_slotted<M: SlotMedium>(
     payload: &[u8],
 ) -> Result<(), String> {
     slots.save(name, payload)?;
-    if old.old_exists(name)? {
-        old.remove_old(name)?;
-    }
+    remove_old_after_save(old, name);
     Ok(())
+}
+
+/// The old file's removal after a slot save (R2.2): logged when it fails, never an error.
+fn remove_old_after_save(old: &mut dyn OldFiles, name: &str) {
+    let removed = old
+        .old_exists(name)
+        .and_then(|there| if there { old.remove_old(name) } else { Ok(()) });
+    if let Err(e) = removed {
+        log::warn!("slots: {name}: saved, old file not removed (retried): {e}");
+    }
 }
 
 /// [`save_slotted`] for a payload given in chunks (see [`Slots::save_from`]).
@@ -555,9 +563,7 @@ pub fn save_slotted_from<M: SlotMedium>(
     next: &mut dyn FnMut() -> io::Result<Option<String>>,
 ) -> Result<(), String> {
     slots.save_from(name, next)?;
-    if old.old_exists(name)? {
-        old.remove_old(name)?;
-    }
+    remove_old_after_save(old, name);
     Ok(())
 }
 

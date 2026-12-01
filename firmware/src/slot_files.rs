@@ -27,7 +27,8 @@ use std::time::Instant;
 use solite_core::engine::slots::OldFiles;
 use solite_core::engine::{
     PROBE_REGIONS, PROBE_SLOTS_FILE, Region, SLOT_SECTOR, STATE_REGIONS, STATE_SLOTS_FILE,
-    SlotMedium, Slots, complete_name, file_bytes, read_slotted, remove_slotted, temporary_name,
+    SlotMedium, Slots, complete_name, file_bytes, read_slotted, remove_slotted, save_slotted_from,
+    temporary_name,
 };
 
 use crate::storage::{BASE, FatStorage, counted, flash_allowed};
@@ -142,7 +143,7 @@ struct Kept {
     announce: bool,
     /// Per region (in the order of `regions`): a removal asked while the lock was held, to honour
     /// when it is released. Written by `remove`, which never waits for the lock (see the top).
-    pending: [AtomicBool; 2],
+    pending: [AtomicBool; STATE_REGIONS.len()],
     inner: Mutex<Inner>,
 }
 
@@ -407,19 +408,7 @@ pub fn write(
     next: &mut dyn FnMut() -> io::Result<Option<String>>,
 ) -> Option<Result<(), String>> {
     STATE.run(name, true, |slots| match slots {
-        Some(slots) => {
-            slots.save_from(name, next)?;
-            // R2.2: the old file goes after every successful save. The slot is saved: a failed
-            // removal is logged and retried by the next save, it does not fail this one.
-            let mut old = DataFiles;
-            let removed = old
-                .old_exists(name)
-                .and_then(|there| if there { old.remove_old(name) } else { Ok(()) });
-            if let Err(e) = removed {
-                log::warn!("slots: {name}: saved, old file not removed (retried): {e}");
-            }
-            Ok(())
-        }
+        Some(slots) => save_slotted_from(slots, &mut DataFiles, name, next),
         None => Err(format!("{name}: its slots are not there")),
     })
 }

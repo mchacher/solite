@@ -672,14 +672,12 @@ fn save_with_old_file_present_writes_the_slot_then_removes_the_old_file() {
 }
 
 #[test]
-fn a_failed_removal_is_reported_and_retried_by_the_next_save() {
+fn a_failed_removal_does_not_fail_the_save_and_is_retried_by_the_next_one() {
     let mut s = state_slots();
     let mut o = old(Some("old"));
     o.fail_removal = true;
-    assert_eq!(
-        save_slotted(&mut s, &mut o, VALUES, b"a").unwrap_err(),
-        "busy"
-    );
+    save_slotted(&mut s, &mut o, VALUES, b"a").unwrap();
+    assert_eq!(o.removals, 0);
     assert_eq!(
         s.load(VALUES).unwrap(),
         Some(b"a".to_vec()),
