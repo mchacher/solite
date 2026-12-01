@@ -488,3 +488,37 @@ fn a_colour_field_that_is_not_allowed_or_out_of_range_names_the_event_and_the_fi
         );
     }
 }
+
+#[test]
+fn a_plug_report_takes_a_voltage_and_a_power_factor_within_their_ranges() {
+    let plug = |fields: &str| {
+        format!(
+            r#"{{ "devices": [ {{ "id": "plug", "kind": "plug", "eui64": "00124B0000000001" }} ],
+                  "events": [ {{ "at": "1s", "device": "plug", "do": "report", {fields} }} ] }}"#
+        )
+    };
+    let scenario =
+        Scenario::parse(&plug(r#""voltage": 230.4, "power_factor": -0.5"#), "s.json").unwrap();
+    assert_eq!(
+        scenario.events[0].action,
+        Action::Report(DeviceReport {
+            voltage: Some(230.4),
+            power_factor: Some(-0.5),
+            ..DeviceReport::default()
+        })
+    );
+    assert_eq!(
+        error(&plug(r#""voltage": 600"#)),
+        "scenario: s.json: events[0].voltage: must be a number from 0 to 500"
+    );
+    assert_eq!(
+        error(&plug(r#""power_factor": 1.5"#)),
+        "scenario: s.json: events[0].power_factor: must be a number from -1 to 1"
+    );
+    assert_eq!(
+        error(&with_event(
+            r#"{ "at": "1s", "device": "relay", "do": "report", "voltage": 230 }"#
+        )),
+        "scenario: s.json: events[0].voltage: not allowed for kind relay"
+    );
+}

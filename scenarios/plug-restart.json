@@ -1,0 +1,11 @@
+{
+  "radio": { "ezsp": 13, "stack": "7.4.4.0", "eui64": "8C6FB9FFFE654322", "network": "none" },
+  "devices": [
+    { "id": "plug", "kind": "plug", "eui64": "00124B00C0102040" }
+  ],
+  "events": [
+    { "at": "2s", "device": "plug", "do": "join" },
+    { "at": "30s", "device": "plug", "do": "report", "light_state": "on", "power": 140, "current": 0.61, "voltage": 230.4, "power_factor": 0.98, "energy": 12.5 },
+    { "at": "1m30s", "device": "plug", "do": "report", "power": 98, "current": 0.43, "voltage": 230.4, "power_factor": 0.98, "energy": 12.51 }
+  ]
+}

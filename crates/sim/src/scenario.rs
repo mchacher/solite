@@ -120,6 +120,8 @@ struct RawEvent {
     power: Option<Value>,
     current: Option<Value>,
     energy: Option<Value>,
+    voltage: Option<Value>,
+    power_factor: Option<Value>,
 }
 
 /// Reads the raw structure of one object; `prefix` is the path of the object plus a dot
@@ -319,7 +321,10 @@ fn allows(kind: Kind, field: &str) -> bool {
         Kind::TemperatureHumidity => matches!(field, "temperature" | "humidity" | "battery"),
         Kind::Motion => matches!(field, "motion" | "battery"),
         Kind::Relay | Kind::Dimmer => field == "light_state",
-        Kind::Plug => matches!(field, "light_state" | "power" | "current" | "energy"),
+        Kind::Plug => matches!(
+            field,
+            "light_state" | "power" | "current" | "energy" | "voltage" | "power_factor"
+        ),
         Kind::ColorLight => matches!(field, "light_state" | "color_temp" | "color"),
         Kind::Button => field == "action",
         Kind::Shutter => field == "position",
@@ -382,6 +387,8 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
         ("power", spec.power),
         ("current", spec.current),
         ("energy", spec.energy),
+        ("voltage", spec.voltage),
+        ("power_factor", spec.power_factor),
     ];
     let action = match action_text.as_str() {
         "join" => {
@@ -464,6 +471,10 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
                     "power" => report.power = Some(number_in(&value, -3000.0, 3000.0, &path)?),
                     "current" => report.current = Some(number_in(&value, 0.0, 60.0, &path)?),
                     "energy" => report.energy = Some(number_in(&value, 0.0, 1_000_000.0, &path)?),
+                    "voltage" => report.voltage = Some(number_in(&value, 0.0, 500.0, &path)?),
+                    "power_factor" => {
+                        report.power_factor = Some(number_in(&value, -1.0, 1.0, &path)?);
+                    }
                     _ => {
                         report.light_state = Some(match value.as_str() {
                             Some("on") => true,

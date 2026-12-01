@@ -2,6 +2,7 @@
 
 use solite_core::radio::measures::{
     Measure, REPORTING, Ratio, Scale, Value, cluster_name, decode, from_records_scaled,
+    scale_attributes,
 };
 use solite_core::radio::zcl::AttributeRecord;
 
@@ -255,7 +256,7 @@ fn ratio(multiplier: u32, divisor: u32) -> Ratio {
 
 fn electrical(power: Ratio, current: Ratio) -> Scale {
     Scale {
-        electrical: Some((power, current)),
+        electrical: Some((power, current, ratio(1, 10))),
         metering: None,
     }
 }
@@ -301,12 +302,88 @@ fn rms_current_523_with_divisor_1000_is_0_52_a() {
 }
 
 #[test]
-fn summation_123456_with_divisor_1000_is_123_46_kwh() {
+fn summation_123456_with_divisor_1000_is_123_456_kwh_to_the_wh() {
     let records = [record(0x0000, 0x25, &123_456u64.to_le_bytes()[..6])];
     let scale = metering(ratio(1, 1000));
     assert_eq!(
         scaled(METERING, &records, &scale),
-        ("energy", 123.46, "kWh")
+        ("energy_total", 123.456, "kWh")
+    );
+}
+
+fn counter(raw: u64, divisor: u32) -> (&'static str, f64, &'static str) {
+    let records = [record(0x0000, 0x25, &raw.to_le_bytes()[..6])];
+    scaled(METERING, &records, &metering(ratio(1, divisor)))
+}
+
+#[test]
+fn the_counter_is_not_rounded_to_10_wh_and_a_divisor_of_100_or_1000_is_exact() {
+    for (raw, kwh) in [(1000, 1.0), (1004, 1.004), (1010, 1.01)] {
+        assert_eq!(counter(raw, 1000), ("energy_total", kwh, "kWh"));
+    }
+    // Divisor 100: 10 Wh a step.
+    assert_eq!(counter(123, 100), ("energy_total", 1.23, "kWh"));
+}
+
+#[test]
+fn a_mains_voltage_is_read_to_a_tenth_with_its_own_scale() {
+    let volts = |raw: u16, divisor| {
+        let records = [record(0x0505, 0x21, &raw.to_le_bytes())];
+        let scale = Scale {
+            electrical: Some((ratio(1, 10), ratio(1, 1000), ratio(1, divisor))),
+            metering: None,
+        };
+        let (measures, missing) = from_records_scaled(ELECTRICAL, &records, &scale);
+        assert!(!missing);
+        measures.first().map(|m| number(Some(*m)))
+    };
+    assert_eq!(volts(2304, 10), Some(("mains_voltage", 230.4, "V")));
+    assert_eq!(volts(230, 1), Some(("mains_voltage", 230.0, "V")));
+    // 0xFFFF is invalid; 500.0 V is the last valid one, 500.1 V is no measure.
+    assert_eq!(volts(0xFFFF, 10), None);
+    assert_eq!(volts(5000, 10), Some(("mains_voltage", 500.0, "V")));
+    assert_eq!(volts(5001, 10), None);
+    assert_eq!(volts(0, 10), Some(("mains_voltage", 0.0, "V")));
+}
+
+#[test]
+fn a_mains_voltage_before_the_scale_is_known_is_dropped_and_the_scale_asked() {
+    let records = [record(0x0505, 0x21, &2304u16.to_le_bytes())];
+    let (measures, missing) = from_records_scaled(ELECTRICAL, &records, &Scale::default());
+    assert!(measures.is_empty() && missing);
+}
+
+#[test]
+fn a_power_factor_is_a_percentage_with_two_decimals_between_minus_1_and_1() {
+    let factor = |raw: i8| {
+        let records = [record(0x0510, 0x28, &raw.to_le_bytes())];
+        let scale = electrical(ratio(1, 10), ratio(1, 1000));
+        let (measures, missing) = from_records_scaled(ELECTRICAL, &records, &scale);
+        assert!(!missing);
+        measures.first().map(|m| number(Some(*m)))
+    };
+    assert_eq!(factor(98), Some(("power_factor", 0.98, "")));
+    assert_eq!(factor(-100), Some(("power_factor", -1.0, "")));
+    assert_eq!(factor(100), Some(("power_factor", 1.0, "")));
+    assert_eq!(factor(i8::MIN), None, "0x80 is invalid");
+    assert_eq!(factor(101), None);
+    assert_eq!(factor(-101), None);
+}
+
+#[test]
+fn the_battery_voltage_stays_in_volts_with_its_value_in_mv() {
+    let measure = decode(POWER, 0x0020, 0x20, &[30]).expect("a measure");
+    assert_eq!(
+        (measure.kind, measure.unit, measure.device_value),
+        ("voltage", "V", Some(3000.0))
+    );
+}
+
+#[test]
+fn the_electrical_scale_read_has_six_attributes_in_one_request() {
+    assert_eq!(
+        scale_attributes(ELECTRICAL),
+        Some(&[0x0604, 0x0605, 0x0602, 0x0603, 0x0600, 0x0601][..])
     );
 }
 
@@ -322,7 +399,7 @@ fn instantaneous_demand_of_a_metering_only_plug_is_power_in_w() {
 fn the_demand_is_left_out_when_the_device_has_electrical_measurement() {
     let records = [record(0x0400, 0x2A, &[0xDC, 0x05, 0x00])];
     let scale = Scale {
-        electrical: Some((ratio(1, 1), ratio(1, 1))),
+        electrical: Some((ratio(1, 1), ratio(1, 1), ratio(1, 1))),
         metering: Some(ratio(1, 1000)),
     };
     let (measures, missing) = from_records_scaled(METERING, &records, &scale);
@@ -353,7 +430,10 @@ fn a_divisor_of_zero_or_absent_counts_as_one() {
         &[record(0x0605, 0x21, &0u16.to_le_bytes())],
         true,
     );
-    assert_eq!(scale.electrical, Some((ratio(1, 1), ratio(1, 1))));
+    assert_eq!(
+        scale.electrical,
+        Some((ratio(1, 1), ratio(1, 1), ratio(1, 1)))
+    );
     let records = [record(0x050B, 0x29, &1234i16.to_le_bytes())];
     assert_eq!(scaled(ELECTRICAL, &records, &scale), ("power", 1234.0, "W"));
     // The answer is an answer even with no attribute at all (all unsupported).
@@ -394,19 +474,28 @@ fn the_electrical_clusters_set_up_their_reporting_as_the_spec_says() {
         .iter()
         .map(|a| (a.attribute, a.min_interval, a.max_interval, a.change))
         .collect();
+    // Spec 090, R4: each longest silence is half of Sowel's stale window.
     assert_eq!(
         attributes,
-        vec![(0x050B, 10, 300, Some(1)), (0x0508, 10, 300, Some(1))]
+        vec![
+            (0x050B, 10, 60, Some(1)),
+            (0x0508, 10, 150, Some(1)),
+            (0x0505, 60, 150, Some(1)),
+            (0x0510, 60, 600, Some(5)),
+        ]
     );
-    let summation = &find(METERING).attributes[0];
+    let metering: Vec<_> = find(METERING)
+        .attributes
+        .iter()
+        .map(|a| (a.attribute, a.min_interval, a.max_interval, a.change))
+        .collect();
     assert_eq!(
-        (
-            summation.attribute,
-            summation.min_interval,
-            summation.max_interval
-        ),
-        (0x0000, 60, 600)
+        metering,
+        vec![(0x0000, 60, 300, Some(1)), (0x0400, 10, 60, Some(1))]
     );
+    // The power factor is an int8, the voltage a uint16.
+    assert_eq!(electrical.attributes[2].data_type, 0x21);
+    assert_eq!(electrical.attributes[3].data_type, 0x28);
 }
 
 #[test]

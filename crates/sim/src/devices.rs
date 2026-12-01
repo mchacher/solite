@@ -20,8 +20,8 @@ pub enum Kind {
     /// it is bound to (spec 049).
     Button,
     /// A mains-powered metering plug: On, Off and Toggle, Electrical Measurement and Metering
-    /// (spec 048). It answers the reads of the scale: power divisor 10, current and energy
-    /// divisor 1000, multipliers 1.
+    /// (spec 048). It answers the reads of the scale: power and voltage divisor 10, current and
+    /// energy divisor 1000, multipliers 1.
     Plug,
     /// A mains-powered shutter (Window Covering, spec 050): Up, Down, Stop and Go To Lift
     /// Percentage, moving 10 points a second towards its target and reporting each step.
@@ -100,8 +100,12 @@ pub struct DeviceReport {
     pub power: Option<f64>,
     /// Amperes, `plug` only.
     pub current: Option<f64>,
-    /// Kilowatt-hours, `plug` only.
+    /// Kilowatt-hours, the meter's counter, `plug` only.
     pub energy: Option<f64>,
+    /// Volts (0 to 500), `plug` only.
+    pub voltage: Option<f64>,
+    /// The power factor (-1 to 1), `plug` only.
+    pub power_factor: Option<f64>,
     /// How open a `shutter` is, 0 to 100 (100 open): it is there at once and stays.
     pub position: Option<u8>,
     /// The heating setpoint in degrees, `thermostat` only (`temperature` is its measured one).
@@ -218,13 +222,33 @@ pub fn color_raw(value: f64) -> u16 {
 }
 
 /// The scale a simulated plug answers: (Electrical Measurement power multiplier, power divisor,
-/// current multiplier, current divisor, Metering multiplier, divisor).
-pub const PLUG_SCALE: (u16, u16, u16, u16, u32, u32) = (1, 10, 1, 1000, 1, 1000);
+/// current multiplier, current divisor, Metering multiplier, divisor, voltage multiplier,
+/// voltage divisor).
+pub const PLUG_SCALE: (u16, u16, u16, u16, u32, u32, u16, u16) = (1, 10, 1, 1000, 1, 1000, 1, 10);
 
 /// An Electrical Measurement report: ActivePower (int16, in 1/10 W) and RMSCurrent (uint16, mA)
 /// of the plug's scale; `None` leaves the attribute out.
 pub fn electrical_report(tsn: u8, watts: Option<f64>, amperes: Option<f64>) -> Vec<u8> {
+    electrical_report_with(tsn, watts, amperes, None, None)
+}
+
+/// `electrical_report` with RMSVoltage (uint16, in 1/10 V) and PowerFactor (int8, a percentage).
+pub fn electrical_report_with(
+    tsn: u8,
+    watts: Option<f64>,
+    amperes: Option<f64>,
+    volts: Option<f64>,
+    power_factor: Option<f64>,
+) -> Vec<u8> {
     let mut records = Vec::new();
+    if let Some(volts) = volts {
+        let raw = (volts * f64::from(PLUG_SCALE.7)).round() as u16;
+        records.push((0x0505, 0x21, raw.to_le_bytes().to_vec()));
+    }
+    if let Some(factor) = power_factor {
+        let raw = (factor * 100.0).round() as i8;
+        records.push((0x0510, 0x28, raw.to_le_bytes().to_vec()));
+    }
     if let Some(watts) = watts {
         let raw = (watts * f64::from(PLUG_SCALE.1)).round() as i16;
         records.push((0x050B, 0x29, raw.to_le_bytes().to_vec()));

@@ -117,7 +117,7 @@ struct InFlight {
     stage: Stage,
 }
 
-/// The attributes of one cluster to read once a command succeeded: up to four in one request
+/// The attributes of one cluster to read once a command succeeded: up to six in one request
 /// (a fixed array, no allocation), so the colour comes back in one frame.
 #[derive(Debug, Clone, Copy)]
 struct StateRead {
@@ -130,7 +130,7 @@ struct StateRead {
 }
 
 /// The most attributes one state read asks for.
-const MAX_READ_ATTRIBUTES: usize = 4;
+const MAX_READ_ATTRIBUTES: usize = 6;
 
 /// What the radio keeps for commands and routes.
 #[derive(Debug, Default)]

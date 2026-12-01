@@ -26,6 +26,7 @@ const TYPE_BITMAP8: u8 = 0x18;
 const TYPE_BITMAP16: u8 = 0x19;
 const TYPE_UINT8: u8 = 0x20;
 const TYPE_UINT16: u8 = 0x21;
+const TYPE_INT8: u8 = 0x28;
 const TYPE_INT16: u8 = 0x29;
 const TYPE_UINT48: u8 = 0x25;
 const TYPE_INT24: u8 = 0x2A; // ZCL: int8 0x28, int16 0x29, int24 0x2A, int32 0x2B
@@ -47,11 +48,15 @@ const CLUSTER_HUMIDITY: u16 = 0x0405;
 const CLUSTER_OCCUPANCY: u16 = 0x0406;
 /// Metering (energy, demand).
 pub const CLUSTER_METERING: u16 = 0x0702;
-/// Electrical Measurement (active power, current).
+/// Electrical Measurement (active power, current, mains voltage, power factor).
 pub const CLUSTER_ELECTRICAL: u16 = 0x0B04;
 
+const ATTR_RMS_VOLTAGE: u16 = 0x0505;
 const ATTR_RMS_CURRENT: u16 = 0x0508;
 const ATTR_ACTIVE_POWER: u16 = 0x050B;
+const ATTR_POWER_FACTOR: u16 = 0x0510;
+const ATTR_AC_VOLTAGE_MULTIPLIER: u16 = 0x0600;
+const ATTR_AC_VOLTAGE_DIVISOR: u16 = 0x0601;
 const ATTR_AC_CURRENT_MULTIPLIER: u16 = 0x0602;
 const ATTR_AC_CURRENT_DIVISOR: u16 = 0x0603;
 const ATTR_AC_POWER_MULTIPLIER: u16 = 0x0604;
@@ -61,8 +66,11 @@ const ATTR_SUMMATION_MULTIPLIER: u16 = 0x0301;
 const ATTR_SUMMATION_DIVISOR: u16 = 0x0302;
 const ATTR_INSTANTANEOUS_DEMAND: u16 = 0x0400;
 
+/// The mains voltage the radio accepts (V): above it, a reading is no measure.
+const MAX_MAINS_VOLTS: f64 = 500.0;
+
 /// The attributes to read to know the scale of a cluster (`None`: the cluster has none). At most
-/// four, the size of one state read.
+/// six, the size of one state read.
 pub fn scale_attributes(cluster: u16) -> Option<&'static [u16]> {
     match cluster {
         CLUSTER_ELECTRICAL => Some(&[
@@ -70,6 +78,8 @@ pub fn scale_attributes(cluster: u16) -> Option<&'static [u16]> {
             ATTR_AC_POWER_DIVISOR,
             ATTR_AC_CURRENT_MULTIPLIER,
             ATTR_AC_CURRENT_DIVISOR,
+            ATTR_AC_VOLTAGE_MULTIPLIER,
+            ATTR_AC_VOLTAGE_DIVISOR,
         ]),
         CLUSTER_METERING => Some(&[ATTR_SUMMATION_MULTIPLIER, ATTR_SUMMATION_DIVISOR]),
         _ => None,
@@ -94,12 +104,12 @@ impl Ratio {
     }
 }
 
-/// The scales of one device (spec 048): two ratios for Electrical Measurement, one for Metering.
+/// The scales of one device (spec 048): three ratios for Electrical Measurement, one for Metering.
 /// A cluster's scale is `None` until it is read: its values are not published before.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Scale {
-    /// (power, current).
-    pub electrical: Option<(Ratio, Ratio)>,
+    /// (power, current, voltage).
+    pub electrical: Option<(Ratio, Ratio, Ratio)>,
     pub metering: Option<Ratio>,
 }
 
@@ -133,10 +143,13 @@ impl Scale {
         };
         match cluster {
             CLUSTER_ELECTRICAL if answered || self.electrical.is_some() => {
-                let (power, current) = self.electrical.unwrap_or((Ratio::ONE, Ratio::ONE));
+                let (power, current, voltage) =
+                    self.electrical
+                        .unwrap_or((Ratio::ONE, Ratio::ONE, Ratio::ONE));
                 self.electrical = Some((
                     ratio(power, ATTR_AC_POWER_MULTIPLIER, ATTR_AC_POWER_DIVISOR),
                     ratio(current, ATTR_AC_CURRENT_MULTIPLIER, ATTR_AC_CURRENT_DIVISOR),
+                    ratio(voltage, ATTR_AC_VOLTAGE_MULTIPLIER, ATTR_AC_VOLTAGE_DIVISOR),
                 ));
             }
             CLUSTER_METERING if answered || self.metering.is_some() => {
@@ -359,25 +372,47 @@ fn decode_scaled(
     };
     Ok(match (cluster, record.attribute, record.data_type) {
         (CLUSTER_ELECTRICAL, ATTR_ACTIVE_POWER, TYPE_INT16) => {
-            let (power, _) = scale.electrical.ok_or(())?;
+            let (power, _, _) = scale.electrical.ok_or(())?;
             signed(2)
                 .filter(|raw| *raw != i64::from(i16::MIN))
                 .and_then(|raw| number("power", power.apply(raw as f64).round(), "W"))
         }
         (CLUSTER_ELECTRICAL, ATTR_RMS_CURRENT, TYPE_UINT16) => {
-            let (_, current) = scale.electrical.ok_or(())?;
+            let (_, current, _) = scale.electrical.ok_or(())?;
             bytes
                 .get(..2)
                 .and_then(unsigned)
                 .filter(|raw| *raw != u32::from(u16::MAX))
                 .and_then(|raw| number("current", round2(current.apply(f64::from(raw))), "A"))
         }
+        // The mains voltage, to 0.1 V; 0xFFFF is invalid, above 500 V is implausible (spec 090).
+        (CLUSTER_ELECTRICAL, ATTR_RMS_VOLTAGE, TYPE_UINT16) => {
+            let (_, _, voltage) = scale.electrical.ok_or(())?;
+            bytes
+                .get(..2)
+                .and_then(unsigned)
+                .filter(|raw| *raw != u32::from(u16::MAX))
+                .map(|raw| (voltage.apply(f64::from(raw)) * 10.0).round() / 10.0)
+                .filter(|volts| (0.0..=MAX_MAINS_VOLTS).contains(volts))
+                .and_then(|volts| number("mains_voltage", volts, "V"))
+        }
+        // The power factor, a percentage in an int8; 0x80 is invalid, beyond ±100 implausible.
+        (CLUSTER_ELECTRICAL, ATTR_POWER_FACTOR, TYPE_INT8) => signed(1)
+            .filter(|raw| (-100..=100).contains(raw))
+            .and_then(|raw| number("power_factor", round2(raw as f64 / 100.0), "")),
         (CLUSTER_METERING, ATTR_SUMMATION_DELIVERED, TYPE_UINT48) => {
             let ratio = scale.metering.ok_or(())?;
             let raw = bytes
                 .get(..6)
                 .map(|b| b.iter().rev().fold(0u64, |a, x| (a << 8) | u64::from(*x)));
-            raw.and_then(|raw| number("energy", round2(ratio.apply(raw as f64)), "kWh"))
+            // The counter, to 1 Wh: the registry makes the Wh delta from it (spec 090).
+            raw.and_then(|raw| {
+                number(
+                    "energy_total",
+                    (ratio.apply(raw as f64) * 1000.0).round() / 1000.0,
+                    "kWh",
+                )
+            })
         }
         // kW times the ratio, shown in W; not read when the device has Electrical Measurement.
         (CLUSTER_METERING, ATTR_INSTANTANEOUS_DEMAND, TYPE_INT24) if scale.electrical.is_none() => {
@@ -560,18 +595,21 @@ pub const REPORTING: [ReportingCluster; 13] = [
         cluster: CLUSTER_ELECTRICAL,
         name: "power",
         attributes: &[
-            record(ATTR_ACTIVE_POWER, TYPE_INT16, 10, 300, Some(1)),
-            record(ATTR_RMS_CURRENT, TYPE_UINT16, 10, 300, Some(1)),
+            // Each longest silence is half of Sowel's stale window of the category (spec 090).
+            record(ATTR_ACTIVE_POWER, TYPE_INT16, 10, 60, Some(1)),
+            record(ATTR_RMS_CURRENT, TYPE_UINT16, 10, 150, Some(1)),
+            record(ATTR_RMS_VOLTAGE, TYPE_UINT16, 60, 150, Some(1)),
+            record(ATTR_POWER_FACTOR, TYPE_INT8, 60, 600, Some(5)),
         ],
     },
     ReportingCluster {
         cluster: CLUSTER_METERING,
         name: "energy",
         attributes: &[
-            record(ATTR_SUMMATION_DELIVERED, TYPE_UINT48, 60, 600, Some(1)),
+            record(ATTR_SUMMATION_DELIVERED, TYPE_UINT48, 60, 300, Some(1)),
             // The power of a plug with Metering only (spec 048 R1); a plug with Electrical
             // Measurement takes its power from `0x0B04` and this one is not published.
-            record(ATTR_INSTANTANEOUS_DEMAND, TYPE_INT24, 10, 300, Some(1)),
+            record(ATTR_INSTANTANEOUS_DEMAND, TYPE_INT24, 10, 60, Some(1)),
         ],
     },
     ReportingCluster {

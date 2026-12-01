@@ -6,7 +6,9 @@ mod support;
 
 use serde_json::{Value, json};
 use solite_core::history::{BUCKET_MS, MAX_HISTORY_BUCKETS, MAX_HISTORY_SERIES};
-use support::{HOUR, MINUTE, Rig, T0, humidity, temperature};
+use solite_core::radio::measures::{Measure, Value as MeasureValue};
+use solite_core::radio::{MeasureEvent, Sender};
+use support::{HOUR, MINUTE, Rig, T0, eui, humidity, temperature};
 
 /// The start of the half hour of `T0`, so that a test knows where its buckets fall.
 const START: u64 = T0 / BUCKET_MS * BUCKET_MS;
@@ -55,6 +57,95 @@ fn temperature_and_humidity_are_recorded_and_a_battery_is_not() {
         .collect();
     aliases.sort_unstable();
     assert_eq!(aliases, ["humidity", "temperature"], "{body}");
+}
+
+fn measure(kind: &'static str, value: f64, unit: &'static str) -> Measure {
+    Measure {
+        kind,
+        value: MeasureValue::Number(value),
+        unit,
+        device_value: None,
+    }
+}
+
+#[test]
+fn a_plug_reporting_everything_for_a_day_has_series_for_power_and_current_only() {
+    // Spec 090: `energy` (the Wh delta), `energy_total`, `voltage` and `power_factor` are not
+    // recorded; the plug's `power` and `current` are, by their categories.
+    let mut rig = Rig::new();
+    rig.now = START;
+    let e = eui(0x61);
+    rig.home.devices.announced(e, 0x8C, rig.now);
+    rig.home
+        .devices
+        .identified(e, Some("TEST"), Some("PLG01"), rig.now, &mut *rig.random)
+        .unwrap();
+    rig.home
+        .devices
+        .reporting_configured(e, &[0x0006, 0x0702, 0x0B04], rig.now, &mut *rig.random)
+        .unwrap();
+    // A first report adds `voltage` and `power_factor`; the equipment then binds every data
+    // under its key.
+    rig.report(&MeasureEvent {
+        sender: Sender::Eui64(eui(0x61)),
+        endpoint: 1,
+        measures: vec![
+            measure("mains_voltage", 230.4, "V"),
+            measure("power_factor", 0.98, ""),
+        ],
+    });
+    let device = rig.device(0x61);
+    let zone = rig.zone("Cellar");
+    let equipment = rig.equipment("Boiler", "water_heater", &zone, &[&device]);
+    let bound = rig.get(&format!("/api/v1/equipments/{equipment}")).1["dataBindings"].clone();
+    let mut aliases: Vec<&str> = bound
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["alias"].as_str().unwrap())
+        .collect();
+    aliases.sort_unstable();
+    for key in [
+        "current",
+        "energy",
+        "energy_total",
+        "power",
+        "power_factor",
+        "voltage",
+    ] {
+        assert!(aliases.contains(&key), "{key} is bound: {aliases:?}");
+    }
+    let report = |rig: &mut Rig, kwh: f64, watts: f64| {
+        rig.report(&MeasureEvent {
+            sender: Sender::Eui64(eui(0x61)),
+            endpoint: 1,
+            measures: vec![
+                measure("energy_total", kwh, "kWh"),
+                measure("power", watts, "W"),
+                measure("current", watts / 230.0, "A"),
+                measure("mains_voltage", 230.4, "V"),
+                measure("power_factor", 0.98, ""),
+            ],
+        });
+    };
+    for minute in 1..=(24 * 60) {
+        rig.now = START + minute * MINUTE;
+        report(
+            &mut rig,
+            1.0 + minute as f64 / 1000.0,
+            100.0 + (minute % 50) as f64,
+        );
+    }
+    let (status, body) = get(&mut rig, &format!("/api/v1/history/{equipment}"));
+    assert_eq!(status, 200, "{body}");
+    let mut aliases: Vec<&str> = body["aliases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    aliases.sort_unstable();
+    assert_eq!(aliases, ["current", "power"], "{body}");
 }
 
 #[test]

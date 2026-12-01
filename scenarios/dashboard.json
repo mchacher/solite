@@ -25,7 +25,7 @@
     { "at": "32s", "device": "shutter", "do": "report", "position": 60 },
     { "at": "34s", "device": "thermostat", "do": "report", "temperature": 18.5, "setpoint": 19 },
     { "at": "36s", "device": "th", "do": "report", "temperature": 19.5, "humidity": 54.5 },
-    { "at": "38s", "device": "plug", "do": "report", "light_state": "on", "power": 120.5, "current": 0.52, "energy": 12.34 },
+    { "at": "38s", "device": "plug", "do": "report", "light_state": "on", "power": 120.5, "current": 0.52, "voltage": 230.4, "power_factor": 0.98, "energy": 12.34 },
     { "at": "1m", "device": "th", "do": "report", "temperature": 19.6, "humidity": 54.1 },
     { "at": "1m", "device": "thermostat", "do": "report", "temperature": 19.2 },
     { "at": "1m30s", "device": "plug", "do": "report", "power": 98, "current": 0.43 },
