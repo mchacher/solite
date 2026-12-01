@@ -1219,6 +1219,33 @@ fn log_fails_when_the_psram_is_not_found() {
 }
 
 #[test]
+fn log_fails_on_a_kept_partition_and_prints_the_way_out() {
+    // Spec 087: a partition that does not mount and holds data is kept; no `storage: /data` line.
+    let env = Env::new();
+    let kept = "I (420) solite: storage: cannot mount /data (ESP_ERR_INVALID_STATE), the partition \
+                holds data (at 0x2000): kept, not formatted\n\
+                E (480) solite: storage: kept unreadable; to recover: sh scripts/box.sh backup --out <folder>\n";
+    let text = format!(
+        "I (400) solite: solite {VERSION}\n\
+         I (410) solite: memory: internal 245 KB free (largest block 110 KB), psram 2039 KB free of 2048 KB\n{kept}"
+    );
+    let out = log_from(&env, &text, &["--image", "box"]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(
+        out.text.contains("keeps a data partition it cannot mount"),
+        "{}",
+        out.text
+    );
+    assert!(
+        out.text.contains("box.sh backup --out <folder>"),
+        "{}",
+        out.text
+    );
+    assert!(out.text.contains("erase_flash"), "{}", out.text);
+    assert!(!out.text.contains("the log is missing"), "{}", out.text);
+}
+
+#[test]
 fn log_fails_on_a_limit_of_the_measuring_image_and_names_the_figure() {
     let env = Env::new();
     let out = log_from(&env, &sim_log(351, 107, 50, true), &["--image", "sim"]);

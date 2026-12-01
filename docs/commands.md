@@ -31,6 +31,7 @@ cargo test -p solite-core --test banner; cd ui && npx vitest run src/App.test.ts
 sh scripts/validate.sh --changed | --pre-merge   # while developing: the touched groups' quick tests | before the merge: scaled to the change (QEMU when it can move the engine's memory, slow tests at critical: D102)
 sh scripts/validate.sh [--fast] [--skip-slow] [--only rust|ui|firmware|qemu|e2e|audit]  # the verdict; --fast: pre-commit hook; --only: one group (CI jobs), e2e opt-in, audit: the dependencies, online, cargo-deny needed (D107); --skip-slow: no slow test, no QEMU (main; nightly: full)
 sh scripts/qemu.sh                               # the engine run in the firmware, in Espressif's QEMU
+sh scripts/qemu.sh --box --storage blank|good|damaged|wl-damaged  # a demo, not in validate (about 75 s a run): the box's image over a blank / good / damaged FAT / damaged wear-levelling partition: formatted / mounted / kept (the two `storage:` lines, no `network:`) / mounted (ESP-IDF rebuilds the wear-levelling's state, the files are kept)
 ```
 
 `sh scripts/validate.sh` is the verdict: docs, format, lint, types, the Sowel contract, tests, UI
@@ -38,6 +39,12 @@ size budget, the four ESP32 firmware images and the engine's run in QEMU; the de
 its own group (`--only audit`).
 
 ## Firmware and the box
+
+**A box that logs `storage: cannot mount /data ... kept, not formatted`** (spec 087, D114) holds
+data it cannot mount and starts nothing else. The way out is over USB: `sh scripts/box.sh backup
+--out <folder>` (the backup keeps the bytes), then `sh scripts/box.sh flash --image <image>` (which
+erases the partition); without the repository, `esptool erase_flash` then `write_flash` of the
+release (`docs/release.md`). `box.sh log` fails on that line and prints this way out.
 
 ```
 . "$HOME/export-esp.sh" && cd firmware && cargo build --release [--features sim]   # ESP32 firmware (radio image: README)

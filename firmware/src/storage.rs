@@ -9,12 +9,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use esp_idf_svc::sys::{
-    WL_INVALID_HANDLE, esp_err_to_name, esp_ptr_external_ram, esp_vfs_fat_info,
-    esp_vfs_fat_mount_config_t, esp_vfs_fat_spiflash_mount_rw_wl, wl_handle_t,
+    WL_INVALID_HANDLE, esp_err_to_name, esp_partition_find_first, esp_partition_read,
+    esp_partition_subtype_t_ESP_PARTITION_SUBTYPE_DATA_FAT,
+    esp_partition_type_t_ESP_PARTITION_TYPE_DATA, esp_ptr_external_ram, esp_vfs_fat_info,
+    esp_vfs_fat_mount_config_t, esp_vfs_fat_spiflash_mount_rw_wl, wl_handle_t, wl_unmount,
 };
 use solite_core::engine::{
     Storage, WriteCounter, complete_name, flash_line, recover_interrupted_save, temporary_name,
 };
+use solite_core::storage_mount::{MountOutcome, PartitionAccess, decide};
 
 /// Where the data partition is mounted.
 pub const BASE: &str = "/data";
@@ -76,35 +79,87 @@ fn try_mount(format_if_mount_failed: bool) -> Result<(), String> {
     let mut handle: wl_handle_t = WL_INVALID_HANDLE;
     // SAFETY: `base` and `label` are valid NUL-terminated strings that outlive the call; `config`
     // and `handle` are valid for the call, which only reads the first and writes the second.
-    // The handle is kept mounted for the whole run (never unmounted), so it is not stored.
+    // A mounted handle is kept for the whole run (never unmounted), so it is not stored; a failed
+    // mount leaves its wear-levelling instance mounted (at most 8 exist): it is unmounted here.
     let code = unsafe {
         esp_vfs_fat_spiflash_mount_rw_wl(base.as_ptr(), label.as_ptr(), &config, &mut handle)
     };
     if code == 0 {
         Ok(())
     } else {
+        if handle != WL_INVALID_HANDLE {
+            // SAFETY: `handle` was given by the mount that just failed and is unmounted once.
+            unsafe { wl_unmount(handle) };
+        }
         Err(error_name(code))
     }
 }
 
-/// What mounting gave.
-pub struct Mounted {
-    /// Why the partition was formatted; `None` when it mounted as it was.
-    pub formatted: Option<String>,
-}
+/// The data partition on ESP-IDF, for the core's decision (spec 087).
+struct Partition;
 
-/// Mounts the data partition. A partition that does not mount (blank or corrupt) is formatted;
-/// only a failure of that is the error.
-pub fn mount() -> Result<Mounted, String> {
-    match try_mount(false) {
-        Ok(()) => Ok(Mounted { formatted: None }),
-        Err(reason) => {
-            try_mount(true).map_err(|e| format!("storage: cannot mount or format {BASE}: {e}"))?;
-            Ok(Mounted {
-                formatted: Some(format!("mount failed: {reason}")),
-            })
+impl PartitionAccess for Partition {
+    fn mount(&mut self, format: bool) -> Result<(), String> {
+        try_mount(format)
+    }
+
+    #[allow(unsafe_code)]
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), String> {
+        flash_allowed()?;
+        let label = CString::new(LABEL).map_err(|e| e.to_string())?;
+        // SAFETY: `label` is a valid NUL-terminated string for the call; the partition pointer it
+        // returns is static (the table is read once and never freed) or null.
+        let partition = unsafe {
+            esp_partition_find_first(
+                esp_partition_type_t_ESP_PARTITION_TYPE_DATA,
+                esp_partition_subtype_t_ESP_PARTITION_SUBTYPE_DATA_FAT,
+                label.as_ptr(),
+            )
+        };
+        if partition.is_null() {
+            return Err(format!("no partition {LABEL}"));
+        }
+        // SAFETY: `partition` is not null; `buf` is valid for writes of its length.
+        let code = unsafe {
+            esp_partition_read(
+                partition,
+                offset as usize,
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+            )
+        };
+        if code == 0 {
+            Ok(())
+        } else {
+            Err(error_name(code))
         }
     }
+
+    #[allow(unsafe_code)]
+    fn size(&self) -> u32 {
+        let Ok(label) = CString::new(LABEL) else {
+            return 0;
+        };
+        // SAFETY: as in `read`; the size is read from the static partition entry.
+        unsafe {
+            let partition = esp_partition_find_first(
+                esp_partition_type_t_ESP_PARTITION_TYPE_DATA,
+                esp_partition_subtype_t_ESP_PARTITION_SUBTYPE_DATA_FAT,
+                label.as_ptr(),
+            );
+            if partition.is_null() {
+                0
+            } else {
+                (*partition).size
+            }
+        }
+    }
+}
+
+/// Mounts the data partition (spec 087): formatted only when its data region is blank, kept as
+/// it is when it does not mount and holds data; only a failure of the format is the error.
+pub fn mount() -> Result<MountOutcome, String> {
+    decide(&mut Partition, BASE, 4096, &mut std::thread::sleep)
 }
 
 /// Bytes used and total of the mounted partition.

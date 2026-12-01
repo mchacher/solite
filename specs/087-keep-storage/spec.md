@@ -77,7 +77,8 @@ The lines (exact texts):
   A test in `crates/host/tests/box_script.rs` with `--from-file`.
 - `qemu.sh --box --storage blank|good|damaged|wl-damaged`: blank (the 0xFF fill), good (the
   existing `wl_fatfsgen.py` image), damaged (the good image with its first 16 KB overwritten),
-  wl-damaged (the good image with its trailer's two state copies overwritten). Kept runs expect the
+  wl-damaged (the good image with its trailer's two state copies overwritten: ESP-IDF's
+  `WL_Flash::init` writes a fresh state and the FAT mounts with its files, seen in QEMU). Kept runs expect the
   two lines and no `network:` line, timeout 75 s. Not added to `validate.sh` (about 75 s a run): a
   demo and a manual check, said in `docs/commands.md`.
 
@@ -107,7 +108,8 @@ A 4 KB buffer, freed after the read; the raw read only after 3 failed mounts (8 
 
 - [ ] QEMU, blank partition: `storage: formatted (blank partition)`, then the usual start.
 - [ ] QEMU, good FAT: mounted, unchanged.
-- [ ] QEMU, damaged FAT and wl-damaged: the kept line, the way-out line at 60 s, no `network:`.
+- [ ] QEMU, damaged FAT: the kept line, the way-out line at 60 s, no `network:`.
+- [ ] QEMU, wl-damaged: mounted with its files (the wear-levelling's state rebuilt by ESP-IDF).
 - [ ] The Mac tests of the plan pass.
 
 ## Edge cases
@@ -142,4 +144,4 @@ None.
 ## How the user will check it
 
 `sh scripts/qemu.sh --box --storage <blank|good|damaged|wl-damaged>`: formatted, mounted, kept
-twice, with the lines. Result: (filled in at the demo).
+with the lines, mounted. Result: (filled in at the demo).

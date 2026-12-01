@@ -26,7 +26,7 @@
 | storage_mount | Format of a blank partition fails | Error, as today |
 | storage_mount | The lines | Exact texts of R2, `--out` included |
 | box_script | `box.sh log --from-file` on a kept log | Fails, prints the way out |
-| qemu (demo) | --storage blank / good / damaged / wl-damaged | formatted / mounted / kept / kept; try_mount unmounts on failure (retries work) |
+| qemu (demo) | --storage blank / good / damaged / wl-damaged | formatted / mounted / kept / mounted (files kept); try_mount unmounts on failure (retries work) |
 | Existing | qemu.sh's prefilled partition, box.sh log | Unchanged |
 
 ## Validation

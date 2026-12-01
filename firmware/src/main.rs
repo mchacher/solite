@@ -60,16 +60,22 @@ compile_error!("radio and sim are two images");
 compile_error!("the measuring image (flash-saves) is built without scripts");
 
 use solite_core::engine::Storage;
+use solite_core::storage_mount::{KEPT_REPEAT, MountOutcome, kept_line, way_out_line};
 
 /// The network setting's file, in the data partition.
 const NETWORK_FILE: &str = "network.json";
 
 /// Mounts the data partition, logs it and finishes a pending restore. Without it, nothing else
-/// can run.
-fn mount_storage() -> Result<(), String> {
-    let mounted = storage::mount()?;
-    if let Some(reason) = mounted.formatted {
-        log::info!("storage: formatted ({reason})");
+/// can run. `Ok(false)` is a partition that does not mount and holds data (spec 087): kept as it
+/// is, the caller starts nothing.
+fn mount_storage() -> Result<bool, String> {
+    match storage::mount()? {
+        MountOutcome::Mounted => {}
+        MountOutcome::Formatted(reason) => log::info!("storage: formatted ({reason})"),
+        MountOutcome::Kept { reason, offset } => {
+            log::error!("{}", kept_line(storage::BASE, &reason, offset));
+            return Ok(false);
+        }
     }
     let (used, total) = storage::usage()?;
     log::info!(
@@ -81,7 +87,17 @@ fn mount_storage() -> Result<(), String> {
     // A restore the last run left is finished first (spec 035, R6): before the network setting,
     // the console, the Wi-Fi and the engine read the partition.
     backup_files::apply_pending();
-    Ok(())
+    Ok(true)
+}
+
+/// The kept state (spec 087): nothing else runs, the way out is logged every minute, for ever
+/// (the first time one minute after the cannot-mount line). The main task is not subscribed to
+/// the task watchdog.
+fn wait_kept() -> ! {
+    loop {
+        std::thread::sleep(KEPT_REPEAT);
+        log::error!("{}", way_out_line());
+    }
 }
 
 /// The network setting's text, or `None` (a read error is logged).
@@ -337,13 +353,14 @@ fn main() {
     log::info!("{}", solite_core::banner());
     log::info!("{}", solite_core::memory_line(&memory::read()));
     match mount_storage() {
+        Ok(false) => wait_kept(),
         #[cfg(not(feature = "radio"))]
-        Ok(()) => {
+        Ok(true) => {
             log_network();
             run_engine();
         }
         #[cfg(feature = "radio")]
-        Ok(()) => run_radio(),
+        Ok(true) => run_radio(),
         Err(e) => log::error!("{e}"),
     }
 }

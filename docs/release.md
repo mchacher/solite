@@ -232,6 +232,10 @@ firmware is replaced). Download two assets of the release into one folder:
 
    With esptool v5 (`pip install esptool`) the tool is `esptool` and the commands `erase-flash`
    and `write-flash`.
+   The erase matters: the firmware formats its data partition only when it is blank (every byte
+   `0xFF`), so a box whose `storage` still holds other bytes (the original firmware's) is kept
+   unformatted, logs `storage: cannot mount /data ... kept, not formatted` and starts nothing else.
+   The erase above is the way out.
 5. The box starts. Give it its Wi-Fi settings with `sh scripts/box.sh wifi` (see `docs/hardware.md`);
    the interface then asks for a password at the first start.
 

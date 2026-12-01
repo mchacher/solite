@@ -33,8 +33,15 @@ Each of the three programs starts and says which tool it is, with its version:
   for example `memory: internal 245 KB free (largest block 110 KB), psram 2039 KB free of
   2048 KB`, or `psram none` without PSRAM. It runs on chips of revision 3 and later, like the
   Dongle Max's.
-  After the memory line, the firmware mounts its data partition (FAT, at `/data`; it formats the
-  partition when it cannot mount it, and logs `storage: formatted (<reason>)`), logs
+  After the memory line, the firmware mounts its data partition (FAT, at `/data`; the mount is tried
+  three times, 200 ms apart; it formats the partition, and logs `storage: formatted (<reason>)`, only
+  when its data region (all of it but the wear-levelling's trailer, 0x11000 bytes at the end for the
+  box's 0x7E0000 partition) is blank, every byte `0xFF`: `blank partition`; a partition that does not
+  mount and holds data is kept, never formatted: the firmware logs `storage: cannot mount /data
+  (<reason>), the partition holds data (at 0x<offset>): kept, not formatted`, then every 60 s `storage:
+  kept unreadable; to recover: sh scripts/box.sh backup --out <folder>, then sh scripts/box.sh flash
+  --image <image> (erases it); without the repository: esptool erase_flash, then write_flash of the
+  release (docs/release.md)`, and starts nothing else: no Wi-Fi, console, engine or radio), logs
   `storage: /data, <used> KB used of <size> KB`, reads its network setting from
   `/data/network.json` and logs its choice (`network: wifi (setting auto), no link started` in the
   box, sim and measuring images, which start no link; the radio image logs `network: wifi (setting
@@ -2573,7 +2580,8 @@ Python environment in `firmware/.embuild/`. The port is `--port`, or the only US
 - `log --image box|sim|radio [--seconds <n>] [--replug] [--expect-kept]` resets the box, captures its
   serial output and checks it as `scripts/qemu.sh` checks QEMU's (banner, memory, `storage:`,
   `network:`, then `radio: none` or the `engine:` and `saves:` lines); it also fails on `psram none`,
-  a panic or a boot loop, and with `--expect-kept` on `storage: formatted`. `--from-file <log>`
+  a panic or a boot loop, on `storage: cannot mount` (printing the way out of the kept partition, before
+  the missing-line check), and with `--expect-kept` on `storage: formatted`. `--from-file <log>`
   checks a captured log, `--raw` captures without checks. With `--image radio` it captures 300
   seconds by default and shows the serial output as it comes; it checks the banner, `memory:`,
   `storage:` and `network:` lines, then `radio: uart`, `ezsp:`, a `network: formed|resumed` line,
