@@ -556,6 +556,15 @@ Found by `grep -rnw 896` and by `grep -rn "shim\|end of each call\|__host\|bad e
   runs on (R10).
 - **Two instances of one recipe** calling each other's API objects: allowed (D75). Bookkeeping goes
   to the object's own handle; log lines go to the call under way.
+- **More than 32 handlers** (approved by the user, 2026-12-01): `Too many handlers (at most 32)`,
+  new. Main let a script add any number; a script that registers a 33rd handler on an alias it
+  already listens to, which main accepted, is now refused (golden case
+  `pairs/thirty_two_and_a_33rd`'s last line; `pairs/the_same_alias_twice_is_one_pair`, which adds 40,
+  is not compared).
+- **A stale object's other answers** (approved by the user, 2026-12-01): beside `after`, `every` and
+  `at` answering 0, a stale `cancel` and `state.delete` answer `false` and `state.get` answers
+  `undefined`; main's dead object answered from its own timers and state, which the engine no longer
+  holds.
 - **A forged handle** fails the recipe (`called the engine with a handle that is not its own`).
 
 ## Sowel contract

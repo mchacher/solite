@@ -48,26 +48,27 @@ before and final time over 5 runs.
 
 | Figure | before | pieces 1-3 | piece 4 | at the new limit |
 | ------ | ------ | ---------- | ------- | ---------------- |
-| Shim, first context, QEMU, Rust-side included (B) | 42,464 | 23,912 | 23,592 | 22,424 |
-| Shim, next context, QEMU, Rust-side included (B; pass <= 16,396, goal 8 KB not reached) | 31,244 | 17,836 | 17,384 | 16,384 |
+| Shim, first context, QEMU, Rust-side included (B) | 42,464 | 23,912 | 23,592 | 22,416 |
+| Shim, next context, QEMU, Rust-side included (B; pass <= 14,860 with B = 65,536, goal 8 KB not reached) | 31,244 | 17,836 | 17,384 | 16,372 |
 | Shim, next context, Mac (B) | 37,264 | 21,528 | 20,808 | 19,624 |
 | JS functions of the thin layer (count) | 54 | 37 | 28 | 23 |
 | Rust-side bytes per context, Mac / QEMU (B) | 216 / 1,500 | 24 / 944 | 24 / 1,008 | 24 / 928 |
-| `motion-light`, 4th instance, QEMU (B) | 9,080 | 5,392 | 6,080 | 6,220 |
+| `motion-light`, 4th instance, QEMU (B) | 9,080 | 5,392 | 6,080 | 6,184 |
 | `motion-light`, per instance after the first, Mac (B) | 6,512 | 4,560 (closures) | 5,144 | 5,368 |
-| 8 scripts' runtime, QEMU (B) | 779,064 | 622,592 | 626,164 | 620,136 |
-| Admission: runtime - smallest share vs limit - 160 KB, QEMU (B) | 705,704 vs 753,664 | 564,772 vs 753,664 | 568,100 vs 753,664 | 563,024 vs 634,880 |
-| Internal RAM lowest / dip with the 8 scripts, QEMU (KB) | 94 / 161 | 90 / 163 | 90 / 163 | 91 / 163 |
-| Engine / `script` thread stack unused with the extended `depth-host`, QEMU (B; gate 2,048) | 1,984 / 7,372 | 1,584 / 6,964 | 1,936 / 7,324 | 2,048 / 7,436 |
-| Book bytes `B`, 16 instances at the bounds, Mac (B; cap 64 KB) | 0 | not measured | not measured | 53,248 (heap 52,224) |
-| Engine worst case less `B`, Mac (B, ceiling 1,048,576) | 1,046,845 | | | 1,046,189 |
-| Average per call, QEMU, 5 runs (us) | 8,243 (8,262 8,204 8,367 7,995 8,386) | 6,617 (1 run) | 6,696 (1 run) | 6,342 (6,270 6,363 6,381 6,265 6,430) |
-| Mac 16-instance burst, median of 5 (us, mean per batch) | 1,514 (1,361 1,577 1,518 1,514 1,393) | | | 918.5 (934 955 917 915 919) |
-| Maximum per call, QEMU (us; limit 200,000) | 92,317 | | | 79,344 |
+| 8 scripts' runtime, QEMU (B) | 779,064 | 622,592 | 626,164 | 620,260 |
+| Admission: runtime - smallest share vs limit - 160 KB, QEMU (B) | 705,704 vs 753,664 | 564,772 vs 753,664 | 568,100 vs 753,664 | 563,192 vs 634,880 |
+| Internal RAM lowest / dip with the 8 scripts, QEMU (KB) | 94 / 161 | 90 / 163 | 90 / 163 | 94 / 160 |
+| Engine / `script` thread stack unused with the extended `depth-host`, QEMU (B; gate 2,048) | 1,984 / 7,372 | 1,584 / 6,964 | 1,936 / 7,324 | 2,048 / 7,424 |
+| Book bytes `B`, 16 instances at the bounds, Mac (B; cap 64 KB) | 0 | not measured | not measured | 65,536 (R7; heap_bytes sum 52,208) |
+| Engine worst case less `B`, Mac (B, ceiling 1,048,576) | 1,046,845 | | | 1,047,469 |
+| Average per call, QEMU, 5 runs (us) | 8,243 (8,262 8,204 8,367 7,995 8,386) | 6,617 (1 run) | 6,696 (1 run) | 6,463 (6,925 6,587 6,187 6,352 6,264) |
+| Mac 16-instance burst, median of 5 (us, mean per batch) | 1,514 (1,361 1,577 1,518 1,514 1,393) | | | 919.2 (919 950 929 916 918) |
+| Maximum per call, QEMU (us; limit 200,000) | 92,317 | | | 80,604 |
 | Sub-pieces kept in JS (< 512 B per context) | none | | | see D115 |
 
-Ceiling: S = 14,860, D = 158,928, G = min(118,880, D) = 118,880, B = 53,248, L = floor16(65,632 B =
-64.09 KB) = 64 KB, C = 832 KB, `SHARED_MEMORY_LIMIT` = 780 KB, margin L - 54 = +10 KB.
+Ceiling: S = 14,872, D = 158,804, G = min(118,976, D) = 118,976, B = 65,536 (R7: the engine's peak with the
+books, 124,324, less without, 61,272, rounded up; `heap_bytes` sum 52,208), L = floor16(52.2 KB) = 48 KB < 64 KB:
+the stop rule fires, the ceiling stays 896 KB, the margin stays -54 KB. To decide with the user.
 
 ## Test plan
 

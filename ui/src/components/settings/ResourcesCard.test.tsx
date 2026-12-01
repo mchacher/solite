@@ -229,7 +229,7 @@ describe("ResourcesCard, the detail", () => {
     internal: { free: 102_400, minFree: 87_040, largestBlock: 40_000, total: 300_000 },
     psram: { free: 1_198_080, minFree: 1_153_434, total: 2_097_152, reserve: 524_288 },
     storage: { used: 151_552, total: 8_155_136 },
-    runtime: { held: 568_320, limit: 798_720, recipes: 8 },
+    runtime: { held: 568_320, limit: 917_504, recipes: 8 },
     scripts: [
       script("motion-light-script"),
       script("second", { held: 200_000, limit: 250_000 }),
@@ -257,7 +257,7 @@ describe("ResourcesCard, the detail", () => {
     ).toBeTruthy();
     expect(
       within(screen.getByTestId("bar-recipes")).getByText(
-        "555 KB of 780 KB. 5 recipes installed out of 8 possible",
+        "555 KB of 896 KB. 5 recipes installed out of 8 possible",
       ),
     ).toBeTruthy();
     expect(within(screen.getByTestId("bar-storage")).getByText("148 KB of 7,964 KB")).toBeTruthy();

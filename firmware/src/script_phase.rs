@@ -938,7 +938,7 @@ fn eight_scripts(
     );
     // The install rule's criterion (spec 088, R9): the last of the eight is admitted when the
     // runtime without it held at most the limit less the admission room; the smallest share is the
-    // weakest test of it.
+    // strictest test of it (the largest runtime it can leave).
     let smallest = stats.iter().map(|(_, s)| s.held).min().unwrap_or(0);
     log::info!(
         "script phase: admission runtime - smallest share {} B, limit - 160 KB {} B",
