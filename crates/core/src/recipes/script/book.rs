@@ -9,7 +9,7 @@
 
 use solite_recipe_sdk::bounds::{MAX_LISTEN_EQUIPMENTS, MAX_STATE_BYTES};
 
-use super::limits::{MAX_ALIAS_BYTES, MAX_HANDLERS, MAX_TIMERS};
+use super::limits::{MAX_ALIAS_BYTES, MAX_ALIAS_TOTAL_BYTES, MAX_HANDLERS, MAX_TIMERS};
 use super::slots::SlotIds;
 
 /// A refusal of a call of the script API: the text of the JavaScript `Error` it throws.
@@ -231,6 +231,15 @@ impl Book {
             )));
         }
         self.room_for_handler()?;
+        let known = self
+            .handlers
+            .iter()
+            .any(|h| h.kind == Kind::Equipment && self.alias(h) == alias);
+        if !known && self.aliases.len() + alias.len() > MAX_ALIAS_TOTAL_BYTES {
+            return Err(Refusal::error(format!(
+                "Too many alias bytes (at most {MAX_ALIAS_TOTAL_BYTES})"
+            )));
+        }
         Ok(self.push(Kind::Equipment, slot, alias))
     }
 
@@ -873,15 +882,24 @@ mod tests {
     fn the_books_memory_never_passes_its_bound_whatever_order_it_grew_in() {
         // The worst case: 32 distinct aliases of 64 bytes, 16 timers, a state of 512 bytes.
         let slots = ids(&["e1"]);
-        let bound = std::mem::size_of::<Book>() + 32 * 6 + 32 * 64 + 16 * 24 + 512;
+        let bound = std::mem::size_of::<Book>() + 32 * 6 + 512 + 16 * 24 + 512;
         let mut b = book();
-        // A first alias of 63 bytes then 31 of 64: a growth by doubling would hold 4,064.
+        // A first alias of 63 bytes then 7 of 64 (511 bytes): growth by doubling would hold 1,024.
         b.add_equipment(0, &"a".repeat(63), &slots).unwrap();
-        for n in 1..32 {
+        for n in 1..8 {
             b.add_equipment(0, &format!("{n:02}{}", "x".repeat(62)), &slots)
                 .unwrap();
         }
-        // The same alias again takes no room of its own.
+        // One byte left: a ninth alias of 64 is refused, a handler on a known alias is not.
+        assert_eq!(
+            b.add_equipment(0, &"z".repeat(64), &slots),
+            Err(Refusal::Error(
+                "Too many alias bytes (at most 512)".to_string()
+            ))
+        );
+        for _ in 8..32 {
+            b.add_equipment(0, &"a".repeat(63), &slots).unwrap();
+        }
         assert!(b.add_equipment(0, &"a".repeat(63), &slots).is_err());
         // A state of 300 bytes replaced by one of 500, then the rest.
         b.state_set("\"k\"", &format!("\"{}\"", "x".repeat(292)))
