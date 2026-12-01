@@ -1,5 +1,7 @@
 // Ported from Sowel's `src/shared/binding-candidates.ts` and `thermostat-contract.ts` (Sowel
-// commit 5da84dc1), for the eight types that have Sowel's binding rules (specs 019 and 027). Cut:
+// commit 5da84dc1), for the types that have Sowel's binding rules and a candidate path (specs 019
+// and 027); the water heater, the heater and the water valve (spec 084) are key-driven in Solite, as
+// the core carries them (`bindingUtils.ts`), and have none here. Cut:
 // every type but `light_onoff`, `light_dimmable`, `light_color`, `switch` and `shutter`; the
 // metering attach of a single-channel switch; the
 // `shutter_*` key convention (no Solite device has it: only Sowel's category fallback stays); the

@@ -13,6 +13,8 @@
 //   and My account (spec 077): Sowel's (commit e706a146), unchanged;
 // - `settings.preferences`, `settings.language*`, `settings.theme*` (spec 078): Sowel's, unchanged;
 // - `update.*` say "Solite" where Sowel says "Sowel";
+// - `controls.heater.*` and the three `equipments.type.*` of spec 084: Sowel's texts, the pilot-wire
+//   modes left out;
 // - punctuation: no middle dot, no em dash and no ellipsis character in displayed text.
 
 export type Messages = Record<string, string>;
@@ -269,6 +271,16 @@ export const en: Messages = {
   "equipments.type.switch": "Plug or relay",
   "equipments.type.button": "Button or remote",
   "equipments.type.thermostat": "Thermostat",
+  "equipments.type.heater": "Electric Heater",
+  "equipments.type.water_heater": "Water Heater",
+  "equipments.type.water_valve": "Water valve",
+  "controls.heater.comfort": "Comfort",
+  "controls.heater.eco": "Eco",
+  "controls.heater.unknown": "Unknown",
+  "controls.heater.switchComfort": "Switch to comfort",
+  "controls.heater.switchEco": "Switch to eco",
+  "controls.heater.relayOn": "Relay on",
+  "controls.heater.relayOff": "Relay off",
   "deviceSelector.loading": "Loading devices...",
   "deviceSelector.noDevices": "No devices found. Connect devices first.",
   "deviceSelector.noCompatible": "No compatible devices found for this equipment type.",
@@ -917,6 +929,16 @@ export const fr: Messages = {
   "equipments.type.switch": "Prise ou relais",
   "equipments.type.button": "Bouton ou télécommande",
   "equipments.type.thermostat": "Thermostat",
+  "equipments.type.heater": "Radiateur électrique",
+  "equipments.type.water_heater": "Chauffe-eau",
+  "equipments.type.water_valve": "Vanne d'arrosage",
+  "controls.heater.comfort": "Confort",
+  "controls.heater.eco": "Éco",
+  "controls.heater.unknown": "Inconnu",
+  "controls.heater.switchComfort": "Passer en confort",
+  "controls.heater.switchEco": "Passer en éco",
+  "controls.heater.relayOn": "Relais activé",
+  "controls.heater.relayOff": "Relais désactivé",
   "deviceSelector.loading": "Chargement des appareils…",
   "deviceSelector.noDevices": "Aucun appareil trouvé. Connectez d'abord des appareils.",
   "deviceSelector.noCompatible": "Aucun appareil compatible trouvé pour ce type d'équipement.",

@@ -886,3 +886,192 @@ fn a_device_turned_offline_by_silence_brings_the_aggregation_up_to_date_at_that_
     assert_eq!(data["motionSensors"], 1);
     assert_eq!(data["motionSince"], format_iso(T0 + 11 * MINUTE).as_str());
 }
+
+// ---- Water valves and water heaters (spec 084 R2) ----
+
+/// A valve device: a `light_state` reading (some valves publish their state so), mains powered.
+fn valve(n: u8, name: &str, state: Value) -> Value {
+    device_json(
+        n,
+        name,
+        false,
+        &[("state", "light_state", "boolean", state, Some(T0))],
+    )
+}
+
+#[test]
+fn two_valves_one_open_count_two_total_and_one_open() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garden");
+    place(
+        &mut rig,
+        &zone,
+        "water_valve",
+        "V1",
+        valve(1, "V1", json!(true)),
+    );
+    place(
+        &mut rig,
+        &zone,
+        "water_valve",
+        "V2",
+        valve(2, "V2", json!(false)),
+    );
+    place(
+        &mut rig,
+        &zone,
+        "water_valve",
+        "V3",
+        valve(3, "V3", json!("ON")),
+    );
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(data["waterValvesTotal"], 3);
+    assert_eq!(data["waterValvesOpen"], 2, "true and the string ON");
+    assert_eq!(aggregate(&mut rig, ROOT)["waterValvesOpen"], 2);
+}
+
+#[test]
+fn a_valve_without_a_state_binding_is_counted_in_the_total_never_open() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garden");
+    let battery = device_json(
+        1,
+        "V",
+        false,
+        &[("battery", "battery", "number", json!(80), Some(T0))],
+    );
+    place(&mut rig, &zone, "water_valve", "V", battery);
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(data["waterValvesTotal"], 1);
+    assert_eq!(data["waterValvesOpen"], 0);
+}
+
+#[test]
+fn an_offline_valve_is_not_counted_and_a_degraded_one_is() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garden");
+    place(
+        &mut rig,
+        &zone,
+        "water_valve",
+        "V",
+        valve(1, "V", json!(true)),
+    );
+    assert_eq!(aggregate(&mut rig, &zone)["waterValvesTotal"], 1);
+    // Mains device silent for 11 minutes: offline, skipped before counting.
+    rig.now = T0 + 11 * MINUTE;
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(data["waterValvesTotal"], 0);
+    assert_eq!(data["waterValvesOpen"], 0);
+    // A valve of two devices, the mains one silent for 11 minutes (offline) and the battery
+    // one not: degraded, and it still counts.
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garden");
+    let mains = valve(2, "A", json!(true));
+    let battery = device_json(
+        3,
+        "B",
+        true,
+        &[("level", "battery", "number", json!(90), Some(T0))],
+    );
+    let ids = [device_json_id(&mains), device_json_id(&battery)];
+    rig.add_devices(vec![mains, battery]);
+    rig.equipment("Pair", "water_valve", &zone, &[&ids[0], &ids[1]]);
+    rig.now = T0 + 11 * MINUTE;
+    let (_, equipments) = rig.get("/api/v1/equipments");
+    assert_eq!(equipments[0]["status"], "degraded");
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(data["waterValvesTotal"], 1);
+    assert_eq!(data["waterValvesOpen"], 1);
+}
+
+#[test]
+fn the_valves_of_a_child_zone_roll_up_into_its_parent() {
+    let mut rig = Rig::new();
+    let house = rig.zone("House");
+    let (_, garden) = rig.post(
+        "/api/v1/zones",
+        json!({"name": "Garden", "parentId": house}),
+    );
+    let garden = text(&garden["id"]).to_string();
+    place(
+        &mut rig,
+        &house,
+        "water_valve",
+        "V1",
+        valve(1, "V1", json!(false)),
+    );
+    place(
+        &mut rig,
+        &garden,
+        "water_valve",
+        "V2",
+        valve(2, "V2", json!(true)),
+    );
+    let all = rig.get("/api/v1/zones/aggregation").1;
+    assert_eq!(all[&garden]["waterValvesTotal"], 1);
+    assert_eq!(all[&garden]["waterValvesOpen"], 1);
+    assert_eq!(all[&house]["waterValvesTotal"], 2);
+    assert_eq!(all[&house]["waterValvesOpen"], 1);
+    assert_eq!(all[ROOT]["waterValvesTotal"], 2);
+}
+
+#[test]
+fn a_valves_light_state_is_neither_a_light_nor_unavailable() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garden");
+    place(
+        &mut rig,
+        &zone,
+        "water_valve",
+        "V",
+        valve(1, "V", json!(true)),
+    );
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(data["lightsTotal"], 0);
+    assert_eq!(data["lightsOn"], 0);
+    rig.now = T0 + 11 * MINUTE;
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(data["unavailableEquipmentsByCategory"], json!({}));
+}
+
+#[test]
+fn a_water_heaters_temperature_stays_out_of_the_rooms_temperature() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Cellar");
+    place(
+        &mut rig,
+        &zone,
+        "sensor",
+        "Probe",
+        thermometer(1, "Probe", json!(18)),
+    );
+    let boiler = device_json(
+        2,
+        "Boiler",
+        false,
+        &[
+            ("state", "light_state", "boolean", json!(true), Some(T0)),
+            ("temperature", "temperature", "number", json!(55), Some(T0)),
+        ],
+    );
+    let water = data_id(&boiler, 1);
+    let boiler_id = device_json_id(&boiler);
+    rig.add_devices(vec![boiler]);
+    let eq = rig.equipment("Boiler", "water_heater", &zone, &[&boiler_id]);
+    // The alias the rules give a water heater's temperature (the form and the proposal bind it).
+    let bindings = rig.get(&format!("/api/v1/equipments/{eq}")).1["dataBindings"].clone();
+    for binding in bindings.as_array().unwrap() {
+        if binding["category"] == "temperature" {
+            let id = text(&binding["id"]);
+            rig.delete(&format!("/api/v1/equipments/{eq}/data-bindings/{id}"));
+        }
+    }
+    rig.post(
+        &format!("/api/v1/equipments/{eq}/data-bindings"),
+        json!({"deviceDataId": water, "alias": "water_temperature"}),
+    );
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(data["temperature"], json!(18), "the sensor's only");
+    assert_eq!(data["lightsTotal"], 0, "a water heater is no light");
+}

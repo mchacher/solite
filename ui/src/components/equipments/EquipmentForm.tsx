@@ -1,5 +1,5 @@
 // Ported from Sowel ui/src/components/equipments/EquipmentForm.tsx (Sowel commit 5da84dc1, UI 1.87.0).
-// Changes (specs 018, 027): the eight types that have Sowel's binding rules, and an equipment of
+// Changes (specs 018, 027): the eleven types that have Sowel's binding rules, and an equipment of
 // another type of Sowel's keeps it when edited, shown as written; names capped at 64 (the API's
 // bound, Sowel 100);
 // edit is one step with the type locked (Sowel's type change among shutter, awning and door is

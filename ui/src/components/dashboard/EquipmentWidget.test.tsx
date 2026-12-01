@@ -8,11 +8,14 @@ import {
   button,
   dimmable,
   equipmentWidget,
+  heater,
   light,
   plug,
   sensor,
   shutter,
   thermostat,
+  waterHeater,
+  waterValve,
 } from "./tile-fixtures";
 import type { EquipmentWithDetails, DashboardWidget } from "../../types";
 
@@ -185,19 +188,54 @@ describe("a switch tile (Sowel's switch presentation)", () => {
   });
 });
 
+describe("the pinned tiles of spec 084", () => {
+  it("a water heater shows On, its water temperature and power, and sends OFF", async () => {
+    const { execute, container } = show(
+      waterHeater("w", "Boiler", "z", true, { waterTemperature: 56, power: 1500 }),
+    );
+    expect(screen.getByText("On")).toBeTruthy();
+    expect(flat(container.textContent)).toContain("56");
+    expect(flat(container.textContent)).toContain("1.5 kW");
+    fireEvent.click(screen.getByTitle("Turn off"));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("w", "state", "OFF"));
+  });
+
+  it("a water valve shows Open or Closed and sends the order of its toggle", async () => {
+    const closed = show(waterValve("v", "Garden valve", "z", false));
+    expect(screen.getByText("Closed")).toBeTruthy();
+    fireEvent.click(screen.getByTitle("Turn on"));
+    await vi.waitFor(() => expect(closed.execute).toHaveBeenCalledWith("v", "state", "ON"));
+    cleanup();
+    show(waterValve("v", "Garden valve", "z", true));
+    expect(screen.getByText("Open")).toBeTruthy();
+  });
+
+  it("a heater shows its mode; a tap in eco sends comfort (OFF), from unknown sends comfort too", async () => {
+    const eco = show(heater("h", "Radiator", "z", true));
+    expect(screen.getByText("Eco")).toBeTruthy();
+    fireEvent.click(screen.getByTitle("Turn on"));
+    await vi.waitFor(() => expect(eco.execute).toHaveBeenCalledWith("h", "state", "OFF"));
+    cleanup();
+    const unknown = show(heater("h", "Radiator", "z", null));
+    expect(screen.getByText("Unknown")).toBeTruthy();
+    fireEvent.click(screen.getByTitle("Turn on"));
+    await vi.waitFor(() => expect(unknown.execute).toHaveBeenCalledWith("h", "state", "OFF"));
+  });
+});
+
 describe("the generic tile", () => {
   it("an equipment whose type is not served gets the generic tile", () => {
-    const heater = equipmentOf("h", "Radiator", "heater", "z", {
+    const vmc = equipmentOf("h", "Ventilation", "vmc", "z", {
       dataBindings: [dataBinding("power", "power", 1500, { equipmentId: "h", unit: "W" })],
     });
-    const { container } = show(heater);
-    expect(screen.getByText("Radiator")).toBeTruthy();
+    const { container } = show(vmc);
+    expect(screen.getByText("Ventilation")).toBeTruthy();
     expect(flat(container.textContent)).toContain("1.5 kW");
     expect(within(container as HTMLElement).queryByRole("button")).toBeNull();
   });
 
   it("says so when there is no data", () => {
-    show(equipmentOf("x", "Empty", "heater", "z"));
+    show(equipmentOf("x", "Empty", "vmc", "z"));
     expect(screen.getByText("No data")).toBeTruthy();
   });
 });

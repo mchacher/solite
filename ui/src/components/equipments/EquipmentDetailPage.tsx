@@ -8,6 +8,9 @@
 // the icon tile is the room row's. Changes: removing a binding shows a refusal for 5 s; a device
 // name is a link to its page; the dialogs are on Solite's `Modal`; "Change devices" writes the
 // creation form's plan and stops at the first refusal. Added: the Enabled row (`EnabledRow`).
+// Spec 084: the water heater and the water valve take the light's on/off control, the heater its
+// eco / comfort one (`HeaterControl`); the valve's irrigation settings and the water heater's day
+// energy are left out.
 // The Edit button and the Configuration card (enabled, bindings, delete) are the administrator's,
 // as Sowel's `isAdmin` (spec 077).
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -51,6 +54,7 @@ import { EnabledRow } from "./EnabledRow";
 import { EquipmentForm } from "./EquipmentForm";
 import { EquipmentStatusBadge } from "./EquipmentStatusBadge";
 import { LightControl } from "./LightControl";
+import { HeaterControl } from "./HeaterControl";
 import { MissingBindingsModal } from "./MissingBindingsModal";
 import { Sparkline } from "../history/Sparkline";
 import { SensorValues } from "./SensorValues";
@@ -73,7 +77,16 @@ const BACK_LINK =
   "inline-flex items-center gap-1.5 text-small text-text-secondary hover:text-text mb-4";
 
 /** The types that share Sowel's on/off control surface. */
-const SWITCHABLE: readonly string[] = ["light_onoff", "light_dimmable", "light_color", "switch"];
+const SWITCHABLE: readonly string[] = [
+  "light_onoff",
+  "light_dimmable",
+  "light_color",
+  "switch",
+  // Spec 084: a water heater and a water valve are plain on/off relays; a heater has its own
+  // control (eco / comfort) below.
+  "water_heater",
+  "water_valve",
+];
 
 /** A text shown for 5 s, then gone. */
 function useFlash(): [string | null, (text: string) => void] {
@@ -325,6 +338,19 @@ export function EquipmentDetailPage({
           <div className="flex flex-wrap items-center gap-3">
             <LightControl equipment={equipment} onExecuteOrder={execute} />
           </div>
+          {controlError && (
+            <p role="alert" className="text-caption text-error mt-2">
+              {controlError}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Heater (spec 084): eco / comfort of a relay; only while enabled. */}
+      {equipment.type === "heater" && equipment.enabled && (
+        <div className="card p-4 mb-6">
+          <h3 className="text-body font-semibold text-text mb-3">{t("equipments.controls")}</h3>
+          <HeaterControl equipment={equipment} onExecuteOrder={execute} />
           {controlError && (
             <p role="alert" className="text-caption text-error mt-2">
               {controlError}
@@ -794,7 +820,7 @@ export function ChangeDeviceModal({
   const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
-  // One of Sowel's 23 other types has no binding rules: its plan is always empty.
+  // One of Sowel's 20 other types has no binding rules: its plan is always empty.
   const ruled = SOLITE_EQUIPMENT_TYPES.includes(equipment.type);
   const plan = useMemo(
     () => computeBindingPlan(pickDevices(devicesRead ?? [], deviceIds), equipment.type),

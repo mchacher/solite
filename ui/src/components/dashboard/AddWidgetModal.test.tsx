@@ -19,6 +19,9 @@ const equipments = [
   plug("p", "Plug", "z"),
   button("b", "Remote", "z"),
   equipmentOf("w", "Boiler", "water_heater", "z"),
+  equipmentOf("r", "Radiator", "heater", "z"),
+  equipmentOf("v", "Garden valve", "water_valve", "z"),
+  equipmentOf("f", "Ventilation", "vmc", "z"),
   equipmentOf("a", "Awning", "awning", "z"),
 ];
 
@@ -48,10 +51,21 @@ describe("AddWidgetModal", () => {
     const onAddEquipment = vi.fn();
     const onClose = open({ onAddEquipment });
     fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "z" } });
-    for (const name of ["Lamp", "Shutter", "Heating", "Climate", "Plug", "Remote"]) {
+    for (const name of [
+      "Lamp",
+      "Shutter",
+      "Heating",
+      "Climate",
+      "Plug",
+      "Remote",
+      // Spec 084: the water heater, the heater and the water valve are served.
+      "Boiler",
+      "Radiator",
+      "Garden valve",
+    ]) {
       expect(screen.getByText(name)).toBeTruthy();
     }
-    expect(screen.queryByText("Boiler")).toBeNull();
+    expect(screen.queryByText("Ventilation")).toBeNull();
     expect(screen.queryByText("Awning")).toBeNull();
     fireEvent.click(screen.getByText("Lamp"));
     expect(onAddEquipment).toHaveBeenCalledWith("l");

@@ -18,6 +18,7 @@ import {
   type Route,
 } from "../../test-utils";
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../../types";
+import { heater, waterHeater, waterValve } from "../dashboard/tile-fixtures";
 import { ChangeDeviceModal, DevicesSection, EquipmentDetailPage } from "./EquipmentDetailPage";
 
 const EQ = "/api/v1/equipments";
@@ -571,5 +572,38 @@ describe("ChangeDeviceModal", () => {
     expect(await screen.findByText("Cannot remove")).toBeTruthy();
     expect(writes(api)).toEqual(["DELETE data-bindings/db-state"]);
     expect(onDone).not.toHaveBeenCalled();
+  });
+});
+
+describe("EquipmentDetailPage, the types of spec 084", () => {
+  it("gives a water heater and a water valve the on/off control of a light", () => {
+    setup([waterHeater("w", "Boiler", "garage", true)]);
+    expect(screen.getByText(/Water Heater, Garage/)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: "Controls" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "On" })).toBeTruthy();
+    cleanup();
+    setup([waterValve("v", "Garden valve", "garage", false)]);
+    expect(screen.getByText(/Water valve, Garage/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Off" })).toBeTruthy();
+  });
+
+  it("gives a heater its eco / comfort control, sending the relay's order", async () => {
+    const api = setup([heater("h", "Radiator", "garage", true)], {
+      "POST /api/v1/equipments/h/orders/state": { status: 204 },
+    });
+    expect(screen.getByText(/Electric Heater, Garage/)).toBeTruthy();
+    expect(screen.getByText("Relay on")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Switch to comfort" }));
+    await waitFor(() => expect(api.count("POST /api/v1/equipments/h/orders/state")).toBe(1));
+    expect(api.calls.find((c) => c.key === "POST /api/v1/equipments/h/orders/state")!.body).toEqual(
+      {
+        value: "OFF",
+      },
+    );
+  });
+
+  it("shows no control for a disabled heater", () => {
+    setup([{ ...heater("h", "Radiator", "garage", true), enabled: false }]);
+    expect(screen.queryByRole("button", { name: "Switch to comfort" })).toBeNull();
   });
 });

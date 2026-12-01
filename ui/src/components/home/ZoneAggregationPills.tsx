@@ -1,7 +1,8 @@
 // Ported from Sowel ui/src/components/home/ZoneAggregationPills.tsx (Sowel commit 5da84dc1, UI
 // 1.87.0). Cuts: the sparkline of each sensor pill (it reads the history, which the tool has not),
-// and the water-valve pill (the tool has no such equipment). Spec 069: the shutter pill is back
-// (the box has shutters since spec 050); no middle dot and no em dash in what it shows (R5).
+// and the flow after the water-valve pill's count (the box reads no flow, spec 084). Spec 069: the
+// shutter pill is back (the box has shutters since spec 050); spec 084: the water-valve pill is
+// back (the box has water valves); no middle dot and no em dash in what it shows (R5).
 import { Fragment, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import type { ZoneAggregatedData } from "../../types";
 import { ShutterIcon } from "../icons/ShutterIcons";
+import { WaterValveIcon } from "../icons/WaterValveIcon";
 import {
   formatDuration,
   formatPercent,
@@ -32,7 +34,7 @@ type PillVariant = "default" | "active" | "info" | "calm" | "alert";
 /**
  * Spec 170 — watts below the kilowatt, kilowatts above, so a house drawing four
  * figures does not print six characters of noise in a pill. Unit symbols are not
- * translated, like the `m³/h` suffix on the water-valve pill.
+ * translated.
  */
 function formatWatts(watts: number): string {
   return formatPower(watts);
@@ -200,6 +202,19 @@ export function ZoneAggregationPills({ data, zoneId }: ZoneAggregationPillsProps
       variant: "default",
       iconTint: "text-text-secondary",
       valueTint: someOpen ? "text-text" : "text-text-tertiary",
+    });
+  }
+
+  // Water valves: open of total, active while one is open (Sowel's pill without its flow).
+  if (data.waterValvesTotal > 0) {
+    const someOpen = data.waterValvesOpen > 0;
+    counterPills.push({
+      key: "water-valves",
+      icon: <WaterValveIcon size={14} strokeWidth={1.5} />,
+      label: `${data.waterValvesOpen}/${data.waterValvesTotal}`,
+      variant: someOpen ? "active" : "default",
+      iconTint: "text-text-tertiary",
+      valueTint: "text-text-tertiary",
     });
   }
 

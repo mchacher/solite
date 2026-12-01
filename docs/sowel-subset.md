@@ -213,8 +213,8 @@ interface's files).
 
 ## Equipment types with behaviour
 
-The types with Sowel's binding rules (`equipments::rules`) and proposed by recognition; the other
-23 are accepted, stored and served, without rules.
+The types with Sowel's binding rules (`equipments::rules`); the other 20 are accepted, stored and
+served, without rules. Recognition proposes the first eight; the last three are picked by hand (D112).
 
 | Type | Why |
 | ---- | --- |
@@ -226,6 +226,13 @@ The types with Sowel's binding rules (`equipments::rules`) and proposed by recog
 | `sensor` | Temperature, motion, contact, leak, smoke sensors |
 | `button` | Remotes |
 | `thermostat` | Thermostats |
+| `water_heater` | A water heater on a relay: on/off, its power, its energy, its water temperature (aliased `water_temperature`, out of the room's average); picked by hand (D112) |
+| `heater` | An electric heater on a relay, eco when on and comfort when off; picked by hand (D112) |
+| `water_valve` | A water or irrigation valve: on/off, the zone counts it (`waterValvesTotal`, `waterValvesOpen`); its irrigation keys are bound and aliased, nothing produces them yet; picked by hand (D112) |
+
+Not ported from Sowel's heater contract (`src/shared/heater-contract.ts`, spec 217), D112: the
+pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
+`HEATER_CATEGORY_ALIASES`), as no device of Solite produces them yet.
 
 ## Deviations
 

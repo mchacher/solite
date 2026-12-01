@@ -1,11 +1,14 @@
 // Subset of Sowel ui/src/components/equipments/bindingUtils.ts (Sowel commit 5da84dc1, UI 1.87.0):
 // `findOrderByCategory`, `findMainOnOffOrder`, `relayStateOn` and `allSupportStop` (Sowel's lib/binding-utils.ts), copied unchanged with the
-// minimal binding types they take; and, for the eight types that have Sowel's binding rules (specs
-// 019 and 027), the binding plan: `RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`,
+// minimal binding types they take; and, for the eleven types that have Sowel's binding rules (specs
+// 019, 027 and 084), the binding plan: `RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`,
 // `STANDARD_ALIASES`, `ORDER_CATEGORY_ALIASES`, `DATA_CATEGORY_ALIASES`, `TYPE_CATEGORY_ALIASES`
 // (the entries of those types), `resolveAlias`, `isRelevantData`, `isRelevantOrder`, `uniqueAlias` and
 // `computeBindingPlan` (candidate path for lights, switches and shutters, legacy path for the
-// rest). Changes: no VMC, door, contract, historize or skip options; the plan keeps at most 8 data
+// rest). The water heater, the heater and the water valve are key-driven (the legacy path), as the
+// core's `rules.rs` carries them (spec 084). Changes: no VMC, door, contract, historize or skip
+// options; the heater's `pilot_wire_mode` data, `set_pilot_wire_mode` order category and
+// `HEATER_CATEGORY_ALIASES` are not ported (a named deviation, no device produces them); the plan keeps at most 8 data
 // and 8 order bindings and aliases of at most 32 characters (the API's bounds); `applyBindingPlan`
 // stops at the first refusal and throws it (Sowel's carries on). Spec 030, the equipment page:
 // `computeMissingBindings` (Sowel's name; the plan of the bound devices minus what is bound, aliases
@@ -186,6 +189,9 @@ const RELEVANT_DATA: Record<string, string[]> = {
     "operation_mode",
     "generic",
   ],
+  water_heater: ["light_state", "temperature", "power", "energy"],
+  heater: ["generic", "light_state"],
+  water_valve: ["light_state", "battery", "generic"],
 };
 
 /** Maps equipment types to relevant order keys for auto-binding. */
@@ -197,6 +203,16 @@ const RELEVANT_ORDERS: Record<string, string[]> = {
   switch: ["state", "on", "R1", "R2", "R3", "R4"],
   button: [],
   sensor: [],
+  heater: ["state", "on", "R1", "R2", "R3", "R4"],
+  water_heater: ["state", "on", "R1", "R2", "R3", "R4"],
+  water_valve: [
+    "state",
+    "irrigation_duration",
+    "irrigation_interval",
+    "irrigation_capacity",
+    "total_number",
+    "auto_close_when_water_shortage",
+  ],
 };
 
 /** Types that bind EVERY order their device exposes (Sowel's spec 177). */
@@ -212,12 +228,22 @@ const STANDARD_ALIASES: Record<string, Record<string, string>> = {
   light_dimmable: { R1: "state", R2: "state", R3: "state", R4: "state" },
   light_color: { R1: "state", R2: "state", R3: "state", R4: "state" },
   switch: { R1: "state", R2: "state", R3: "state", R4: "state" },
+  heater: { R1: "state", R2: "state", R3: "state", R4: "state" },
+  water_valve: {
+    current_device_status: "status",
+    irrigation_duration: "duration",
+    irrigation_interval: "interval",
+    irrigation_capacity: "capacity",
+    total_number: "cycles",
+    auto_close_when_water_shortage: "autoCloseOnShortage",
+  },
 };
 
 /** Order category to alias, plugin-agnostic. */
 export const ORDER_CATEGORY_ALIASES: Record<string, string> = {
   light_toggle: "state",
   toggle_power: "state",
+  valve_toggle: "state",
   shutter_move: "state",
   set_shutter_position: "position",
   set_brightness: "brightness",
@@ -239,6 +265,9 @@ export const DATA_CATEGORY_ALIASES: Record<string, string> = {
 
 /** Per-type category to alias overrides, applied before the global maps. */
 const TYPE_CATEGORY_ALIASES: Partial<Record<EquipmentType, Record<string, string>>> = {
+  // Spec 084: on a water heater a `temperature` reading is the WATER temperature, so it stays out
+  // of the room's average (the zone only folds the alias exactly `temperature`).
+  water_heater: { temperature: "water_temperature" },
   thermostat: {
     toggle_power: "power",
     temperature: "temperature",

@@ -73,6 +73,72 @@ export function plug(id = "p", name = "Plug", zoneId = "z", on = false): Equipme
   });
 }
 
+/** A water heater on a relay (spec 084): `state`, plus the water temperature and the power when given. */
+export function waterHeater(
+  id = "wh",
+  name = "Boiler",
+  zoneId = "z",
+  on = false,
+  readings: { waterTemperature?: number; power?: number } = {},
+): EquipmentWithDetails {
+  return equipmentOf(id, name, "water_heater", zoneId, {
+    dataBindings: [
+      dataBinding("state", "light_state", on, { equipmentId: id }),
+      ...(readings.waterTemperature !== undefined
+        ? [
+            dataBinding("water_temperature", "temperature", readings.waterTemperature, {
+              equipmentId: id,
+              unit: "°C",
+            }),
+          ]
+        : []),
+      ...(readings.power !== undefined
+        ? [
+            dataBinding("power", "power", readings.power, {
+              equipmentId: id,
+              unit: "W",
+              lastUpdated: new Date().toISOString(),
+            }),
+          ]
+        : []),
+    ],
+    orderBindings: [orderBinding(id, "state", "enum", { category: "light_toggle" })],
+  });
+}
+
+/** A relay heater (spec 084): ON is eco, OFF is comfort; `state` null is no reading. */
+export function heater(
+  id = "he",
+  name = "Radiator",
+  zoneId = "z",
+  state: boolean | string | null = false,
+  enumValues?: string[],
+): EquipmentWithDetails {
+  return equipmentOf(id, name, "heater", zoneId, {
+    dataBindings:
+      state === null ? [] : [dataBinding("state", "light_state", state, { equipmentId: id })],
+    orderBindings: [
+      orderBinding(id, "state", "enum", {
+        category: "light_toggle",
+        ...(enumValues ? { enumValues } : {}),
+      }),
+    ],
+  });
+}
+
+/** A water valve (spec 084): a plain on/off, open when `state` is on. */
+export function waterValve(
+  id = "va",
+  name = "Garden valve",
+  zoneId = "z",
+  open = false,
+): EquipmentWithDetails {
+  return equipmentOf(id, name, "water_valve", zoneId, {
+    dataBindings: [dataBinding("state", "light_state", open, { equipmentId: id })],
+    orderBindings: [orderBinding(id, "state", "enum", { category: "valve_toggle" })],
+  });
+}
+
 export function button(id = "b", name = "Button", zoneId = "z"): EquipmentWithDetails {
   return equipmentOf(id, name, "button", zoneId, {
     dataBindings: [dataBinding("action", "action", "single", { equipmentId: id })],

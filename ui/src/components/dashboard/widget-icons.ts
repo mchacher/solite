@@ -1,6 +1,7 @@
 // Ported from Sowel ui/src/components/dashboard/widget-icons.ts (commit e706a146). Cuts: the
 // registry entries of drawings the box does not serve (awning, gate, heater, water heater, water
-// leak, smoke, CO2, pressure, pool, water valve, air compressor, 3D printer), the Lucide icons
+// leak, smoke, CO2, pressure, pool, water valve, air compressor, 3D printer: the tile of the
+// heater, the water heater and the water valve takes its drawing from `WidgetIcons`, spec 084), the Lucide icons
 // and categories of those families, and the equipment types and families the box does not serve
 // in the default icon tables.
 import { createElement, type ComponentType, type ReactElement } from "react";

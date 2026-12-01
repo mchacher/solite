@@ -221,8 +221,8 @@ pub fn ticket(home: &Home, zone: &str, key: &str, value: &Value) -> Outcome<Zone
     }
     let mut targets = Vec::new();
     let mut over_cap = 0;
-    // A heater's order comes from its wiring (Sowel's `heaterModeOrder`); the box has no heater
-    // device, so a heater mode reaches nothing.
+    // A heater's order comes from its wiring (Sowel's `heaterModeOrder`); the box does not carry it
+    // for zone orders, so a heater mode reaches nothing.
     let sendable = !def.heater_mode;
     for item in home.equipments().list() {
         let equipment = &item.equipment;

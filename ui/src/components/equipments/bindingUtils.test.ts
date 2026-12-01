@@ -8,6 +8,8 @@ import {
   computeMissingBindings,
   countPlanned,
   fetchDevices,
+  isRelevantData,
+  isRelevantOrder,
   removeAllBindings,
 } from "./bindingUtils";
 
@@ -330,5 +332,102 @@ describe("removeAllBindings", () => {
       removeAllBindings("e", [{ id: "d1" }, { id: "d2" }], [{ id: "o1" }]),
     ).rejects.toThrow(ApiError);
     expect(api.calls).toHaveLength(2);
+  });
+});
+
+describe("the binding rules of the water heater, the heater and the water valve (spec 084)", () => {
+  const dataOf = (type: string, cats: string[]) => cats.filter((c) => isRelevantData(c, type));
+  const ordersOf = (type: string, keys: string[]) => keys.filter((k) => isRelevantOrder(k, type));
+
+  it("lists the data and orders of Sowel's rules, exactly", () => {
+    const all = ["light_state", "temperature", "power", "energy", "battery", "generic", "humidity"];
+    expect(dataOf("water_heater", all)).toEqual(["light_state", "temperature", "power", "energy"]);
+    expect(dataOf("heater", all)).toEqual(["light_state", "generic"]);
+    expect(dataOf("water_valve", all)).toEqual(["light_state", "battery", "generic"]);
+    const relay = ["state", "on", "R1", "R2", "R3", "R4"];
+    expect(ordersOf("water_heater", [...relay, "brightness"])).toEqual(relay);
+    expect(ordersOf("heater", [...relay, "brightness"])).toEqual(relay);
+    const valve = [
+      "state",
+      "irrigation_duration",
+      "irrigation_interval",
+      "irrigation_capacity",
+      "total_number",
+      "auto_close_when_water_shortage",
+    ];
+    expect(ordersOf("water_valve", [...valve, "R1", "color"])).toEqual(valve);
+  });
+
+  it("does not offer a valve a temperature", () => {
+    expect(isRelevantData("temperature", "water_valve")).toBe(false);
+  });
+
+  it("binds a metered relay to a water heater as state, power, energy and water_temperature", () => {
+    const relay = deviceWithData(
+      "m",
+      "Metered relay",
+      [
+        ["state", "light_state", "enum"],
+        ["power", "power"],
+        ["energy", "energy"],
+        ["temperature", "temperature"],
+        ["voltage", "voltage"],
+      ],
+      {},
+      [{ key: "state", type: "enum", category: "light_toggle", enumValues: ["ON", "OFF"] }],
+    );
+    expect(summary(computeBindingPlan([relay], "water_heater"))).toEqual([
+      "data:state>state",
+      "data:power>power",
+      "data:energy>energy",
+      "data:temperature>water_temperature",
+      "order:state>state",
+    ]);
+  });
+
+  it("gives the R1 order of a heater the alias state, a water heater's keeps R1 (as Sowel's)", () => {
+    const relay = deviceWithData("r", "Relay", [["R1", "generic"]], {}, [
+      { key: "R1", type: "enum", enumValues: ["ON", "OFF"] },
+    ]);
+    expect(summary(computeBindingPlan([relay], "water_heater"))).toEqual(["order:R1>R1"]);
+    expect(summary(computeBindingPlan([relay], "heater"))).toEqual([
+      "data:R1>state",
+      "order:R1>state",
+    ]);
+  });
+
+  it("gives a heater's light_state data the alias state", () => {
+    const relay = deviceWithData("r", "Relay", [["power1", "light_state", "boolean"]]);
+    expect(summary(computeBindingPlan([relay], "heater"))).toEqual(["data:power1>state"]);
+  });
+
+  it("aliases the six water valve keys and the valve_toggle category", () => {
+    const valve = deviceWithData(
+      "v",
+      "Valve",
+      [
+        ["current_device_status", "generic", "text"],
+        ["battery", "battery"],
+      ],
+      {},
+      [
+        { key: "state", type: "enum", category: "valve_toggle", enumValues: ["ON", "OFF"] },
+        { key: "irrigation_duration", type: "number" },
+        { key: "irrigation_interval", type: "number" },
+        { key: "irrigation_capacity", type: "number" },
+        { key: "total_number", type: "number" },
+        { key: "auto_close_when_water_shortage", type: "boolean" },
+      ],
+    );
+    expect(summary(computeBindingPlan([valve], "water_valve"))).toEqual([
+      "data:current_device_status>status",
+      "data:battery>battery",
+      "order:state>state",
+      "order:irrigation_duration>duration",
+      "order:irrigation_interval>interval",
+      "order:irrigation_capacity>capacity",
+      "order:total_number>cycles",
+      "order:auto_close_when_water_shortage>autoCloseOnShortage",
+    ]);
   });
 });
