@@ -369,6 +369,13 @@ impl<M: SlotMedium> Slots<M> {
         self.save(name, &[])
     }
 
+    /// The sequence of the region's current slot (the last save's), `None` when no slot is valid.
+    /// The probe logs it after each write (R4.1).
+    pub fn current_sequence(&mut self, name: &str) -> Result<Option<u32>, String> {
+        let region = self.region_index(name)?;
+        Ok(self.known(region)?.current().map(|(_, seq, _)| seq))
+    }
+
     /// The state of a region for the log (R3.6, without a `slots: ` prefix).
     pub fn describe(&mut self, name: &str) -> String {
         let known = match self.region_index(name).and_then(|r| self.known(r)) {

@@ -19,6 +19,16 @@ use solite_core::engine::{
 };
 use solite_core::storage_mount::{MountOutcome, PartitionAccess, decide};
 
+use crate::slot_files;
+
+// R3.8 (spec 089): a sync at every write would rewrite the directory at every slot save, the very
+// window the slots close. The cfg is the one `esp-idf-sys` makes of CONFIG_FATFS_IMMEDIATE_FSYNC.
+// `build.rs` declares the name: it is emitted only when the option is set.
+#[cfg(esp_idf_fatfs_immediate_fsync)]
+compile_error!(
+    "CONFIG_FATFS_IMMEDIATE_FSYNC is set: FatFS would sync, so rewrite the directory, at every write (spec 089)"
+);
+
 /// Where the data partition is mounted.
 pub const BASE: &str = "/data";
 /// The partition's name in `partitions.csv`.
@@ -41,7 +51,7 @@ static PSRAM_STACK_LOGGED: AtomicBool = AtomicBool::new(false);
 /// with this check: from such a stack it is an error, logged once per boot, not a crash. A guard
 /// for a future route; no path in use reaches it.
 #[allow(unsafe_code)]
-fn flash_allowed() -> Result<(), String> {
+pub(crate) fn flash_allowed() -> Result<(), String> {
     let local = 0u8;
     // SAFETY: only reads the address of a local, to tell which memory it is in.
     let in_psram = unsafe { esp_ptr_external_ram(std::ptr::from_ref(&local).cast()) };
@@ -70,7 +80,9 @@ fn try_mount(format_if_mount_failed: bool) -> Result<(), String> {
     let label = CString::new(LABEL).map_err(|e| e.to_string())?;
     let config = esp_vfs_fat_mount_config_t {
         format_if_mount_failed,
-        max_files: 4,
+        // 6: the kept `state.slots`, the probe's `probe.slots` while it runs (spec 089), and the
+        // four of before (a save's `.tmp`, an API read, a backup's staging and its source).
+        max_files: 6,
         // 0: one allocation unit is one sector of the wear-levelling layer.
         allocation_unit_size: 0,
         disk_status_check_enable: false,
@@ -265,8 +277,10 @@ fn finish_save(path: &Path, temporary: &Path) -> io::Result<()> {
     Ok(())
 }
 
-impl Storage for FatStorage {
-    fn read(&self, name: &str) -> Result<Option<String>, String> {
+impl FatStorage {
+    /// A file as it is on the partition: `<name>`, or the `<name>.new` a cut save left (recovered).
+    /// The old file of a slotted name is read through here (spec 089 R2.1).
+    pub(crate) fn read_plain(&self, name: &str) -> Result<Option<String>, String> {
         flash_allowed()?;
         let path = self.dir.join(name);
         // A power cut between the delete and the rename of a save leaves only `<name>.new`.
@@ -291,31 +305,15 @@ impl Storage for FatStorage {
             )),
         }
     }
+}
 
-    fn read_capped(&self, name: &str, max: usize) -> Result<Option<String>, String> {
-        flash_allowed()?;
-        // The size first, from the directory entry: a file over the cap is never read whole
-        // (a missing file, or a lone `<name>.new` that `read` recovers, goes through `read`).
-        if let Ok(meta) = fs::metadata(self.dir.join(name))
-            && meta.len() > max as u64
-        {
-            solite_core::engine::warn_over_cap_once(name, meta.len(), max);
-            return Ok(None);
-        }
-        Ok(self.read(name)?.filter(|text| text.len() <= max))
-    }
-
-    fn over_cap(&self, name: &str, max: usize) -> Result<bool, String> {
-        flash_allowed()?;
-        Ok(fs::metadata(self.dir.join(name)).is_ok_and(|meta| meta.len() > max as u64))
-    }
-
-    fn write(
+impl FatStorage {
+    /// The save of a file: `.tmp`, sync, `.new`, rename, with its `flash:` line.
+    fn write_file(
         &self,
         name: &str,
         next: &mut dyn FnMut() -> io::Result<Option<String>>,
     ) -> Result<(), String> {
-        flash_allowed()?;
         let path = self.dir.join(name);
         let temporary = self.dir.join(temporary_name(name));
         // The write's time beside the count (spec 082): what the radio waits for, file by file.
@@ -332,6 +330,67 @@ impl Storage for FatStorage {
             steps.names_ms
         );
         result
+    }
+}
+
+impl Storage for FatStorage {
+    fn read(&self, name: &str) -> Result<Option<String>, String> {
+        flash_allowed()?;
+        if slot_files::is_slotted(name)
+            && let Some(result) = slot_files::read(name)
+        {
+            return result;
+        }
+        self.read_plain(name)
+    }
+
+    fn read_capped(&self, name: &str, max: usize) -> Result<Option<String>, String> {
+        flash_allowed()?;
+        // The size first, from the directory entry: a file over the cap is never read whole
+        // (a missing file, or a lone `<name>.new` that `read` recovers, goes through `read`).
+        if let Ok(meta) = fs::metadata(self.dir.join(name))
+            && meta.len() > max as u64
+        {
+            solite_core::engine::warn_over_cap_once(name, meta.len(), max);
+            return Ok(None);
+        }
+        Ok(self.read(name)?.filter(|text| text.len() <= max))
+    }
+
+    fn over_cap(&self, name: &str, max: usize) -> Result<bool, String> {
+        flash_allowed()?;
+        // A slotted name's slots hold at most its cap (refused over it at the save, R1.6): only
+        // its old file, when there is one, can be over it.
+        Ok(fs::metadata(self.dir.join(name)).is_ok_and(|meta| meta.len() > max as u64))
+    }
+
+    fn write(
+        &self,
+        name: &str,
+        next: &mut dyn FnMut() -> io::Result<Option<String>>,
+    ) -> Result<(), String> {
+        flash_allowed()?;
+        if slot_files::is_slotted(name) {
+            // R1.8: the payload whole (the length and the CRC come first), then one slot save.
+            let started = Instant::now();
+            let mut payload = Vec::new();
+            while let Some(chunk) = next().map_err(|e| format!("{name}: cannot write: {e}"))? {
+                payload.extend_from_slice(chunk.as_bytes());
+            }
+            if let Some(result) = slot_files::write(name, &payload) {
+                let ms = elapsed_ms(started);
+                log::info!(
+                    "{} ({name}, {ms} ms: write {ms}, sync 0, names 0)",
+                    flash_line(WRITES.record()),
+                );
+                return result;
+            }
+            // The slots cannot be made (logged once): today's save of a file, from the collected
+            // payload.
+            let mut once = Some(String::from_utf8_lossy(&payload).into_owned());
+            return self.write_file(name, &mut || Ok(once.take()));
+        }
+        self.write_file(name, next)
     }
 
     fn locate(&self, name: &str) -> String {
@@ -361,6 +420,11 @@ impl Storage for FatStorage {
 
     fn remove(&self, name: &str) -> Result<(), String> {
         flash_allowed()?;
+        if slot_files::is_slotted(name)
+            && let Some(result) = slot_files::remove(name)
+        {
+            return result;
+        }
         let path = self.dir.join(name);
         match fs::remove_file(&path) {
             Ok(()) => counted(Ok(())),

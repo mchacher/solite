@@ -142,7 +142,7 @@ the merge.
    seconds after the storage line, without the console, logging `probe: started at boot`: the
    image QEMU's power-cut run uses. `scripts/release.sh` refuses an image holding that line.
 4. A probe's writes are bounded: 60 seconds at about 200 ms a write on the box (estimated) is about
-   300 writes of 2 sectors, 600 sector erases, a fifth of what the box erased in a day before spec
+   300 writes of 3 sectors (8 KB and the header), 900 sector erases, under a third of what the box erased in a day before spec
    085. One run per box session (D39).
 
 ### R5: The QEMU power-cut run (`scripts/qemu.sh --power-cut <n>`)
@@ -264,6 +264,10 @@ Nothing exposed changes: the file names, their JSON and the API are as they are.
 - **QEMU before the box**: the QEMU run cannot tear a sector (R5.3); with the core's cut-at-every-
   write tests it is the gate to the box session, and the box session (one unplug) the gate to the
   merge.
+- **The first save makes `state.slots`**, never a read or a removal (built): the 12 s creation
+  runs on the saver's thread, not in the start; a read without the file reads the old file only.
+- **QEMU's prefilled partition holds a zeroed `state.slots`** (built): QEMU's slow flash takes
+  80 s to make it; the creation path is run in QEMU for `probe.slots` only, and on the box.
 - **No merge without the box check and the user's yes**: this request did not grant a merge.
 
 ## How the user will check it
