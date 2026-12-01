@@ -1861,3 +1861,78 @@ fn restarting_keeps_the_account_the_old_token_is_401_and_a_login_is_200() {
     assert_eq!(second.get("/api/v1/devices").0, 200);
     assert_eq!(second.interrupt(), Some(130));
 }
+
+// ---- Spec 092: `--force-safe-mode`, the Mac demo of the safe-mode banner ----
+
+fn supervisor(serving: &Serving) -> Value {
+    let (status, body) = serving.get("/api/v1/system/supervisor");
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+#[test]
+fn force_safe_mode_safe_serves_the_status_of_a_box_in_safe_mode() {
+    let dir = data_dir();
+    let serving = serve(&dir, "100", &["--force-safe-mode", "safe"]);
+    assert_eq!(
+        supervisor(&serving),
+        serde_json::json!({"mode": "safe", "bootCause": "panic", "lastIncident": "panic",
+                           "restartsLastHour": 3, "restartsLastDay": 3})
+    );
+}
+
+#[test]
+fn force_safe_mode_safe_bare_refuses_a_write_with_503() {
+    let dir = data_dir();
+    let serving = serve(&dir, "100", &["--force-safe-mode", "safe-bare"]);
+    assert_eq!(supervisor(&serving)["mode"], "safe-bare");
+    let (status, _) = serving.send(
+        "POST",
+        "/api/v1/zones",
+        &serde_json::json!({"name": "Garage"}),
+    );
+    assert_eq!(status, 503);
+}
+
+#[test]
+fn force_safe_mode_without_serve_is_a_usage_error() {
+    let output = host()
+        .args(["--sim", GARAGE, "--listen", "--force-safe-mode", "safe"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("--force-safe-mode needs --serve")
+    );
+}
+
+#[test]
+fn force_safe_mode_without_a_value_or_with_a_wrong_one_is_a_usage_error() {
+    for args in [
+        vec!["--sim", GARAGE, "--serve", "--force-safe-mode"],
+        vec!["--sim", GARAGE, "--serve", "--force-safe-mode", "normal"],
+        vec!["--sim", GARAGE, "--serve", "--force-safe-mode", "--verbose"],
+    ] {
+        let output = host().args(&args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(
+            String::from_utf8(output.stderr)
+                .unwrap()
+                .starts_with("usage:"),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn serve_without_the_flag_stays_in_normal_mode() {
+    let dir = data_dir();
+    let serving = serve(&dir, "100", &[]);
+    assert_eq!(
+        supervisor(&serving),
+        serde_json::json!({"mode": "normal", "bootCause": "power-on", "lastIncident": null,
+                           "restartsLastHour": 0, "restartsLastDay": 0})
+    );
+}

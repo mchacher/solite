@@ -496,7 +496,11 @@ does (it forms one, with its backup, on a radio that has none; the errors and th
 are `--pair`'s, before `serving:`), listens, keeps the devices up to date, sends the orders it receives, and serves on `127.0.0.1` only (the box serves in its own section below; the port must also be free on `[::1]`, which a browser tries first for `localhost`: if another program has it, the host says so and exits 1), with Sowel's bearer token (see "Protects the home with a password"; a browser page
 from another site is also refused by a `Host` check, and by an `Origin` check on `/ws`). With
 `--recipe-script <file.js>` (repeatable) it also runs recipes written as scripts (see "Runs script
-recipes"). The routes:
+recipes"). `--serve` also takes `--force-safe-mode safe|safe-bare`, which serves the home as if the
+supervisor held that mode (the demo of the safe-mode banner on the Mac): `GET
+/api/v1/system/supervisor` answers it with `bootCause` and `lastIncident` `panic` and 3 restarts,
+and the writes are refused with 503 as in the safe mode. Without `--serve`, without a value or with
+another value: usage error. The routes:
 
 | Route | Answer |
 | ----- | ------ |
@@ -1987,6 +1991,15 @@ copy embedded in the radio image at build time.
   the mode (a safe mode in the error colour, with a line saying the engine is stopped, the interface and the updates still work, and the
   box tries again by itself), why the box last started, the last incident (`None` when there is none; a reason the interface does not
   know is shown as the box wrote it) and the restarts counted in the last hour and the last day. French and English.
+  **The banner** (spec 092): while the mode is `safe` or `safe-bare`, a line
+  under the top bar of every page of the home says that the box restarted too often, its
+  automations are stopped, the interface and the updates still work and the box tries again by
+  itself (restarting it or installing an update also ends it); in the bare safe mode it adds that
+  the home is not loaded. An administrator also sees a "Health" link to the Resources page. It is
+  shown to administrators (a standard user's session does not read the route, D105), not on the
+  login, setup or unreachable screens. The interface reads `GET /api/v1/system/supervisor` when the
+  home starts and each time the live socket opens, so a restart of the box shows or removes the
+  banner; a read that fails shows nothing. French and English.
   The **Restart** card (Version): a "Restart" button, a confirmation ("Restart the box? It
   is back in about a minute."; Cancel sends nothing), then `POST /api/v1/system/restart`, whose 200
   opens the update overlay titled "Restarting" ("The box is restarting. The page will reload by
@@ -2417,7 +2430,7 @@ the flash.
   "normal"|"safe"|"safe-bare", "bootCause": "<reason>"|"power-on", "lastIncident":
   "<reason>"|null, "restartsLastHour": <n>, "restartsLastDay": <n>}`; `lastIncident` is the last
   reason other than `asked` and `safe-mode-retry` since the power-on. Another method: 405. The
-  host program answers the default (`normal`, `power-on`, `null`, 0, 0). A deviation from Sowel,
+  host program answers the default (`normal`, `power-on`, `null`, 0, 0), or the mode `--force-safe-mode` names (then `panic`, `panic`, 3, 3). A deviation from Sowel,
   which has no supervisor (decision D58).
 - **Not supervised.** The host program (it has no restart of its own), the image QEMU runs and the
   box's image without the radio: only the radio image is.

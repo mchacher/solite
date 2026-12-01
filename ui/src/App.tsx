@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { MobileDrawer, Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
 import { AttachedBanner } from "./components/layout/AttachedBanner";
+import { SafeModeBanner } from "./components/layout/SafeModeBanner";
 import { TopBarFrame } from "./components/layout/TopBarFrame";
 import { NoRoomState, ZoneLoading, ZoneNotFound, ZonePage } from "./components/home/ZonePage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -41,6 +42,7 @@ import { useZones } from "./store/useZones";
 import { useHomeSettings } from "./store/useHomeSettings";
 import { useTimezone } from "./store/useTimezone";
 import { useSowel } from "./store/useSowel";
+import { useSupervisor } from "./store/useSupervisor";
 import { chooseZone, flattenZones, zoneIdFromHash } from "./zones";
 
 /** `location.hash`, followed through `hashchange`. */
@@ -130,6 +132,8 @@ function Home() {
     void useHomeSettings.getState().fetch();
     void useTimezone.getState().fetch();
     void useSowel.getState().fetch();
+    // The safe-mode banner is the administrator's: the route is theirs (spec 092).
+    if (useAuth.getState().user?.role === "admin") void useSupervisor.getState().fetch();
     connect();
     return disconnect;
   }, []);
@@ -158,6 +162,7 @@ function Home() {
         <TopBarFrame>
           <TopBar onMenu={() => setMenuOpen(true)} zoneId={zone?.id ?? null} page={page} />
         </TopBarFrame>
+        <SafeModeBanner />
         <AttachedBanner />
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0">
           {error && <p className="text-body text-error">{error}</p>}

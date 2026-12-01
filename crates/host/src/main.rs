@@ -25,6 +25,7 @@ use std::sync::Mutex;
 use solite_core::engine::CLOSE_GRACE_MS;
 use solite_core::radio::{Radio, RadioTransport, identity_lines, network_line};
 use solite_core::recipes::MAX_SCRIPT_RECIPES;
+use solite_core::supervisor::Mode;
 use solite_sim::{RealClock, Scenario, SimTransport};
 
 use radio_tcp::TcpTransport;
@@ -34,7 +35,7 @@ use store::{FileStore, show_on_stderr};
 
 const USAGE: &str = "usage: solite-host [--radio tcp://<address>:<port> | \
 --sim <scenario> [--speed <1-100>]] [--pair [seconds] | --listen | --serve [port] [--verbose] [--ui <dir>] \
-[--recipe-script <file.js>]...] [--data <dir>] | \
+[--recipe-script <file.js>]... [--force-safe-mode safe|safe-bare]] [--data <dir>] | \
 --update-keygen <file> | \
 --update-sign <image> --version <x.y.z> --key <file> --out <file> | \
 --update-verify <file> --public-key <64 hex> | \
@@ -84,6 +85,8 @@ struct Args {
     ui: Option<PathBuf>,
     /// The script recipes to load before the instances start (`--serve` only), spec 041.
     recipe_scripts: Vec<PathBuf>,
+    /// Serve the home as if the supervisor held this mode (`--serve` only), spec 092.
+    force_safe_mode: Option<Mode>,
     data: PathBuf,
     /// `--update-keygen`, `--update-sign` or `--update-verify`: a task of its own, without a radio.
     update: Option<update_cli::Command>,
@@ -101,6 +104,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         verbose: false,
         ui: None,
         recipe_scripts: Vec::new(),
+        force_safe_mode: None,
         data: PathBuf::new(),
         update: None,
     };
@@ -171,6 +175,13 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--recipe-script" => parsed
                 .recipe_scripts
                 .push(PathBuf::from(rest.next().ok_or_else(usage)?)),
+            "--force-safe-mode" => {
+                parsed.force_safe_mode = Some(match rest.next().map(String::as_str) {
+                    Some("safe") => Mode::Safe,
+                    Some("safe-bare") => Mode::SafeBare,
+                    _ => return Err(usage()),
+                });
+            }
             "--data" => data = Some(PathBuf::from(rest.next().ok_or_else(usage)?)),
             "--update-keygen" => {
                 let file = PathBuf::from(rest.next().ok_or_else(usage)?);
@@ -262,6 +273,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             || parsed.verbose
             || parsed.ui.is_some()
             || !parsed.recipe_scripts.is_empty()
+            || parsed.force_safe_mode.is_some()
             || speed_given
             || data.is_some())
     {
@@ -285,6 +297,10 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     // The script recipes are served by the home: `--serve` only (spec 041, R4.1).
     if !parsed.recipe_scripts.is_empty() && parsed.serve.is_none() {
         return Err(format!("--recipe-script needs --serve\n{USAGE}"));
+    }
+    // The forced mode belongs to the served home (spec 092, R4).
+    if parsed.force_safe_mode.is_some() && parsed.serve.is_none() {
+        return Err(format!("--force-safe-mode needs --serve\n{USAGE}"));
     }
     if parsed.recipe_scripts.len() > MAX_SCRIPT_RECIPES {
         return Err(format!(
@@ -447,6 +463,7 @@ enum Task {
         verbose: bool,
         ui: PathBuf,
         scripts: Vec<PathBuf>,
+        force_safe_mode: Option<Mode>,
     },
 }
 
@@ -483,7 +500,18 @@ fn run<T: RadioTransport>(
             verbose,
             ui,
             scripts,
-        } => serve::serve(transport, label, *port, *verbose, data, ui, scripts, stop),
+            force_safe_mode,
+        } => serve::serve(
+            transport,
+            label,
+            *port,
+            *verbose,
+            data,
+            ui,
+            scripts,
+            *force_safe_mode,
+            stop,
+        ),
     }
 }
 
@@ -527,6 +555,7 @@ fn main() -> ExitCode {
                 .clone()
                 .unwrap_or_else(|| PathBuf::from(static_files::DEFAULT_UI_DIR)),
             scripts: args.recipe_scripts.clone(),
+            force_safe_mode: args.force_safe_mode,
         },
         (None, false, None) => Task::Identify,
     };
