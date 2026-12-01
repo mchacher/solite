@@ -1,5 +1,5 @@
 //! What one script engine costs (spec 057): QuickJS's own count after each part of the fixed cost,
-//! for three layouts of four recipes, and Sowel's seven recipes in one shared context. The figures
+//! for three layouts of four recipes, and Sowel's eight recipes in one shared context. The figures
 //! are printed (`-- --nocapture`); the assertions are that the loads succeed or their reasons are
 //! recorded. The measuring code is shared with the QEMU image (`fixtures/engine_study.rs`).
 
@@ -13,7 +13,7 @@ mod study {
 use study::{Fig, Made};
 
 const SHIM: &str = include_str!("../src/recipes/script/shim.js");
-const RECIPES: [(&str, &str); 7] = [
+const RECIPES: [(&str, &str); 8] = [
     (
         "motion-light",
         include_str!("../../../recipes/scripts/motion-light.js"),
@@ -41,6 +41,10 @@ const RECIPES: [(&str, &str); 7] = [
     (
         "switch-light",
         include_str!("../../../recipes/scripts/switch-light.js"),
+    ),
+    (
+        "presence-heater",
+        include_str!("../../../recipes/scripts/presence-heater.js"),
     ),
 ];
 
@@ -91,14 +95,14 @@ fn three_layouts_of_four_recipes() {
 }
 
 #[test]
-fn the_seven_recipes_in_one_shared_context() {
+fn the_eight_recipes_in_one_shared_context() {
     let mut last = Fig::default();
     let shared = study::layout_shared(&make, SHIM, &RECIPES, &mut |n, f| {
         print(n, f);
         last = f.clone();
     })
     .expect("the shared context is made");
-    println!("engine study: seven shared {}", last.text());
+    println!("engine study: eight shared {}", last.text());
     let mut table = BTreeMap::new();
     for s in &shared {
         let alone = study::alone_def(

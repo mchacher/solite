@@ -76,8 +76,6 @@ const DEPTH_SCRIPT: &str = include_str!("../fixtures/depth-host.js");
 /// The realistic home's zone and first light (`fixtures/recipes.json`): the depth script's slots.
 const ZONE: &str = "00000191-5a5a-4a5a-9a5a-5a5a5a5a5a5a";
 const LIGHT: &str = "000002ab-5a5a-4a5a-9a5a-5a5a5a5a5a5a";
-/// The realistic home's one button equipment.
-const BUTTON: &str = "0000019b-5a5a-4a5a-9a5a-5a5a5a5a5a5a";
 
 /// The measuring code of spec 057, shared with `crates/core/tests/engine_layouts.rs`.
 #[allow(dead_code)]
@@ -250,10 +248,12 @@ fn recipe_url(id: &str) -> String {
 }
 /// The recipes the install step installs: `motion-light` (the phase's own) and `schedule-on-off`
 /// (the one with the most slots and texts, whose load once took 94 KB of the internal RAM).
-/// The other recipes of the catalogue, for the eight scripts of spec 058 (`eight_scripts`).
+/// The other recipes of the catalogue, for the eight scripts of spec 058 (`eight_scripts`): the
+/// catalogue holds nine scripts with the 32 KB one, and the bound is eight loaded at once, so the
+/// smallest of the catalogue (`switch-light`) is not loaded in the phase (spec 084).
 const DIMMABLE_SOURCE: &str = include_str!("../../recipes/scripts/motion-light-dimmable.js");
 const PRESENCE_SOURCE: &str = include_str!("../../recipes/scripts/presence-thermostat.js");
-const SWITCH_SOURCE: &str = include_str!("../../recipes/scripts/switch-light.js");
+const HEATER_SOURCE: &str = include_str!("../../recipes/scripts/presence-heater.js");
 const SCHEDULE_SCRIPT: &str = "schedule-on-off";
 const SCHEDULE_SCRIPT_SOURCE: &str = include_str!("../../recipes/scripts/schedule-on-off.js");
 
@@ -723,8 +723,8 @@ pub fn run(
         big.runtime_bytes,
     );
 
-    // 5. Eight scripts in the engine's one runtime (spec 058): the catalogue's seven and the 32 KB
-    // script, the 32 KB script with its 4 instances and `motion-light` with 1 (its four are gone).
+    // 5. Eight scripts in the engine's one runtime (spec 058): seven of the catalogue's eight and the
+    // 32 KB script, the 32 KB script with its 4 instances and `motion-light` with 1 (its four are gone).
     delete_all(home, MOTION_SCRIPT);
     eight_scripts(home, clocks, start, &runtimes, &clock, &originals)
 }
@@ -817,7 +817,7 @@ fn eight_scripts(
         ("schedule-on-off.js", SCHEDULE_SCRIPT_SOURCE),
         ("motion-light-dimmable.js", DIMMABLE_SOURCE),
         ("presence-thermostat.js", PRESENCE_SOURCE),
-        ("switch-light.js", SWITCH_SOURCE),
+        ("presence-heater.js", HEATER_SOURCE),
     ] {
         // `motion-light` may still be loaded: a second load is refused, which is fine.
         if lock(home)
@@ -831,7 +831,7 @@ fn eight_scripts(
             .ok_or_else(|| format!("script phase: {name} did not load"))?;
     }
     // One instance of each of the other recipes, on synthetic equipments made here (a gate, a
-    // thermostat, a dimmable lamp): the realistic home has none of them.
+    // thermostat, a dimmable lamp, a heater): the realistic home has none of them.
     let gate = synthetic(
         home,
         0x71,
@@ -858,6 +858,15 @@ fn eight_scripts(
         &[0x0006, 0x0008],
         "Lamp",
         "light_dimmable",
+    )?;
+    let heater = synthetic(
+        home,
+        0x74,
+        "SONOFF",
+        "ZBMINIR2",
+        &[0x0006],
+        "Heater",
+        "heater",
     )?;
     let instances = [
         (MOTION_SCRIPT, originals[0].1.clone()),
@@ -890,8 +899,8 @@ fn eight_scripts(
             ),
         ),
         (
-            "switch-light",
-            format!(r#"{{"zone":"{ZONE}","lights":["{LIGHT}"],"buttons":["{BUTTON}"]}}"#),
+            "presence-heater",
+            format!(r#"{{"zone":"{ZONE}","heaters":["{heater}"],"timeout":"10m"}}"#),
         ),
     ];
     for (recipe, params) in &instances {

@@ -1,7 +1,7 @@
 // Ported from Sowel ui/src/components/dashboard/WidgetGrid.tsx (commit e706a146), `MobileZoneCard`
 // and its family table (the file's other parts are in WidgetRenderer.tsx, WidgetGrid.tsx and the
 // lazy DashboardEditor.tsx). Cuts (spec 075): the awning, water and pool families and the heater
-// (the box serves four families and no heater).
+// (the box serves four families, the heater is not one).
 import { useTranslation } from "react-i18next";
 import type { DashboardWidget, EquipmentWithDetails, ZoneWithChildren } from "../../types";
 import { LightBulbIcon, ShutterWidgetIcon, ThermometerIcon, MultiSensorIcon } from "./WidgetIcons";

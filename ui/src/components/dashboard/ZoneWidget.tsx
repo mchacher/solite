@@ -1,6 +1,7 @@
 // Ported from Sowel ui/src/components/dashboard/ZoneWidget.tsx (commit e706a146), the classes and
 // the layouts unchanged. Cuts (spec 075): the awning, water and pool families (the box serves
-// four), the heaters' mode menu and the "heater" type (the box has no heater), the shared family
+// four), the heaters' mode menu and the "heater" type (a relay heater reads ON as eco, so the heating
+// tile, which paints a zone warm on a relay that is on, leaves it out, spec 084), the shared family
 // table and the descendant ids (now in widget-zone.ts). Kept: lights, shutters, heating
 // (power on and off, the setpoint stepper) and sensors, through the zone orders the box serves.
 import { useState, useCallback, useMemo } from "react";

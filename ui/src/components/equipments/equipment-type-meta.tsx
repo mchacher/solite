@@ -1,13 +1,16 @@
 // Ported from Sowel ui/src/components/equipments/equipment-type-meta.tsx (Sowel commit 5da84dc1, UI
-// 1.87.0). Cut (specs 018, 027): everything but the eight types that have Sowel's binding rules
-// (`light_onoff`, `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`, `thermostat`,
-// `button`); the categories, icons and labels of those eight are Sowel's; Sowel's shutter icon
-// (`ShutterClosedIcon`, a custom SVG) is Lucide's `Blinds`. The API accepts Sowel's 23 other
-// types: the form does not offer them, and shows one as written.
+// 1.87.0). Cut (specs 018, 027, 084): everything but the eleven types that have Sowel's binding
+// rules (`light_onoff`, `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`,
+// `thermostat`, `button`, `water_heater`, `heater`, `water_valve`); the categories, icons and
+// labels of those eleven are Sowel's (the heater's `pilot_wire_mode` category left out, spec 084);
+// Sowel's shutter icon (`ShutterClosedIcon`, a custom SVG) is Lucide's `Blinds`. The API accepts
+// Sowel's 20 other types: the form does not offer them, and shows one as written.
 import {
   Blinds,
   CircleDot,
+  Droplets,
   Gauge,
+  Heater,
   Lightbulb,
   Palette,
   SunDim,
@@ -15,6 +18,7 @@ import {
   ToggleLeft,
 } from "lucide-react";
 import type { DataCategory, EquipmentType } from "../../types";
+import { WaterValveIcon } from "../icons/WaterValveIcon";
 import type { DeviceWithData } from "../../api/devices";
 import {
   CANDIDATE_BASED_TYPES,
@@ -22,7 +26,7 @@ import {
   isThermostatDevice,
 } from "../../lib/binding-candidates";
 
-/** The equipment types the form offers: the eight that have Sowel's binding rules. */
+/** The equipment types the form offers: the eleven that have Sowel's binding rules. */
 export const SOLITE_EQUIPMENT_TYPES: EquipmentType[] = [
   "light_onoff",
   "light_dimmable",
@@ -32,6 +36,9 @@ export const SOLITE_EQUIPMENT_TYPES: EquipmentType[] = [
   "switch",
   "thermostat",
   "button",
+  "water_heater",
+  "heater",
+  "water_valve",
 ];
 
 export const EQUIPMENT_TYPE_CATEGORIES: Partial<Record<EquipmentType, DataCategory[]>> = {
@@ -40,6 +47,12 @@ export const EQUIPMENT_TYPE_CATEGORIES: Partial<Record<EquipmentType, DataCatego
   light_color: ["light_state", "light_brightness", "light_color"],
   shutter: ["shutter_position"],
   switch: ["light_state"],
+  // Spec 135 in Sowel: the on/off relay is the discriminator, the water temperature an extra.
+  water_heater: ["light_state"],
+  // Sowel's list without `pilot_wire_mode` (spec 084: the pilot wire is not ported).
+  heater: ["generic", "light_state"],
+  // Sowel matches a valve by vendor keys (flow, irrigation); Solite's relay gives `light_state`.
+  water_valve: ["light_state"],
   sensor: [
     "temperature",
     "humidity",
@@ -68,6 +81,9 @@ export const TYPE_ICONS: Partial<Record<EquipmentType, React.ReactNode>> = {
   sensor: <Gauge size={18} strokeWidth={1.5} />,
   button: <CircleDot size={18} strokeWidth={1.5} />,
   thermostat: <Thermometer size={18} strokeWidth={1.5} />,
+  heater: <Heater size={18} strokeWidth={1.5} />,
+  water_heater: <Droplets size={18} strokeWidth={1.5} />,
+  water_valve: <WaterValveIcon size={18} strokeWidth={1.5} />,
 };
 
 export const TYPE_LABELS: Partial<Record<EquipmentType, string>> = Object.fromEntries(
@@ -75,10 +91,10 @@ export const TYPE_LABELS: Partial<Record<EquipmentType, string>> = Object.fromEn
 );
 
 /**
- * Whether a device fits an equipment type, as Sowel's `DeviceSelector` decides it for the eight
- * types the form offers (spec 019): lights, switches and shutters by their binding candidates, a thermostat by its
- * contract (a `setpoint` data or a `set_setpoint` order), a sensor or a button by a data of the
- * type's categories.
+ * Whether a device fits an equipment type, as Sowel's `DeviceSelector` decides it for the eleven
+ * types the form offers (specs 019 and 084): lights, switches and shutters by their binding candidates, a thermostat by its
+ * contract (a `setpoint` data or a `set_setpoint` order), a sensor, a button, a water heater, a
+ * heater or a water valve by a data of the type's categories.
  */
 export function isCompatible(type: EquipmentType, device: DeviceWithData): boolean {
   const data = device.data ?? [];

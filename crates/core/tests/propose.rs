@@ -284,3 +284,28 @@ fn a_paired_colour_bulb_is_a_light_color_with_its_four_data_and_four_orders() {
         ["state", "brightness", "color_temp", "color"]
     );
 }
+
+#[test]
+fn a_plain_relay_is_proposed_as_a_light_never_as_a_water_heater_a_heater_or_a_valve() {
+    // Spec 084: the three types are picked by hand, whatever the device reads or orders.
+    for (n, data, orders) in [
+        (1, vec![ON_OFF_DATA], vec![ON_OFF_ORDER]),
+        (
+            2,
+            vec![
+                ON_OFF_DATA,
+                ("power", "power", "number"),
+                ("energy", "energy", "number"),
+            ],
+            vec![ON_OFF_ORDER],
+        ),
+        (
+            3,
+            vec![ON_OFF_DATA, ("battery", "battery", "number")],
+            vec![ON_OFF_ORDER, ("irrigation_duration", None, "number")],
+        ),
+    ] {
+        let p = proposal(&synthetic(n, &data, &orders));
+        assert_eq!(p.kind, EquipmentType::LightOnoff, "device {n}");
+    }
+}

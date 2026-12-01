@@ -1,5 +1,5 @@
 // Ported from Sowel ui/src/components/home/ZoneCommands.tsx (Sowel commit 5da84dc1, UI 1.87.0).
-// Cuts: the heaters' mode menu and its props (the box has no heater), the `allHeatersMode` key.
+// Cuts: the heaters' mode menu and its props (a relay heater has its own row control, spec 084), the `allHeatersMode` key (out of scope).
 import { Lightbulb, LightbulbOff, ChevronUp, ChevronDown, Square, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
