@@ -90,10 +90,10 @@ state and logs (no recipe reads its state back at start, D93).
 
 ## Acceptance criteria
 
-- [ ] With only numeric reports (temperatures), `device-values.json` is written once an hour.
-- [ ] A contact that opens 3 minutes after a readings write: `device-values.json` written 10 minutes
+- [x] With only numeric reports (temperatures), `device-values.json` is written once an hour.
+- [x] A contact that opens 3 minutes after a readings write: `device-values.json` written 10 minutes
       after that write.
-- [ ] `recipe-state.json` at most once an hour in steady running.
+- [x] `recipe-state.json` at most once an hour in steady running.
 - [ ] On the box, an hour with no state change, starting more than 60 minutes after the clock was
       set: at most 2 `flash:` lines (12 before).
 
@@ -116,5 +116,11 @@ state). A data's kind is its Sowel `type` (`number` vs the rest).
 ## How the user will check it
 
 The radio image of this branch flashed by USB with `--keep-storage` (the user's grant for this
-run). The box at rest for an hour: its `flash:` lines (file and time) counted, before and after. Result:
-(filled in at the demo).
+run). The box at rest for an hour: its `flash:` lines (file and time) counted, before and after. Result, 2026-12-01, the Dongle Max, the radio image of this branch flashed by USB with
+`--keep-storage`, the box's own home (a ZBMINIR2 relay, an SNZB-03PR2 motion sensor), one capture
+from a power-on, cut at 36 minutes (the user unplugged the box): 5 `flash:` lines, the first at
+boot, then `device-values.json` at 607 s, 1434 s and 2034 s, each after the motion sensor's
+`occupancy` (a boolean: a state) changed; no write for its `illuminance` or `battery` (measures).
+Before this spec, about 6 in 36 minutes. The window of the last criterion (an hour more than 60
+minutes after the clock was set) was not reached: left unchecked. A room's occupancy changes often:
+a state saved every 10 minutes when someone moves (inbox line).

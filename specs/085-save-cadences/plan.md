@@ -2,11 +2,11 @@
 
 ## Steps
 
-- [ ] 1. Living spec updated
-- [ ] 2. Core: two flags, the due rule, recipe state at 60 min
-- [ ] 3. Tests
-- [ ] 4. Box: one hour at rest, `flash:` lines counted
-- [ ] 5. D113, roadmap (the save plan's rows), the study as `inputs/note-sauvegardes.md`
+- [x] 1. Living spec updated
+- [x] 2. Core: two flags, the due rule, recipe state at 60 min
+- [x] 3. Tests
+- [x] 4. Box: one hour at rest, `flash:` lines counted
+- [x] 5. D113, roadmap (the save plan's rows), the study as `inputs/note-sauvegardes.md`
 
 ## Test plan
 
@@ -34,6 +34,6 @@
 
 ## Validation
 
-- [ ] Validate command green
-- [ ] Agent review done
-- [ ] Demo on the box
+- [x] Validate command green
+- [x] Agent review done
+- [x] Demo on the box
