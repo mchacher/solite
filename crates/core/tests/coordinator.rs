@@ -3126,3 +3126,195 @@ fn an_order_to_the_second_output_switches_it_only_and_its_state_comes_back_from_
     assert!(measure_events(&events).iter().all(|e| e.endpoint == 1));
     assert!(light_state_events(&events).iter().all(|on| *on));
 }
+
+// ---- The table of known models (spec 097) ----
+
+use solite_sim::{lumi_report, on_off_report};
+
+const SENSOR_WIRE: [u8; 8] = [0x78, 0x56, 0x34, 0x12, 0x00, 0x4B, 0x12, 0x00];
+const LEVEL: u16 = 0x0008;
+const WINDOW_COVERING: u16 = 0x0102;
+
+/// A simulated device of this kind that joins when pairing opens, at the address of the others.
+fn of_kind(kind: Kind, manufacturer: Option<&str>, model: Option<&str>) -> SimDevice {
+    let mut device = SimDevice::of_kind(kind, SENSOR_WIRE, manufacturer, model);
+    device.nwk = DEVICE_NWK;
+    device.auto_join = true;
+    device
+}
+
+fn lines_of(events: &[PairingEvent]) -> Vec<String> {
+    events.iter().map(PairingEvent::line).collect()
+}
+
+/// The Configure Reporting requests sent, whatever the cluster.
+fn configures(h: &Harness) -> Vec<SentMessage> {
+    h.ncp
+        .borrow()
+        .sent
+        .iter()
+        .filter(|m| m.profile == 0x0104 && m.message.get(2) == Some(&0x06))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn pairing_an_aqara_weather_sensor_sends_no_bind_and_no_configure_reporting() {
+    let (h, events) = paired(of_kind(Kind::LumiWeather, None, None));
+    assert_eq!(
+        identified(&events),
+        vec![(some("LUMI"), some("lumi.weather"))]
+    );
+    assert!(bound_clusters(&h).is_empty());
+    assert!(configures(&h).is_empty());
+    assert_eq!(h.ncp.borrow().devices[0].setup_requests(), (0, 0));
+    // The descriptor was asked, as for any device.
+    assert_eq!(sends_on(&h, 0x0000, 0x0004).len(), 1);
+    assert!(reporting(&events).is_empty(), "no cluster is reported");
+    assert!(lines_of(&events).contains(
+        &"reporting: 0x00124B0012345678 none (the device reports by itself)".to_string()
+    ));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        PairingEvent::ReportsByItself {
+            enrollment: None,
+            ..
+        }
+    )));
+    assert!(!h.radio.pairing_busy());
+}
+
+#[test]
+fn pairing_an_aqara_leak_sensor_enrolls_it_and_sends_no_bind_and_no_configure_reporting() {
+    let (h, events) = paired(of_kind(Kind::LumiLeak, None, None));
+    assert!(bound_clusters(&h).is_empty());
+    assert!(configures(&h).is_empty());
+    assert!(lines_of(&events).contains(
+        &"reporting: 0x00124B0012345678 none (the device reports by itself), enrolled (water leak)"
+            .to_string()
+    ));
+    assert!(h.ncp.borrow().devices[0].setup_requests() == (0, 0));
+}
+
+#[test]
+fn the_legrand_shutters_window_covering_is_configured_with_legrands_code() {
+    let (h, events) = paired(of_kind(Kind::LegrandShutter, None, None));
+    assert_eq!(
+        identified(&events),
+        vec![(some("Legrand"), some("Shutter switch with neutral"))]
+    );
+    // The bind is as today; the Configure Reporting carries frame control 0x04 and 0x1021.
+    assert_eq!(bound_clusters(&h), vec![WINDOW_COVERING]);
+    let sent = configures_on(&h, WINDOW_COVERING);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(&sent[0].message[..3], &[0x04, 0x21, 0x10]);
+    assert_eq!(sent[0].message[4], 0x06);
+    assert_eq!(
+        reporting(&events),
+        vec![(vec![WINDOW_COVERING], vec![], false)]
+    );
+}
+
+fn configures_on(h: &Harness, cluster: u16) -> Vec<SentMessage> {
+    sends_on(h, 0x0104, cluster)
+        .into_iter()
+        .filter(|m| m.message.contains(&0x06))
+        .collect()
+}
+
+#[test]
+fn a_generic_shutter_is_configured_without_a_manufacturer_code_byte_for_byte_as_before() {
+    let (h, events) = paired(of_kind(Kind::Shutter, None, None));
+    let sent = configures_on(&h, WINDOW_COVERING);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(&sent[0].message[..3], &[0x10, sent[0].message[1], 0x06]);
+    assert_eq!(
+        reporting(&events),
+        vec![(vec![WINDOW_COVERING], vec![], false)]
+    );
+}
+
+#[test]
+fn the_odace_dimmer_listing_endpoints_21_then_3_is_set_up_on_endpoint_3() {
+    let (h, events) = paired(of_kind(Kind::OdaceDimmer, None, None));
+    // 3 first, then 21 (the check of the other endpoints for outputs).
+    assert_eq!(descriptor_requests(&h), vec![3, 21]);
+    assert_eq!(binds(&h), vec![(3, ON_OFF), (3, LEVEL)]);
+    assert_eq!(configure_endpoints(&h, ON_OFF), vec![3]);
+    assert_eq!(configure_endpoints(&h, LEVEL), vec![3]);
+    assert_eq!(
+        outputs_of(&events),
+        vec![(vec![ON_OFF, LEVEL], vec![], vec![], 3)]
+    );
+}
+
+#[test]
+fn a_device_of_the_odace_model_listing_only_endpoint_1_is_set_up_as_before() {
+    let (h, events) = paired(of_kind(
+        Kind::Dimmer,
+        Some("Schneider Electric"),
+        Some("NHPB/UNIDIM/1"),
+    ));
+    assert_eq!(descriptor_requests(&h), vec![1]);
+    assert_eq!(binds(&h), vec![(1, ON_OFF), (1, LEVEL)]);
+    assert_eq!(
+        outputs_of(&events),
+        vec![(vec![ON_OFF, LEVEL], vec![], vec![], 1)]
+    );
+}
+
+#[test]
+fn an_unknown_model_with_the_clusters_of_an_aqara_door_sensor_is_set_up_as_before() {
+    let mut device = of_kind(Kind::Relay, Some("Other"), Some("lumi.sensor_magnet.aq3"));
+    device.input_clusters = vec![0x0000, 0x0003, 0xFFFF, 0x0006];
+    let (h, events) = paired(device);
+    assert_eq!(binds(&h), vec![(1, ON_OFF)]);
+    assert_eq!(configure_endpoints(&h, ON_OFF), vec![1]);
+    assert_eq!(
+        events.last().unwrap().line(),
+        "reporting: 0x00124B0012345678 light_state"
+    );
+}
+
+#[test]
+fn the_lumi_structure_gives_a_voltage_event_and_no_default_response() {
+    let (mut h, _events) = paired(of_kind(Kind::LumiWeather, None, None));
+    let frame = lumi_report(0x40, 2950, &[]);
+    h.ncp
+        .borrow_mut()
+        .inject(DEVICE_NWK, 0x0104, 0x0000, 1, &frame);
+    let shown = measure_events(&poll_for(&mut h, 500));
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].lines(), vec!["0x00124B0012345678 voltage 2.95 V"]);
+    assert!(
+        !h.ncp
+            .borrow()
+            .sent
+            .iter()
+            .any(|m| m.cluster == 0x0000 && m.profile == 0x0104 && m.message.get(2) == Some(&0x0B)),
+        "a Default Response was sent"
+    );
+}
+
+#[test]
+fn a_report_of_basic_with_legrands_manufacturer_code_gives_no_event() {
+    let (mut h, _events) = paired(of_kind(Kind::LumiWeather, None, None));
+    let mut frame = lumi_report(0x41, 2950, &[]);
+    frame[1] = 0x21;
+    frame[2] = 0x10;
+    h.ncp
+        .borrow_mut()
+        .inject(DEVICE_NWK, 0x0104, 0x0000, 1, &frame);
+    assert!(measure_events(&poll_for(&mut h, 500)).is_empty());
+}
+
+#[test]
+fn an_on_off_report_of_an_aqara_door_sensor_is_a_light_state_in_the_radios_reading() {
+    // `--listen` shows what the radio reads; the model's reading is the registry's.
+    let (mut h, _events) = paired(of_kind(Kind::LumiContact, None, None));
+    h.ncp
+        .borrow_mut()
+        .inject(DEVICE_NWK, 0x0104, ON_OFF, 1, &on_off_report(0x42, true));
+    let shown = measure_events(&poll_for(&mut h, 500));
+    assert_eq!(shown[0].lines(), vec!["0x00124B0012345678 light_state on"]);
+}

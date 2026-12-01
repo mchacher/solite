@@ -169,6 +169,8 @@ pub fn run_metered<T: RadioTransport, C: FnMut() -> u64>(
     let mut runner = OrderRunner::new();
     // The end of the last `poll_pairing`; none before the first one of this call.
     let mut polled_at: Option<Instant> = None;
+    // The monotonic time of the last check of the motion sensors' timeout (spec 097, R7).
+    let mut motion_checked: Option<u64> = None;
     while !stop.load(Ordering::SeqCst) {
         // The watchdog of the box's engine thread (spec 036 R8): fed at each turn.
         saver.feed();
@@ -211,9 +213,18 @@ pub fn run_metered<T: RadioTransport, C: FnMut() -> u64>(
             }
             guard.pairing_mut().set_busy(&busy);
             let status_changed = guard.devices.refresh_status(now);
+            // The "motion" of the Aqara sensors runs out 90 s after the last report: checked at
+            // most once a second, its events as a measure's.
+            let monotonic = (clocks.monotonic)();
+            let motion_changed = if motion_checked.is_none_or(|at| monotonic >= at + 1000) {
+                motion_checked = Some(monotonic);
+                guard.expire_motion(now)
+            } else {
+                false
+            };
             // The zone aggregation (and the motion times) after each batch of measures, and
             // when silence alone turned a device offline.
-            if status_changed || !events.is_empty() || !activity.is_empty() {
+            if status_changed || motion_changed || !events.is_empty() || !activity.is_empty() {
                 guard.recompute(now);
             }
             // What goes stale with time alone is seen at least once a minute.

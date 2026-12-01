@@ -34,6 +34,27 @@ pub enum Kind {
     Thermostat,
     /// A mains-powered relay with two outputs, endpoints 1 and 2 (Sonoff MINI DUO, spec 093).
     RelayDuo,
+    /// Aqara's temperature, humidity and pressure sensor (WSDCGQ11LM, spec 097): reports by
+    /// itself, its battery as the Lumi structure; refuses a Bind and a Configure Reporting.
+    LumiWeather,
+    /// Aqara's door and window sensor (MCCGQ11LM): its contact is an On/Off report.
+    LumiContact,
+    /// Aqara's motion and light sensor (RTCGQ11LM): reports motion (never "no motion") and the
+    /// illuminance in lux as it is.
+    LumiMotion,
+    /// Aqara's water leak sensor (SJCGQ11LM): an IAS zone of type 0x002A.
+    LumiLeak,
+    /// Aqara's wireless mini switch (WXKG11LM): `lumi.sensor_switch.aq2` sends On/Off reports,
+    /// `lumi.remote.b1acn01` Multistate Input reports.
+    LumiButton,
+    /// Schneider Electric's Wiser radiator valve (iTRV): a thermostat with a battery voltage.
+    RadiatorValve,
+    /// Schneider Electric's Odace push-button dimmer (NHPB/UNIDIM/1): endpoint 21 listed first,
+    /// the dimmer on endpoint 3.
+    OdaceDimmer,
+    /// Legrand's shutter switch (067776): its Window Covering Configure Reporting is refused
+    /// without Legrand's manufacturer code 0x1021.
+    LegrandShutter,
 }
 
 impl Kind {
@@ -51,6 +72,14 @@ impl Kind {
             Kind::Shutter => "shutter",
             Kind::Thermostat => "thermostat",
             Kind::RelayDuo => "relay-duo",
+            Kind::LumiWeather => "lumi-weather",
+            Kind::LumiContact => "lumi-contact",
+            Kind::LumiMotion => "lumi-motion",
+            Kind::LumiLeak => "lumi-leak",
+            Kind::LumiButton => "lumi-button",
+            Kind::RadiatorValve => "radiator-valve",
+            Kind::OdaceDimmer => "odace-dimmer",
+            Kind::LegrandShutter => "legrand-shutter",
         }
     }
 
@@ -68,6 +97,14 @@ impl Kind {
             Kind::Shutter,
             Kind::Thermostat,
             Kind::RelayDuo,
+            Kind::LumiWeather,
+            Kind::LumiContact,
+            Kind::LumiMotion,
+            Kind::LumiLeak,
+            Kind::LumiButton,
+            Kind::RadiatorValve,
+            Kind::OdaceDimmer,
+            Kind::LegrandShutter,
         ]
         .into_iter()
         .find(|kind| kind.name() == name)
@@ -87,7 +124,47 @@ impl Kind {
             Kind::Shutter => 0x0202,
             Kind::Thermostat => 0x0301,
             Kind::RelayDuo => 0x0100,
+            Kind::LumiWeather => 0x5F01,
+            Kind::LumiContact => 0x5F01,
+            Kind::LumiMotion => 0x5F02,
+            Kind::LumiLeak => 0x0402,
+            Kind::LumiButton => 0x5F01,
+            Kind::RadiatorValve => 0x0301,
+            Kind::OdaceDimmer => 0x0101,
+            Kind::LegrandShutter => 0x0202,
         }
+    }
+
+    /// An Aqara device: it reports by itself, the host sets up nothing (spec 097).
+    pub fn reports_by_itself(self) -> bool {
+        matches!(
+            self,
+            Kind::LumiWeather
+                | Kind::LumiContact
+                | Kind::LumiMotion
+                | Kind::LumiLeak
+                | Kind::LumiButton
+        )
+    }
+
+    /// A thermostat's frames and writes: the thermostat and the radiator valve.
+    pub(crate) fn is_thermostat(self) -> bool {
+        matches!(self, Kind::Thermostat | Kind::RadiatorValve)
+    }
+
+    /// A shutter's moves: the shutter and Legrand's.
+    pub(crate) fn is_shutter(self) -> bool {
+        matches!(self, Kind::Shutter | Kind::LegrandShutter)
+    }
+
+    /// A dimmable light's frames: the dimmer and the Odace one.
+    pub(crate) fn is_dimmer(self) -> bool {
+        matches!(self, Kind::Dimmer | Kind::OdaceDimmer)
+    }
+
+    /// The endpoint the device's data and orders are on: 3 for the Odace dimmer, 1 for any other.
+    pub(crate) fn main_endpoint(self) -> u8 {
+        if self == Kind::OdaceDimmer { 3 } else { 1 }
     }
 }
 
@@ -125,6 +202,15 @@ pub struct DeviceReport {
     pub position: Option<u8>,
     /// The heating setpoint in degrees, `thermostat` only (`temperature` is its measured one).
     pub setpoint: Option<f64>,
+    /// The battery voltage in millivolts, the Aqara kinds (as the Lumi structure) and
+    /// `radiator-valve` (a Power Configuration voltage, in 100 mV).
+    pub battery_mv: Option<u16>,
+    /// Whole hectopascals, `lumi-weather` only.
+    pub pressure: Option<u16>,
+    /// The illuminance a `lumi-motion` sends, in lux as it is (not the ZCL's logarithm).
+    pub illuminance: Option<u16>,
+    /// True when the sensor detects water, `lumi-leak` only.
+    pub water_leak: Option<bool>,
 }
 
 /// A character attribute of the simulated device.
@@ -290,6 +376,90 @@ pub fn lift_report(tsn: u8, lift: u8) -> Vec<u8> {
 /// (0x0012), int16 in hundredths of a degree.
 pub fn thermostat_report(tsn: u8, attribute: u16, hundredths: i16) -> Vec<u8> {
     report_frame(tsn, &[(attribute, 0x29, hundredths.to_le_bytes().to_vec())])
+}
+
+/// Lumi's structure as an Aqara device sends it (spec 097): Report Attributes of the Basic cluster's
+/// attribute 0xFF01, a character string of `tag, type, value` records, frame control 0x1C (from
+/// the server, manufacturer-specific, default response disabled) and Lumi's code 0x115F. It holds
+/// the tags a real `lumi.weather` sends (0x01 voltage, 0x04, 0x05, 0x06, 0x0A) then `extra`.
+pub fn lumi_report(tsn: u8, millivolts: u16, extra: &[(u8, u8, Vec<u8>)]) -> Vec<u8> {
+    let mut structure = vec![0x01, 0x21];
+    structure.extend_from_slice(&millivolts.to_le_bytes());
+    structure.extend_from_slice(&[0x04, 0x21, 0xA8, 0x43]); // uint16
+    structure.extend_from_slice(&[0x05, 0x21, 0x0C, 0x00]); // uint16
+    structure.extend_from_slice(&[0x06, 0x24, 0x01, 0x00, 0x00, 0x00, 0x00]); // uint40
+    structure.extend_from_slice(&[0x0A, 0x21, 0x00, 0x00]); // uint16
+    for (tag, data_type, value) in extra {
+        structure.push(*tag);
+        structure.push(*data_type);
+        structure.extend_from_slice(value);
+    }
+    let mut frame = vec![
+        0x1C,
+        0x5F,
+        0x11,
+        tsn,
+        0x0A,
+        0x01,
+        0xFF,
+        0x42,
+        structure.len() as u8,
+    ];
+    frame.extend(structure);
+    frame
+}
+
+/// A Pressure Measurement report: MeasuredValue (int16, hPa).
+pub fn pressure_report(tsn: u8, hectopascals: i16) -> Vec<u8> {
+    report_frame(tsn, &[(0x0000, 0x29, hectopascals.to_le_bytes().to_vec())])
+}
+
+/// An Occupancy Sensing report with the occupied bit set (an Aqara sensor never sends it clear).
+pub fn occupancy_report(tsn: u8) -> Vec<u8> {
+    report_frame(tsn, &[(0x0000, 0x18, vec![0x01])])
+}
+
+/// An Illuminance Measurement report with the raw value (lux as it is).
+pub fn illuminance_report(tsn: u8, raw: u16) -> Vec<u8> {
+    report_frame(tsn, &[(0x0000, 0x21, raw.to_le_bytes().to_vec())])
+}
+
+/// A Power Configuration report of the battery voltage: BatteryVoltage (uint8, in 100 mV).
+pub fn battery_voltage_report(tsn: u8, millivolts: u16) -> Vec<u8> {
+    report_frame(tsn, &[(0x0020, 0x20, vec![(millivolts / 100) as u8])])
+}
+
+/// A Multistate Input report of an Aqara mini switch: PresentValue (uint16).
+pub fn multistate_report(tsn: u8, value: u16) -> Vec<u8> {
+    report_frame(tsn, &[(0x0055, 0x21, value.to_le_bytes().to_vec())])
+}
+
+/// An On/Off report of an Aqara mini switch's click count: attribute 0x8000 (uint8).
+pub fn click_count_report(tsn: u8, count: u8) -> Vec<u8> {
+    report_frame(tsn, &[(0x8000, 0x20, vec![count])])
+}
+
+/// What an Aqara mini switch sends for a press: `(cluster, frame)`; `model_is_b1acn01` tells the
+/// Multistate Input (`lumi.remote.b1acn01`) from the On/Off one (`lumi.sensor_switch.aq2`).
+pub fn lumi_press(tsn: u8, name: &str, model_is_b1acn01: bool) -> Option<(u16, Vec<u8>)> {
+    if model_is_b1acn01 {
+        let value = match name {
+            "hold" => 0,
+            "single" => 1,
+            "double" => 2,
+            "triple" => 3,
+            "release" => 255,
+            _ => return None,
+        };
+        return Some((0x0012, multistate_report(tsn, value)));
+    }
+    match name {
+        "single" => Some((0x0006, on_off_report(tsn, true))),
+        "double" => Some((0x0006, click_count_report(tsn, 2))),
+        "triple" => Some((0x0006, click_count_report(tsn, 3))),
+        "quadruple" => Some((0x0006, click_count_report(tsn, 4))),
+        _ => None,
+    }
 }
 
 /// A shutter's travel: points of lift it covers in one second.
@@ -480,6 +650,8 @@ pub struct SimDevice {
     /// Response of this status, and changes nothing.
     pub refuse_commands: Option<u8>,
     // State of the run, not kept.
+    pub(crate) binds_seen: u32,
+    pub(crate) configures_seen: u32,
     pub(crate) awake_until: u64,
     pub(crate) tsn: u8,
 }
@@ -563,6 +735,8 @@ impl SimDevice {
             silent: false,
             lookup_unknown: false,
             refuse_commands: None,
+            binds_seen: 0,
+            configures_seen: 0,
             awake_until: 0,
             tsn: 0,
         }
@@ -639,6 +813,54 @@ impl SimDevice {
                 vec![0x0000, 0x0003, 0x0004, 0x0005, 0x0006],
                 false,
             ),
+            Kind::LumiWeather => (
+                "LUMI",
+                "lumi.weather",
+                vec![0x0000, 0x0003, 0xFFFF, 0x0402, 0x0403, 0x0405],
+                true,
+            ),
+            Kind::LumiContact => (
+                "LUMI",
+                "lumi.sensor_magnet.aq2",
+                vec![0x0000, 0x0003, 0xFFFF, 0x0006],
+                true,
+            ),
+            Kind::LumiMotion => (
+                "LUMI",
+                "lumi.sensor_motion.aq2",
+                vec![0x0000, 0x0001, 0x0003, 0xFFFF, 0x0400, 0x0406],
+                true,
+            ),
+            Kind::LumiLeak => (
+                "LUMI",
+                "lumi.sensor_wleak.aq1",
+                vec![0x0000, 0x0001, 0x0003, 0x0500],
+                true,
+            ),
+            Kind::LumiButton => (
+                "LUMI",
+                "lumi.sensor_switch.aq2",
+                vec![0x0000, 0xFFFF, 0x0006],
+                true,
+            ),
+            Kind::RadiatorValve => (
+                "Schneider Electric",
+                "iTRV",
+                vec![0x0000, 0x0001, 0x0003, 0x0020, 0x0201],
+                false,
+            ),
+            Kind::OdaceDimmer => (
+                "Schneider Electric",
+                "NHPB/UNIDIM/1",
+                vec![0x0000, 0x0003, 0x0004, 0x0005, 0x0006, 0x0008],
+                false,
+            ),
+            Kind::LegrandShutter => (
+                "Legrand",
+                " Shutter switch with neutral\0\0\0",
+                vec![0x0000, 0x0003, 0x0004, 0x0005, 0x0102],
+                false,
+            ),
         };
         let text = |value: &str| Attr::Text(value.as_bytes().to_vec());
         device.manufacturer = text(manufacturer.unwrap_or(default_manufacturer));
@@ -652,6 +874,33 @@ impl SimDevice {
         }
         if kind == Kind::Contact {
             device.zone_type = Some(0x0015);
+        }
+        if kind.reports_by_itself() {
+            // The device reports by itself: it refuses what the host would set up (counted).
+            device.bind_refused = device.input_clusters.clone();
+            device.configure = ConfigureAnswer::Refuse(0x86);
+            if kind == Kind::LumiContact {
+                device.output_clusters = vec![0x0000, 0x0004, 0xFFFF];
+            }
+            if kind == Kind::LumiButton {
+                device.output_clusters = vec![0x0000, 0x0004, 0xFFFF];
+            }
+        }
+        if kind == Kind::LumiLeak {
+            device.zone_type = Some(0x002A);
+        }
+        if kind == Kind::LumiButton && model == Some("lumi.remote.b1acn01") {
+            device.input_clusters = vec![0x0000, 0x0003, 0x0012];
+        }
+        if kind == Kind::RadiatorValve {
+            // The valve refuses the battery percentage and keeps the voltage.
+            device
+                .configure_overrides
+                .push((0x0001, ConfigureAnswer::RefuseAttribute(0x0021, 0x86)));
+        }
+        if kind == Kind::OdaceDimmer {
+            // Endpoint 21 is listed first, the dimmer is on endpoint 3.
+            device.endpoints = Some(vec![21, 3]);
         }
         if kind == Kind::RelayDuo {
             device.endpoints = Some(vec![1, 2]);
@@ -668,6 +917,9 @@ impl SimDevice {
                 | Kind::Shutter
                 | Kind::Thermostat
                 | Kind::RelayDuo
+                | Kind::RadiatorValve
+                | Kind::OdaceDimmer
+                | Kind::LegrandShutter
         ) {
             device.capability = CAPABILITY_MAINS;
         }
@@ -718,8 +970,15 @@ impl SimDevice {
         self.tsn
     }
 
-    /// True when the host configured the reporting of this attribute.
+    /// True when the host configured the reporting of this attribute, or the device reports by
+    /// itself (the Aqara kinds).
     pub(crate) fn reports_attribute(&self, cluster: u16, attribute: u16) -> bool {
-        self.configured_attributes.contains(&(cluster, attribute))
+        self.kind.reports_by_itself() || self.configured_attributes.contains(&(cluster, attribute))
+    }
+
+    /// The number of Bind requests and of Configure Reporting requests the device received (so
+    /// a test can say none was sent to an Aqara device).
+    pub fn setup_requests(&self) -> (u32, u32) {
+        (self.binds_seen, self.configures_seen)
     }
 }

@@ -6,23 +6,23 @@ architecture.md, a Sonnet review of the diff, plus the image size read before an
 
 ## Steps
 
-- [ ] 1. Living spec updated (`docs/living-spec/README.md`: the four sections and the new one of the
+- [x] 1. Living spec updated (`docs/living-spec/README.md`: the four sections and the new one of the
       delta), `docs/architecture.md` (Core: `lumi.rs`; Devices: `known.rs`), D122 in
       `docs/decisions.md`; the inbox lines of "Out of scope" added on `main` by the session
-- [ ] 2. Types of the core: `Action::Named`; `Known`, `KnownSetup`, `Reading`, `KNOWN` (9 entries of
+- [x] 2. Types of the core: `Action::Named`; `Known`, `KnownSetup`, `Reading`, `KNOWN` (9 entries of
       spec R1), `find`; `DeviceWithDetails::known`
-- [ ] 3. Radio: text cleaning (R2); `lumi.rs` (R3); `luminosity_raw`, `clicks`, `multistate` in
+- [x] 3. Radio: text cleaning (R2); `lumi.rs` (R3); `luminosity_raw`, `clicks`, `multistate` in
       `decode`, hidden in `lines`; manufacturer code in `configure_reporting_request`
-- [ ] 4. Coordinator: table at identification, `setup: none`, endpoint first, the code, the line
-- [ ] 5. Registry: `known::read` (R3, R5 to R7), table data at `identified`, `known` at load, route pin,
+- [x] 4. Coordinator: table at identification, `setup: none`, endpoint first, the code, the line
+- [x] 5. Registry: `known::read` (R3, R5 to R7), table data at `identified`, `known` at load, route pin,
       `expire_motion`; engine call once a second
-- [ ] 6. Simulator: the eight kinds, Lumi frames, refusals and counters; `scenarios/brands.json`
-- [ ] 7. Adapters: host and firmware need no code of their own (the radio and the registry are the
+- [x] 6. Simulator: the eight kinds, Lumi frames, refusals and counters; `scenarios/brands.json`
+- [x] 7. Adapters: host and firmware need no code of their own (the radio and the registry are the
       core's); checked by the builds. API and interface: not applicable (no route, no screen
       changes; the data show as any device's)
-- [ ] 8. Validation: `sh scripts/validate.sh --pre-merge`; the box image's size line before (main) and
+- [x] 8. Validation: `sh scripts/validate.sh --pre-merge`; the box image's size line before (main) and
       after, growth at most 16 KB
-- [ ] 9. Demo on the Mac with `scenarios/brands.json`, screenshots of the devices page and of the
+- [x] 9. Demo on the Mac with `scenarios/brands.json`, screenshots of the devices page and of the
       proposals
 
 ## Test plan
@@ -94,7 +94,7 @@ and the ZCL); `xx` is the transaction number. Lumi structure example used below,
 
 ## Validation
 
-- [ ] Validate command green (`sh scripts/validate.sh --pre-merge`)
-- [ ] Box image growth at most 16 KB (size line of `main` just before the rebase for the merge, after spec 095 if merged, against the rebased branch)
+- [x] Validate command green (`sh scripts/validate.sh --pre-merge`)
+- [x] Box image growth at most 16 KB (size line of `main` just before the rebase for the merge, after spec 095 if merged, against the rebased branch)
 - [ ] Agent review done, blocking findings fixed
 - [ ] Demo seen and approved by the user

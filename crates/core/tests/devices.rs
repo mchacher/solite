@@ -2416,3 +2416,439 @@ fn a_single_output_devices_route_follows_its_frames_as_before() {
     assert_eq!(devices.by_eui64(&EUI).unwrap().route.endpoint, Some(3));
     assert_eq!(devices.changes(), (true, false));
 }
+
+// ---- The table of known models (spec 097) ----
+
+mod known_models {
+    use super::*;
+    use serde_json::Value as Json;
+    use solite_core::radio::measures::REMOTE_ACTION;
+    use solite_core::radio::zcl::Action;
+    use solite_core::radio::{Enrollment, EnrollmentOutcome, RouteUpdate};
+
+    const AQARA: &str = "LUMI";
+
+    fn unit_of(kind: &'static str, value: Value, unit: &'static str) -> Measure {
+        Measure {
+            kind,
+            value,
+            unit,
+            device_value: None,
+        }
+    }
+
+    fn event(measures: Vec<Measure>) -> MeasureEvent {
+        MeasureEvent {
+            sender: Sender::Eui64(EUI),
+            endpoint: 1,
+            measures,
+        }
+    }
+
+    fn voltage_mv(mv: f64) -> Measure {
+        Measure {
+            kind: "voltage",
+            value: Value::Number(mv / 1000.0),
+            unit: "V",
+            device_value: Some(mv),
+        }
+    }
+
+    fn flag(kind: &'static str, on: bool) -> Measure {
+        unit_of(kind, Value::Bool(on), "")
+    }
+
+    fn num(kind: &'static str, value: f64) -> Measure {
+        unit_of(kind, Value::Number(value), "")
+    }
+
+    fn named(command: Action) -> Measure {
+        unit_of("action", Value::Action(command), "")
+    }
+
+    fn data_value(devices: &Devices, key: &str) -> Option<Json> {
+        devices.list()[0]
+            .data
+            .iter()
+            .find(|d| &*d.key == key)
+            .map(|d| d.value.clone())
+    }
+
+    fn order_keys(devices: &Devices) -> Vec<&str> {
+        devices.list()[0].orders.iter().map(|o| &*o.key).collect()
+    }
+
+    /// Identifies the device with this manufacturer and model (and nothing else).
+    fn identified(manufacturer: &str, model: &str) -> Devices {
+        let mut devices = Devices::new();
+        devices
+            .identified(EUI, Some(manufacturer), Some(model), T0, &mut counter())
+            .unwrap();
+        devices
+    }
+
+    /// Applies the measures at `now`, counting the data told as updated.
+    fn apply(devices: &mut Devices, now: u64, measures: Vec<Measure>) -> Vec<(String, Json)> {
+        let mut told = Vec::new();
+        devices
+            .measures_with(&event(measures), now, &mut counter(), &mut |_, data, _| {
+                told.push((data.key.to_string(), data.value.clone()))
+            })
+            .unwrap();
+        told
+    }
+
+    fn text(value: &str) -> Json {
+        Json::String(value.to_string())
+    }
+
+    #[test]
+    fn an_aqara_weather_sensor_has_its_data_from_the_table_and_no_order() {
+        let devices = identified(AQARA, "lumi.weather");
+        assert_eq!(
+            keys(&devices.list()[0]),
+            vec!["temperature", "humidity", "pressure", "battery", "voltage"]
+        );
+        assert!(order_keys(&devices).is_empty());
+    }
+
+    #[test]
+    fn an_aqara_door_sensors_on_off_is_its_contact_and_it_has_no_state_and_no_order() {
+        let mut devices = identified(AQARA, "lumi.sensor_magnet.aq2");
+        assert_eq!(
+            keys(&devices.list()[0]),
+            vec!["contact", "battery", "voltage"]
+        );
+        assert!(order_keys(&devices).is_empty());
+        let opened = apply(&mut devices, T0 + 1, vec![flag("light_state", true)]);
+        assert_eq!(data_value(&devices, "contact"), Some(Json::Bool(false)));
+        let closed = apply(&mut devices, T0 + 2, vec![flag("light_state", false)]);
+        assert_eq!(data_value(&devices, "contact"), Some(Json::Bool(true)));
+        assert_eq!(opened.len() + closed.len(), 2);
+    }
+
+    #[test]
+    fn a_leak_sensor_has_water_leak_from_the_table_even_if_its_enrollment_failed() {
+        let mut devices = identified(AQARA, "lumi.sensor_wleak.aq1");
+        devices
+            .apply(
+                &PairingEvent::ReportsByItself {
+                    eui64: EUI,
+                    enrollment: Some(Enrollment {
+                        zone_type: None,
+                        outcome: EnrollmentOutcome::Failed,
+                    }),
+                },
+                T0,
+                &mut counter(),
+            )
+            .unwrap();
+        assert_eq!(
+            keys(&devices.list()[0]),
+            vec!["water_leak", "battery", "voltage"]
+        );
+        apply(&mut devices, T0 + 1, vec![flag("alarm", true)]);
+        assert_eq!(data_value(&devices, "water_leak"), Some(Json::Bool(true)));
+    }
+
+    #[test]
+    fn the_mini_switch_gives_its_presses_each_one_an_event() {
+        let mut devices = identified(AQARA, "lumi.sensor_switch.aq2");
+        assert_eq!(
+            keys(&devices.list()[0]),
+            vec!["battery", "voltage", "action"]
+        );
+        let single = apply(&mut devices, T0 + 1, vec![flag("light_state", true)]);
+        let again = apply(&mut devices, T0 + 2, vec![flag("light_state", true)]);
+        let double = apply(&mut devices, T0 + 3, vec![num("clicks", 2.0)]);
+        let nothing = apply(&mut devices, T0 + 4, vec![flag("light_state", false)]);
+        assert_eq!(single, vec![("action".to_string(), text("single"))]);
+        assert_eq!(again, single);
+        assert_eq!(double, vec![("action".to_string(), text("double"))]);
+        assert!(nothing.is_empty());
+        assert_eq!(data_value(&devices, "action"), Some(text("double")));
+    }
+
+    #[test]
+    fn the_b1acn01_gives_hold_release_and_double_from_its_multistate_input() {
+        let mut devices = identified(AQARA, "lumi.remote.b1acn01");
+        let mut seen = Vec::new();
+        for (i, value) in [0.0, 255.0, 2.0].into_iter().enumerate() {
+            let told = apply(&mut devices, T0 + i as u64, vec![num("multistate", value)]);
+            seen.push(told[0].1.clone());
+        }
+        assert_eq!(seen, vec![text("hold"), text("release"), text("double")]);
+    }
+
+    #[test]
+    fn the_sonoff_button_names_toggle_on_off_single_double_long() {
+        let mut devices = identified("eWeLink", "WB01");
+        devices
+            .reporting_configured(EUI, &[0x0001, REMOTE_ACTION], T0, &mut counter())
+            .unwrap();
+        let mut seen = Vec::new();
+        for (i, command) in [Action::Toggle, Action::On, Action::Off]
+            .into_iter()
+            .enumerate()
+        {
+            let told = apply(&mut devices, T0 + i as u64, vec![named(command)]);
+            seen.push(told[0].1.clone());
+        }
+        assert_eq!(seen, vec![text("single"), text("double"), text("long")]);
+    }
+
+    #[test]
+    fn an_aqara_motion_sensors_illuminance_is_lux_and_means_motion() {
+        let mut devices = identified(AQARA, "lumi.sensor_motion.aq2");
+        assert_eq!(
+            keys(&devices.list()[0]),
+            vec!["illuminance", "occupancy", "battery", "voltage"]
+        );
+        apply(
+            &mut devices,
+            T0 + 1,
+            vec![num("luminosity", 1.0), num("luminosity_raw", 150.0)],
+        );
+        assert_eq!(data_value(&devices, "illuminance"), Some(Json::from(150)));
+        assert_eq!(data_value(&devices, "occupancy"), Some(Json::Bool(true)));
+    }
+
+    /// An Aqara motion sensor that reported motion at `T0`.
+    fn moving() -> Devices {
+        let mut devices = identified(AQARA, "lumi.sensor_motion.aq2");
+        apply(&mut devices, T0, vec![flag("motion", true)]);
+        devices
+    }
+
+    fn expire(devices: &mut Devices, now: u64) -> usize {
+        let mut told = 0;
+        devices.expire_motion(now, &mut |_, data, _| {
+            assert_eq!(&*data.key, "occupancy");
+            assert_eq!(data.value, Json::Bool(false));
+            told += 1;
+        });
+        told
+    }
+
+    #[test]
+    fn the_motion_goes_back_to_false_90_seconds_after_the_last_report_with_one_event() {
+        let mut devices = moving();
+        assert_eq!(expire(&mut devices, T0 + 89_000), 0);
+        assert_eq!(expire(&mut devices, T0 + 90_000), 0);
+        assert_eq!(expire(&mut devices, T0 + 90_001), 1);
+        assert_eq!(data_value(&devices, "occupancy"), Some(Json::Bool(false)));
+        assert_eq!(expire(&mut devices, T0 + 200_000), 0);
+    }
+
+    #[test]
+    fn a_second_motion_pushes_the_return_to_false() {
+        let mut devices = moving();
+        apply(&mut devices, T0 + 60_000, vec![flag("motion", true)]);
+        assert_eq!(expire(&mut devices, T0 + 149_000), 0);
+        assert_eq!(expire(&mut devices, T0 + 150_001), 1);
+    }
+
+    #[test]
+    fn a_motion_no_report_ever_clears_goes_false_at_the_first_check_after_a_restart() {
+        let devices = moving();
+        let json = devices.to_json().unwrap();
+        let mut loaded = Devices::from_list(parse_list(&json).unwrap());
+        // The reading is 10 minutes old when the first check runs.
+        assert_eq!(expire(&mut loaded, T0 + 10 * MINUTE), 1);
+        assert_eq!(data_value(&loaded, "occupancy"), Some(Json::Bool(false)));
+    }
+
+    #[test]
+    fn a_motion_with_no_last_updated_goes_false_at_once_and_a_future_one_waits_90_seconds() {
+        // Forgotten at load: a stored `true` whose date is of a former boot (before 2001).
+        let mut devices = moving();
+        let json = devices.to_json().unwrap();
+        let mut value: Json = serde_json::from_str(&json).unwrap();
+        for data in value[0]["data"].as_array_mut().unwrap() {
+            if data["key"] == "occupancy" {
+                data["lastUpdated"] = text("1970-01-01T00:00:10.000Z");
+                data["value"] = Json::Bool(true);
+            }
+        }
+        let mut loaded = Devices::from_list(parse_list(&value.to_string()).unwrap());
+        assert_eq!(data_value(&loaded, "occupancy"), Some(Json::Bool(true)));
+        assert_eq!(expire(&mut loaded, T0), 1);
+
+        // The clock was set back: `lastUpdated` is 30 s after now, counted as now.
+        apply(&mut devices, T0 + 30_000, vec![flag("motion", true)]);
+        assert_eq!(expire(&mut devices, T0), 0);
+        assert_eq!(expire(&mut devices, T0 + 30_000 + 90_000), 0);
+        assert_eq!(expire(&mut devices, T0 + 30_000 + 90_001), 1);
+    }
+
+    #[test]
+    fn a_generic_motion_sensor_is_never_expired() {
+        let mut devices = Devices::new();
+        devices
+            .identified(EUI, Some("eWeLink"), Some("MS01"), T0, &mut counter())
+            .unwrap();
+        devices
+            .zone_enrolled(
+                EUI,
+                &Enrollment {
+                    zone_type: Some(0x000D),
+                    outcome: EnrollmentOutcome::Enrolled,
+                },
+                T0,
+                &mut counter(),
+            )
+            .unwrap();
+        apply(&mut devices, T0, vec![flag("alarm", true)]);
+        assert_eq!(data_value(&devices, "occupancy"), Some(Json::Bool(true)));
+        assert_eq!(expire(&mut devices, T0 + HOUR), 0);
+        assert_eq!(data_value(&devices, "occupancy"), Some(Json::Bool(true)));
+    }
+
+    #[test]
+    fn the_wiser_valves_battery_is_computed_from_its_voltage_and_its_percentage_is_ignored() {
+        let mut devices = identified("Schneider Electric", "iTRV");
+        devices
+            .reporting_configured(EUI, &[0x0001, 0x0201], T0, &mut counter())
+            .unwrap();
+        apply(&mut devices, T0 + 1, vec![voltage_mv(2900.0)]);
+        assert_eq!(data_value(&devices, "voltage"), Some(Json::from(2900)));
+        assert_eq!(data_value(&devices, "battery"), Some(Json::from(57)));
+        let battery = Measure {
+            kind: "battery",
+            value: Value::Number(100.0),
+            unit: "%",
+            device_value: None,
+        };
+        apply(&mut devices, T0 + 2, vec![battery]);
+        assert_eq!(data_value(&devices, "battery"), Some(Json::from(57)));
+    }
+
+    #[test]
+    fn the_wiser_valve_has_its_battery_data_even_if_the_power_setup_was_refused() {
+        let mut devices = identified("Schneider Electric", "iTRV");
+        // Only the thermostat's setup succeeded.
+        devices
+            .reporting_configured(EUI, &[0x0201], T0, &mut counter())
+            .unwrap();
+        let mut got = keys(&devices.list()[0]);
+        got.sort_unstable();
+        assert_eq!(
+            got,
+            vec!["battery", "local_temperature", "setpoint", "voltage"]
+        );
+    }
+
+    #[test]
+    fn the_legrand_shutter_has_its_position_and_orders_from_the_table_at_identification() {
+        let devices = identified("Legrand", "Shutter switch with neutral");
+        assert_eq!(keys(&devices.list()[0]), vec!["position"]);
+        assert_eq!(order_keys(&devices), vec!["state", "position"]);
+    }
+
+    #[test]
+    fn the_odace_dimmers_route_stays_on_endpoint_3_whatever_endpoint_a_frame_comes_from() {
+        let mut devices = identified("Schneider Electric", "NHPB/UNIDIM/1");
+        devices
+            .apply(
+                &PairingEvent::ReportingConfigured {
+                    eui64: EUI,
+                    ok: vec![0x0006, 0x0008],
+                    failed: vec![],
+                    no_descriptor: false,
+                    enrollment: None,
+                    outputs: vec![],
+                    failed_outputs: vec![],
+                    main_endpoint: 3,
+                },
+                T0,
+                &mut counter(),
+            )
+            .unwrap();
+        assert_eq!(devices.list()[0].route.endpoint, Some(3));
+        devices.set_route(&RouteUpdate {
+            eui64: EUI,
+            nwk: 0x1234,
+            endpoint: Some(21),
+        });
+        assert_eq!(devices.list()[0].route.endpoint, Some(3));
+        assert_eq!(devices.list()[0].route.nwk, Some(0x1234));
+    }
+
+    #[test]
+    fn a_stored_aqara_device_is_known_at_load() {
+        let devices = identified(AQARA, "lumi.weather");
+        let json = devices.to_json().unwrap();
+        let mut loaded = Devices::from_list(parse_list(&json).unwrap());
+        apply(&mut loaded, T0 + 1, vec![voltage_mv(2950.0)]);
+        assert_eq!(data_value(&loaded, "battery"), Some(Json::from(67)));
+    }
+
+    /// A door sensor paired before this version: a light, with `state` and its order, whose model
+    /// is the table's.
+    fn door_paired_before() -> Devices {
+        let mut devices = identified(AQARA, "other");
+        devices
+            .reporting_configured(EUI, &[0x0006], T0, &mut counter())
+            .unwrap();
+        let json = devices
+            .to_json()
+            .unwrap()
+            .replace("\"other\"", "\"lumi.sensor_magnet.aq2\"");
+        Devices::from_list(parse_list(&json).unwrap())
+    }
+
+    #[test]
+    fn a_door_sensor_paired_before_keeps_its_state_and_its_order() {
+        let mut devices = door_paired_before();
+        assert_eq!(keys(&devices.list()[0]), vec!["state"]);
+        apply(&mut devices, T0 + 1, vec![flag("light_state", true)]);
+        assert_eq!(data_value(&devices, "state"), Some(Json::Bool(true)));
+        apply(&mut devices, T0 + 2, vec![flag("light_state", false)]);
+        assert_eq!(data_value(&devices, "state"), Some(Json::Bool(false)));
+        assert_eq!(order_keys(&devices), vec!["state"]);
+    }
+
+    #[test]
+    fn a_door_sensor_paired_again_without_deletion_has_both_state_and_contact() {
+        let mut devices = door_paired_before();
+        devices
+            .identified(
+                EUI,
+                Some(AQARA),
+                Some("lumi.sensor_magnet.aq2"),
+                T0 + 5,
+                &mut counter(),
+            )
+            .unwrap();
+        let mut got = keys(&devices.list()[0]);
+        got.sort_unstable();
+        assert_eq!(got, vec!["battery", "contact", "state", "voltage"]);
+        apply(&mut devices, T0 + 6, vec![flag("light_state", true)]);
+        assert_eq!(data_value(&devices, "contact"), Some(Json::Bool(false)));
+        assert_eq!(data_value(&devices, "state"), Some(Json::Bool(true)));
+        assert_eq!(order_keys(&devices), vec!["state"]);
+    }
+
+    #[test]
+    fn an_unknown_model_gets_nothing_from_the_new_kinds_and_keeps_the_zcls_illuminance() {
+        let mut devices = identified("Other", "X1");
+        devices
+            .reporting_configured(EUI, &[0x0400], T0, &mut counter())
+            .unwrap();
+        let before = keys(&devices.list()[0]).len();
+        let told = apply(
+            &mut devices,
+            T0 + 1,
+            vec![
+                num("clicks", 2.0),
+                num("multistate", 1.0),
+                voltage_mv(2950.0),
+                unit_of("luminosity", Value::Number(1.0), "lx"),
+                num("luminosity_raw", 150.0),
+            ],
+        );
+        assert_eq!(keys(&devices.list()[0]).len(), before);
+        assert_eq!(told, vec![("illuminance".to_string(), Json::from(1))]);
+        assert_eq!(data_value(&devices, "illuminance"), Some(Json::from(1)));
+    }
+}

@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use serde_json::{Number, Value};
 
 use super::catalog::{self, DataSpec, OrderSpec};
+use super::known::{self, Known, Reading};
 use super::model::{
     Device, DeviceData, DeviceOrder, DeviceStatus, DeviceWithDetails, Id, PowerSource, Route,
     ValueType,
@@ -98,6 +99,9 @@ pub(crate) fn json_number(value: f64) -> Value {
 pub struct Devices {
     /// At most `MAX_DEVICES`, in the order they were added.
     items: Vec<DeviceWithDetails>,
+    /// Beside each item, the index of its model in the table of known models (spec 097; one byte
+    /// per device, in RAM only, so no text is compared per frame). Always as long as `items`.
+    known: Vec<Option<u8>>,
     /// A device was added, renamed, removed, or got data or orders.
     definitions: bool,
     /// A data that is not a number changed value, or a status changed (spec 085): saved 10
@@ -173,8 +177,13 @@ impl Devices {
                 forgot |= unset(&mut data.last_changed);
             }
         }
+        let known = list
+            .iter()
+            .map(|item| item.device.model.as_deref().and_then(known::find))
+            .collect();
         Devices {
             items: list,
+            known,
             measures: forgot,
             ..Devices::default()
         }
@@ -447,6 +456,8 @@ impl Devices {
             created_at: now,
             updated_at: now,
         };
+        self.known
+            .push(device.model.as_deref().and_then(known::find));
         self.items.push(DeviceWithDetails {
             device,
             data: Vec::new(),
@@ -497,9 +508,61 @@ impl Devices {
                 self.touch(index, now);
             }
         }
+        // A model of the table gets the data and orders its entry gives (spec 097, R1), as if
+        // their reporting had been set up.
+        self.known[index] = self.items[index]
+            .device
+            .model
+            .as_deref()
+            .and_then(known::find);
+        if let Some(entry) = self.known_entry(index) {
+            self.add_given(index, entry, now, random)?;
+        }
         self.mark_seen(index, now);
         self.refresh_status(now);
         Ok(notes)
+    }
+
+    /// The entry of the table of known models the device at `index` has.
+    fn known_entry(&self, index: usize) -> Option<&'static Known> {
+        self.known
+            .get(index)
+            .copied()
+            .flatten()
+            .and_then(known::entry)
+    }
+
+    /// The data and orders a known model's entry gives (R1): its clusters', then its IAS zone
+    /// type's.
+    fn add_given(
+        &mut self,
+        index: usize,
+        entry: &Known,
+        now: u64,
+        random: Random,
+    ) -> Result<(), String> {
+        let mut added = false;
+        for cluster in entry.given {
+            for spec in catalog::data_for_cluster(*cluster) {
+                added |= self.add_data(index, spec, random)?;
+            }
+            for spec in catalog::orders_for_cluster(*cluster) {
+                added |= self.add_order(index, spec, random)?;
+            }
+        }
+        if let Some(zone_type) = entry.zone {
+            for spec in catalog::data_for_zone_type(zone_type) {
+                added |= self.add_data(index, spec, random)?;
+            }
+        }
+        if added {
+            self.items[index]
+                .orders
+                .sort_by_key(|o| catalog::order_rank(&o.key));
+            self.items[index].orders.shrink_to_fit();
+            self.sorted(index, now);
+        }
+        Ok(())
     }
 
     /// The reporting of these clusters was set up: the device gets their data and orders (the
@@ -809,10 +872,14 @@ impl Devices {
             .data
             .iter()
             .any(|d| catalog::output_endpoint(&d.key).is_some());
+        // A model that pins its main endpoint (spec 097, R8) keeps it too.
+        let pinned = self.known_entry(index).and_then(|k| k.endpoint);
         let route = &mut self.items[index].route;
         let new = Route {
             nwk: Some(update.nwk),
-            endpoint: if multi_output {
+            endpoint: if let Some(endpoint) = pinned {
+                Some(endpoint)
+            } else if multi_output {
                 route.endpoint
             } else {
                 update.endpoint.or(route.endpoint)
@@ -820,6 +887,20 @@ impl Devices {
         };
         if *route != new {
             *route = new;
+            self.definitions = true;
+        }
+    }
+
+    /// A model that pins its main endpoint (spec 097, R8) has its route there as soon as it is
+    /// set up, so that an order sent before any frame goes to the right endpoint.
+    fn pin_endpoint(&mut self, eui64: [u8; 8], main_endpoint: u8) {
+        let Some(index) = self.index_of(&eui64) else {
+            return;
+        };
+        if self.known_entry(index).and_then(|k| k.endpoint) == Some(main_endpoint)
+            && self.items[index].route.endpoint != Some(main_endpoint)
+        {
+            self.items[index].route.endpoint = Some(main_endpoint);
             self.definitions = true;
         }
     }
@@ -857,6 +938,31 @@ impl Devices {
         };
         let Some(index) = self.index_of(&eui64) else {
             return Ok(());
+        };
+        // A known model's own reading of the frame comes before the generic application (R3,
+        // R5 to R7).
+        let read;
+        let event = match self.known_entry(index) {
+            Some(entry) => {
+                let data = &self.items[index].data;
+                let has_contact = data.iter().any(|d| d.key == "contact");
+                let mut measures = known::read(entry, &event.measures, has_contact);
+                // A door sensor paired again over its old light keeps both: its `state` follows
+                // the On/Off reports next to its `contact` (R5).
+                if entry.reading == Reading::LumiContact
+                    && has_contact
+                    && data.iter().any(|d| d.key == "state")
+                {
+                    measures.extend(event.measures.iter().filter(|m| m.kind == "light_state"));
+                }
+                read = MeasureEvent {
+                    sender: event.sender,
+                    endpoint: event.endpoint,
+                    measures,
+                };
+                &read
+            }
+            None => event,
         };
         let mut added = false;
         for measure in &event.measures {
@@ -1147,6 +1253,14 @@ impl Devices {
                 if let Some(enrollment) = enrollment {
                     notes.extend(self.zone_enrolled(*eui64, enrollment, now, random)?);
                 }
+                self.pin_endpoint(*eui64, *main_endpoint);
+                Ok(notes)
+            }
+            PairingEvent::ReportsByItself { eui64, enrollment } => {
+                let mut notes = Vec::new();
+                if let Some(enrollment) = enrollment {
+                    notes.extend(self.zone_enrolled(*eui64, enrollment, now, random)?);
+                }
                 Ok(notes)
             }
             PairingEvent::Measures(event) => {
@@ -1155,6 +1269,38 @@ impl Devices {
             }
             _ => Ok(Vec::new()),
         }
+    }
+
+    /// The motion sensors of the table that report only "motion" (spec 097, R7) have their
+    /// `occupancy` turned false `MOTION_TIMEOUT_MS` after the last report that set it true (or
+    /// at once when its `lastUpdated` is unknown); a `lastUpdated` after `now` counts as now.
+    /// `updated` is told as for a measure. True when something changed.
+    pub fn expire_motion(
+        &mut self,
+        now: u64,
+        updated: &mut dyn FnMut(&Device, &DeviceData, &Value),
+    ) -> bool {
+        let mut changed = false;
+        for index in 0..self.items.len() {
+            if self.known_entry(index).map(|k| k.reading) != Some(Reading::LumiMotion) {
+                continue;
+            }
+            let DeviceWithDetails { device, data, .. } = &mut self.items[index];
+            let Some(data) = data.iter_mut().find(|d| d.key == "occupancy") else {
+                continue;
+            };
+            let expired = data.value == Value::Bool(true)
+                && data
+                    .last_updated
+                    .is_none_or(|at| now.saturating_sub(at) > known::MOTION_TIMEOUT_MS);
+            if expired {
+                let previous = set_value(data, Value::Bool(false), now);
+                self.states |= state_changed(data, &previous);
+                updated(device, data, &previous);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Applies what a device did (see `Radio::take_activity`).
@@ -1224,6 +1370,9 @@ impl Devices {
             return false;
         };
         let removed = self.items.remove(index);
+        if index < self.known.len() {
+            self.known.remove(index);
+        }
         // A device paired again over the bound is said again.
         self.full_said
             .retain(|(d, _)| **d != *removed.device.source_device_id);

@@ -274,8 +274,9 @@ box (`radio-stopped`). A radio that answers at no speed in a restart restarts th
 - after that, the radio **resumes** its network; a coordinator network another program made is
   used as it is, never destroyed, and named so; the one exception is a restore (next
   paragraph);
-- a device that joins is shown with its address, then with the manufacturer and model it sends
-  (an original Sonoff SNZB-02 sends `eWeLink TH01`); `device: <address> unknown unknown` when it
+- a device that joins is shown with its address, then with the manufacturer and model it sends,
+  without trailing NUL bytes and surrounding spaces (an original Sonoff SNZB-02 sends `eWeLink
+  TH01`; Legrand sends ` Connected outlet` and 14 NULs: `Connected outlet`); `device: <address> unknown unknown` when it
   does not answer, `device: <address> not identified (radio busy)` when the radio stays busy;
   beyond 32 devices in one session, `pairing: too many devices, <address> ignored`; a device
   already in the network that announces itself again is shown again;
@@ -292,6 +293,11 @@ box (`radio-stopped`). A radio that answers at no speed in a restart restarts th
   `reporting: <address> none` when the device has none of them); a failed setup is tried once more when the device
   next speaks, except when the device gave no description of its clusters (`reporting: <address>
   failed: no descriptor`: pair it again); then the measures it sends are shown;
+- a model of the table of known devices (see "Works out of the box with these devices") may change
+  the setup: the Aqara sensors get no binding and no Configure Reporting (`reporting: <address>
+  none (the device reports by itself)`, then the enrollment's part for the leak sensor); the
+  Legrand shutter's Window Covering is configured with Legrand's manufacturer code 0x1021; the
+  Odace dimmer is set up on its endpoint 3 whatever the place of 3 in the list it sends;
 - a relay whose first endpoint has the on/off cluster also has its other endpoints 1 to 8 asked for
   their clusters; when two or more of them carry on/off (a two-output relay such as the Sonoff
   MINI DUO) each is an **output**, at most 4 (a fifth is ignored, `pairing: <address> has more than
@@ -373,7 +379,10 @@ listening
 0x00124B0012345678 battery 100 %
 ```
 
-Measures are read from the standard Zigbee clusters, without a device definition, and named as
+Measures are read from the standard Zigbee clusters, without a device definition, and from
+Lumi's structure (the battery voltage of Aqara devices, tag 0x01 of Basic 0xFF01, Basic 0x00F7 or
+0xFCC0 0x00F7, with or without Lumi's manufacturer code 0x115F, shown `0x00158D0001234567 voltage
+2.95 V`; any other manufacturer-specific frame is ignored), and named as
 in Sowel: `temperature` (°C), `humidity` (%), `pressure` (hPa), `luminosity` (lx), `motion`,
 `light_state`, `light_brightness` (%), `light_color_temp` (mired), the parts of a colour
 `color_x`, `color_y` (0 to 1, four decimals), `color_hue` (°), `color_saturation` (%), `battery`
@@ -385,8 +394,13 @@ Invalid values and
 implausible ones (temperature outside −50 to 150 °C, humidity outside 0 to 100 %, a colour
 temperature of 0 or above 1000 mireds, X or Y above `0xFEFF`, a hue or saturation of 255, a mains
 voltage of 0xFFFF or above 500 V, a power factor of 0x80 or beyond ±100) are not shown.
+`--listen` shows what the radio reads, before the model's reading: an Aqara door sensor
+shows `light_state on` when it opens, and its device data (below) say `contact false`; the click
+count and the multistate value of an Aqara mini switch and the raw illuminance of an Aqara motion
+sensor are read but not shown.
 A device is shown by its 64-bit address, or by its network address when the radio does not know
-it. The host answers each report as Zigbee requires (a default response). A sensor reports at most
+it. The host answers each report as Zigbee requires (a default response; none for a frame that
+asks for none, as Lumi's). A sensor reports at most
 every 30 s and at least every hour; its battery every few hours.
 
 ### Keeps devices, in Sowel's format
@@ -460,7 +474,7 @@ gets `action` (category `action`, type `text`): the generic name of the command 
 `off`, `toggle`, `brightness_move_up`, `brightness_move_down`, `brightness_step_up`,
 `brightness_step_down`, `brightness_stop` or `recall_<scene>`; every command is a
 `device.data.updated` event, even the same one twice. The names of a model's own buttons
-(`single`, `double`...) are not known. A shutter (Window Covering `0x0102`) gets `position`
+are known for the models of the table (below); for any other remote they are not. A shutter (Window Covering `0x0102`) gets `position`
 (shutter_position, %, 100 open, 0 closed: `100 - CurrentPositionLiftPercentage`; a lift above 100
 is dropped), reported at most every 1 s, at least every 300 s, on a change of 1. A thermostat
 (Thermostat `0x0201`) gets `local_temperature` (category temperature, °C: LocalTemperature, 0.01 °C
@@ -488,6 +502,13 @@ zone: `occupancy` (motion), `contact` (contact_door, true when closed), `water_l
 `tamper` and `battery_low` (generic) once the device first reports them. Alarm devices paired
 before this was possible keep only their battery data until paired again.
 
+A device of the table gets, when it is identified, the data and orders its entry gives (see
+"Works out of the box with these devices"); a device of the table paired before this version keeps
+its data, read as before, until it is deleted and paired again (pairing it again without deleting
+it adds the table's data next to the old ones: a door sensor kept as a light then has `state` and
+`contact`, both following its reports, and stays proposed as a light while its order is there: delete
+it and pair it again).
+
 The host keeps them in `devices.json` in its data folder (owner-only): a device paired, renamed
 or deleted is written within 2 seconds under `--serve` (a burst of changes gives one write) and at
 once with `--pair`; the devices' readings (status, last seen, each data's value and times) are in
@@ -507,6 +528,60 @@ entries of a device or a data that is gone (counted in one line); the boot goes 
 rewrites `devices.json` for it. Times before the clock was ever set are dropped. At most 64 devices, 8 data and 4 orders each (a stored device over the bound keeps its first 8 data, logged once, `devices: <name>: <n> data, <n - 8> not kept (at most 8)`); beyond: `pairing: device store
 full (64), <address> ignored`. A `devices.json` that cannot be read stops the host
 (`devices: <file>: cannot read: <reason>`), never overwritten. One host at a time per data folder.
+
+### Works out of the box with these devices
+
+Eighteen devices, each checked against its Zigbee2MQTT definition (`zigbee-herdsman-converters`
+26.135.0): what it reads, what it is ordered, how its reporting is set up. Each gets the data and
+orders Zigbee2MQTT gives, named as Sowel's Zigbee2MQTT plugin names them, and the proposal of its
+equipment type.
+
+| Brand | Model (id it sends) | Data and orders | Proposal |
+| ----- | ------------------- | --------------- | -------- |
+| Sonoff | SNZB-01 button (`WB01`, `WB-01`, `SNZB-01`) | `action` `single` (Toggle), `double` (On), `long` (Off), battery | button |
+| Sonoff | SNZB-02 (`TH01`), SNZB-03 (`MS01`), SNZB-04 (`DS01`) | temperature and humidity; occupancy; contact; battery | sensor |
+| Sonoff | ZBMINIL2 (`ZBMINIL2`), S26R2ZB plug (`S26R2ZB`) | `state` and its order | light_onoff |
+| Aqara | WSDCGQ11LM (`lumi.weather`) | temperature, humidity, pressure, battery | sensor |
+| Aqara | MCCGQ11LM door and window (`lumi.sensor_magnet.aq2`) | `contact` (true closed), battery; no order | sensor |
+| Aqara | RTCGQ11LM motion and light (`lumi.sensor_motion.aq2`) | `occupancy`, `illuminance` (lux), battery | sensor |
+| Aqara | SJCGQ11LM water leak (`lumi.sensor_wleak.aq1`) | `water_leak`, battery | sensor |
+| Aqara | WXKG11LM mini switch (`lumi.sensor_switch.aq2`, `lumi.remote.b1acn01`) | `action`, battery | button |
+| Schneider | Wiser smart plug (`SMARTPLUG/1`), Odace relay (`NHPB/SWITCH/1`) | `state` and its order (the plug: power, energy) | light_onoff |
+| Schneider | Odace push-button dimmer (`NHPB/UNIDIM/1`) | `state`, `brightness` and their orders, on endpoint 3 | light_dimmable |
+| Schneider | Wiser radiator valve (`iTRV`) | `local_temperature`, `setpoint` and its order, battery | thermostat |
+| Legrand | Netatmo outlet (`Connected outlet`), dimmer without neutral (`Dimmer switch w/o neutral`) | `state`, `brightness` for the dimmer, power for the outlet | light_onoff, light_dimmable |
+| Legrand | Netatmo shutter switch (`Shutter switch with neutral`) | `position` and the `state` and `position` orders | shutter |
+
+The brand-specific parts live in a table of known models (9 models, 12 model ids, constant data in
+the program), looked up by the exact model id the device sends (after the cleaning of its text);
+a device that is not in the table is recognised by its standard clusters, as described above.
+The table gives:
+
+- **Aqara sensors** (weather, door, motion, leak, mini switch): the device reports by itself, so no
+  binding and no Configure Reporting is sent; its data come from the table when it is identified
+  (an IAS zone is still enrolled; the leak sensor's `water_leak` is there even if the enrollment
+  fails). Its battery percentage is computed from the voltage of Lumi's structure, as Zigbee2MQTT
+  does: 2850 mV is 0 %, 3000 mV is 100 %, linear between (2950 mV is 67 %); the percentage a device
+  reports is ignored.
+- **The door sensor's contact** is its On/Off attribute (0 closed, 1 open), not a light: it has no
+  `state` and no order.
+- **The motion sensor** reports only "motion": `occupancy` turns false 90 s after the last report
+  that set it true (Zigbee2MQTT's default `occupancy_timeout`; the engine's clock, whatever the
+  simulator's `--speed`, checked once a second, so at most one second late; after a restart a
+  stored `true` older than 90 s turns false at the first check); its illuminance is read as lux as
+  it is, not by the ZCL's logarithm, and a report of it also means motion.
+- **The mini switch** gives `action` `single`, `double`, `triple`, `quadruple` (click count) for the
+  `lumi.sensor_switch.aq2`, and `hold`, `single`, `double`, `triple`, `release` for the
+  `lumi.remote.b1acn01` (Multistate Input). The Sonoff SNZB-01 gives `single`, `double` and `long`.
+- **The Wiser valve's battery** is computed from its Power Configuration voltage, 2500 mV (0 %) to
+  3200 mV (100 %), and its battery data are given by the table at identification.
+- **The Odace dimmer** is set up on its endpoint 3 (its definition binds it there), whatever the
+  place of 3 in the endpoints it lists, and its orders go to endpoint 3.
+- **The Legrand shutter**'s Window Covering Configure Reporting carries Legrand's manufacturer code
+  0x1021; its `position` data and its two orders are given by the table at identification, so it can
+  be ordered even if the setup is refused (its position is then shown when it reports one).
+
+Any other device is recognised by its standard clusters, as described above.
 
 ### Serves Sowel's device API
 
@@ -2154,12 +2229,23 @@ pairing is open) and `report` (measures by Sowel category, allowed per kind), at
 | `shutter` | TEST SHT01 (synthetic shutter, mains) | answers Up, Down, Stop and Go To Lift Percentage by moving 10 points a second towards its target (1 s of scenario time, shortened by `--speed`), reporting each step; starts closed; a report takes `position` (0 to 100, 100 open) and puts it there at once |
 | `thermostat` | TEST THM01 (synthetic thermostat, mains) | answers the read of its temperature and setpoint and the Write Attributes of the setpoint (the write is answered, then reported); a report takes `temperature` (the measured one) and `setpoint` (5 to 30 °C) |
 | `relay-duo` | SONOFF MINI-ZB2GS (Sonoff MINI DUO, two outputs on endpoints 1 and 2) | light_state on / off of the output an On, Off or Toggle was sent to, from its endpoint; a report takes light_state and endpoint (1 or 2, 1 by default) |
+| `lumi-weather` | LUMI lumi.weather (Aqara WSDCGQ11LM) | temperature, humidity and pressure reports; `battery` is in millivolts and goes as Lumi's structure (Basic 0xFF01, frame control 0x1C, code 0x115F, the tags of a real sensor); refuses a Bind and a Configure Reporting (counted, none is sent by the host) |
+| `lumi-contact` | LUMI lumi.sensor_magnet.aq2 (Aqara MCCGQ11LM) | `contact` as an On/Off report (0 closed, 1 open); `battery` in millivolts as above |
+| `lumi-motion` | LUMI lumi.sensor_motion.aq2 (Aqara RTCGQ11LM) | `motion` as an Occupancy report with the bit set (never "no motion": only `true` is allowed), `illuminance` (lux as it is) as an Illuminance report; `battery` in millivolts |
+| `lumi-leak` | LUMI lumi.sensor_wleak.aq1 (Aqara SJCGQ11LM) | enrolled at pairing (zone type 0x002A); `water_leak` as a zone notification, enrolled or not; `battery` in millivolts |
+| `lumi-button` | LUMI lumi.sensor_switch.aq2 (Aqara WXKG11LM); `"model": "lumi.remote.b1acn01"` for the other | `action`: On/Off reports (`single`) and click counts (`double`, `triple`, `quadruple`) for the aq2, Multistate Input values (`single`, `double`, `triple`, `hold`, `release`) for the b1acn01; `battery` in millivolts |
+| `radiator-valve` | Schneider Electric iTRV (Wiser valve, mains) | the thermostat's frames and writes; `battery` in millivolts as a Power Configuration voltage (100 mV), refusing the percentage in its Configure Reporting |
+| `odace-dimmer` | Schneider Electric NHPB/UNIDIM/1 | lists endpoints 21 then 3; the dimmer's answers come from endpoint 3 |
+| `legrand-shutter` | Legrand ` Shutter switch with neutral` and 3 NULs | the shutter's moves; refuses the Window Covering Configure Reporting without Legrand's code 0x1021, accepts it with the code |
 | `plug` | TEST PLG01 (synthetic metering plug, mains) | `light_state` after its commands; answers the reads of the scale (power and voltage divisor 10, current and energy divisor 1000, multipliers 1); a report takes `light_state`, `power` (W), `current` (A), `voltage` (V, 0 to 500), `power_factor` (−1 to 1) and `energy` (kWh, the counter) |
 
 The simulated radio keeps its network and its devices in `solite-data/sim/` (or `--data`),
 apart from the real dongle's backup, so a second run resumes. Shipped scenarios:
 `scenarios/snzb02.json` (one sensor), `scenarios/garage.json` (a sensor, a motion sensor, a
-relay), `scenarios/relay-duo.json` (one two-output relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug), `scenarios/plug-restart.json` (the same plug, its counter above `plug.json`'s last, for the restart's credit, spec 090), `scenarios/shutter.json` (one shutter) and `scenarios/thermostat.json` (one thermostat).
+relay), `scenarios/relay-duo.json` (one two-output relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug), `scenarios/plug-restart.json` (the same plug, its counter above `plug.json`'s last, for the restart's credit, spec 090), `scenarios/shutter.json` (one shutter), `scenarios/thermostat.json` (one thermostat) and
+`scenarios/brands.json` (the eighteen devices of "Works out of the box with these devices": the
+Aqara and Schneider kinds above, the others under their real identities, Legrand's with their NUL
+bytes; with `--serve`, pair them in the interface, the Aqara motion sensor's 90 s is real time).
 
 `SOLITE_PASSWORD=<password> sh scripts/demo-garage.sh [<port> | <address>[:<port>]]` sets the garage up through the API (the two scripts read the password from `SOLITE_PASSWORD`, never from an argument, and the user name from `SOLITE_USER`, `admin` when unset: they ask `/auth/status`, set the account up when it is required (display name = user name), else log in, and send the token on every request; without `SOLITE_PASSWORD`: `<script>: set SOLITE_PASSWORD (the password of the box)`, exit 2; a refused login or setup prints the host's text, exit 1; the password is never printed): a
 number alone is a port on `127.0.0.1`, anything else an address (port 80 by default); nothing
