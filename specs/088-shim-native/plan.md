@@ -2,8 +2,8 @@
 
 ## Steps
 
-- [ ] 1. Living spec updated (the delta; the final figures left as marked placeholders until step 8)
-- [ ] 2. The feature branch's first commit, at main's code (no change to the shim or the runtime): the golden file. The hostile matrix of R5 runs through today's
+- [x] 1. Living spec updated (the delta; the final figures left as marked placeholders until step 8)
+- [x] 2. The feature branch's first commit, at main's code (no change to the shim or the runtime): the golden file. The hostile matrix of R5 runs through today's
       `ScriptRecipe` at the `Recipe` trait level, and `fixtures/shim_golden.json` and
       `shim_golden.rs` are committed. Then the baseline:
       - the engine study's next-context line with Rust-side bytes, and the shared-context layout
@@ -12,24 +12,24 @@
       - the QEMU `admission` line;
       - QEMU, `engine_layouts`, `memory_worst_case`, and the time over 5 runs, recorded in the
         "before" column.
-- [ ] 3. Piece 1: `book.rs` with the state text (and the restore at start), timers (saturating due
+- [x] 3. Piece 1 (built with 2, 3 and 4 in one go, see the table): `book.rs` with the state text (and the restore at start), timers (saturating due
       times), `now()`'s fields; `N` with these operations; the thin layer calls them. Golden file
       green. Measured
-- [ ] 4. Piece 2: subscriptions and event dispatch from the book; callbacks by id (`fns`, `call`,
+- [x] 4. Piece 2: subscriptions and event dispatch from the book; callbacks by id (`fns`, `call`,
       `drop`); the callback contract; `MAX_HANDLERS`; the generation. Golden file green. Measured
-- [ ] 5. Piece 3: `wfJson` in Rust, `toWellFormed` and `isWellFormed` bound, argument checks,
+- [x] 5. Piece 3: `wfJson` in Rust, `toWellFormed` and `isWellFormed` bound, argument checks,
       `ROOM`/`LOG`/`FAIL` on `CallCx`, `settle`, `End` built from the book, `validate_end` as an
       invariant; the tamper test rewritten. Golden file green. Measured
-- [ ] 6. Piece 4: the per-instance API with the generic wrapper `W` and the five others; the function
+- [x] 6. Piece 4: the per-instance API with the generic wrapper `W` and the five others; the function
       count checked against R6 (the design goal 8 KB per context). Golden file green. Measured
-- [ ] 7. The book at its bounds in `memory_worst_case`. `B` printed, and the engine's assertion
+- [x] 7. The book at its bounds in `memory_worst_case`. `B` printed, and the engine's assertion
       checked less `B`. Rule: if `B` > 64 KB, make the book smaller; if still over, stop and report
-- [ ] 8. The ceiling. `S`, `D`, `G`, `B`, `L`, `C`, `SHARED_MEMORY_LIMIT = C − B` computed (R7).
+- [x] 8. The ceiling. `S`, `D`, `G`, `B`, `L`, `C`, `SHARED_MEMORY_LIMIT = C − B` computed (R7).
       Rule: if `L` < 64 KB, stop and report. Otherwise set the constant and run the QEMU phase at the
       new limit (admission line, stacks, internal RAM)
-- [ ] 9. Time over 5 runs (R9): the QEMU average per call and the Mac burst median within 10 %; the
+- [x] 9. Time over 5 runs (R9): the QEMU average per call and the Mac burst median within 10 %; the
       maximum against 200 ms only
-- [ ] 10. Docs:
+- [x] 10. Docs:
       - D115 with the figures and the sub-pieces kept in JS; D88's title;
       - memory-budget: :27-29, :74, :76, the arithmetic at :81-82, and the internal RAM row near
         :100;
@@ -37,27 +37,37 @@
       - the specs-index row `| 088 | shim-native | The shim's bookkeeping in Rust, the scripts' line lowered by the net saving | 2026-12-.. | done |`;
       - the roadmap K5 row and one inbox line: "the line tables (`pc2line`) dropped through a
         vendored define, about 2 KB per context".
-- [ ] 11. Box: not in this spec (no flash). The `scripts:` line is read at the next box session
+- [x] 11. Box: not in this spec (no flash). The `scripts:` line is read at the next box session
 
 ### Measures by piece (filled by the build)
 
-| Figure | before | piece 1 | piece 2 | piece 3 | piece 4 | at the new limit |
-| ------ | ------ | ------- | ------- | ------- | ------- | ---------------- |
-| Shim, first context, QEMU (B) | 35,244 | | | | | |
-| Shim, next context, QEMU, Rust-side bytes included (B; pass ≤ `S_before − (64 KB + B) / 8`, goal 8 KB) | about 25 KB (est.) | | | | | |
-| Shim, next context, Mac (B) | about 28 KB | | | | | |
-| JS functions in the thin layer (count; target ≤ 34) | 54 | | | | | |
-| Rust-side bytes per context (`N`'s box and registration), Mac / QEMU (B) | | | | | | |
-| `motion-light`, 1st / 2nd instance, QEMU (B) | 9,952 / 5,124 | | | | | |
-| 8 scripts' runtime, QEMU (B) | about 769,624 | | | | | |
-| Admission: runtime − smallest share vs limit − 160 KB, QEMU (B) | | | | | | |
-| Internal RAM lowest / dip with the 8 scripts, QEMU (KB) | | | | | | |
-| Engine thread / `script` thread stack unused with `depth-host`, QEMU (B; 2 KB gate, ≤ 512 B below the step-2 baseline) | 3,292 / (before `depth-host` is extended) | | | | | |
-| Book bytes, 16 instances at the bounds, Mac (`B` = `Book::heap_bytes()` summed, checked by the difference of two runs; cap 64 KB; estimate about 48 KB) | 0 | | | | | |
-| Engine worst case less `B`, Mac (B, ceiling 1,048,576) | about 1,045,501 | | | | | |
-| Average per call, QEMU, 5 runs (µs) | | | | | | |
-| Mac 16-instance burst, median of 5 runs (ms) | 1.8 | | | | | |
-| Sub-pieces kept in JS (< 512 B per context) | — | | | | | |
+The pieces 1 to 3 were built together (the book and the thin layer depend on each other); the column
+"pieces 1-3" is that state (every method a closure), "piece 4" the API bound to the native function,
+"at the new limit" the final code (fewer functions, compact book). One QEMU run each, except the
+before and final time over 5 runs.
+
+| Figure | before | pieces 1-3 | piece 4 | at the new limit |
+| ------ | ------ | ---------- | ------- | ---------------- |
+| Shim, first context, QEMU, Rust-side included (B) | 42,464 | 23,912 | 23,592 | 22,424 |
+| Shim, next context, QEMU, Rust-side included (B; pass <= 16,396, goal 8 KB not reached) | 31,244 | 17,836 | 17,384 | 16,384 |
+| Shim, next context, Mac (B) | 37,264 | 21,528 | 20,808 | 19,624 |
+| JS functions of the thin layer (count) | 54 | 37 | 28 | 23 |
+| Rust-side bytes per context, Mac / QEMU (B) | 216 / 1,500 | 24 / 944 | 24 / 1,008 | 24 / 928 |
+| `motion-light`, 4th instance, QEMU (B) | 9,080 | 5,392 | 6,080 | 6,220 |
+| `motion-light`, per instance after the first, Mac (B) | 6,512 | 4,560 (closures) | 5,144 | 5,368 |
+| 8 scripts' runtime, QEMU (B) | 779,064 | 622,592 | 626,164 | 620,136 |
+| Admission: runtime - smallest share vs limit - 160 KB, QEMU (B) | 705,704 vs 753,664 | 564,772 vs 753,664 | 568,100 vs 753,664 | 563,024 vs 634,880 |
+| Internal RAM lowest / dip with the 8 scripts, QEMU (KB) | 94 / 161 | 90 / 163 | 90 / 163 | 91 / 163 |
+| Engine / `script` thread stack unused with the extended `depth-host`, QEMU (B; gate 2,048) | 1,984 / 7,372 | 1,584 / 6,964 | 1,936 / 7,324 | 2,048 / 7,436 |
+| Book bytes `B`, 16 instances at the bounds, Mac (B; cap 64 KB) | 0 | not measured | not measured | 53,248 (heap 52,224) |
+| Engine worst case less `B`, Mac (B, ceiling 1,048,576) | 1,046,845 | | | 1,046,189 |
+| Average per call, QEMU, 5 runs (us) | 8,243 (8,262 8,204 8,367 7,995 8,386) | 6,617 (1 run) | 6,696 (1 run) | 6,342 (6,270 6,363 6,381 6,265 6,430) |
+| Mac 16-instance burst, median of 5 (us, mean per batch) | 1,514 (1,361 1,577 1,518 1,514 1,393) | | | 918.5 (934 955 917 915 919) |
+| Maximum per call, QEMU (us; limit 200,000) | 92,317 | | | 79,344 |
+| Sub-pieces kept in JS (< 512 B per context) | none | | | see D115 |
+
+Ceiling: S = 14,860, D = 158,928, G = min(118,880, D) = 118,880, B = 53,248, L = floor16(65,632 B =
+64.09 KB) = 64 KB, C = 832 KB, `SHARED_MEMORY_LIMIT` = 780 KB, margin L - 54 = +10 KB.
 
 ## Test plan
 
