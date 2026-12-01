@@ -2688,3 +2688,36 @@ or a cloud) have none.
 - **Alternatives**: a second runner or queue for ordered orders (a second place for the bounds and
   the deadline); sending the steps from the home, one per turn (holds state in RAM and ties the
   order to the loop's speed); Sowel's "at least one device" step rule (leaves the unsafe case above).
+
+## D121: A meter's hour, day, month and year counters from the device's counter, kept as `energy.json` in a slot file of its own (spec 096, increment 086b of spec 086)
+
+2026-12-01. An equipment that binds an `energy` data of a device with an `energy_total` (5 at most,
+`MAX_ENERGY_METERS`) gets Sowel's `computedData` `energy_hour`, `energy_day`, `energy_month`,
+`energy_year` (Wh, local periods in the home's time zone), and Sowel's `equipment.data.changed`
+for them, at most once a minute per meter and at each hour.
+
+- **Decided**: the credit is the device's counter difference (`energy_total` − the value the meter
+  accounted for, spec 090's cap of 10,000 Wh), never a sum of the `energy` events, so the counters
+  agree with the device to the Wh after a restart, a power cut or the clock's wait. The counters
+  and the accounted values are one JSON content, `energy.json`, written by the saver every 30
+  minutes when something changed (the user's figure), at once when a meter takes its place (so a
+  cut never loses its starting point), at a stop, a flush and before an update's
+  restart. On the box it is a slotted name of D116 in a slot file of its own, `energy.slots` (one
+  region of two slots of 2 sectors, 16 KB, kept open; the mount's `max_files` 6 → 7); a write is one
+  4 KB sector, no directory or allocation-table write. The Mac host keeps a plain file. The
+  counters are not in the backup archive: a restore keeps the box's counters of the equipments the
+  restored home still has; a factory reset removes them. The first five meters keep their place;
+  only a main meter takes one, from the meter tracked last that is neither main nor production.
+- **Deviation from Sowel**: Sowel sums its stored points per period and caps nothing; it also enrols
+  a power-only submeter and an `energy_meter` with no binding (086f covers the first); it debounces
+  its events 5 s after each `energy` event. `lastUpdated` is `now` as Sowel's, `null` before the
+  clock is set.
+- **Why**: spec 089 built and checked on the box (2026-12-01) the in-place write spec 086 asked a
+  spike for; a payload under 2 KB fits its slots as they are, with nothing new to trust. The
+  counter as the cursor is the rule spec 086 chose for Sowel's side too (its Q2).
+- **Alternatives**: spec 086's binary `energy.bin` of 17 sectors with their own format (the same
+  guarantee as 089's slots, a second format to test); a third region of `state.slots` (its size
+  changes, which remakes it: the readings and the recipes' memory lost at the update and at a
+  rollback to an older release); the counters in the archive (an older release refuses an archive
+  with an unknown file, and the box's export reads no slotted name: decided again with the
+  half-hour log, 086c); a write every hour (086's increment table, before the user's 30 minutes).
