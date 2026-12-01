@@ -20,6 +20,7 @@
 //   of the awning, door, gate, pool pump and pool cover, `controls.extend|retract|deployed|retracted`,
 //   `controls.door*` and `controls.gate.*` (state, command and the three press words; the
 //   confirmation and slide texts are cut with the confirmation): Sowel's texts;
+// - `equipments.type.vmc` and `equipments.vmc.*` (spec 094): Sowel's texts;
 // - punctuation: no middle dot, no em dash and no ellipsis character in displayed text.
 
 export type Messages = Record<string, string>;
@@ -305,6 +306,12 @@ export const en: Messages = {
   "equipments.type.gate": "Gate",
   "equipments.type.pool_pump": "Pool pump",
   "equipments.type.pool_cover": "Pool cover",
+  "equipments.type.vmc": "Ventilation (VMC)",
+  "equipments.vmc.speed": "Speed",
+  "equipments.vmc.on": "On",
+  "equipments.vmc.off": "Off",
+  "equipments.vmc.v1": "V1",
+  "equipments.vmc.v2": "V2",
   "common.running": "Running",
   "common.paused": "Paused",
   "appliance.state.ready": "Ready",
@@ -999,6 +1006,12 @@ export const fr: Messages = {
   "equipments.type.gate": "Portail",
   "equipments.type.pool_pump": "Pompe de piscine",
   "equipments.type.pool_cover": "Volet de piscine",
+  "equipments.type.vmc": "Ventilation (VMC)",
+  "equipments.vmc.speed": "Vitesse",
+  "equipments.vmc.on": "Marche",
+  "equipments.vmc.off": "Arrêt",
+  "equipments.vmc.v1": "V1",
+  "equipments.vmc.v2": "V2",
   "common.running": "En cours",
   "common.paused": "En pause",
   "appliance.state.ready": "Prêt",

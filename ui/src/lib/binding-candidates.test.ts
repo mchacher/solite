@@ -256,3 +256,42 @@ describe("the awning, the door, the pool cover, the pool pump and the gate (spec
     expect(computeBindingCandidates("gate", tData, tOrders)).toEqual([]);
   });
 });
+
+describe("the ventilation's candidate (spec 094, Sowel's spec 153)", () => {
+  const relay = (id: string, keys: string[]) =>
+    deviceWithData(
+      id,
+      "Relay",
+      keys.map((k) => [k, "light_state", "boolean"] as [string, "light_state", "boolean"]),
+      {},
+      keys.map((key) => ({ key, type: "boolean" as const, category: "light_toggle" as const })),
+    );
+  const candidates = (keys: string[]) => {
+    const d = relay("r", keys);
+    return computeBindingCandidates("vmc", d.data as CandidateData[], d.orders as CandidateOrder[]);
+  };
+
+  it("gives a two-channel relay one candidate with both keys, a single relay one with one", () => {
+    expect(candidates(["state_l1", "state_l2"])).toEqual([
+      {
+        id: "vmc",
+        label: "Ventilation",
+        dataKeys: ["state_l1", "state_l2"],
+        orderKeys: ["state_l1", "state_l2"],
+      },
+    ]);
+    expect(candidates(["state"])[0].orderKeys).toEqual(["state"]);
+  });
+
+  it("gives none to a device with no on/off order and the first two keys of three", () => {
+    const sensor = fixtures.th01();
+    expect(
+      computeBindingCandidates(
+        "vmc",
+        sensor.data as CandidateData[],
+        sensor.orders as CandidateOrder[],
+      ),
+    ).toEqual([]);
+    expect(candidates(["c", "a", "b"])[0].orderKeys).toEqual(["a", "b"]);
+  });
+});

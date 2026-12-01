@@ -252,6 +252,7 @@ const EQUIPMENT_DEFAULT_ICONS: Partial<Record<EquipmentType, string>> = {
   button: "CircleDot",
   pool_pump: "Droplets",
   pool_cover: "ArrowUpDown",
+  vmc: "Fan",
 };
 
 const FAMILY_DEFAULT_ICONS: Record<WidgetFamily, string> = {

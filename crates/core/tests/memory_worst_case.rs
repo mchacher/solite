@@ -628,6 +628,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
                 command: Command::On,
             })
             .collect(),
+        ordered: None,
     };
     let queue = home.orders();
     let mut waits = Vec::new();

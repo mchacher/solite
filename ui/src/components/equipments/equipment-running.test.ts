@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heater, waterHeater, waterValve } from "../dashboard/tile-fixtures";
+import { heater, vmc, waterHeater, waterValve } from "../dashboard/tile-fixtures";
 import { isRunning } from "./equipment-running";
 
 describe("isRunning, the types of spec 084", () => {
@@ -14,5 +14,14 @@ describe("isRunning, the types of spec 084", () => {
     expect(isRunning(heater("h", "Radiator", "z", false))).toBe(true);
     expect(isRunning(heater("h", "Radiator", "z", true))).toBe(false);
     expect(isRunning(heater("h", "Radiator", "z", null))).toBe(false);
+  });
+});
+
+describe("isRunning, the ventilation (spec 094)", () => {
+  it("runs at V1 and V2, not when off or with no reading", () => {
+    expect(isRunning(vmc("v", "V", "z", true, false))).toBe(true);
+    expect(isRunning(vmc("v", "V", "z", false, true))).toBe(true);
+    expect(isRunning(vmc("v", "V", "z", false, false))).toBe(false);
+    expect(isRunning(vmc("v", "V", "z", null, "absent"))).toBe(false);
   });
 });

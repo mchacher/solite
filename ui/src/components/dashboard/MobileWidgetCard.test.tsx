@@ -17,6 +17,7 @@ import {
   sensor,
   shutter,
   thermostat,
+  vmc,
   zoneWidget,
 } from "./tile-fixtures";
 import type { EquipmentWithDetails, DashboardWidget } from "../../types";
@@ -111,6 +112,27 @@ describe("the phone's tiles", () => {
     const tile = screen.getByRole("button", { name: /^Room.*1.*, open details$/ });
     fireEvent.click(tile);
     expect(await screen.findByText("All lights off")).toBeTruthy();
+  });
+});
+
+describe("the phone's ventilation card (spec 094)", () => {
+  it("shows the speed word and a tap opens the sheet, whose control sends the speed", async () => {
+    const execute = grid(
+      [equipmentWidget("w", "vm")],
+      [vmc("vm", "Ventilation", "z", true, false)],
+    );
+    const tile = screen.getByRole("button", { name: /Ventilation/ });
+    expect(tile.textContent).toContain("V1");
+    expect(tile.querySelector("svg.lucide-fan")).not.toBeNull();
+    fireEvent.click(tile);
+    const heading = await screen.findByRole("heading", { name: "Ventilation" });
+    const sheet = heading.closest(".animate-slide-up")!;
+    const names = Array.from(sheet.querySelectorAll("button")).map((b) => b.textContent);
+    expect(names).toEqual(expect.arrayContaining(["Off", "V1", "V2"]));
+    fireEvent.click(
+      Array.from(sheet.querySelectorAll("button")).find((b) => b.textContent === "V2")!,
+    );
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("vm", "speed", "v2"));
   });
 });
 

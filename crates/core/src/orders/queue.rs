@@ -43,6 +43,8 @@ fn report(
             order_alias: alias.to_string(),
             value: value.clone(),
             source: source.clone(),
+            part_of: None,
+            composite: false,
         },
         Err(error) => EngineEvent::EquipmentOrderFailed {
             equipment_id: equipment,
@@ -60,7 +62,8 @@ fn report(
 pub struct Busy;
 
 /// The outcome of an order: done when at least one device took it, else the reason of the last
-/// failure.
+/// failure; for an ordered request (spec 094), done only when every command succeeded, else the
+/// reason of the first failure.
 pub type OrderResult = Result<(), String>;
 
 /// The slot an answer goes through.
@@ -195,6 +198,47 @@ impl OrderQueue {
     ) {
         let live = self.inner().live.clone();
         report(&live, equipment, alias, value, source, result);
+    }
+
+    /// Tells the clients a step of an ordered request succeeded (`equipment.order.executed`
+    /// with Sowel's `partOf`, the logical order it belongs to), or, with `composite`, a summary:
+    /// the logical order itself, or a step that was done before another failed (spec 094).
+    pub fn report_step(
+        &self,
+        equipment: Id,
+        alias: &str,
+        value: Value,
+        source: &Option<OrderSource>,
+        part_of: Option<&'static str>,
+        composite: bool,
+    ) {
+        let live = self.inner().live.clone();
+        let Some(live) = live else {
+            return;
+        };
+        live.emit(Topic::Equipments, || EngineEvent::EquipmentOrderExecuted {
+            equipment_id: equipment,
+            order_alias: alias.to_string(),
+            value,
+            source: source.clone(),
+            part_of,
+            composite,
+        });
+    }
+
+    /// Tells the clients a ventilation reached a speed: `equipment.data.changed` on the alias
+    /// `speed`, with no previous value (Sowel's optimistic reflection of `executeVmcSpeed`).
+    pub fn speed_reached(&self, equipment: Id, speed: Value) {
+        let live = self.inner().live.clone();
+        let Some(live) = live else {
+            return;
+        };
+        live.emit(Topic::Equipments, || EngineEvent::EquipmentDataChanged {
+            equipment_id: equipment,
+            alias: "speed".to_string(),
+            value: speed,
+            previous: None,
+        });
     }
 
     /// Notes that an order on the alias `command` of `equipment` succeeded (the runner, after

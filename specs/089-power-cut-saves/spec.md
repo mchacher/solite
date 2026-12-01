@@ -227,7 +227,7 @@ the merge.
 - [ ] AC6: the firmware refuses `CONFIG_FATFS_IMMEDIATE_FSYNC` at build; `release.sh` refuses a
   `power-cut-probe` image. Checked: the power-cut image's ELF holds the line `release.sh` greps for; the
   `compile_error!` is not exercised (it needs ESP-IDF rebuilt with the option).
-- [ ] AC5 (box, the user present, before the next release): the radio image flashed
+- [x] AC5 (box, the user present, before the next release; done 2026-12-01): the radio image flashed
   `--keep-storage`; the making of `state.slots` logs its time (`slots: state.slots made in <ms> ms`,
   the saver feeding the watchdog meanwhile); the first save logs `sync 0, names 0` and the old file removed; `saves probe`,
   the box unplugged during the writes, replugged: `probe: seq` at least the last written, the home
@@ -296,3 +296,14 @@ Nothing exposed changes: the file names, their JSON and the API are as they are.
    `--keep-storage`, read the first `device-values.json` save (`sync 0, names 0`), type
    `saves probe`, unplug the box during the writes, replug, read the `probe:` lines and check the
    home in the interface.
+3. On the box (2026-12-01, the radio image of main flashed `--keep-storage`, the user present):
+   `slots: state.slots made in 12474 ms` (once, the watchdog fed, no restart); a save of the
+   recipes' state `flash: ... (recipe-state.json, 472 ms: write 472, sync 0, names 0)` against
+   1029 ms before (spec 082); the probe's writes of 3 sectors 240 to 350 ms each. A `panic` typed
+   during `saves probe`: `probe: seq 92 valid in slot B, the other seq 91`, 92 the last written,
+   the storage mounted. **The box unplugged by the user during `saves probe`** (the last line read
+   `probe: wrote seq 142`): at the next start `storage: /data, 608 KB used`, `probe: seq 142 valid
+   in slot B, the other invalid` (the cut tore slot A's write of seq 143), `probe: files 11, 20643
+   bytes` as before the cut, both state regions valid, `boot after power-on, 0 restarts`. Not seen:
+   the removal of an old `device-values.json` (the box had none). The 472 ms is above the 200 ms
+   estimated: the write of a slot's sectors through the wear-levelling layer, not metadata.

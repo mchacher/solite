@@ -1,13 +1,13 @@
 // Subset of Sowel ui/src/components/equipments/bindingUtils.ts (Sowel commit 5da84dc1, UI 1.87.0):
 // `findOrderByCategory`, `findMainOnOffOrder`, `relayStateOn` and `allSupportStop` (Sowel's lib/binding-utils.ts), copied unchanged with the
-// minimal binding types they take; and, for the twenty types that have Sowel's binding rules (specs
-// 019, 027 and 084), the binding plan: `RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`,
+// minimal binding types they take; and, for the twenty-one types that have Sowel's binding rules (specs
+// 019, 027, 084 and 094), the binding plan: `RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`,
 // `STANDARD_ALIASES`, `ORDER_CATEGORY_ALIASES`, `DATA_CATEGORY_ALIASES`, `TYPE_CATEGORY_ALIASES`
 // (the entries of those types), `resolveAlias`, `isRelevantData`, `isRelevantOrder`, `uniqueAlias` and
 // `computeBindingPlan` (candidate path for lights, switches, shutters, awnings, doors, gates, pool
-// pumps and pool covers, legacy path for the rest). The water heater, the heater and the water valve are key-driven (the legacy path), as the
-// core's `rules.rs` carries them (spec 084). Changes: no VMC, contract, historize or skip
-// options (spec 091 adds the door's end-state word aliased `state`, the gate's `command` aliases and
+// pumps, pool covers and ventilations, legacy path for the rest). The water heater, the heater and the water valve are key-driven (the legacy path), as the
+// core's `rules.rs` carries them (spec 084). Changes: no contract, historize or skip
+// options (spec 094 adds the ventilation's roles `low` and `high`, Sowel's `vmcAlias`; spec 091 adds the door's end-state word aliased `state`, the gate's `command` aliases and
 // the pool aliases); the heater's `pilot_wire_mode` data, `set_pilot_wire_mode` order category and
 // `HEATER_CATEGORY_ALIASES` are not ported (a named deviation, no device produces them); the plan keeps at most 8 data
 // and 8 order bindings and aliases of at most 32 characters (the API's bounds); `applyBindingPlan`
@@ -443,6 +443,18 @@ function planAll(
       if (!chosen) continue;
       const allowedData = new Set(chosen.dataKeys);
       const allowedOrders = new Set(chosen.orderKeys);
+      // Sowel's spec 153: a ventilation's two on/off channels are the roles `low` (the first key,
+      // sorted) and `high` (the second); the data of the same key take the same alias. Two plain
+      // relays give `low` and `low_2` (the alias is unique): the user renames the second.
+      const vmcAlias: Record<string, string> | null =
+        equipmentType === "vmc"
+          ? Object.fromEntries(
+              chosen.orderKeys
+                .slice()
+                .sort((a, b) => a.localeCompare(b))
+                .map((k, i) => [k, i === 0 ? "low" : "high"]),
+            )
+          : null;
       for (const d of data) {
         if (!allowedData.has(d.key)) continue;
         // Sowel's spec 190: a door's end-state word is read under `state`, whatever the device
@@ -452,9 +464,10 @@ function planAll(
           "data",
           device.id,
           d,
-          doorWord
-            ? "state"
-            : resolveAlias(d.key, equipmentType, DATA_CATEGORY_ALIASES, d.category, d.type),
+          vmcAlias?.[d.key] ??
+            (doorWord
+              ? "state"
+              : resolveAlias(d.key, equipmentType, DATA_CATEGORY_ALIASES, d.category, d.type)),
         );
       }
       for (const o of orders) {
@@ -463,7 +476,8 @@ function planAll(
           "order",
           device.id,
           o,
-          resolveAlias(o.key, equipmentType, ORDER_CATEGORY_ALIASES, o.category),
+          vmcAlias?.[o.key] ??
+            resolveAlias(o.key, equipmentType, ORDER_CATEGORY_ALIASES, o.category),
         );
       }
       continue;

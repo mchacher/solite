@@ -1,10 +1,12 @@
 // Subset of Sowel ui/src/components/equipments/equipment-running.ts (Sowel commit 5da84dc1, UI
-// 1.87.0): the twelve types of the box that run (spec 084 added the water heater, the heater and
-// the water valve, spec 091 the pool pump; cut: heat pump, VMC, EV and the others).
+// 1.87.0): the thirteen types of the box that run (spec 084 added the water heater, the heater and
+// the water valve, spec 091 the pool pump, spec 094 the ventilation: running at V1 or V2; cut: heat
+// pump, EV and the others).
 import type { EquipmentWithDetails } from "../../types";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { isHeaterRunning, resolveHeaterState } from "../../lib/heater-contract";
 import { relayStateOn } from "./bindingUtils";
+import { vmcSpeedOf } from "./vmcSpeed";
 
 /**
  * Spec 208 (FR4): the equipment is running now, its tile takes the full colour of its family. Each
@@ -28,6 +30,10 @@ export function isRunning(equipment: EquipmentWithDetails): boolean {
       return isHeaterRunning(resolveHeaterState(bindings));
     case "thermostat":
       return thermostatPowerStateBinding(bindings)?.value === true;
+    case "vmc": {
+      const speed = vmcSpeedOf(equipment);
+      return speed !== null && speed !== "off";
+    }
     default:
       return false;
   }

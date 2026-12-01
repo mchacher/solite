@@ -7,24 +7,24 @@ also serves `vmc` when a device has more than one candidate).
 
 ## Steps
 
-- [ ] 1. Living spec updated (`docs/living-spec/README.md`, `docs/sowel-subset.md`,
+- [x] 1. Living spec updated (`docs/living-spec/README.md`, `docs/sowel-subset.md`,
       `docs/design-system.md`, `docs/architecture.md`, the comments of "No longer true"), D119 in
       `docs/decisions.md`; the roadmap inbox lines of spec.md added on `main` by the session
-- [ ] 2. Types of the core: `MAX_OUTPUTS`, `ReportingConfigured.outputs` / `failed_outputs` /
+- [x] 2. Types of the core: `MAX_OUTPUTS`, `ReportingConfigured.outputs` / `failed_outputs` /
       `main_endpoint`, `catalog::OUTPUT_KEYS`, `output_key`, `output_endpoint`
-- [ ] 3. Coordinator: endpoints kept, other descriptors with their own failure arm, (endpoint,
+- [x] 3. Coordinator: endpoints kept, other descriptors with their own failure arm, (endpoint,
       cluster) pairs, outputs, line
-- [ ] 4. Registry: `outputs_configured` before `reporting_configured`, measures by endpoint,
+- [x] 4. Registry: `outputs_configured` before `reporting_configured`, measures by endpoint,
       `set_route` keeps a multi-output endpoint
-- [ ] 5. Orders: endpoint from the key
-- [ ] 6. Proposals: `propose_all`, the API's `more`
-- [ ] 7. Simulator: extra endpoints, `relay-duo` preset, scenario `endpoint`, memory,
+- [x] 5. Orders: endpoint from the key
+- [x] 6. Proposals: `propose_all`, the API's `more`
+- [x] 7. Simulator: extra endpoints, `relay-duo` preset, scenario `endpoint`, memory,
       `scenarios/relay-duo.json`
-- [ ] 8. Adapters: host and firmware take the event's new fields through the registry (no code of their
+- [x] 8. Adapters: host and firmware take the event's new fields through the registry (no code of their
       own expected; checked by the build)
-- [ ] 9. Interface (after rebasing on 094): `more` in the Set up dialog, Sowel's picker and
+- [x] 9. Interface (after rebasing on 094): `more` in the Set up dialog, Sowel's picker and
       `candidateByDevice`
-- [ ] 10. Demo on the Mac with `scenarios/relay-duo.json`, screenshots of the dialog, the picker
+- [x] 10. Demo on the Mac with `scenarios/relay-duo.json`, screenshots of the dialog, the picker
       and the dashboard
 
 ## Test plan
@@ -95,7 +95,7 @@ also serves `vmc` when a device has more than one candidate).
 
 ## Validation
 
-- [ ] `sh scripts/validate.sh --changed` while building, `--pre-merge` before the merge
-- [ ] `npm run check:bundle` under 170 KB gzip
-- [ ] Agent review (`code-reviewer`) done, blocking findings fixed
-- [ ] Demo seen and approved by the user (Mac, `scenarios/relay-duo.json`)
+- [x] `sh scripts/validate.sh --changed` while building, `--pre-merge` before the merge
+- [x] `npm run check:bundle` under 170 KB gzip
+- [x] Agent review (`code-reviewer`) done, blocking findings fixed
+- [x] Demo seen and approved by the user (Mac, `scenarios/relay-duo.json`)

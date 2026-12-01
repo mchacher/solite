@@ -2676,3 +2676,40 @@ every endpoint overwrote.
 - **Alternatives**: a key from the rank of the output (an order's endpoint would need a stored
   list); asking every device's endpoints (more traffic for sleepy devices); a converter of old
   devices (a migration of stored data for one model).
+
+- **Superseded in part by D120**: the waiting of `vmc` for "a two-channel relay definition and the
+  ordered sending of its steps" ends there (twenty-one types have behaviour, ten have none).
+
+## D120: A ventilation (`vmc`) with a safe change of speed: the order runner sends an ordered request one command at a time, and every binding of a role must succeed (spec 094, replaces D118's and D112's waiting of `vmc`)
+
+2026-12-01. `vmc` gets Sowel's binding rule (spec 153): `low` (required) and `high` (optional)
+relays, the roles `low` and `high` taken from the first two on/off orders of a device (sorted by
+key without case; two separate relays give `low` and `low_2` in the interface, the second renamed by hand, and `low` and `state` through the API, as Sowel's create), a
+logical order `speed` (`off`, `v1`, `v2`) with no binding of its own, the events with `partOf` and
+`composite`. Twenty-one of Sowel's 31 types have behaviour; ten (the ones that come from a network
+or a cloud) have none.
+
+- **Decided**: `OrderRequest` gets `ordered: Option<OrderedSteps>`, `None` for every existing
+  request; the runner sends an ordered request's commands one after the other (the next only when
+  the previous was acknowledged), it is done only when every command succeeded, and the first
+  failure ends it (a command not sent, for the 12 s deadline or a gone waiter, is a failure). An
+  unordered request is untouched (parallel, done when one device took it). `speed` is resolved
+  whole in `prepare` before anything is sent (a missing role is 404, nothing queued); the plan is
+  Sowel's `planSpeedTransition`, break (off) before make (on), whatever the state read. The events
+  are Sowel's: a step `executed` with `partOf` `speed`, a failed step its own `failed`, the steps
+  done before it summed up with `composite`, nothing on `speed` itself on a failure, a summary and an
+  `equipment.data.changed` on `speed` on success. No `computedData` is served, the interface reads
+  the live `low` and `high` states first and the `speed` event otherwise.
+- **Deviation from Sowel, for safety**: Sowel's step is done when at least one device of its
+  binding was dispatched. Here every binding of a role must succeed before the sequence goes on, so
+  a role bound to two devices where one `high` relay failed to switch off never lets `low` go on.
+  A one-device role (the case of every box today: the home keeps an alias once per equipment)
+  behaves as Sowel's. Also: no warning log when both relays read on, no `ventilation` zone tile
+  family, the interlock is in `speed` only (a recipe, a mode's impact on `low` and `high`, or a
+  request on them can still energise both, as in Sowel).
+- **Why**: the two speeds are two windings of one motor; both on at once can damage it. One place
+  (`prepare`) turns a speed into steps, so the API and a mode get the rule; the break before the
+  make is on commands acknowledged, not on the relay's reported state, as Sowel's.
+- **Alternatives**: a second runner or queue for ordered orders (a second place for the bounds and
+  the deadline); sending the steps from the home, one per turn (holds state in RAM and ties the
+  order to the loop's speed); Sowel's "at least one device" step rule (leaves the unsafe case above).

@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::{DeviceCommand, OrderRequest};
 use crate::devices::{DeviceOrder, Devices, ValueType, catalog};
-use crate::equipments::OrderBinding;
+use crate::equipments::{EquipmentType, OrderBinding};
 use crate::failure::{Failure, Outcome};
 use crate::home::Home;
 use crate::radio::zcl::Command;
@@ -246,6 +246,15 @@ pub fn prepare(
     if !item.equipment.enabled {
         return Err(Failure::new(400, "Equipment is disabled"));
     }
+    // A ventilation's `speed` is logical: no binding of its own, the relays' steps in sequence.
+    if item.equipment.kind == EquipmentType::Vmc && alias == "speed" {
+        return super::prepare_speed(
+            &home.devices,
+            &item.order_bindings,
+            item.equipment.id,
+            value,
+        );
+    }
     let bindings: Vec<&OrderBinding> = item
         .order_bindings
         .iter()
@@ -262,5 +271,6 @@ pub fn prepare(
         value: value.clone(),
         source: None,
         commands,
+        ordered: None,
     })
 }

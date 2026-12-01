@@ -344,6 +344,38 @@ fn a_metering_plug_and_a_power_reading_are_never_proposed_as_a_meter_or_an_appli
     }
 }
 
+#[test]
+fn recognition_never_proposes_a_vmc_whatever_the_device() {
+    // Spec 094: a ventilation is picked by hand; an on/off relay stays a light, a two-output
+    // relay too, a sensor a sensor.
+    let mut rig = Rig::new();
+    let relay = rig.relay(3);
+    assert_eq!(
+        proposal(&held(&rig, &relay)).kind,
+        EquipmentType::LightOnoff
+    );
+    let sensor = rig.sensor(1);
+    assert_eq!(proposal(&held(&rig, &sensor)).kind, EquipmentType::Sensor);
+    let two_outputs = synthetic(
+        9,
+        &[
+            ("state_l1", "light_state", "boolean"),
+            ("state_l2", "light_state", "boolean"),
+        ],
+        &[
+            ("state_l1", Some("light_toggle"), "boolean"),
+            ("state_l2", Some("light_toggle"), "boolean"),
+        ],
+    );
+    if let Some(p) = propose(&two_outputs) {
+        assert_ne!(p.kind, EquipmentType::Vmc);
+    }
+    let contact = synthetic(8, &[("contact", "contact_door", "boolean")], &[]);
+    if let Some(p) = propose(&contact) {
+        assert_ne!(p.kind, EquipmentType::Vmc);
+    }
+}
+
 // ---- Two-output relays (spec 093) ----
 
 use solite_core::equipments::{Alias, propose_all};

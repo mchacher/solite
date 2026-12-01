@@ -347,21 +347,21 @@ Searched in `docs/`, `README.md`, `CLAUDE.md`, `.claude/skills/` and the code co
 
 ## Acceptance criteria
 
-- [ ] With `scenarios/relay-duo.json`, the paired device lists the data `state_l1` and `state_l2` and
+- [x] With `scenarios/relay-duo.json`, the paired device lists the data `state_l1` and `state_l2` and
       the orders `state_l1` and `state_l2` (`GET /api/v1/devices/:id`), with category
       `light_state` / `light_toggle`, and no `state`.
-- [ ] The scenario's reports set `state_l1` to `true` and `state_l2` to `false`, and do not rewrite
+- [x] The scenario's reports set `state_l1` to `true` and `state_l2` to `false`, and do not rewrite
       `devices.json`.
-- [ ] `GET /api/v1/devices/:id/equipment-proposal` gives a `light_onoff` "<name> L1" bound to
+- [x] `GET /api/v1/devices/:id/equipment-proposal` gives a `light_onoff` "<name> L1" bound to
       `state_l1` and `more` with one "<name> L2" bound to `state_l2`.
-- [ ] Discovery's "Set up" makes both equipments in the chosen room; switching each from the
+- [x] Discovery's "Set up" makes both equipments in the chosen room; switching each from the
       dashboard or `POST /equipments/:id/orders/state` switches that output only (the other's data
       unchanged).
-- [ ] In "Add equipment" (light on/off), selecting the MINI DUO shows "Pick the channel to bind"
+- [x] In "Add equipment" (light on/off), selecting the MINI DUO shows "Pick the channel to bind"
       with `state_l1` and `state_l2`; picking `state_l2` binds `state_l2` only.
-- [ ] The `relay` and `garage` scenarios give the same devices, keys, lines and radio frames as
+- [x] The `relay` and `garage` scenarios give the same devices, keys, lines and radio frames as
       before.
-- [ ] The device serialises as Sowel's `DeviceWithDetails` with `state_l1` and `state_l2` as a MINI
+- [x] The device serialises as Sowel's `DeviceWithDetails` with `state_l1` and `state_l2` as a MINI
       DUO paired through Zigbee2MQTT (a `sowel_json.rs` test), which is what an attached Sowel reads.
 
 ## Edge cases

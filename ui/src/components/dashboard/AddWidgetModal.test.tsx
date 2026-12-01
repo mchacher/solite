@@ -26,6 +26,7 @@ const equipments = [
   equipmentOf("m3", "Solar meter", "energy_production_meter", "z"),
   equipmentOf("ap", "Washer", "appliance", "z"),
   equipmentOf("f", "Ventilation", "vmc", "z"),
+  equipmentOf("sc", "Screen", "display", "z"),
   equipmentOf("a", "Awning", "awning", "z"),
   equipmentOf("d", "Garage door", "door", "z"),
   equipmentOf("g", "Gate", "gate", "z"),
@@ -82,11 +83,13 @@ describe("AddWidgetModal", () => {
       "Gate",
       "Pump",
       "Cover",
+      // Spec 094: the ventilation.
+      "Ventilation",
     ]) {
       expect(screen.getByText(name)).toBeTruthy();
     }
-    expect(screen.queryByText("Ventilation")).toBeNull();
     expect(screen.queryByText("Heat pump")).toBeNull();
+    expect(screen.queryByText("Screen")).toBeNull();
     fireEvent.click(screen.getByText("Lamp"));
     expect(onAddEquipment).toHaveBeenCalledWith("l");
     expect(onClose).toHaveBeenCalled();

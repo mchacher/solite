@@ -25,6 +25,7 @@ import {
   gate,
   heater,
   poolCover,
+  vmc,
   waterHeater,
   waterValve,
 } from "../dashboard/tile-fixtures";
@@ -160,6 +161,23 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     expect(screen.getByText("(gate_state)")).toBeTruthy();
     // The virtual binding cannot be removed: one remove button for the one real binding at most.
     expect(screen.getAllByTestId("data-binding")[0].querySelector("button")).toBeNull();
+  });
+
+  it("a ventilation shows its speed selector in the Controls card, only while enabled (spec 094)", async () => {
+    const api = setup([vmc("vm", "Ventilation", "garage", true, false)], {
+      "POST /api/v1/equipments/vm/orders/speed": { body: { success: true } },
+    });
+    expect(screen.getByRole("heading", { level: 3, name: "Controls" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "V1" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "V2" }));
+    await waitFor(() =>
+      expect(
+        api.calls.find((c) => c.key === "POST /api/v1/equipments/vm/orders/speed")?.body,
+      ).toEqual({ value: "v2" }),
+    );
+    cleanup();
+    setup([vmc("vm", "Ventilation", "garage", true, false, { enabled: false })]);
+    expect(screen.queryByRole("button", { name: "V2" })).toBeNull();
   });
 
   it("an awning and a pool cover show the shutter's control (spec 091)", () => {

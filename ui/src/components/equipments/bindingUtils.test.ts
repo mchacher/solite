@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { dataBinding, deviceWithData, fixtures, mockApi } from "../../test-utils";
 import type { OrderBindingWithDetails } from "../../types";
+import { orderBinding as orderBindingOf } from "../../test-utils";
 import {
   applyBindingPlan,
   computeBindingPlan,
@@ -571,6 +572,53 @@ describe("the virtual binding of a gate or a pool cover (spec 091)", () => {
     });
     const real = dataBinding("contact", "contact_door", true);
     expect(deviceDataBindings([virtual, real])).toEqual([real]);
+  });
+});
+
+describe("a ventilation's roles (spec 094, Sowel's vmcAlias)", () => {
+  const relay = (id: string, keys: string[]) =>
+    deviceWithData(
+      id,
+      "Relay",
+      keys.map((k) => [k, "light_state", "boolean"] as [string, "light_state", "boolean"]),
+      {},
+      keys.map((key) => ({ key, type: "boolean" as const, category: "light_toggle" as const })),
+    );
+
+  it("aliases two plain relays low then low_2: the second is renamed by hand", () => {
+    expect(
+      summary(computeBindingPlan([relay("a", ["state"]), relay("b", ["state"])], "vmc")),
+    ).toEqual(["data:state>low", "data:state>low_2", "order:state>low", "order:state>low_2"]);
+  });
+
+  it("a second device added when low is bound gets low_2 again", () => {
+    const first = relay("a", ["state"]);
+    const bound = computeBindingPlan([first], "vmc");
+    expect(summary(bound)).toEqual(["data:state>low", "order:state>low"]);
+    const more = computeMissingBindings(
+      [first, relay("b", ["state"])],
+      "vmc",
+      [dataBinding("low", "light_state", false, { deviceDataId: "a-state" })],
+      [orderBindingOf("e", "low", "boolean", { deviceOrderId: "a-o-state" })],
+    );
+    expect(summary(more)).toEqual(["data:state>low_2", "order:state>low_2"]);
+  });
+
+  it("a two-output relay is low and high at once, the data aliased the same, keys sorted without case", () => {
+    const plan = computeBindingPlan([relay("a", ["State_L2", "state_l1"])], "vmc");
+    expect(summary(plan).sort()).toEqual(
+      [
+        "data:State_L2>high",
+        "data:state_l1>low",
+        "order:State_L2>high",
+        "order:state_l1>low",
+      ].sort(),
+    );
+  });
+
+  it("a third on/off order is not bound: only the first two keys make the candidate", () => {
+    const plan = computeBindingPlan([relay("a", ["l1", "l2", "l3"])], "vmc");
+    expect(summary(plan).filter((b) => b.includes("l3"))).toEqual([]);
   });
 });
 

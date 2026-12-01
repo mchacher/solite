@@ -80,7 +80,7 @@ describe("the four types of spec 091 (block A)", () => {
 
   it("leaves the other types to Sowel: weather is not offered", () => {
     expect(SOLITE_EQUIPMENT_TYPES).not.toContain("weather");
-    expect(SOLITE_EQUIPMENT_TYPES).toHaveLength(20);
+    expect(SOLITE_EQUIPMENT_TYPES).toHaveLength(21);
   });
 
   it("fits a device with an energy or a power data to a meter, any device to an appliance", () => {
@@ -99,14 +99,14 @@ describe("the four types of spec 091 (block A)", () => {
 describe("the five types of spec 091 (blocks B and D)", () => {
   const TYPES = ["awning", "door", "gate", "pool_pump", "pool_cover"] as const;
 
-  it("are offered with an icon and an English and a French label, twenty in all", () => {
+  it("are offered with an icon and an English and a French label, twenty-one in all", () => {
     for (const type of TYPES) {
       expect(SOLITE_EQUIPMENT_TYPES).toContain(type);
       expect(TYPE_ICONS[type]).toBeTruthy();
       expect(en[TYPE_LABELS[type]!], type).toBeTruthy();
       expect(fr[TYPE_LABELS[type]!], type).toBeTruthy();
     }
-    expect(SOLITE_EQUIPMENT_TYPES).toHaveLength(20);
+    expect(SOLITE_EQUIPMENT_TYPES).toHaveLength(21);
     expect(en["equipments.type.pool_cover"]).toBe("Pool cover");
     expect(fr["equipments.type.gate"]).toBe("Portail");
   });
@@ -123,5 +123,23 @@ describe("the five types of spec 091 (blocks B and D)", () => {
       expect(isCompatible(type, fixtures.zbminir2()), type).toBe(true);
       expect(isCompatible(type, fixtures.th01()), type).toBe(false);
     }
+  });
+});
+
+describe("the ventilation (spec 094)", () => {
+  it("is offered with the fan icon and Sowel's labels, and a two-channel relay fits it", () => {
+    expect(SOLITE_EQUIPMENT_TYPES).toContain("vmc");
+    expect(TYPE_ICONS.vmc).toBeTruthy();
+    expect(en[TYPE_LABELS.vmc!]).toBe("Ventilation (VMC)");
+    expect(fr[TYPE_LABELS.vmc!]).toBe("Ventilation (VMC)");
+    for (const key of ["speed", "on", "off", "v1", "v2"]) {
+      expect(en[`equipments.vmc.${key}`], key).toBeTruthy();
+      expect(fr[`equipments.vmc.${key}`], key).toBeTruthy();
+    }
+    const relay = deviceWithData("r", "Relay", [["state_l1", "light_state", "boolean"]], {}, [
+      { key: "state_l1", type: "boolean", category: "light_toggle" },
+    ]);
+    expect(isCompatible("vmc", relay)).toBe(true);
+    expect(isCompatible("vmc", fixtures.th01())).toBe(false);
   });
 });

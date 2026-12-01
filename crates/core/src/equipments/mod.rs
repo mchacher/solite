@@ -42,7 +42,7 @@ pub const MAX_ALIAS_CHARS: usize = 32;
 macro_rules! equipment_types {
     ($($variant:ident => $name:literal,)+) => {
         /// Sowel's `EquipmentType` (`src/shared/types.ts` T:339): its 31 values, written as Sowel
-        /// writes them. Twenty have binding rules (`rules.rs`); the others are accepted, stored
+        /// writes them. Twenty-one have binding rules (`rules.rs`); the others are accepted, stored
         /// and served.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
         pub enum EquipmentType {

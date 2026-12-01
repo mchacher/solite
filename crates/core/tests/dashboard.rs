@@ -166,6 +166,26 @@ fn an_awning_a_door_a_gate_a_pool_pump_and_a_pool_cover_can_be_pinned() {
 }
 
 #[test]
+fn a_vmc_can_be_pinned_and_exactly_twenty_one_types_are_accepted() {
+    // Spec 094: the ventilation has rules, so the dashboard accepts it; the ten others stay refused.
+    let (mut rig, _) = rig();
+    let g = rig.garage();
+    let mut accepted = Vec::new();
+    for kind in solite_core::equipments::EquipmentType::ALL {
+        let id = rig.equipment(kind.as_str(), kind.as_str(), &g.zone, &[]);
+        let (status, body) = equipment_widget(&mut rig, &id);
+        if status == 201 {
+            accepted.push(kind.as_str());
+            // The page holds at most 16 widgets: take this one off.
+            let widget = body["id"].as_str().unwrap().to_string();
+            assert_eq!(rig.delete(&format!("{WIDGETS}/{widget}")).0, 204);
+        }
+    }
+    assert_eq!(accepted.len(), 21, "{accepted:?}");
+    assert!(accepted.contains(&"vmc"));
+}
+
+#[test]
 fn the_energy_meters_and_the_appliance_can_be_pinned_and_a_weather_or_a_camera_cannot() {
     // Spec 091 (block A): the four types have rules; the types with none stay refused.
     let (mut rig, _) = rig();

@@ -11,7 +11,7 @@ export const WIDGET_FAMILY_TYPES: Record<WidgetFamily, string[]> = {
   sensors: ["sensor"],
 };
 
-/** The equipment types a tile can be added for (the twenty the box serves, specs 075 R2, 084 and 091). */
+/** The equipment types a tile can be added for (the twenty-one the box serves, specs 075 R2, 084, 091 and 094). */
 export const DASHBOARD_EQUIPMENT_TYPES: readonly string[] = [
   "light_onoff",
   "light_dimmable",
@@ -33,6 +33,7 @@ export const DASHBOARD_EQUIPMENT_TYPES: readonly string[] = [
   "gate",
   "pool_pump",
   "pool_cover",
+  "vmc",
 ];
 
 /** The zone and the ids of every zone under it. */
