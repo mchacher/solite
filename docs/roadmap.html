@@ -163,6 +163,7 @@ box proposes a fitting automation.</p>
 <tr data-status="next"><td>Recipes never hold up the radio</td><td>A slow automation no longer makes the radio or the interface wait.</td><td class="tech">K6. A decision first (tasks, bounded queues); QuickJS off the home lock</td><td><span class="st">Planned</span></td><td></td></tr>
 
 <tr data-status="next"><td>Even more devices</td><td>Brand-specific devices (Tuya, Philips, Legrand, Sonoff, Aqara, Schneider Electric) and more alarm sensors.</td><td class="tech">Zigbee2MQTT definitions exported, Tuya datapoints, brand libraries</td><td><span class="st">Planned</span></td><td></td></tr>
+<tr data-status="next"><td>Safe mode shown everywhere</td><td>When the box is in safe mode, a banner on every page says so: the automations are stopped, the interface and the updates still work, and the box tries again by itself.</td><td class="tech">A banner fed by <code>GET /api/v1/system/supervisor</code>, today shown only on the Health card (Resources page)</td><td><span class="st">Planned</span></td><td></td></tr>
 <tr data-status="next"><td>Wi-Fi with no computer</td><td>A box flashed with no network set opens its own Wi-Fi hotspot; join it from a phone and pick the home Wi-Fi network, then the box joins it. Ethernet cable as an alternative.</td><td class="tech">An access point <code>Solite-XXXX</code>, the network picked from a phone; Ethernet</td><td><span class="st">Planned</span></td><td></td></tr>
 
 <tr class="group"><td colspan="5">Later, in this order</td></tr>
