@@ -34,6 +34,8 @@ pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 chacha20 = { version = "0.10", default-features = false, features = ["cipher"] }
 # Update signatures (spec 032, D52): verification only, without the precomputed tables (code size).
 ed25519-dalek = { version = "3.0", default-features = false }
+# The slots' checks (spec 089): CRC-32 (IEEE) of headers and payloads.
+crc32fast = "1"
 
 # QuickJS-ng (about 60 KB per recipe in PSRAM). `parallel`: a runtime that can move between threads
 # and resets its stack limit at each call. The version is pinned: the vendored rquickjs-sys (root

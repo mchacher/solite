@@ -23,6 +23,7 @@ pub const BACKUP_STACK_BYTES: usize = 10 * 1024;
 /// request's frames (the body reader, the answer), which never nest under the signature check.
 /// 16 KB leaves about 6 KB (5940 bytes unused in the QEMU run's check, `update_check.rs`), which
 /// fails below 2 KB.
+#[cfg_attr(not(any(feature = "radio", feature = "sim")), allow(dead_code))]
 pub const UPDATE_STACK_BYTES: usize = 16 * 1024;
 
 /// The stack of the thread a release check or pull runs on (`update-check`, `update-pull`; spec
@@ -33,6 +34,7 @@ pub const UPDATE_STACK_BYTES: usize = 16 * 1024;
 /// covers the larger of the two plus the request's frames and a margin. QEMU measures the pull's
 /// core part on this size (`update_check.rs`); the handshake's share is read on the box from the
 /// `thread stack` line.
+#[cfg_attr(not(any(feature = "radio", feature = "sim")), allow(dead_code))]
 pub const FETCH_STACK_BYTES: usize = 20 * 1024;
 
 // The core's admission rule counts the recipe job's thread at this size (spec 042 R4.2).
@@ -60,6 +62,7 @@ pub enum StackPlace {
 /// Runs `job` on a thread named `name` whose stack (`stack_bytes`) is in `place`, on core 0,
 /// and waits for it. `Err` when the thread cannot start (no free block of that size there):
 /// `job` did not run. `Ok(None)` when `job` panicked.
+#[cfg_attr(not(any(feature = "radio", feature = "sim")), allow(dead_code))]
 pub fn run<T: Send>(
     name: &'static CStr,
     stack_bytes: usize,
@@ -141,7 +144,7 @@ pub fn run_borrowed(
 /// Starts `job` on a thread named `name` (stack in `place`, core 0) and does not wait for it
 /// (the automatic check, spec 039 R6): it logs the same `thread stack` line at its end. `Err`
 /// when the thread cannot start: `job` did not run (and is dropped, with what it holds).
-#[cfg(feature = "radio")]
+#[cfg(any(feature = "radio", feature = "power-cut-probe"))]
 pub fn spawn(
     name: &'static CStr,
     stack_bytes: usize,

@@ -1,6 +1,6 @@
 //! What the instances keep across a restart (spec 066): each instance's state text and its log,
-//! written to `recipe-state.json`, a file of its own that a release without this feature never
-//! reads (decision D54), and read back tolerantly: an entry that is wrong is dropped, a file that
+//! written as `recipe-state.json` (on the box in the A/B slots of `state.slots`, spec 089), which a
+//! release without this feature never reads (decision D54), and read back tolerantly: an entry that is wrong is dropped, a file that
 //! is wrong is no file, and the start never stops for it.
 
 use std::collections::VecDeque;

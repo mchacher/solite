@@ -40,6 +40,12 @@ radio = ["scripts"]
 # ELF for QuickJS, and the radio image's for the script's id).
 scripts = ["solite-core/script-recipes", "dep:rquickjs", "dep:serde_json"]
 
+# The power-cut probe (spec 089 R4.3): the image writes the probe's slots for 60 seconds, starting
+# 5 seconds after the storage line, logging `probe: started at boot`. The image `scripts/qemu.sh
+# --power-cut` kills at random instants; a test image only, never released (`scripts/release.sh`
+# refuses an ELF holding that line).
+power-cut-probe = []
+
 # The thread watch's test hooks (spec 081 R6): `POST /api/v1/test/hang/<thread>` hangs one
 # thread so the watch can be proved on the box. A test image only, never default, never released.
 watch-hooks = ["solite-core/watch-hooks"]
