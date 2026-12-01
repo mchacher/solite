@@ -155,6 +155,9 @@ box proposes a fitting automation.</p>
 <tr data-status="done"><td>Saves that no longer deafen the radio</td><td>While the box saves a file (about a second each), it keeps listening to its devices.</td><td class="tech">K4b. The periodic saves on a <code>saver</code> thread (step 2 of the task note, taken before K6 on K2 to K4's measures)</td><td><span class="st">Done</span></td><td>083</td></tr>
 
 <tr class="group"><td colspan="5">Next</td></tr>
+<tr data-status="wip"><td>Fewer saves</td><td>The box saves what comes back by itself (temperatures, last seen) once an hour instead of every 10 minutes; a state change (a door, a light) is still saved within 10 minutes.</td><td class="tech">S1. Step 1 of the save plan (<code>inputs/note-sauvegardes.md</code>): states 10 min, measures and recipe state 60 min</td><td><span class="st">In progress</span></td><td>085</td></tr>
+<tr data-status="next"><td>A home never erased by a bad flash read</td><td>If the box cannot read its storage at start, it keeps it and starts in safe mode instead of erasing it.</td><td class="tech">S2. No auto-format of a partition that is not blank; safe mode with the data kept</td><td><span class="st">Planned</span></td><td></td></tr>
+<tr data-status="next"><td>Saves that survive a power cut</td><td>A power cut during a save loses at most the last change, never the home.</td><td class="tech">S3 to S5. A probe of writes in place in a file kept open; then two slots with a number and a check for the readings, then the recipes' state</td><td><span class="st">Planned</span></td><td></td></tr>
 
 
 
