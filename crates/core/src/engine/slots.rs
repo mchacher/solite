@@ -25,9 +25,10 @@
 //!
 //! # Bounds
 //!
-//! The state per region is a few bytes. A save builds one sector at a time (4 KiB); a load builds
-//! the payload (at most the region's cap); the validation of a slot streams its sectors through a
-//! 4 KiB buffer.
+//! The state per region is a few bytes. A save holds two sectors (8 KiB: the first sector's
+//! payload part and the sector being filled), whatever the payload's size; a load builds the
+//! payload (at most the region's cap) and checks its CRC as it reads; the validation of a slot
+//! streams its sectors through a 4 KiB buffer.
 
 use std::io;
 
@@ -186,13 +187,79 @@ fn decode_header(sector: &[u8], region: usize, cap: usize) -> Option<Header> {
     })
 }
 
-/// Sectors a payload of `len` bytes needs in a slot (the header sector counts).
-fn sectors_for(len: usize) -> usize {
-    (HEADER_BYTES + len).div_ceil(SECTOR).max(1)
-}
-
 fn slot_letter(slot: usize) -> char {
     if slot == 0 { 'A' } else { 'B' }
+}
+
+/// A save in progress: the first sector's payload part and the sector being filled.
+struct SaveSink<'a, M: SlotMedium> {
+    name: &'a str,
+    medium: &'a mut M,
+    /// Offset of the target slot.
+    at: u64,
+    cap: usize,
+    first: Vec<u8>,
+    cur: Vec<u8>,
+    /// The next sector to write (the first sector is written last).
+    next_sector: u64,
+    len: usize,
+    hasher: crc32fast::Hasher,
+}
+
+impl<M: SlotMedium> SaveSink<'_, M> {
+    fn write_sector(&mut self, n: u64, sector: &[u8]) -> Result<(), String> {
+        self.medium
+            .write_at(self.at + n * SLOT_SECTOR, sector)
+            .map_err(|e| format!("{}: write: {e}", self.name))
+    }
+
+    fn push(&mut self, mut bytes: &[u8]) -> Result<(), String> {
+        if self.len + bytes.len() > self.cap {
+            return Err(format!(
+                "{}: {} bytes, over its slot's {}: not written",
+                self.name,
+                self.len + bytes.len(),
+                self.cap
+            ));
+        }
+        self.len += bytes.len();
+        self.hasher.update(bytes);
+        let room = SECTOR - HEADER_BYTES - self.first.len();
+        let take = room.min(bytes.len());
+        self.first.extend_from_slice(&bytes[..take]);
+        bytes = &bytes[take..];
+        while !bytes.is_empty() {
+            let take = (SECTOR - self.cur.len()).min(bytes.len());
+            self.cur.extend_from_slice(&bytes[..take]);
+            bytes = &bytes[take..];
+            if self.cur.len() == SECTOR {
+                let full = std::mem::take(&mut self.cur);
+                self.write_sector(self.next_sector, &full)?;
+                self.next_sector += 1;
+                self.cur = full;
+                self.cur.clear();
+            }
+        }
+        Ok(())
+    }
+
+    /// The last partial sector padded, then the first sector (header and first bytes).
+    fn finish(mut self, region: usize, sequence: u32) -> Result<(), String> {
+        if !self.cur.is_empty() {
+            self.cur.resize(SECTOR, 0);
+            let last = std::mem::take(&mut self.cur);
+            self.write_sector(self.next_sector, &last)?;
+        }
+        let header = Header {
+            sequence,
+            length: self.len as u32,
+            payload_crc: self.hasher.clone().finalize(),
+        };
+        let mut sector = vec![0u8; SECTOR];
+        sector[..HEADER_BYTES].copy_from_slice(&encode_header(region, &header));
+        sector[HEADER_BYTES..HEADER_BYTES + self.first.len()].copy_from_slice(&self.first);
+        self.write_sector(0, &sector)
+    }
 }
 
 impl<M: SlotMedium> Slots<M> {
@@ -284,50 +351,87 @@ impl<M: SlotMedium> Slots<M> {
         Ok(known)
     }
 
-    /// The current payload of a region; `None` when no slot is valid.
+    /// The current payload of a region; `None` when no slot is valid. The payload's CRC is checked
+    /// while it is read, one sector at a time: on a mismatch the region's state is forgotten and
+    /// read again, so the answer is the other slot's payload when it is valid, else `None`.
     pub fn load(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
         let region = self.region_index(name)?;
-        let Some((slot, _)) = self.known(region)?.content() else {
-            return Ok(None);
-        };
+        for _ in 0..2 {
+            let Some((slot, _)) = self.known(region)?.content() else {
+                return Ok(None);
+            };
+            if let Some(payload) = self.read_slot(name, region, slot)? {
+                return Ok(Some(payload));
+            }
+            self.state[region] = None;
+        }
+        Ok(None)
+    }
+
+    /// The payload of a slot; `None` when its header or its CRC no longer match.
+    fn read_slot(
+        &mut self,
+        name: &str,
+        region: usize,
+        slot: usize,
+    ) -> Result<Option<Vec<u8>>, String> {
         let at = self.slot_offset(region, slot);
         let mut sector = vec![0u8; SECTOR];
         self.medium
             .read_at(at, &mut sector)
             .map_err(|e| format!("{name}: read: {e}"))?;
         let Some(header) = decode_header(&sector, region, self.regions[region].max_payload) else {
-            self.state[region] = None;
-            return Err(format!("{name}: slot changed under us"));
+            return Ok(None);
         };
         let total = header.length as usize;
+        let mut hasher = crc32fast::Hasher::new();
         let mut payload = Vec::with_capacity(total);
-        payload.extend_from_slice(
-            &sector[HEADER_BYTES..HEADER_BYTES + total.min(SECTOR - HEADER_BYTES)],
-        );
+        let first = &sector[HEADER_BYTES..HEADER_BYTES + total.min(SECTOR - HEADER_BYTES)];
+        hasher.update(first);
+        payload.extend_from_slice(first);
         let mut n = 1u64;
         while payload.len() < total {
             self.medium
                 .read_at(at + n * SLOT_SECTOR, &mut sector)
                 .map_err(|e| format!("{name}: read: {e}"))?;
             let take = (total - payload.len()).min(SECTOR);
+            hasher.update(&sector[..take]);
             payload.extend_from_slice(&sector[..take]);
             n += 1;
         }
-        Ok(Some(payload))
+        Ok((hasher.finalize() == header.payload_crc).then_some(payload))
     }
 
-    /// Saves a payload to the slot that is not current, sectors after the first first and the
-    /// first sector last (R1.5). Only the sectors the payload needs are written, one per call. On
-    /// a failed write the region's state is forgotten and read again next time.
+    /// Saves a payload to the slot that is not current (see [`Slots::save_from`]).
     pub fn save(&mut self, name: &str, payload: &[u8]) -> Result<(), String> {
+        self.save_with(name, &mut |sink| sink.push(payload))
+    }
+
+    /// Saves a payload given in chunks, without ever holding it whole: the sectors after the first
+    /// are written as soon as each is full, the first sector (the header and the payload's first
+    /// bytes) last (R1.5). Only the sectors the payload needs are written, one per call. Memory:
+    /// the first sector's payload part and the sector being filled, 8 KiB. A chunk that fails, or a
+    /// payload over the region's cap, stops the save at once: nothing more is written, the
+    /// current slot is untouched, and the region's state is forgotten and read again next time.
+    pub fn save_from(
+        &mut self,
+        name: &str,
+        next: &mut dyn FnMut() -> io::Result<Option<String>>,
+    ) -> Result<(), String> {
+        self.save_with(name, &mut |sink| {
+            while let Some(chunk) = next().map_err(|e| format!("{name}: cannot write: {e}"))? {
+                sink.push(chunk.as_bytes())?;
+            }
+            Ok(())
+        })
+    }
+
+    fn save_with(
+        &mut self,
+        name: &str,
+        fill: &mut dyn FnMut(&mut SaveSink<'_, M>) -> Result<(), String>,
+    ) -> Result<(), String> {
         let region = self.region_index(name)?;
-        let cap = self.regions[region].max_payload;
-        if payload.len() > cap {
-            return Err(format!(
-                "{name}: {} bytes, over its slot's {cap}: not written",
-                payload.len()
-            ));
-        }
         let known = self.known(region)?;
         let (target, sequence) = match known.current() {
             Some((_, seq, _)) if seq == u32::MAX => {
@@ -336,29 +440,27 @@ impl<M: SlotMedium> Slots<M> {
             Some((slot, seq, _)) => (1 - slot, seq + 1),
             None => (0, 1),
         };
-        let header = Header {
-            sequence,
-            length: payload.len() as u32,
-            payload_crc: crc32fast::hash(payload),
-        };
+        // The target slot is about to be overwritten: its older content is no fallback any more,
+        // so the RAM state is forgotten until the save ends well.
+        self.state[region] = None;
         let at = self.slot_offset(region, target);
-        let sectors = sectors_for(payload.len());
-        let mut padded = vec![0u8; sectors * SECTOR];
-        padded[..HEADER_BYTES].copy_from_slice(&encode_header(region, &header));
-        padded[HEADER_BYTES..HEADER_BYTES + payload.len()].copy_from_slice(payload);
-        let order = (1..sectors).chain(std::iter::once(0));
-        for n in order {
-            let result = self.medium.write_at(
-                at + n as u64 * SLOT_SECTOR,
-                &padded[n * SECTOR..(n + 1) * SECTOR],
-            );
-            if let Err(e) = result {
-                self.state[region] = None;
-                return Err(format!("{name}: write: {e}"));
-            }
-        }
+        let cap = self.regions[region].max_payload;
+        let mut sink = SaveSink {
+            name,
+            medium: &mut self.medium,
+            at,
+            cap,
+            first: Vec::with_capacity(SECTOR - HEADER_BYTES),
+            cur: Vec::with_capacity(SECTOR),
+            next_sector: 1,
+            len: 0,
+            hasher: crc32fast::Hasher::new(),
+        };
+        fill(&mut sink)?;
+        let length = sink.len as u32;
+        sink.finish(region, sequence)?;
         let mut slots = known.slots;
-        slots[target] = Some((sequence, header.length));
+        slots[target] = Some((sequence, length));
         self.state[region] = Some(Known { slots });
         Ok(())
     }
@@ -439,6 +541,20 @@ pub fn save_slotted<M: SlotMedium>(
     payload: &[u8],
 ) -> Result<(), String> {
     slots.save(name, payload)?;
+    if old.old_exists(name)? {
+        old.remove_old(name)?;
+    }
+    Ok(())
+}
+
+/// [`save_slotted`] for a payload given in chunks (see [`Slots::save_from`]).
+pub fn save_slotted_from<M: SlotMedium>(
+    slots: &mut Slots<M>,
+    old: &mut dyn OldFiles,
+    name: &str,
+    next: &mut dyn FnMut() -> io::Result<Option<String>>,
+) -> Result<(), String> {
+    slots.save_from(name, next)?;
     if old.old_exists(name)? {
         old.remove_old(name)?;
     }

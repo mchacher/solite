@@ -231,6 +231,116 @@ fn cut_sweep(kind: Cut) {
     }
 }
 
+/// The cut save targets a slot that still holds an older valid save: A seq 1 (3 sectors), B
+/// seq 2, the cut save 3 goes into A.
+fn cut_sweep_over_an_older_slot(kind: Cut) {
+    let n = 3 * SECTOR - 64;
+    for k in 0..3 {
+        let mut s = probe_slots();
+        s.save("probe", &payload(n, 20)).unwrap();
+        let second = payload(n, 21);
+        s.save("probe", &second).unwrap();
+        s.medium_mut().writes.clear();
+        s.medium_mut().cut = Some((k, kind));
+        assert!(s.save("probe", &payload(n, 22)).is_err(), "k={k} {kind:?}");
+        let mut s = restart(s, &PROBE_REGIONS);
+        assert_eq!(s.load("probe").unwrap(), Some(second), "k={k} {kind:?}");
+        let fourth = payload(n, 23);
+        s.save("probe", &fourth).unwrap();
+        assert_eq!(s.load("probe").unwrap(), Some(fourth), "k={k} {kind:?}");
+    }
+}
+
+#[test]
+fn cut_over_an_older_valid_slot_keeps_the_current_one() {
+    cut_sweep_over_an_older_slot(Cut::NotDone);
+    cut_sweep_over_an_older_slot(Cut::Blank);
+    cut_sweep_over_an_older_slot(Cut::Half);
+}
+
+fn chunks(p: &[u8], size: usize) -> Vec<String> {
+    p.chunks(size)
+        .map(|c| c.iter().map(|b| char::from(b % 90 + 32)).collect())
+        .collect()
+}
+
+#[test]
+fn a_streamed_save_equals_a_save_of_the_slice() {
+    let text: String = chunks(&payload(20_000, 5), 20_000).concat();
+    for size in [1, 7, 4032, 4096, 5000, 20_000] {
+        let mut a = state_slots();
+        a.save(VALUES, text.as_bytes()).unwrap();
+        let mut b = state_slots();
+        let mut parts = text
+            .as_bytes()
+            .chunks(size)
+            .map(|c| String::from_utf8(c.to_vec()).unwrap());
+        b.save_from(VALUES, &mut || Ok(parts.next())).unwrap();
+        assert_eq!(a.medium().bytes, b.medium().bytes, "chunk {size}");
+        assert_eq!(a.medium().writes, b.medium().writes, "chunk {size}");
+        assert_eq!(b.load(VALUES).unwrap(), Some(text.clone().into_bytes()));
+    }
+}
+
+#[test]
+fn a_streamed_save_over_the_cap_midway_keeps_the_previous_content() {
+    let mut s = probe_slots();
+    let first = payload(5000, 30);
+    s.save("probe", &first).unwrap();
+    let cap = 3 * SECTOR - 64;
+    let mut sent = 0;
+    let result = s.save_from("probe", &mut || {
+        sent += 1;
+        Ok((sent <= 4).then(|| "x".repeat(cap / 3)))
+    });
+    assert!(result.is_err());
+    // Nothing was written after the refusal, and not the first sector of the target slot.
+    assert!(!s.medium().writes.contains(&(3 * SLOT_SECTOR)));
+    assert_eq!(s.load("probe").unwrap(), Some(first));
+    let mut s = restart(s, &PROBE_REGIONS);
+    let again = payload(100, 31);
+    s.save("probe", &again).unwrap();
+    assert_eq!(s.load("probe").unwrap(), Some(again));
+}
+
+#[test]
+fn a_chunk_error_keeps_the_previous_content_and_the_next_save_works() {
+    let mut s = probe_slots();
+    let first = payload(9000, 32);
+    s.save("probe", &first).unwrap();
+    let mut n = 0;
+    let result = s.save_from("probe", &mut || {
+        n += 1;
+        if n == 3 {
+            Err(io::Error::other("chunk failed"))
+        } else {
+            Ok(Some("y".repeat(3000)))
+        }
+    });
+    assert!(result.unwrap_err().contains("chunk failed"));
+    let written = s.medium().writes.len();
+    assert_eq!(s.load("probe").unwrap(), Some(first));
+    assert_eq!(s.medium().writes.len(), written);
+    let next = payload(300, 33);
+    s.save("probe", &next).unwrap();
+    assert_eq!(s.load("probe").unwrap(), Some(next));
+}
+
+#[test]
+fn a_corrupt_payload_read_after_the_state_is_cached_is_never_returned() {
+    let mut s = probe_slots();
+    let first = payload(9000, 40);
+    let second = payload(9000, 41);
+    s.save("probe", &first).unwrap();
+    s.save("probe", &second).unwrap();
+    // The state is cached (B current); a bit rots in B's second sector.
+    s.medium_mut().bytes[3 * SECTOR + SECTOR + 10] ^= 0xFF;
+    assert_eq!(s.load("probe").unwrap(), Some(first));
+    // Corrupt A as well: nothing valid is left.
+    s.medium_mut().bytes[SECTOR + 10] ^= 0xFF;
+    assert_eq!(s.load("probe").unwrap(), None);
+}
+
 #[test]
 fn cut_before_each_sector_write_keeps_the_previous_payload() {
     cut_sweep(Cut::NotDone);

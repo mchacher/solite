@@ -371,13 +371,9 @@ impl Storage for FatStorage {
     ) -> Result<(), String> {
         flash_allowed()?;
         if slot_files::is_slotted(name) {
-            // R1.8: the payload whole (the length and the CRC come first), then one slot save.
+            // R1.8: the chunks go straight into the slot's sectors, the payload is never held whole.
             let started = Instant::now();
-            let mut payload = Vec::new();
-            while let Some(chunk) = next().map_err(|e| format!("{name}: cannot write: {e}"))? {
-                payload.extend_from_slice(chunk.as_bytes());
-            }
-            if let Some(result) = slot_files::write(name, &payload) {
+            if let Some(result) = slot_files::write(name, next) {
                 let ms = elapsed_ms(started);
                 log::info!(
                     "{} ({name}, {ms} ms: write {ms}, sync 0, names 0)",
@@ -385,10 +381,7 @@ impl Storage for FatStorage {
                 );
                 return result;
             }
-            // The slots cannot be made (logged once): today's save of a file, from the collected
-            // payload.
-            let mut once = Some(String::from_utf8_lossy(&payload).into_owned());
-            return self.write_file(name, &mut || Ok(once.take()));
+            // The slots cannot be made (logged once): today's save of a file, nothing was read.
         }
         self.write_file(name, next)
     }

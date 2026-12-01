@@ -87,13 +87,13 @@ Each of the three programs starts and says which tool it is, with its version:
   It writes a change of definitions (a device, a zone, an equipment, a binding, a recipe instance)
   2 seconds after it first sees it unsaved, so a burst of changes gives one write per file; a stop
   (the console's restart) writes at once. The devices' readings (each data's value and times, the
-  device's status and last seen) go to their own compact file, `device-values.json` (spec 082),
+  device's status and last seen) go to a compact content of their own, `device-values.json` (spec 082; on the box in slots, below),
   by kind (spec 085, D113): the **states** (a data that is not a number: on/off, contact,
   presence, an action, a colour; and the status) 10 minutes after the last write of the readings
   when one changed (a value received again equal changes nothing), the **measures** (a number:
   temperature, power, battery, position; and the last seen) every 60 minutes when unsaved, and
   everything at a stop; a write carries all the readings. In steady running with nothing changing
-  state the box writes about 2 files an hour (that small file and `recipe-state.json`), and
+  state the box makes about 2 saves an hour (the readings and `recipe-state.json`), and
   `devices.json` only when a definition changed, or at a stop when one is unsaved (it still
   carries the readings of its write, so an older release reads a whole home). A power cut loses at
   most the definitions of those last 2 seconds (and one loop turn), the devices' state changes of

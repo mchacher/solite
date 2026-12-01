@@ -71,10 +71,12 @@ the merge.
 7. An **invalidation** of a region is a save of an empty payload (length 0): one sector, as safe
    as any save; a slot of length 0 reads as no content. (Zeroing both slots would leave the older
    one valid after a cut between the two writes, bringing back the readings of forgotten devices.)
-8. The payload is collected whole before a save (the saver hands it over in chunks; the length and
-   the CRC come first): a buffer of at most the cap rounded to sectors, PSRAM, held only during the
-   save. A chunk that fails: nothing written, the previous content stays. A load checks the CRC
-   reading one sector at a time into the payload it returns (no second copy).
+8. A save streams the saver's chunks: each full sector of the payload after the first is written
+   as soon as it is full, the length and the CRC computed on the way, the first sector's bytes kept
+   in RAM until the end (8 KB held in all). A chunk that fails or a payload over the cap stops the
+   save: the target slot (never the current one) is torn, the previous content stays current. A
+   load checks the CRC reading one sector at a time into the payload it returns (no second copy);
+   a mismatch is no content from that slot.
 9. A medium write that fails: the region's RAM state becomes unknown (read again at the next
    access), so the next save never goes over the current slot.
 10. The slot logic works on a `SlotMedium` trait (`read_at(offset, buf)`, `write_at(offset, bytes)`
@@ -155,7 +157,10 @@ the merge.
    change at the first boot), no `storage: formatted` and no `kept`.
 3. What it proves and what not: a kill stops QEMU between two flash operations, never inside an
    erase or a program, so it proves the order of the writes and that FatFS touches no metadata
-   without a sync; a torn sector is the core tests' (AC1) and the box's (AC5).
+   alone; it does not see a metadata write (a directory rewrite leaves an intact volume when the
+   cut never tears it). That FatFS rewrites no metadata in steady running rests on FatFS's code
+   (`f_write` writes whole sectors straight, the directory only at `f_sync`/`f_close`) and on the
+   box's `flash:` lines (`names 0`); a torn sector is the core tests' (AC1) and the box's (AC5).
 2. Exit 0 and `qemu: power cut <n> runs: all intact` when every run passes; exit 1 with the first
    failing run's lines. A demo, not in `validate.sh` (a run takes about a minute).
 
@@ -163,8 +168,7 @@ the merge.
 
 1. RAM: the kept file's FatFS object and the two more file slots of the mount (about 4.6 KB
    each, internal RAM when ESP-IDF allocates them there); the region state (a few bytes
-   each); a save's buffer, its payload rounded to 4 KB, held only during the save (7 KB typical,
-   132 KB at most, PSRAM). The QEMU run checks that the internal RAM minimum stays at least 64 KB.
+   each); a save's two sectors (8 KB) during the save (R1.8); a load's payload as before. The QEMU run checks that the internal RAM minimum stays at least 64 KB.
 2. Time (estimated, measured on the box in the session): a slot save of the readings about 200 ms
    (2 sectors) against about 1 000 ms today; the first creation of `state.slots` once, about 12 s
    of writes on the saver's thread (the radio keeps listening, spec 083).
@@ -214,11 +218,12 @@ the merge.
   (R1.7), a corrupt header or payload (CRC), a header of another region, a stale valid-looking slot
   zeroed by the creation (R3.3).
 - [ ] AC3: the box's image builds; `qemu.sh` (sim) still passes, internal RAM minimum ≥ 64 KB.
-- [ ] AC4: `qemu.sh --power-cut 10`: all intact (order of the writes and no metadata, R5.3).
+- [ ] AC4: `qemu.sh --power-cut 10`: all intact (the order of the writes, R5.3).
 - [ ] AC6: the firmware refuses `CONFIG_FATFS_IMMEDIATE_FSYNC` at build; `release.sh` refuses a
   `power-cut-probe` image.
 - [ ] AC5 (box, the user present, gate before the merge): the radio image flashed
-  `--keep-storage`; the first save logs `sync 0, names 0` and the old file removed; `saves probe`,
+  `--keep-storage`; the making of `state.slots` logs its time (`slots: state.slots made in <ms> ms`,
+  the saver feeding the watchdog meanwhile); the first save logs `sync 0, names 0` and the old file removed; `saves probe`,
   the box unplugged during the writes, replugged: `probe: seq` at least the last written, the home
   intact (devices, zones, recipes), the readings back. One unplug: a spot check of the real flash,
   not a proof (the logic's proof is AC1, the order's AC4).

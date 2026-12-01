@@ -2589,4 +2589,7 @@ release would format it), a raw partition (a new table, a USB flash of every box
 for 7 KB every 10 minutes), fewer renames (the same exposure). Accepted: the definitions' files keep
 their save, exposed only while a person changes the home; a cut between a slot save and the old
 file's removal reads the old file once (one cadence older); the wear-levelling layer's own move of
-a sector (every 16 erases) stays ESP-IDF's.
+a sector (every 16 erases) stays ESP-IDF's; a rollback to an older release, a restore or a factory
+reset made there, then this release again, finds the slots of the replaced home (the older release
+removed only its file) and applies them unless that release saved a newer file meanwhile (the load
+skips the devices it does not know).

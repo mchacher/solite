@@ -16,17 +16,27 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use solite_core::engine::slots::OldFiles;
 use solite_core::engine::{
     PROBE_REGIONS, PROBE_SLOTS_FILE, Region, SLOT_SECTOR, STATE_REGIONS, STATE_SLOTS_FILE,
-    SlotMedium, Slots, complete_name, file_bytes, read_slotted, remove_slotted, save_slotted,
+    SlotMedium, Slots, complete_name, file_bytes, read_slotted, remove_slotted, save_slotted_from,
     temporary_name,
 };
 
 use crate::storage::{BASE, FatStorage, counted, flash_allowed};
 
 const SECTOR: usize = SLOT_SECTOR as usize;
+
+/// The make feeds the task watchdog every this many sectors (a 4 KB erase can take a second).
+const FEED_EVERY_SECTORS: u64 = 4;
+
+/// Feeds the calling thread's task watchdog (the radio image has one; nothing elsewhere).
+fn feed_watchdog() {
+    #[cfg(feature = "radio")]
+    crate::supervisor::feed();
+}
 
 /// The slot file's medium: a file kept open for the whole run. Never synced, never dropped while
 /// in use (see the module's comment); the core hands it whole sectors at sector-aligned offsets.
@@ -141,20 +151,36 @@ impl Kept {
     /// Makes the file (R3.3): created, written whole with zeros (no reliance on how ESP-IDF
     /// extends a file, no stale content of freed clusters), synced, closed. The one time a slot
     /// file rewrites metadata. A failed make removes what it made.
+    ///
+    /// It runs on the saver's thread and lasts many seconds (132 sectors of 4 KB erases): the
+    /// task watchdog is fed every few sectors, on the images that have one.
     fn make(&self, path: &Path, bytes: u64) -> Result<(), String> {
+        let started = Instant::now();
         let written = (|| -> io::Result<()> {
             let mut file = File::create(path)?;
             let zeros = vec![0u8; SECTOR];
-            for _ in 0..bytes / SLOT_SECTOR {
+            for sector in 0..bytes / SLOT_SECTOR {
+                if sector % FEED_EVERY_SECTORS == 0 {
+                    feed_watchdog();
+                }
                 file.write_all(&zeros)?;
             }
+            feed_watchdog();
             file.sync_all()
         })();
         counted(());
-        written.map_err(|e| {
-            let _ = fs::remove_file(path);
-            format!("{}: cannot make it: {e}", self.file)
-        })
+        written
+            .map(|()| {
+                log::info!(
+                    "slots: {} made in {} ms",
+                    self.file,
+                    started.elapsed().as_millis()
+                );
+            })
+            .map_err(|e| {
+                let _ = fs::remove_file(path);
+                format!("{}: cannot make it: {e}", self.file)
+            })
     }
 
     /// Opens the slot file read and write, never truncated. `Ok(None)` when it is not there (or
@@ -193,13 +219,15 @@ impl Kept {
     /// Runs `job` on the slots of this file, opening them first when needed (`create`: making the
     /// file when it is missing; without it `job` gets `None` for a file that is not there). `None`
     /// when the slots cannot be made: the caller saves as files (R3.3). The region's first access
-    /// is logged once (R3.6).
+    /// is logged once (R3.6). After an `Err` of the job the handle is dropped (closed: one
+    /// directory write, acceptable after an error) and the file is opened again at the next
+    /// access: FatFS refuses every later operation on a handle that hit a disk error.
     fn run<T>(
         &self,
         name: &str,
         create: bool,
-        job: impl FnOnce(Option<&mut Slots<FatMedium>>) -> T,
-    ) -> Option<T> {
+        job: impl FnOnce(Option<&mut Slots<FatMedium>>) -> Result<T, String>,
+    ) -> Option<Result<T, String>> {
         let mut guard = self.lock();
         let Inner { state, announced } = &mut *guard;
         if matches!(state, State::Unopened) {
@@ -221,7 +249,11 @@ impl Kept {
                     announced.push(region.name);
                     log::info!("slots: {}", slots.describe(name));
                 }
-                Some(job(Some(slots)))
+                let result = job(Some(slots));
+                if result.is_err() {
+                    *state = State::Unopened;
+                }
+                Some(result)
             }
             State::Files | State::Unopened => None,
         }
@@ -252,11 +284,14 @@ pub fn read(name: &str) -> Option<Result<Option<String>, String>> {
     })
 }
 
-/// R2.2: saves the payload to the slots, then removes the old file. `None`: the slots cannot be
-/// made, the caller saves a file.
-pub fn write(name: &str, payload: &[u8]) -> Option<Result<(), String>> {
+/// R2.2: saves the payload, streamed chunk by chunk, to the slots, then removes the old file.
+/// `None`: the slots cannot be made (nothing was read from `next`), the caller saves a file.
+pub fn write(
+    name: &str,
+    next: &mut dyn FnMut() -> io::Result<Option<String>>,
+) -> Option<Result<(), String>> {
     STATE.run(name, true, |slots| match slots {
-        Some(slots) => save_slotted(slots, &mut DataFiles, name, payload),
+        Some(slots) => save_slotted_from(slots, &mut DataFiles, name, next),
         None => Err(format!("{name}: its slots are not there")),
     })
 }

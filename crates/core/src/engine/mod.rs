@@ -31,7 +31,7 @@ pub use storage::{
 pub use slots::{
     PROBE_REGIONS, PROBE_SLOTS_FILE, Region, SLOT_SECTOR, STATE_REGIONS, STATE_SLOTS_FILE,
     SlotMedium, Slots, file_bytes, first_sector_offsets, read_slotted, remove_slotted,
-    save_slotted,
+    save_slotted, save_slotted_from,
 };
 
 pub use load::{LoadMeter, LoadSnapshot, load_line};

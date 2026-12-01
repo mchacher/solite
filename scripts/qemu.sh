@@ -27,8 +27,9 @@
 #                               boot, no `storage: formatted` and no kept state; one more boot
 #                               after the last kill checks it too. A kill stops QEMU between two
 #                               flash operations, never inside an erase or a program: it proves
-#                               the order of the slot writes and that FatFS touches no metadata
-#                               without a sync, not a torn sector (the core's tests and the box's).
+#                               the order of the slot writes and that a cut leaves the previous
+#                               save readable, not that no metadata is written, nor a torn sector
+#                               (the core's tests and the box's).
 #                               Ends with `qemu: power cut <n> runs: all intact`.
 #
 # Builds the firmware (release), assembles a 16 MB flash image (bootloader, partition table,
