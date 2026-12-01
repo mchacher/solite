@@ -311,6 +311,35 @@ export function gate(
   });
 }
 
+/**
+ * A ventilation (spec 094). `low` and `high` are the relays' states (`null`: that relay has no
+ * state binding; `"absent"` for `high`: no high-speed relay at all, a one-relay ventilation).
+ */
+export function vmc(
+  id = "vm",
+  name = "Ventilation",
+  zoneId = "z",
+  low: boolean | null = false,
+  high: boolean | null | "absent" = false,
+  extra: Partial<EquipmentWithDetails> = {},
+): EquipmentWithDetails {
+  return equipmentOf(id, name, "vmc", zoneId, {
+    dataBindings: [
+      ...(low === null ? [] : [dataBinding("low", "light_state", low, { equipmentId: id })]),
+      ...(high === null || high === "absent"
+        ? []
+        : [dataBinding("high", "light_state", high, { equipmentId: id })]),
+    ],
+    orderBindings: [
+      orderBinding(id, "low", "boolean", { category: "light_toggle" }),
+      ...(high === "absent"
+        ? []
+        : [orderBinding(id, "high", "boolean", { category: "light_toggle" })]),
+    ],
+    ...extra,
+  });
+}
+
 /** A pool pump on a relay (spec 091): `state` and its order (none when `withOrder` is false). */
 export function poolPump(
   id = "pp",

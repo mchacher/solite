@@ -27,6 +27,7 @@ import {
   heater,
   poolCover,
   poolPump,
+  vmc,
   waterHeater,
   waterValve,
 } from "../dashboard/tile-fixtures";
@@ -699,6 +700,29 @@ describe("the energy meter and appliance rows (spec 091)", () => {
     );
     expect(screen.getByText("Running")).toBeTruthy();
     expect(screen.getByText(/800\s*W/)).toBeTruthy();
+  });
+});
+
+describe("the ventilation's row (spec 094)", () => {
+  it("has the speed selector, sends one speed order, and none when disabled", async () => {
+    const execute = vi.fn(async () => {});
+    render(
+      <CompactEquipmentCard
+        equipment={vmc("vm", "Ventilation", "z", false, true)}
+        onExecuteOrder={execute}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "V2" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Off" }));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("vm", "speed", "off"));
+    cleanup();
+    render(
+      <CompactEquipmentCard
+        equipment={vmc("vm", "Ventilation", "z", false, false, { enabled: false })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "V1" })).toBeNull();
   });
 });
 

@@ -91,7 +91,7 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 | `equipment.removed` | Equipment routes |
 | `equipment.data.changed` | A bound measure |
 | `equipment.status.changed` | Equipment status |
-| `equipment.order.executed` | An order answered |
+| `equipment.order.executed` | An order answered; the steps of a ventilation's `speed` carry `partOf`, a summary `composite` (spec 094) |
 | `equipment.order.failed` | An order failed |
 | `recipe.instance.created` | Recipe routes |
 | `recipe.instance.removed` | Recipe routes |
@@ -221,9 +221,9 @@ interface's files).
 
 ## Equipment types with behaviour
 
-The types with Sowel's binding rules (`equipments::rules`); the other eleven are accepted, stored
-and served, without rules. Recognition proposes the first eight; the other twelve are picked by hand
-(D112, D118).
+The types with Sowel's binding rules (`equipments::rules`); the other ten are accepted, stored
+and served, without rules. Recognition proposes the first eight; the other thirteen are picked by hand
+(D112, D118, D120).
 
 | Type | Why |
 | ---- | --- |
@@ -246,6 +246,7 @@ and served, without rules. Recognition proposes the first eight; the other twelv
 | `gate` | A gate on a relay and a contact: its trigger is bound as `command`, the contact as `contact_door`; its first data binding is the virtual `state` (spec 091) |
 | `pool_pump` | A pool pump on a relay: on/off, its relay's `R1` to `R4` keep their key as alias; out of the light counts (spec 091) |
 | `pool_cover` | A pool cover on a shutter device: a position, the shutter's orders; its first data binding is the virtual `cover_state`; out of the shutter counts (spec 091) |
+| `vmc` | A two-speed ventilation on one or two on/off relays bound as `low` (required) and `high` (optional): its speed is off, V1 or V2, set by the logical order `speed` (below); candidate-based, so it has no `relevant_data` or `relevant_order` entry, as Sowel; picked by hand (spec 094, D120) |
 | `appliance` | A washing machine or a dryer on a plug: it binds `generic` and `energy`, no order; its tile shows its power and its state, on or off from the power; the job phase, progress and remaining time are not ported (spec 091) |
 
 ### Virtual data bindings
@@ -276,6 +277,30 @@ message (Sowel interleaves raw and derived, binding by binding; the last value i
 recipe reads the stored bindings, so it does not see a gate's virtual `state` as Sowel's recipes do;
 the gate's detail page button says open, close or operate by the gate's state where Sowel's full
 view says "Command" (`controls.gate.command`).
+
+### The `speed` order of a ventilation
+
+`POST /api/v1/equipments/:id/orders/speed` on a `vmc` is Sowel's logical order (spec 153,
+`executeVmcSpeed`): an alias that has no binding, resolved into the orders of the `low` and `high`
+bindings. The values are Sowel's `normalizeVmcSpeed` (`off`, `v1`, `v2`, `false`/`true`, `0`/`1`/`2`,
+`on`, `low`, `high`; anything else 400 `Invalid VMC speed: <value> (expected off, v1 or v2)`) and
+its plan is `planSpeedTransition`: the relay to switch off before the relay to switch on, whatever the
+state read (`v2` with no `high` relay 400 `This VMC has no high-speed relay: V2 is unavailable`). The
+steps go one after the other, each when the previous was acknowledged, and the first failure ends the
+order (502 with its reason). The events are Sowel's: each relay step `equipment.order.executed` with
+`partOf` `speed`; at the end a summary `equipment.order.executed` on `speed` with `composite: true`
+and `equipment.data.changed` on `speed` (no `previous`); a failed step is its own
+`equipment.order.failed` (no `partOf`), the steps already done then summed up with `composite`, and
+nothing on `speed`. An order on `low` or `high` themselves is an ordinary one.
+
+Deviations, named (D120): **every binding of a role must succeed before the sequence goes on**
+(Sowel: at least one device of the role dispatched; a role bound to two devices could switch
+`low` on while one `high` relay failed to switch off); `speed` is resolved whole before anything
+is sent (a missing `low` or `high` binding is 404 with nothing sent; Sowel finds it at the step,
+after the break step left); no `computedData` on the equipment (the interface reads the live
+`low` and `high` states and the `speed` event); no warning log when both relays read on; the events
+of a step are sent when its last command is answered; no `ventilation` zone tile family and no
+energy default.
 
 Not ported for these types, and named: the LoRa `RS*` reed-switch rule of the gate,
 `inferBindingCategory` (the per-binding category override), the multi-action gate (an enum order with

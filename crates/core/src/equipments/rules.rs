@@ -1,23 +1,25 @@
-//! Sowel's binding rules for twenty equipment types (specs 027 R2.2, 084 and 091), ported from Sowel's
+//! Sowel's binding rules for twenty-one equipment types (specs 027 R2.2, 084, 091 and 094), ported from Sowel's
 //! `ui/src/components/equipments/bindingUtils.ts`: which data categories and order keys a type
 //! may bind (`RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`), and the alias a binding
-//! gets (`resolveAlias` and its maps, `uniqueAlias`). The other eleven types have no rules here:
+//! gets (`resolveAlias` and its maps, `uniqueAlias`). The other ten types have no rules here:
 //! nothing is proposed for them, their bindings are added by hand.
 //!
-//! Cut from Sowel's tables: every entry of the eleven other types, the LoRa `RS*` rule of the
+//! Cut from Sowel's tables: every entry of the ten other types, the LoRa `RS*` rule of the
 //! gate, the per-type alias entries of `media_player`, `ev_charger` and `electric_vehicle`, and the heater's pilot wire
 //! (`pilot_wire_mode` data, `set_pilot_wire_mode` order category, `HEATER_CATEGORY_ALIASES`): no
 //! device of Solite produces them yet (spec 084, a named deviation).
 
 use super::{EquipmentType, MAX_ALIAS_CHARS};
-use crate::devices::ValueType;
+use crate::devices::{DeviceOrder, ValueType};
 
 /// Sowel's `THERMOSTAT_STATE_ALIAS`: a thermostat's boolean run state is bound under it.
 pub const THERMOSTAT_STATE_ALIAS: &str = "state";
 
 /// Whether this type has binding rules here: the eight types of spec 027 R2.2, the water
 /// heater, the heater and the water valve of spec 084, and the nine of spec 091 (meters,
-/// appliance, awning, door, gate, pool pump, pool cover).
+/// appliance, awning, door, gate, pool pump, pool cover) and the ventilation of spec 094. The `vmc`
+/// has no `relevant_data` nor `relevant_order` entry, as Sowel's tables have none: it is
+/// candidate-based, its roles come from `vmc_roles`.
 pub fn has_rules(kind: EquipmentType) -> bool {
     matches!(
         kind,
@@ -41,10 +43,11 @@ pub fn has_rules(kind: EquipmentType) -> bool {
             | EquipmentType::Gate
             | EquipmentType::PoolPump
             | EquipmentType::PoolCover
+            | EquipmentType::Vmc
     )
 }
 
-/// Sowel's `RELEVANT_DATA` for the twenty types: the data categories a type may bind.
+/// Sowel's `RELEVANT_DATA` for the twenty-one types: the data categories a type may bind.
 pub fn relevant_data(kind: EquipmentType, category: &str) -> bool {
     let categories: &[&str] = match kind {
         EquipmentType::LightOnoff | EquipmentType::Switch => &["light_state"],
@@ -97,7 +100,7 @@ pub fn relevant_data(kind: EquipmentType, category: &str) -> bool {
     categories.contains(&category)
 }
 
-/// Sowel's `RELEVANT_ORDERS` and `BIND_ALL_ORDER_TYPES` for the twenty types: the order keys a
+/// Sowel's `RELEVANT_ORDERS` and `BIND_ALL_ORDER_TYPES` for the twenty-one types: the order keys a
 /// type may bind (a thermostat binds every order its device has).
 pub fn relevant_order(kind: EquipmentType, key: &str) -> bool {
     let keys: &[&str] = match kind {
@@ -179,7 +182,7 @@ fn data_category_alias(category: &str) -> Option<&'static str> {
     })
 }
 
-/// Sowel's `TYPE_CATEGORY_ALIASES` for the twenty types: a gate's trigger, a thermostat's, and the
+/// Sowel's `TYPE_CATEGORY_ALIASES` for the twenty-one types: a gate's trigger, a thermostat's, and the
 /// water heater's water temperature (kept out of the room's average).
 fn type_category_alias(kind: EquipmentType, category: &str) -> Option<&'static str> {
     match (kind, category) {
@@ -196,7 +199,7 @@ fn type_category_alias(kind: EquipmentType, category: &str) -> Option<&'static s
     }
 }
 
-/// Sowel's `STANDARD_ALIASES` for the twenty types: per-type key aliases.
+/// Sowel's `STANDARD_ALIASES` for the twenty-one types: per-type key aliases.
 fn standard_alias(kind: EquipmentType, key: &str) -> Option<&'static str> {
     match (kind, key) {
         (EquipmentType::Thermostat, "targetTemperature") => Some("setpoint"),
@@ -277,4 +280,35 @@ pub fn unique_alias(base: &str, used: &[&str]) -> String {
 /// Whether an alias is short enough for the API (`MAX_ALIAS_CHARS`).
 pub fn alias_fits(alias: &str) -> bool {
     alias.chars().count() <= MAX_ALIAS_CHARS
+}
+
+/// An on/off command channel (Sowel's `isOnOffOrder`): a boolean order of category `light_toggle`
+/// or `toggle_power`. Solite's orders have no enum type, so the ON/OFF enum form has no case.
+fn is_on_off_order(order: &DeviceOrder) -> bool {
+    order.value_type == ValueType::Boolean
+        && matches!(
+            order.category.as_deref(),
+            Some("light_toggle" | "toggle_power")
+        )
+}
+
+/// A ventilation's roles in one device (Sowel's `vmcAlias` over the `vmc` candidate of
+/// `computeBindingCandidates`): the device's on/off orders sorted by key (case-insensitively, as
+/// `localeCompare`), the first is `low`, the second `high`, the others have no role. The data of
+/// the same key take the same alias.
+pub fn vmc_roles(orders: &[DeviceOrder]) -> Vec<(String, &'static str)> {
+    let mut keys: Vec<&str> = orders
+        .iter()
+        .filter(|o| is_on_off_order(o))
+        .map(|o| &*o.key)
+        .collect();
+    keys.sort_by(|a, b| {
+        a.to_lowercase()
+            .cmp(&b.to_lowercase())
+            .then_with(|| a.cmp(b))
+    });
+    keys.into_iter()
+        .zip(["low", "high"])
+        .map(|(key, role)| (key.to_string(), role))
+        .collect()
 }

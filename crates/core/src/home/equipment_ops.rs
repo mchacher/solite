@@ -5,7 +5,7 @@ use super::{Home, new_id};
 use crate::devices::{Id, Random};
 use crate::equipments::{
     Alias, DataBinding, Equipment, EquipmentType, Extras, Field, MAX_BINDINGS, MAX_EQUIPMENTS,
-    MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, OrderBinding, Piece, StoredEquipment,
+    MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, OrderBinding, Piece, StoredEquipment, rules,
 };
 use crate::failure::{Failure, Outcome};
 use crate::live::{EngineEvent, Topic};
@@ -236,8 +236,21 @@ impl Home {
                 log::warn!("equipment {}: device {text} not found, not bound", id);
                 continue;
             };
+            // A ventilation's roles (spec 094, Sowel's `vmcAlias`): the first two on/off orders
+            // of the device, sorted by key, are `low` and `high`; the data of the same key take
+            // the same alias. A taken alias falls back to the key, then is skipped.
+            let roles = if kind == EquipmentType::Vmc {
+                rules::vmc_roles(&device.orders)
+            } else {
+                Vec::new()
+            };
+            let role_of = |key: &str| roles.iter().find(|(k, _)| k == key).map(|(_, r)| *r);
             for data in &device.data {
-                if item.data_bindings.iter().any(|b| b.alias == *data.key) {
+                let alias: &str = match role_of(&data.key) {
+                    Some(role) if !item.data_bindings.iter().any(|b| b.alias == *role) => role,
+                    _ => &data.key,
+                };
+                if item.data_bindings.iter().any(|b| b.alias == *alias) {
                     continue;
                 }
                 if item.data_bindings.len() >= MAX_BINDINGS {
@@ -250,7 +263,7 @@ impl Home {
                 item.data_bindings.push(DataBinding {
                     id: new_id(random)?,
                     device_data_id: data.id,
-                    alias: Alias::new(&data.key),
+                    alias: Alias::new(alias),
                 });
             }
             for order in &device.orders {
@@ -258,7 +271,11 @@ impl Home {
                 // next fall back to their key, and are skipped when that is taken too.
                 let command = kind == EquipmentType::Gate
                     && !item.order_bindings.iter().any(|b| b.alias == "command");
-                let alias: &str = if command { "command" } else { &order.key };
+                let alias: &str = match role_of(&order.key) {
+                    _ if command => "command",
+                    Some(role) if !item.order_bindings.iter().any(|b| b.alias == *role) => role,
+                    _ => &order.key,
+                };
                 if item.order_bindings.iter().any(|b| b.alias == *alias) {
                     continue;
                 }

@@ -15,7 +15,8 @@
 // light's on/off control, the gate its `GateControl` (state and one button), the awning, the door
 // and the pool cover the shutter's control; the bindings list shows the gate's and the cover's
 // virtual binding as served (without a remove button, and left out of the devices and of the
-// bindings the "Change devices" dialog rewrites).
+// bindings the "Change devices" dialog rewrites). Spec 094: the ventilation has its speed selector
+// (`VmcControl`, Off / V1 / V2, segmented).
 // The Edit button and the Configuration card (enabled, bindings, delete) are the administrator's,
 // as Sowel's `isAdmin` (spec 077).
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -62,6 +63,7 @@ import { LightControl } from "./LightControl";
 import { HeaterControl } from "./HeaterControl";
 import { AppliancePanel } from "./AppliancePanel";
 import { GateControl } from "./GateControl";
+import { VmcControl } from "./VmcControl";
 import { ShutterControl } from "./ShutterControl";
 import { MissingBindingsModal } from "./MissingBindingsModal";
 import { Sparkline } from "../history/Sparkline";
@@ -386,6 +388,19 @@ export function EquipmentDetailPage({
         <div className="card p-4 mb-6">
           <h3 className="text-body font-semibold text-text mb-3">{t("equipments.controls")}</h3>
           <GateControl equipment={equipment} onExecuteOrder={execute} />
+          {controlError && (
+            <p role="alert" className="text-caption text-error mt-2">
+              {controlError}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Ventilation (spec 094): its speed selector; only while enabled. */}
+      {equipment.type === "vmc" && equipment.enabled && (
+        <div className="card p-4 mb-6">
+          <h3 className="text-body font-semibold text-text mb-3">{t("equipments.controls")}</h3>
+          <VmcControl equipment={equipment} onExecuteOrder={execute} />
           {controlError && (
             <p role="alert" className="text-caption text-error mt-2">
               {controlError}

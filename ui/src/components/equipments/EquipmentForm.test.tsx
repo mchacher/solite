@@ -61,7 +61,7 @@ describe("EquipmentForm", () => {
     expect(next().disabled).toBe(true);
   });
 
-  it("offers the twenty types sorted by label, light_color among them", () => {
+  it("offers the twenty-one types sorted by label, light_color among them", () => {
     setup();
     const labels = Array.from((screen.getByLabelText("Type") as HTMLSelectElement).options).map(
       (o) => o.textContent,
@@ -85,6 +85,7 @@ describe("EquipmentForm", () => {
       "Sensor",
       "Shutter",
       "Thermostat",
+      "Ventilation (VMC)",
       "Water Heater",
       "Water valve",
     ]);

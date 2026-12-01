@@ -6,9 +6,10 @@
 // every type but `light_onoff`, `light_dimmable`, `light_color`, `switch` and `shutter`; the
 // metering attach of a single-channel switch; the
 // `shutter_*` key convention (no Solite device has it: only Sowel's category fallback stays); the
-// VMC and solar rules, and the LoRa `RS*` reed rows and `contact_window` rows of the gate (spec 091 adds
+// solar rules, and the LoRa `RS*` reed rows and `contact_window` rows of the gate (spec 091 adds
 // the awning, the door, the gate, the pool pump and the pool cover: the pump as `light_onoff`; the
-// awning, the door and the pool cover as `shutter`, the door with its end-state word). Structural
+// awning, the door and the pool cover as `shutter`, the door with its end-state word; spec 094 brings
+// the VMC back: one candidate for all the on/off channels of a device). Structural
 // input types, as in Sowel.
 import type { DataCategory, DataType, EquipmentType, OrderCategory } from "../types";
 
@@ -54,7 +55,7 @@ export function isDoorEndStateData(data: CandidateData, moveOrderKeys: readonly 
   return moveOrderKeys.includes(data.key);
 }
 
-/** The types whose compatibility and binding follow the candidates (Sowel's list, cut to the thirteen). */
+/** The types whose compatibility and binding follow the candidates (Sowel's list, cut to the ones the box serves). */
 export const CANDIDATE_BASED_TYPES: ReadonlySet<EquipmentType> = new Set<EquipmentType>([
   "light_onoff",
   "light_dimmable",
@@ -66,6 +67,7 @@ export const CANDIDATE_BASED_TYPES: ReadonlySet<EquipmentType> = new Set<Equipme
   "door",
   "pool_cover",
   "gate",
+  "vmc",
 ]);
 
 const ONOFF_TOKENS = new Set(["ON", "OFF", "TOGGLE"]);
@@ -151,6 +153,20 @@ export function computeBindingCandidates(
         candidates.push({ id: o.key, label: o.key, dataKeys, orderKeys });
       }
       return candidates;
+    }
+    case "vmc": {
+      // Sowel's spec 153: one candidate for all the on/off channels of the device (a two-output
+      // relay is one ventilation), the first two by key, without case (`localeCompare`).
+      const onOff = deviceOrders
+        .filter((o) => isOnOffOrder(o))
+        .slice()
+        .sort((a, b) => a.key.localeCompare(b.key));
+      if (onOff.length === 0) return [];
+      const orderKeys = onOff.slice(0, 2).map((o) => o.key);
+      const dataKeys = orderKeys
+        .map((k) => deviceData.find((d) => d.key === k)?.key)
+        .filter((k): k is string => k !== undefined);
+      return [{ id: "vmc", label: "Ventilation", dataKeys, orderKeys }];
     }
     case "pool_cover":
     case "awning":

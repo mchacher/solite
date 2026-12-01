@@ -1,11 +1,11 @@
 // Ported from Sowel ui/src/components/dashboard/WidgetDetailSheet.tsx (commit e706a146), the
 // classes and the layouts unchanged. Cuts (spec 075): everything but the dimmable and colour light,
 // the shutter, the thermostat and the sensor sheets, and the lights, shutters, heating and sensors
-// zone sheets: the weather station, forecast, heater, gate, VMC, car and charger sheets (the
+// zone sheets: the weather station, forecast, heater, gate, car and charger sheets (the
 // heater, the water heater and the water valve are plain toggles on their tile, spec 084), the
 // awning, door and pool cover branches, the heaters' mode buttons, and the awning, water and pool
 // zone sheets. Spec 091 brings the awning, door and pool cover back into the shutter's sheet (their
-// drawing, words and arrows; the gate is a direct tap on a phone, so it has no sheet). Changes: the footer link to the equipment's page is a hash link (Solite has no
+// drawing, words and arrows; the gate is a direct tap on a phone, so it has no sheet; spec 094 adds the ventilation's sheet, its speed selector). Changes: the footer link to the equipment's page is a hash link (Solite has no
 // router, D19). Part of the lazy chunk of the phone's sheets.
 import { useState, useMemo, useCallback, createElement } from "react";
 import { useTranslation } from "react-i18next";
@@ -40,6 +40,7 @@ import {
   MultiSensorIcon,
 } from "./WidgetIcons";
 import { doorWordPill } from "../equipments/door-pill";
+import { VmcControl } from "../equipments/VmcControl";
 import { CUSTOM_ICON_REGISTRY, customIconProps, shutterLevel } from "./widget-icons";
 import { BottomSheet } from "./BottomSheet";
 import { CardModePills } from "./CardModePills";
@@ -150,6 +151,23 @@ export function EquipmentDetailSheet({
         aside={modePills}
       >
         <ThermostatDetailContent equipment={equipment} onExecuteOrder={execOrder} />
+      </BottomSheet>
+    );
+  }
+
+  if (equipment.type === "vmc") {
+    return (
+      <BottomSheet
+        open
+        onClose={onClose}
+        title={label}
+        footer={pageLink}
+        icon={customIcon}
+        aside={modePills}
+      >
+        <div className="p-4">
+          <VmcControl equipment={equipment} onExecuteOrder={execOrder} />
+        </div>
       </BottomSheet>
     );
   }

@@ -149,7 +149,7 @@ fn the_six_water_valve_aliases_are_sowels() {
 }
 
 #[test]
-fn only_the_twenty_types_have_rules() {
+fn only_the_twenty_one_types_have_rules() {
     let mut with: Vec<&str> = EquipmentType::ALL
         .into_iter()
         .filter(|kind| has_rules(*kind))
@@ -176,11 +176,12 @@ fn only_the_twenty_types_have_rules() {
         "gate",
         "pool_pump",
         "pool_cover",
+        "vmc",
     ];
     with.sort_unstable();
     expected.sort_unstable();
     assert_eq!(with, expected);
-    assert_eq!(EquipmentType::ALL.len() - with.len(), 11);
+    assert_eq!(EquipmentType::ALL.len() - with.len(), 10);
 }
 
 #[test]
@@ -340,4 +341,26 @@ fn a_pool_cover_aliases_its_move_and_position_categories() {
         order_alias(kind, "x", Some("set_shutter_position")),
         "position"
     );
+}
+
+#[test]
+fn a_vmc_has_rules_but_no_relevant_data_or_order_it_is_candidate_based_as_sowels() {
+    let kind = EquipmentType::Vmc;
+    assert!(has_rules(kind));
+    for category in [
+        "light_state",
+        "generic",
+        "power",
+        "energy",
+        "temperature",
+        "humidity",
+        "shutter_position",
+    ] {
+        assert!(!relevant_data(kind, category), "{category}");
+    }
+    for key in [
+        "state", "on", "R1", "power1", "command", "low", "high", "speed",
+    ] {
+        assert!(!relevant_order(kind, key), "{key}");
+    }
 }

@@ -21,6 +21,7 @@ import {
   sensor,
   shutter,
   thermostat,
+  vmc,
   waterHeater,
   waterValve,
 } from "./tile-fixtures";
@@ -501,18 +502,69 @@ describe("a pinned tile of each type of spec 091 is the type's own, not the gene
 
 describe("the generic tile", () => {
   it("an equipment whose type is not served gets the generic tile", () => {
-    const vmc = equipmentOf("h", "Ventilation", "vmc", "z", {
+    const vmc = equipmentOf("h", "Screen", "display", "z", {
       dataBindings: [dataBinding("power", "power", 1500, { equipmentId: "h", unit: "W" })],
     });
     const { container } = show(vmc);
-    expect(screen.getByText("Ventilation")).toBeTruthy();
+    expect(screen.getByText("Screen")).toBeTruthy();
     expect(flat(container.textContent)).toContain("1.5 kW");
     expect(within(container as HTMLElement).queryByRole("button")).toBeNull();
   });
 
   it("says so when there is no data", () => {
-    show(equipmentOf("x", "Empty", "vmc", "z"));
+    show(equipmentOf("x", "Empty", "display", "z"));
     expect(screen.getByText("No data")).toBeTruthy();
+  });
+});
+
+describe("a ventilation tile (spec 094)", () => {
+  it("shows a fan, the speed word and one button per speed, and sends one speed order", async () => {
+    const { execute, container } = show(vmc("vm", "Ventilation", "z", false, true));
+    expect(screen.getByText("Ventilation")).toBeTruthy();
+    // The pill and the lit button both say V2.
+    expect(screen.getAllByText("V2").length).toBe(2);
+    expect(container.querySelector("svg.lucide-fan")).not.toBeNull();
+    expect(Array.from(container.querySelectorAll("button")).map((b) => b.textContent)).toEqual([
+      "Off",
+      "V1",
+      "V2",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "V1" }));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("vm", "speed", "v1"));
+  });
+
+  it("reads Off when no relay is on, V1 for the low one, and the primary colour only while running", () => {
+    const off = show(vmc("vm", "Ventilation", "z", false, false));
+    expect(off.container.querySelector("svg.lucide-fan")!.getAttribute("class")).toContain(
+      "text-text-tertiary",
+    );
+    cleanup();
+    const v1 = show(vmc("vm", "Ventilation", "z", true, false));
+    expect(v1.container.querySelector("svg.lucide-fan")!.getAttribute("class")).toContain(
+      "text-primary",
+    );
+    expect(screen.getAllByText("V1").length).toBe(2);
+  });
+
+  it("with no data at all shows Off and no pill lit; a disabled one has no control", () => {
+    show(vmc("vm", "Ventilation", "z", null, "absent"));
+    expect(screen.getByRole("button", { name: "Off" }).getAttribute("aria-pressed")).toBe("false");
+    cleanup();
+    const disabled = show(vmc("vm", "Ventilation", "z", false, false, { enabled: false }));
+    expect(disabled.container.querySelectorAll("button").length).toBe(0);
+  });
+
+  it("a one-relay ventilation offers Off and On only", () => {
+    const { container } = show(vmc("vm", "Ventilation", "z", true, "absent"));
+    expect(Array.from(container.querySelectorAll("button")).map((b) => b.textContent)).toEqual([
+      "Off",
+      "On",
+    ]);
+  });
+
+  it("an offline ventilation keeps its tile and its last speed", () => {
+    show(vmc("vm", "Ventilation", "z", true, false, { status: "offline" }));
+    expect(screen.getAllByText("V1").length).toBe(2);
   });
 });
 

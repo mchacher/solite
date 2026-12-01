@@ -95,6 +95,13 @@ pub enum EngineEvent {
         value: Value,
         #[serde(skip_serializing_if = "Option::is_none")]
         source: Option<OrderSource>,
+        /// Sowel's `partOf` (spec 094): the logical order a relay step belongs to (`speed`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        part_of: Option<&'static str>,
+        /// Sowel's `composite: true`: the summary of a logical order or of its steps; omitted
+        /// otherwise.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        composite: bool,
     },
     #[serde(rename = "equipment.order.failed")]
     EquipmentOrderFailed {
@@ -422,6 +429,8 @@ mod tests {
                 order_alias: text(),
                 value: Value::Null,
                 source: None,
+                part_of: None,
+                composite: false,
             },
             EngineEvent::EquipmentOrderFailed {
                 equipment_id: id,

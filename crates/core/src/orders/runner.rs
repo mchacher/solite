@@ -1,13 +1,18 @@
 //! Sends the orders of the queue through the radio, one at a time, between the radio's polls: the
 //! devices of an order are sent in parallel (at most `MAX_COMMANDS` in flight), the answers are
-//! collected as they come, and the order is answered when every device has answered or failed.
-//! The radio keeps receiving other frames meanwhile.
+//! collected as they come, and the order is answered when every device has answered or failed,
+//! unless the request is ordered (spec 094, a ventilation's `speed`): its commands are then sent
+//! one after the other, the next only when the previous was acknowledged, and the first failure
+//! ends the order. The radio keeps receiving other frames meanwhile.
 
 use std::collections::VecDeque;
 
 use serde_json::Value;
 
-use super::{DeviceCommand, OrderQueue, OrderReply, OrderRequest, OrderResult, OrderSource};
+use super::{
+    DeviceCommand, OrderQueue, OrderReply, OrderRequest, OrderResult, OrderSource, OrderStep,
+    OrderedSteps,
+};
 use crate::devices::Id;
 use crate::radio::{CommandHandle, CommandTarget, MAX_COMMANDS, Radio, RadioTransport};
 
@@ -27,6 +32,10 @@ struct Active {
     in_flight: Vec<(CommandHandle, usize)>,
     /// One outcome per device, in the order of the order's commands.
     outcomes: Vec<Option<Result<(), String>>>,
+    /// The steps of an ordered request; `None` for the others.
+    steps: Option<Box<[OrderStep]>>,
+    /// Ordered: how many steps, from the first, are complete and were reported.
+    steps_reported: usize,
 }
 
 impl Active {
@@ -37,6 +46,9 @@ impl Active {
     /// Done when at least one device took it; else the last failure's reason, as Sowel's
     /// `lastError`. An order without a device to reach is done (Sowel skips a missing device).
     fn result(&self) -> OrderResult {
+        if self.steps.is_some() {
+            return self.ordered_result();
+        }
         if self.outcomes.is_empty() || self.outcomes.iter().flatten().any(Result::is_ok) {
             return Ok(());
         }
@@ -47,6 +59,44 @@ impl Active {
             .flatten()
             .find_map(|o| o.clone().err());
         Err(last.unwrap_or_else(|| "device did not answer".to_string()))
+    }
+}
+
+impl Active {
+    /// An ordered request: done only when every command succeeded (none at all is done); else
+    /// the reason of the first failure. A command that was never sent (the deadline, nobody
+    /// waiting, a failure before it) is a failure: `device did not answer`.
+    fn ordered_result(&self) -> OrderResult {
+        for outcome in &self.outcomes {
+            match outcome {
+                Some(Ok(())) => {}
+                Some(Err(reason)) => return Err(reason.clone()),
+                None => return Err("device did not answer".to_string()),
+            }
+        }
+        Ok(())
+    }
+
+    /// The index of the step in progress: the first with a command not answered Ok.
+    fn failed_step(&self) -> Option<usize> {
+        let steps = self.steps.as_ref()?;
+        let mut first = 0;
+        for (index, step) in steps.iter().enumerate() {
+            let range = first..first + step.commands;
+            if self.outcomes[range]
+                .iter()
+                .any(|o| !matches!(o, Some(Ok(()))))
+            {
+                return Some(index);
+            }
+            first += step.commands;
+        }
+        None
+    }
+
+    /// True once a command failed: an ordered request sends nothing after it.
+    fn has_failed(&self) -> bool {
+        self.outcomes.iter().any(|o| matches!(o, Some(Err(_))))
     }
 }
 
@@ -84,6 +134,7 @@ impl OrderRunner {
                 value,
                 source,
                 commands,
+                ordered,
             } = queued.request;
             self.active = Some(Active {
                 equipment,
@@ -95,6 +146,8 @@ impl OrderRunner {
                 outcomes: vec![None; commands.len()],
                 pending: commands.into_iter().enumerate().collect(),
                 in_flight: Vec::new(),
+                steps: ordered.map(|OrderedSteps(steps)| steps),
+                steps_reported: 0,
             });
         }
         if let Some(active) = &mut self.active {
@@ -105,12 +158,51 @@ impl OrderRunner {
                 let (_, place) = active.in_flight.remove(at);
                 active.outcomes[place] = Some(result.map_err(|failure| failure.to_string()));
             }
-            // Nobody waits any more, or the time is up: what was not sent is not sent.
+            // Ordered: the steps whose commands all succeeded are told, as they complete.
+            if let Some(steps) = &active.steps {
+                let mut first: usize = steps[..active.steps_reported]
+                    .iter()
+                    .map(|s| s.commands)
+                    .sum();
+                while let Some(step) = steps.get(active.steps_reported) {
+                    let range = first..first + step.commands;
+                    if !active.outcomes[range]
+                        .iter()
+                        .all(|o| matches!(o, Some(Ok(()))))
+                    {
+                        break;
+                    }
+                    // A step with no command (its devices are gone) is done, and silent.
+                    if step.commands > 0 {
+                        queue.report_step(
+                            active.equipment,
+                            step.alias,
+                            Value::Bool(step.value),
+                            &active.source,
+                            Some("speed"),
+                            false,
+                        );
+                    }
+                    first += step.commands;
+                    active.steps_reported += 1;
+                }
+            }
+            // Nobody waits any more, or the time is up: what was not sent is not sent. An ordered
+            // request that failed sends nothing more either.
             let waiter_gone = active.reply.as_ref().is_some_and(OrderReply::waiter_gone);
-            if waiter_gone || now >= active.deadline {
+            if waiter_gone
+                || now >= active.deadline
+                || (active.steps.is_some() && active.has_failed())
+            {
                 active.pending.clear();
             }
-            while active.in_flight.len() < MAX_COMMANDS
+            // Ordered: one command at a time, the next only when the previous was answered.
+            let limit = if active.steps.is_some() {
+                1
+            } else {
+                MAX_COMMANDS
+            };
+            while active.in_flight.len() < limit
                 && let Some((place, command)) = active.pending.pop_front()
             {
                 let target = CommandTarget {
@@ -123,27 +215,80 @@ impl OrderRunner {
                     Ok(handle) => active.in_flight.push((handle, place)),
                     Err(error) => {
                         active.outcomes[place] = Some(Err(error.to_string()));
+                        if active.steps.is_some() {
+                            active.pending.clear();
+                        }
                     }
                 }
             }
             if active.finished() {
                 let result = active.result();
-                queue.report(
-                    active.equipment,
-                    &active.alias,
-                    &active.value,
-                    &active.source,
-                    &result,
-                );
-                // The home marks a gate that was pressed: only a success, on the alias `command`.
-                if result.is_ok() && active.alias == "command" {
-                    queue.note_command_done(active.equipment);
+                if active.steps.is_some() {
+                    finish_ordered(queue, active, &result);
+                } else {
+                    queue.report(
+                        active.equipment,
+                        &active.alias,
+                        &active.value,
+                        &active.source,
+                        &result,
+                    );
+                    // The home marks a gate that was pressed: only a success, on the alias
+                    // `command`.
+                    if result.is_ok() && active.alias == "command" {
+                        queue.note_command_done(active.equipment);
+                    }
                 }
                 if let Some(reply) = active.reply.take() {
                     reply.send(result);
                 }
                 self.active = None;
                 queue.done();
+            }
+        }
+    }
+}
+
+/// The events at the end of an ordered request (Sowel's `executeVmcSpeed`): on success the
+/// summary of the logical order, then its new value; on a failure the failed step's own
+/// `equipment.order.failed` (never one on the logical order), then each step already done summed
+/// up as a composite `equipment.order.executed`.
+fn finish_ordered(queue: &OrderQueue, active: &Active, result: &OrderResult) {
+    match result {
+        Ok(()) => {
+            queue.report_step(
+                active.equipment,
+                &active.alias,
+                active.value.clone(),
+                &active.source,
+                None,
+                true,
+            );
+            queue.speed_reached(active.equipment, active.value.clone());
+        }
+        Err(reason) => {
+            let Some(steps) = &active.steps else {
+                return;
+            };
+            let Some(failed) = active.failed_step() else {
+                return;
+            };
+            queue.report(
+                active.equipment,
+                steps[failed].alias,
+                &Value::Bool(steps[failed].value),
+                &active.source,
+                &Err(reason.clone()),
+            );
+            for step in steps[..failed].iter().filter(|s| s.commands > 0) {
+                queue.report_step(
+                    active.equipment,
+                    step.alias,
+                    Value::Bool(step.value),
+                    &active.source,
+                    None,
+                    true,
+                );
             }
         }
     }

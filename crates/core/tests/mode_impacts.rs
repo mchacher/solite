@@ -740,3 +740,83 @@ fn an_impact_is_still_there_when_the_home_is_loaded_again() {
     activate(&mut rig, &night);
     assert_eq!(queued(&mut rig), [Command::Off]);
 }
+
+// ---- Spec 094: a ventilation's speed in a mode ----
+
+/// A ventilation of two relays (`low`, `high`) in the garage's zone.
+fn ventilation(rig: &mut Rig, zone: &str) -> String {
+    let low = rig.relay(0x7A);
+    let high = rig.relay(0x7B);
+    let id = rig.equipment("Ventilation", "vmc", zone, &[&low]);
+    let (_, body) = rig.get(&format!("/api/v1/devices/{high}"));
+    let order = body["orders"][0]["id"].as_str().unwrap().to_string();
+    let (status, _) = rig.post(
+        &format!("/api/v1/equipments/{id}/order-bindings"),
+        json!({"deviceOrderId": order, "alias": "high"}),
+    );
+    assert_eq!(status, 201);
+    id
+}
+
+#[test]
+fn a_mode_whose_impact_orders_speed_v2_goes_through_prepare_break_first() {
+    let (mut rig, _files) = rig();
+    let g = rig.garage();
+    let vmc = ventilation(&mut rig, &g.zone);
+    let night = mode(&mut rig, "Night");
+    let action = json!({"type": "order", "equipmentId": vmc, "orderAlias": "speed", "value": "v2"});
+    put(&mut rig, &night, &g.zone, json!([action]));
+    activate(&mut rig, &night);
+    let order = rig.home.orders().take(rig.now).expect("queued");
+    rig.home.orders().done();
+    assert_eq!(order.request.alias, "speed");
+    assert!(order.request.ordered.is_some(), "ordered");
+    assert_eq!(
+        order
+            .request
+            .commands
+            .iter()
+            .map(|c| c.command)
+            .collect::<Vec<_>>(),
+        [Command::Off, Command::On]
+    );
+    // The break step is the `low` relay's: its address comes first.
+    assert_eq!(order.request.commands[0].eui64[7], 0x7A);
+    assert_eq!(order.request.commands[1].eui64[7], 0x7B);
+}
+
+#[test]
+fn impacts_on_low_and_high_both_on_are_ordinary_orders_and_energise_both_as_sowels() {
+    let (mut rig, _files) = rig();
+    let g = rig.garage();
+    let vmc = ventilation(&mut rig, &g.zone);
+    let night = mode(&mut rig, "Night");
+    let on = |alias: &str| json!({"type": "order", "equipmentId": vmc, "orderAlias": alias, "value": true});
+    put(&mut rig, &night, &g.zone, json!([on("low"), on("high")]));
+    activate(&mut rig, &night);
+    let mut requests = Vec::new();
+    while let Some(order) = rig.home.orders().take(rig.now) {
+        rig.home.orders().done();
+        requests.push(order.request);
+    }
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert_eq!(request.ordered, None, "{}", request.alias);
+        assert_eq!(
+            request
+                .commands
+                .iter()
+                .map(|c| c.command)
+                .collect::<Vec<_>>(),
+            [Command::On]
+        );
+    }
+    assert_eq!(
+        requests
+            .iter()
+            .map(|r| r.alias.as_str())
+            .collect::<Vec<_>>(),
+        ["low", "high"],
+        "no refusal: the interlock is in `speed` only"
+    );
+}

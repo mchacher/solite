@@ -377,6 +377,7 @@ fn request(commands: Vec<DeviceCommand>) -> OrderRequest {
         value: serde_json::Value::Null,
         source: None,
         commands,
+        ordered: None,
     }
 }
 
@@ -864,6 +865,7 @@ fn tagged(tag: &str) -> OrderRequest {
         value: serde_json::Value::Null,
         source: None,
         commands: Vec::new(),
+        ordered: None,
     }
 }
 
@@ -1461,6 +1463,7 @@ fn request_on(equipment: solite_core::devices::Id, alias: &str, last: u8) -> Ord
         value: serde_json::Value::Null,
         source: None,
         commands: vec![to(last, None, Command::On)],
+        ordered: None,
     }
 }
 
@@ -1541,4 +1544,739 @@ fn the_finished_list_never_grows_past_max_orders_and_drops_the_oldest() {
     let kept = queue.take_finished_commands();
     assert_eq!(kept.len(), solite_core::orders::MAX_ORDERS);
     assert_eq!(kept, ids[ids.len() - solite_core::orders::MAX_ORDERS..]);
+}
+
+// ---- Spec 094: a ventilation's `speed` order ----
+
+use solite_core::equipments::OrderBinding;
+use solite_core::orders::{OrderStep, OrderedSteps, prepare, prepare_speed};
+
+fn on_off(commands: &[DeviceCommand]) -> Vec<(u8, bool)> {
+    commands
+        .iter()
+        .map(|c| {
+            let relay = c.eui64[7];
+            let on = match c.command {
+                Command::On => true,
+                Command::Off => false,
+                ref other => panic!("{other:?}"),
+            };
+            (relay, on)
+        })
+        .collect()
+}
+
+fn id_of(rig: &mut Rig, device: &str, list: &str, key: &str) -> String {
+    let (_, body) = rig.get(&format!("/api/v1/devices/{device}"));
+    body[list]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["key"] == key)
+        .map(|d| d["id"].as_str().unwrap().to_string())
+        .unwrap()
+}
+
+/// Binds the device's `state` order under `alias` (and its data too) in the equipment.
+fn bind_relay(rig: &mut Rig, equipment: &str, device: &str, alias: &str) {
+    let order = id_of(rig, device, "orders", "state");
+    let (status, body) = rig.post(
+        &format!("/api/v1/equipments/{equipment}/order-bindings"),
+        json!({"deviceOrderId": order, "alias": alias}),
+    );
+    assert_eq!(status, 201, "{body}");
+}
+
+/// The equipment's order bindings plus a second relay's under an alias that is taken. An alias
+/// is unique in an equipment (the API refuses it, a load repairs it), so such a role is built by
+/// hand and goes through `prepare_speed`, the function `prepare` calls.
+fn with_also(rig: &mut Rig, equipment: &str, extra: &[(u8, &str)]) -> Vec<OrderBinding> {
+    let mut bindings = rig
+        .home
+        .equipments()
+        .get(equipment)
+        .unwrap()
+        .order_bindings
+        .clone();
+    for (last, alias) in extra {
+        let device = rig.relay(*last);
+        let order = id_of(rig, &device, "orders", "state");
+        bindings.push(OrderBinding {
+            id: solite_core::devices::Id::from_random([*last; 16]),
+            device_order_id: solite_core::devices::Id::parse(&order).unwrap(),
+            alias: solite_core::equipments::Alias::new(alias),
+        });
+    }
+    bindings
+}
+
+fn speed_of(
+    rig: &Rig,
+    id: &str,
+    bindings: &[OrderBinding],
+    value: Value,
+) -> Result<OrderRequest, (u16, String)> {
+    let equipment = solite_core::devices::Id::parse(id).unwrap();
+    prepare_speed(&rig.home.devices, bindings, equipment, &value).map_err(|e| (e.status, e.message))
+}
+
+/// A ventilation of relays 0x7A (`low`) and, when `two`, 0x7B (`high`): its id and the rig.
+fn vmc_rig(two: bool) -> (Rig, String) {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Attic");
+    let low = rig.relay(0x7A);
+    let id = rig.equipment("Ventilation", "vmc", &zone, &[&low]);
+    if two {
+        let high = rig.relay(0x7B);
+        bind_relay(&mut rig, &id, &high, "high");
+    }
+    (rig, id)
+}
+
+fn speed(rig: &Rig, id: &str, value: Value) -> Result<OrderRequest, (u16, String)> {
+    prepare(&rig.home, id, "speed", &value).map_err(|e| (e.status, e.message))
+}
+
+fn queued_count(rig: &Rig) -> usize {
+    rig.home.orders().len()
+}
+
+#[test]
+fn a_speed_order_on_two_relays_is_one_ordered_request_break_before_make() {
+    let (rig, id) = vmc_rig(true);
+    let request = speed(&rig, &id, json!("v2")).unwrap();
+    assert_eq!(request.alias, "speed");
+    assert_eq!(request.value, json!("v2"));
+    assert_eq!(on_off(&request.commands), [(0x7A, false), (0x7B, true)]);
+    let step = |alias: &'static str, value| OrderStep {
+        alias,
+        value,
+        commands: 1,
+    };
+    assert_eq!(
+        request.ordered,
+        Some(OrderedSteps(
+            vec![step("low", false), step("high", true)].into()
+        ))
+    );
+    assert_eq!(queued_count(&rig), 0, "prepare queues nothing");
+}
+
+#[test]
+fn off_and_v1_are_the_steps_of_sowels_plan_whatever_the_present_state() {
+    let (rig, id) = vmc_rig(true);
+    let off = speed(&rig, &id, json!("off")).unwrap();
+    assert_eq!(on_off(&off.commands), [(0x7B, false), (0x7A, false)]);
+    let v1 = speed(&rig, &id, json!(true)).unwrap();
+    assert_eq!(v1.value, json!("v1"));
+    assert_eq!(on_off(&v1.commands), [(0x7B, false), (0x7A, true)]);
+}
+
+#[test]
+fn a_role_bound_to_two_devices_is_one_step_with_two_commands_after_the_other_roles_break() {
+    let (mut rig, id) = vmc_rig(true);
+    let bindings = with_also(&mut rig, &id, &[(0x7C, "low")]);
+    let request = speed_of(&rig, &id, &bindings, json!("v1")).unwrap();
+    assert_eq!(
+        on_off(&request.commands),
+        [(0x7B, false), (0x7A, true), (0x7C, true)]
+    );
+    let steps = request.ordered.unwrap().0;
+    assert_eq!(
+        steps
+            .iter()
+            .map(|s| (s.alias, s.commands))
+            .collect::<Vec<_>>(),
+        [("high", 1), ("low", 2)]
+    );
+}
+
+#[test]
+fn a_gone_device_is_skipped_and_a_role_with_every_device_gone_is_a_step_with_no_command() {
+    let (mut rig, id) = vmc_rig(true);
+    let mut bindings = with_also(&mut rig, &id, &[(0x7C, "low")]);
+    // A binding whose device order does not exist any more: its command is skipped.
+    let gone = |n: u8| solite_core::devices::Id::from_random([n; 16]);
+    let first_low = bindings.iter_mut().find(|b| b.alias == "low").unwrap();
+    first_low.device_order_id = gone(9);
+    let request = speed_of(&rig, &id, &bindings, json!("v1")).unwrap();
+    assert_eq!(on_off(&request.commands), [(0x7B, false), (0x7C, true)]);
+    // Every device of `low` gone: a step with no command; the order is still prepared.
+    for binding in bindings.iter_mut().filter(|b| b.alias == "low") {
+        binding.device_order_id = gone(8);
+    }
+    let request = speed_of(&rig, &id, &bindings, json!("v1")).unwrap();
+    assert_eq!(on_off(&request.commands), [(0x7B, false)]);
+    let steps = request.ordered.unwrap().0;
+    assert_eq!(
+        steps
+            .iter()
+            .map(|s| (s.alias, s.value, s.commands))
+            .collect::<Vec<_>>(),
+        [("high", false, 1), ("low", true, 0)]
+    );
+}
+
+#[test]
+fn v2_without_a_high_relay_is_a_400_and_nothing_is_queued() {
+    let (rig, id) = vmc_rig(false);
+    assert_eq!(
+        speed(&rig, &id, json!("v2")).map(|_| ()),
+        Err((
+            400,
+            "This VMC has no high-speed relay: V2 is unavailable".to_string()
+        ))
+    );
+    assert_eq!(queued_count(&rig), 0);
+    // One relay: off and on.
+    let off = speed(&rig, &id, json!(false)).unwrap();
+    assert_eq!(on_off(&off.commands), [(0x7A, false)]);
+    let on = speed(&rig, &id, json!("on")).unwrap();
+    assert_eq!(on_off(&on.commands), [(0x7A, true)]);
+}
+
+#[test]
+fn a_missing_low_binding_is_a_404_before_the_break_step_is_resolved_and_nothing_is_queued() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Attic");
+    let id = rig.equipment("Ventilation", "vmc", &zone, &[]);
+    let high = rig.relay(0x7B);
+    bind_relay(&mut rig, &id, &high, "high");
+    assert_eq!(
+        speed(&rig, &id, json!("v2")).map(|_| ()),
+        Err((404, "Order alias not found: low".to_string()))
+    );
+    assert_eq!(
+        speed(&rig, &id, json!("v1")).map(|_| ()),
+        Err((404, "Order alias not found: low".to_string()))
+    );
+    // `off` with a `low` missing and a `high` present: the `high` break step would come first.
+    assert_eq!(
+        speed(&rig, &id, json!("off")).map(|_| ()),
+        Err((404, "Order alias not found: low".to_string()))
+    );
+    assert_eq!(queued_count(&rig), 0);
+}
+
+#[test]
+fn a_relay_order_that_is_not_boolean_is_a_400_before_anything_is_sent() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Attic");
+    let id = rig.equipment("Ventilation", "vmc", &zone, &[]);
+    let dim = dimmer(&mut rig, 0x7D);
+    let order = id_of(&mut rig, &dim, "orders", "brightness");
+    let (status, body) = rig.post(
+        &format!("/api/v1/equipments/{id}/order-bindings"),
+        json!({"deviceOrderId": order, "alias": "low"}),
+    );
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(
+        speed(&rig, &id, json!("v1")).map(|_| ()),
+        Err((400, "Invalid value for low".to_string()))
+    );
+    assert_eq!(queued_count(&rig), 0);
+}
+
+#[test]
+fn a_disabled_ventilation_is_a_400_an_unknown_one_a_404_and_a_wrong_speed_a_400() {
+    let (mut rig, id) = vmc_rig(true);
+    assert_eq!(
+        speed(&rig, "no-such-equipment", json!("v1")).map(|_| ()),
+        Err((404, "Equipment not found".to_string()))
+    );
+    for value in [json!(null), json!(3), json!("fast")] {
+        let error = speed(&rig, &id, value).unwrap_err();
+        assert_eq!(error.0, 400);
+        assert!(error.1.starts_with("Invalid VMC speed: "), "{error:?}");
+        assert!(error.1.ends_with(" (expected off, v1 or v2)"), "{error:?}");
+    }
+    assert!(speed(&rig, &id, json!("V2 ")).is_ok(), "spaces and case");
+    let (status, _) = rig.put(
+        &format!("/api/v1/equipments/{id}"),
+        json!({"enabled": false}),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(
+        speed(&rig, &id, json!("v1")).map(|_| ()),
+        Err((400, "Equipment is disabled".to_string()))
+    );
+}
+
+#[test]
+fn an_order_on_low_or_high_or_on_any_other_alias_is_the_ordinary_parallel_request() {
+    let (rig, id) = vmc_rig(true);
+    for alias in ["low", "high"] {
+        let request = prepare(&rig.home, &id, alias, &json!(true)).unwrap();
+        assert_eq!(request.ordered, None, "{alias}");
+        assert_eq!(request.commands.len(), 1);
+        assert_eq!(request.alias, alias);
+        assert_eq!(request.value, json!(true), "the value as given");
+    }
+    // `speed` on a type that is not a ventilation is an ordinary alias.
+    let (mut rig, light) = light();
+    assert_eq!(
+        prepare(&rig.home, &light, "speed", &json!(1))
+            .map(|_| ())
+            .map_err(|e| (e.status, e.message)),
+        Err((404, "Order alias not found: speed".to_string()))
+    );
+    let _ = &mut rig;
+    assert_eq!(
+        prepare(&rig.home, &light, "state", &json!(1))
+            .unwrap()
+            .ordered,
+        None
+    );
+}
+
+#[test]
+fn a_ventilation_with_eight_order_bindings_is_one_request_of_at_most_eight_commands() {
+    let (mut rig, id) = vmc_rig(true);
+    let more: Vec<(u8, &str)> = vec![
+        (0x7C, "low"),
+        (0x7D, "low"),
+        (0x7E, "low"),
+        (0x7F, "high"),
+        (0x80, "high"),
+        (0x81, "high"),
+    ];
+    let bindings = with_also(&mut rig, &id, &more);
+    assert_eq!(bindings.len(), 8);
+    let request = speed_of(&rig, &id, &bindings, json!("off")).unwrap();
+    assert_eq!(request.commands.len(), 8);
+    assert_eq!(
+        request
+            .ordered
+            .unwrap()
+            .0
+            .iter()
+            .map(|s| s.commands)
+            .sum::<usize>(),
+        8
+    );
+}
+
+// ---- Spec 094: the runner sends an ordered request one command at a time ----
+
+use std::time::Duration;
+
+/// A ventilation of relays 0x7A (`low`, 0x2001) and 0x7B (`high`, 0x2002) with the radio they
+/// are paired on, and a client of the home's events.
+struct Vent {
+    rig: Rig,
+    id: String,
+    h: Harness,
+    runner: OrderRunner,
+    hub: solite_core::live::LiveHandle,
+    client: u64,
+}
+
+fn vent() -> Vent {
+    let (rig, id) = vmc_rig(true);
+    let h = paired(vec![relay(0x7A, 0x2001), relay(0x7B, 0x2002)]);
+    let (hub, client) = listening(&rig.home);
+    Vent {
+        rig,
+        id,
+        h,
+        runner: OrderRunner::new(),
+        hub,
+        client,
+    }
+}
+
+/// A request with the radio's own addresses (the rig's relays all have the same address).
+fn on_radio(mut request: OrderRequest) -> OrderRequest {
+    for command in &mut request.commands {
+        command.nwk = None;
+    }
+    request
+}
+
+impl Vent {
+    fn speed(&mut self, value: Value) -> solite_core::orders::OrderWait {
+        let request = on_radio(speed(&self.rig, &self.id, value).unwrap());
+        self.push(request)
+    }
+
+    fn push(&mut self, request: OrderRequest) -> solite_core::orders::OrderWait {
+        self.rig
+            .home
+            .orders()
+            .push_waited(request, T0 + self.h.clock.get())
+            .unwrap()
+    }
+
+    fn queue(&self) -> OrderQueue {
+        self.rig.home.orders().clone()
+    }
+
+    fn run(&mut self, ms: u64) {
+        let queue = self.queue();
+        run_until(&mut self.h, &mut self.runner, &queue, ms, |_| false);
+    }
+
+    /// Runs until `count` commands were sent (or 3 s passed).
+    fn run_to_sends(&mut self, count: usize) {
+        let queue = self.queue();
+        run_until(&mut self.h, &mut self.runner, &queue, 3_000, |h| {
+            command_sends(h).len() >= count
+        });
+    }
+
+    /// Who got which command, in the order sent: (relay's address, on).
+    fn sends(&self) -> Vec<(u16, bool)> {
+        command_sends(&self.h)
+            .iter()
+            .map(|m| (m.destination, m.message[2] == 0x01))
+            .collect()
+    }
+
+    fn silent(&mut self, relay: usize) {
+        self.h.ncp.borrow_mut().devices[relay].silent = true;
+    }
+
+    /// The device answers the command last sent to it, with a Default Response of this status.
+    fn answer(&mut self, destination: u16, status: u8) {
+        let sent = command_sends(&self.h)
+            .iter()
+            .rev()
+            .find(|m| m.destination == destination)
+            .cloned()
+            .unwrap();
+        self.h.ncp.borrow_mut().inject(
+            destination,
+            0x0104,
+            0x0006,
+            1,
+            &default_response(&sent, status),
+        );
+    }
+
+    /// The events since the last call: (type, alias, value, flags) as written.
+    fn events(&self) -> Vec<Value> {
+        events_of(&self.hub, self.client)
+    }
+}
+
+fn shown(events: &[Value]) -> Vec<String> {
+    events
+        .iter()
+        .map(|e| {
+            let mut text = format!(
+                "{} {} {}",
+                e["type"].as_str().unwrap(),
+                e["orderAlias"].as_str().or(e["alias"].as_str()).unwrap(),
+                e["value"]
+            );
+            if let Some(part) = e.get("partOf") {
+                text += &format!(" partOf={part}");
+            }
+            if e.get("composite").is_some() {
+                text += " composite";
+            }
+            if let Some(error) = e.get("error") {
+                text += &format!(" error={error}");
+            }
+            text
+        })
+        .collect()
+}
+
+const WAIT: Duration = Duration::from_millis(1);
+
+#[test]
+fn the_second_step_is_sent_only_when_the_first_was_answered_and_the_events_follow_sowels() {
+    let mut v = vent();
+    // `v1`: `high` off (0x2002), then `low` on (0x2001). The first relay stays silent for now.
+    v.silent(1);
+    let wait = v.speed(json!("v1"));
+    v.run(1_500);
+    assert_eq!(v.sends(), [(0x2002, false)], "the make is not sent yet");
+    assert!(v.events().is_empty());
+    v.answer(0x2002, 0);
+    v.run(1_500);
+    assert_eq!(v.sends(), [(0x2002, false), (0x2001, true)]);
+    assert_eq!(wait.wait(WAIT), Ok(()));
+    let events = v.events();
+    assert_eq!(
+        shown(&events),
+        [
+            "equipment.order.executed high false partOf=\"speed\"",
+            "equipment.order.executed low true partOf=\"speed\"",
+            "equipment.order.executed speed \"v1\" composite",
+            "equipment.data.changed speed \"v1\"",
+        ]
+    );
+    // The data event has no `previous`; the summary carries the equipment and no source.
+    assert!(events[3].get("previous").is_none(), "{events:?}");
+    assert_eq!(events[2]["equipmentId"], v.id.as_str());
+    assert!(events[2].get("source").is_none());
+    assert!(events[0].get("composite").is_none());
+}
+
+#[test]
+fn a_failure_at_the_first_step_sends_nothing_more_and_is_a_failed_event_on_the_role_only() {
+    let mut v = vent();
+    v.silent(1);
+    let wait = v.speed(json!("v1"));
+    v.run_to_sends(1);
+    v.answer(0x2002, 0x81);
+    v.run(1_000);
+    let result = wait.wait(WAIT);
+    let reason = result.unwrap_err();
+    assert!(reason.starts_with("device refused the command"), "{reason}");
+    assert_eq!(v.sends(), [(0x2002, false)], "the make is never sent");
+    let events = v.events();
+    assert_eq!(
+        shown(&events),
+        [format!(
+            "equipment.order.failed high false error={:?}",
+            reason
+        )]
+    );
+    assert!(v.queue().is_empty());
+}
+
+#[test]
+fn a_failure_at_the_second_step_is_not_a_success_though_one_device_took_the_order() {
+    let mut v = vent();
+    v.silent(0);
+    let wait = v.speed(json!("v1"));
+    v.run_to_sends(2);
+    assert_eq!(v.sends(), [(0x2002, false), (0x2001, true)]);
+    v.answer(0x2001, 0x81);
+    v.run(1_000);
+    let reason = wait.wait(WAIT).unwrap_err();
+    assert!(reason.starts_with("device refused the command"), "{reason}");
+    assert_eq!(
+        shown(&v.events()),
+        [
+            "equipment.order.executed high false partOf=\"speed\"".to_string(),
+            format!("equipment.order.failed low true error={reason:?}"),
+            "equipment.order.executed high false composite".to_string(),
+        ],
+        "no failed event on speed, no summary, no data event"
+    );
+}
+
+#[test]
+fn a_deadline_that_passes_between_the_steps_never_sends_the_make_step() {
+    let mut v = vent();
+    v.silent(1);
+    let wait = v.speed(json!("v1"));
+    v.run_to_sends(1);
+    // The break is acknowledged, and the order's 12 s are over when the runner reads it.
+    v.answer(0x2002, 0);
+    v.h.radio.poll_pairing().unwrap();
+    let queue = v.queue();
+    v.runner
+        .step(&mut v.h.radio, &queue, T0 + v.h.clock.get() + DEADLINE_MS);
+    assert_eq!(
+        wait.wait(WAIT),
+        Err("device did not answer".to_string()),
+        "the make was never sent"
+    );
+    assert_eq!(v.sends(), [(0x2002, false)]);
+    assert_eq!(
+        shown(&v.events()),
+        [
+            "equipment.order.executed high false partOf=\"speed\"",
+            "equipment.order.failed low true error=\"device did not answer\"",
+            "equipment.order.executed high false composite",
+        ]
+    );
+}
+
+#[test]
+fn a_wait_dropped_after_the_first_step_stops_the_order_before_the_second() {
+    let mut v = vent();
+    v.silent(1);
+    let wait = v.speed(json!("v1"));
+    v.run_to_sends(1);
+    drop(wait);
+    v.answer(0x2002, 0);
+    v.run(1_500);
+    assert_eq!(v.sends(), [(0x2002, false)]);
+    assert!(v.queue().is_empty());
+    assert!(!v.runner.busy());
+}
+
+#[test]
+fn an_ordered_request_with_no_command_is_done_and_its_summary_and_speed_are_told() {
+    let mut v = vent();
+    let equipment = solite_core::devices::Id::parse(&v.id).unwrap();
+    let request = OrderRequest {
+        equipment,
+        alias: "speed".to_string(),
+        value: json!("off"),
+        source: None,
+        commands: Vec::new(),
+        ordered: Some(OrderedSteps(
+            vec![OrderStep {
+                alias: "low",
+                value: false,
+                commands: 0,
+            }]
+            .into(),
+        )),
+    };
+    let wait = v.push(request);
+    v.run(500);
+    assert_eq!(wait.wait(WAIT), Ok(()));
+    assert!(v.sends().is_empty());
+    assert_eq!(
+        shown(&v.events()),
+        [
+            "equipment.order.executed speed \"off\" composite",
+            "equipment.data.changed speed \"off\"",
+        ]
+    );
+}
+
+#[test]
+fn an_unordered_order_of_two_devices_is_still_parallel_and_has_no_step_events() {
+    let mut v = vent();
+    let request = on_radio(prepare(&v.rig.home, &v.id, "low", &json!(true)).unwrap());
+    let wait = v.push(request);
+    v.run(1_000);
+    assert_eq!(wait.wait(WAIT), Ok(()));
+    let events = v.events();
+    assert_eq!(shown(&events), ["equipment.order.executed low true"]);
+    assert!(events[0].get("partOf").is_none() && events[0].get("composite").is_none());
+}
+
+#[test]
+fn a_speed_order_is_one_request_against_the_bounds_of_the_api_and_of_the_core() {
+    let v = vent();
+    let queue = v.queue();
+    let ordered = || on_radio(speed(&v.rig, &v.id, json!("v2")).unwrap());
+    let _first = queue.push_waited(ordered(), T0).unwrap();
+    let _second = queue.push_waited(ordered(), T0).unwrap();
+    assert!(
+        queue.push_waited(ordered(), T0).is_err(),
+        "the third API order is busy"
+    );
+    assert_eq!(queue.len(), 2, "one request each, not one per step");
+    for _ in 0..solite_core::orders::MAX_UNATTENDED {
+        queue.push_unattended(ordered(), T0).unwrap();
+    }
+    assert!(queue.push_unattended(ordered(), T0).is_err());
+}
+
+#[test]
+fn a_role_bound_to_two_devices_stops_when_one_refuses_and_the_next_make_is_never_sent() {
+    let mut v = vent();
+    let bindings = with_also(&mut v.rig, &v.id, &[(0x7C, "low")]);
+    // Re-pair the third relay: a fresh radio with the three.
+    v.h = paired(vec![
+        relay(0x7A, 0x2001),
+        relay(0x7B, 0x2002),
+        relay(0x7C, 0x2003),
+    ]);
+    v.silent(2);
+    // `v2`: `low` off on 0x7A and 0x7C, then `high` on 0x7B.
+    let request = on_radio(speed_of(&v.rig, &v.id, &bindings, json!("v2")).unwrap());
+    assert_eq!(
+        on_off(&request.commands),
+        [(0x7A, false), (0x7C, false), (0x7B, true)]
+    );
+    let wait = v.push(request);
+    v.run_to_sends(2);
+    v.answer(0x2003, 0x81);
+    v.run(1_000);
+    let reason = wait.wait(WAIT).unwrap_err();
+    assert!(reason.starts_with("device refused the command"), "{reason}");
+    assert_eq!(v.sends(), [(0x2001, false), (0x2003, false)]);
+    assert_eq!(
+        shown(&v.events()),
+        [format!("equipment.order.failed low false error={reason:?}")]
+    );
+}
+
+#[test]
+fn the_api_order_overtakes_a_waiting_order_of_the_core_and_two_speed_orders_never_interleave() {
+    let mut v = vent();
+    // Order 1 (API, `v2`: 0x2001 off, 0x2002 on) is active, a mode's `low` on waits, then a
+    // second API `off` arrives.
+    v.silent(0);
+    let first = v.speed(json!("v2"));
+    v.run_to_sends(1);
+    let mode_order = on_radio(prepare(&v.rig.home, &v.id, "low", &json!(true)).unwrap());
+    v.rig
+        .home
+        .orders()
+        .push_unattended(mode_order, T0 + v.h.clock.get())
+        .unwrap();
+    let second = v.speed(json!("off"));
+    v.answer(0x2001, 0);
+    v.h.ncp.borrow_mut().devices[0].silent = false;
+    v.run(3_000);
+    assert_eq!(first.wait(WAIT), Ok(()));
+    assert_eq!(second.wait(WAIT), Ok(()));
+    // Order 1's steps, order 2's steps (`high` off, `low` off), then the mode's `low` on.
+    assert_eq!(
+        v.sends(),
+        [
+            (0x2001, false),
+            (0x2002, true),
+            (0x2002, false),
+            (0x2001, false),
+            (0x2001, true)
+        ]
+    );
+}
+
+/// POSTs `speed` through the API's handler: the wait for the answer.
+fn api_speed(v: &mut Vent, body: &str) -> solite_core::orders::OrderWait {
+    let path = format!("/api/v1/equipments/{}/orders/speed", v.id);
+    let reply = handle_stream(
+        &mut v.rig.home,
+        &Request {
+            method: "POST",
+            path: &path,
+            host: Some(HOST),
+            port: PORT,
+            reach: Reach::Loopback,
+            content_type: Some("application/json"),
+            authorization: None,
+            content_length: None,
+            body: body.as_bytes(),
+        },
+        v.rig.now,
+        &mut *v.rig.random,
+    );
+    match reply {
+        Reply::Order(wait) => wait,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn the_speed_route_answers_200_success_or_502_with_the_reason() {
+    let mut v = vent();
+    let wait = api_speed(&mut v, r#"{"value":"v2"}"#);
+    v.run(1_500);
+    let ok = solite_core::api::order_response(wait);
+    assert_eq!(ok.status, 200);
+    assert_eq!(ok.body.as_deref(), Some(r#"{"success":true}"#));
+    assert_eq!(v.sends(), [(0x2001, false), (0x2002, true)]);
+    // A refusal of the first step: 502 with its reason, nothing after it sent.
+    let mut v = vent();
+    v.silent(0);
+    let wait = api_speed(&mut v, r#"{"value":"v2"}"#);
+    v.run_to_sends(1);
+    v.answer(0x2001, 0x81);
+    v.run(1_000);
+    let failed = solite_core::api::order_response(wait);
+    assert_eq!(failed.status, 502);
+    assert!(
+        failed
+            .body
+            .as_deref()
+            .unwrap()
+            .contains("device refused the command"),
+        "{failed:?}"
+    );
+    assert_eq!(v.sends(), [(0x2001, false)]);
 }

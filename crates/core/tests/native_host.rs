@@ -153,3 +153,46 @@ fn the_lines_a_recipe_logs_are_kept_in_order_until_taken() {
     );
     assert!(host.take_lines().is_empty());
 }
+
+#[test]
+fn a_recipe_orders_low_and_high_by_binding_unprotected_and_never_through_prepare() {
+    // Spec 094: a recipe orders by binding id, so it drives `low` and `high` directly: both on,
+    // two ordinary parallel requests, no refusal (Sowel's rule, stated).
+    let mut rig = Rig::new();
+    let zone = rig.zone("Attic");
+    let low = rig.relay(0x7A);
+    let high = rig.relay(0x7B);
+    let id = rig.equipment("Ventilation", "vmc", &zone, &[&low]);
+    let (_, body) = rig.get(&format!("/api/v1/devices/{high}"));
+    let order = body["orders"][0]["id"].as_str().unwrap().to_string();
+    let (status, _) = rig.post(
+        &format!("/api/v1/equipments/{id}/order-bindings"),
+        json!({"deviceOrderId": order, "alias": "high"}),
+    );
+    assert_eq!(status, 201);
+    let recipe = names();
+    let host = NativeHost::new(&rig.home, Id::ROOT_ZONE, &recipe, rig.now, rig.now);
+    let view = host.equipment(&id).unwrap();
+    for alias in ["low", "high"] {
+        let binding = view
+            .order_bindings
+            .iter()
+            .find(|b| b.alias == alias)
+            .unwrap()
+            .id
+            .clone();
+        assert_eq!(host.order(&id, &binding, &json!("ON")), OrderStatus::Sent);
+    }
+    drop(host);
+    let mut requests = Vec::new();
+    while let Some(queued) = rig.home.orders().take(rig.now) {
+        rig.home.orders().done();
+        requests.push(queued.request);
+    }
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert_eq!(request.ordered, None);
+        assert!(request.source.is_some(), "a recipe's order");
+        assert_eq!(request.commands.len(), 1);
+    }
+}
