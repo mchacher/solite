@@ -489,7 +489,7 @@ mod tests {
         let dir = dir("saver");
         let home = std::sync::Mutex::new(home_with_garage());
         let mut saver = Saver::new(FileStore::new(&dir), 0);
-        lock(&home).devices.mark_values_changed();
+        lock(&home).devices.mark_states_changed();
         saver.tick(&home, 1, true).unwrap();
         // The readings go to their own file (spec 082); no definition is unsaved here.
         for name in ["device-values.json", "zones.json", "equipments.json"] {
@@ -509,7 +509,7 @@ mod tests {
         let dir = self::dir("saver-pair");
         let home = std::sync::Mutex::new(home_with_garage());
         let mut saver = Saver::devices_only(FileStore::new(&dir), 0);
-        lock(&home).devices.mark_values_changed();
+        lock(&home).devices.mark_states_changed();
         saver.tick(&home, 1, true).unwrap();
         assert!(dir.join("device-values.json").exists());
         assert!(!dir.join("zones.json").exists() && !dir.join("equipments.json").exists());

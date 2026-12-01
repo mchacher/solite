@@ -2449,3 +2449,19 @@ note (a storage task) comes before its step 1 (the recipes out of the home lock,
 and the QEMU image keep the saves in their loop. The task watchdog's subscription becomes per task
 (it was one flag for the engine thread). A hung `saver` thread restarts the chip as `watchdog`
 rather than with a reason of spec 081 (D109): accepted.
+
+## D113: Save by kind of data: states 10 minutes, measures and recipe state 60 minutes (spec 085)
+
+2026-12-01. `device-values.json` is written 10 minutes after the last write of the readings when a
+state changed (a data whose Sowel `type` is not `number`: on/off, contact, presence, an action, a
+colour; a device's status), and every 60 minutes when only measures (numbers, `lastSeen`) are
+unsaved; a write carries all the readings. `recipe-state.json` is written at most every 60
+minutes when changed. Stop, flush, the update, the last rung and the definitions (2 s) are
+unchanged; the retry backoff's cap stays 10 minutes. This replaces the cadences of D110 (readings
+every 10 minutes) and D93 (recipe state every 10 minutes). Why: on the box a save costs about 1 s
+and rewrites about 10 flash sectors, 9 of them the FAT's directory and table whatever the file's
+size, and each rewrite of the sector that lists every file risks the whole home on a power cut;
+what a sensor reports again by itself (a temperature, a battery level) comes back within the hour,
+and no recipe reads its state back at start. A power cut now loses at most 10 minutes of state
+changes, 60 minutes of measures and last-seen times, 60 minutes of recipe state and logs. Source:
+`inputs/note-sauvegardes.md`, step 1 of the save plan.

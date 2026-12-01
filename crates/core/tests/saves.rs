@@ -10,13 +10,14 @@ use std::sync::{Arc, Mutex};
 
 use mem_storage::MemStorage;
 use serde_json::json;
-use solite_core::devices::{VALUE_WRITE_INTERVAL_MS, lock};
+use solite_core::devices::{MEASURE_WRITE_INTERVAL_MS, STATE_WRITE_INTERVAL_MS, lock};
 use solite_core::engine::{
-    DEFINITION_DELAY_MS, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, RECIPES_FILE, RETRY_MS,
-    SETTINGS_FILE, SaveControl, Saver, WriteCounter, ZONES_FILE, flash_line, flushed_line,
+    DEFINITION_DELAY_MS, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, RECIPE_STATE_FILE,
+    RECIPES_FILE, RETRY_MS, SETTINGS_FILE, SaveControl, Saver, WriteCounter, ZONES_FILE,
+    flash_line, flushed_line,
 };
 use solite_core::home::Home;
-use support::{Garage, HOUR, MINUTE, Rig, T0, temperature};
+use support::{Garage, HOUR, MINUTE, PIR, RELAY, Rig, T0, motion, state, temperature};
 
 /// A start a little after the rig's time, so `T0` is the saver's own start.
 const T: u64 = T0 + 1_000;
@@ -242,7 +243,7 @@ fn values_alone_are_written_at_their_interval_without_the_delay() {
         "values wait for their interval"
     );
     saver
-        .tick(&bench.home, T0 + VALUE_WRITE_INTERVAL_MS, false)
+        .tick(&bench.home, T0 + MEASURE_WRITE_INTERVAL_MS, false)
         .unwrap();
     assert_eq!(
         storage.writes(DEVICE_VALUES_FILE),
@@ -519,12 +520,12 @@ fn the_values_interval_starts_again_when_the_clock_gate_opens() {
         "not at the clock's jump"
     );
     saver
-        .tick(&bench.home, T + VALUE_WRITE_INTERVAL_MS, false)
+        .tick(&bench.home, T + MEASURE_WRITE_INTERVAL_MS, false)
         .unwrap();
     assert_eq!(
         storage.writes(DEVICE_VALUES_FILE),
         1,
-        "10 minutes after the gate opened"
+        "60 minutes after the gate opened"
     );
 }
 
@@ -582,14 +583,14 @@ fn a_definition_change_writes_devices_json_once_with_the_readings_and_restarts_t
     let devices = storage.text(DEVICES_FILE).unwrap();
     assert!(devices.contains("Renamed sensor") && devices.contains("23"));
     assert_eq!(lock(&bench.home).devices.changes(), (false, false));
-    // The 10 minutes start again from the write of devices.json.
+    // The 60 minutes start again from the write of devices.json.
     bench.read(T + 3_000, 24.0);
     saver
-        .tick(&bench.home, T0 + VALUE_WRITE_INTERVAL_MS, false)
+        .tick(&bench.home, T0 + MEASURE_WRITE_INTERVAL_MS, false)
         .unwrap();
-    assert_eq!(storage.writes(DEVICE_VALUES_FILE), 0, "not 10 minutes yet");
+    assert_eq!(storage.writes(DEVICE_VALUES_FILE), 0, "not 60 minutes yet");
     saver
-        .tick(&bench.home, T + 2_000 + VALUE_WRITE_INTERVAL_MS, false)
+        .tick(&bench.home, T + 2_000 + MEASURE_WRITE_INTERVAL_MS, false)
         .unwrap();
     assert_eq!(storage.writes(DEVICE_VALUES_FILE), 1);
     assert_eq!(storage.writes(DEVICES_FILE), 1);
@@ -635,7 +636,7 @@ fn a_failed_devices_json_write_is_retried_after_retry_ms_as_a_devices_write() {
     );
     assert_eq!(
         lock(&bench.home).devices.changes(),
-        (true, true),
+        (true, false),
         "the definition is unsaved again"
     );
     *storage.fail_file.borrow_mut() = None;
@@ -665,7 +666,7 @@ fn a_failed_values_write_is_retried_after_retry_ms_as_a_values_write() {
     let mut saver =
         delayed(&storage).with_sink(move |message| lock(&sink).push(message.to_string()));
     bench.read(T, 25.5);
-    let due = T0 + VALUE_WRITE_INTERVAL_MS;
+    let due = T0 + MEASURE_WRITE_INTERVAL_MS;
     *storage.fail_file.borrow_mut() = Some(DEVICE_VALUES_FILE.to_string());
     saver.tick(&bench.home, due, false).unwrap();
     assert!(
@@ -673,7 +674,11 @@ fn a_failed_values_write_is_retried_after_retry_ms_as_a_values_write() {
         "{:?}",
         lock(&shown)
     );
-    assert_eq!(lock(&bench.home).devices.changes(), (false, true));
+    assert_eq!(
+        lock(&bench.home).devices.reading_changes(),
+        (false, true),
+        "the measures are back, no state"
+    );
     *storage.fail_file.borrow_mut() = None;
     for at in [due + 1_000, due + RETRY_MS - 1] {
         saver.tick(&bench.home, at, false).unwrap();
@@ -696,7 +701,7 @@ fn a_lasting_failure_of_a_device_file_doubles_its_retry_up_to_the_interval_and_a
     let storage = std::mem::take(&mut bench.storage);
     let mut saver = delayed(&storage).with_sink(|_| {});
     bench.read(T, 25.5);
-    let mut at = T0 + VALUE_WRITE_INTERVAL_MS;
+    let mut at = T0 + MEASURE_WRITE_INTERVAL_MS;
     *storage.fail_file.borrow_mut() = Some(DEVICE_VALUES_FILE.to_string());
     saver.tick(&bench.home, at, false).unwrap();
     // Each wait doubles: 1, 2, 4, 8 minutes, then 10 (the interval) and stays there.
@@ -709,7 +714,7 @@ fn a_lasting_failure_of_a_device_file_doubles_its_retry_up_to_the_interval_and_a
         saver.tick(&bench.home, at, false).unwrap();
         tries += 1;
         assert_eq!(storage.attempts.get(), tries);
-        wait = (expected * RETRY_MS).min(VALUE_WRITE_INTERVAL_MS);
+        wait = (expected * RETRY_MS).min(STATE_WRITE_INTERVAL_MS);
     }
     *storage.fail_file.borrow_mut() = None;
     at += wait;
@@ -721,7 +726,7 @@ fn a_lasting_failure_of_a_device_file_doubles_its_retry_up_to_the_interval_and_a
     // Reset: the next failure waits RETRY_MS again.
     bench.read(at, 26.5);
     *storage.fail_file.borrow_mut() = Some(DEVICE_VALUES_FILE.to_string());
-    at += VALUE_WRITE_INTERVAL_MS;
+    at += MEASURE_WRITE_INTERVAL_MS;
     saver.tick(&bench.home, at, false).unwrap();
     *storage.fail_file.borrow_mut() = None;
     saver.tick(&bench.home, at + RETRY_MS - 1, false).unwrap();
@@ -736,7 +741,7 @@ fn an_export_streaming_when_the_values_file_is_due_skips_it_and_it_is_written_af
     let storage = std::mem::take(&mut bench.storage);
     let mut saver = delayed(&storage);
     bench.read(T, 26.5);
-    let due = T0 + VALUE_WRITE_INTERVAL_MS;
+    let due = T0 + MEASURE_WRITE_INTERVAL_MS;
     let ticket = lock(&bench.home).backup_begin(false).unwrap();
     assert!(ticket.hold_for_export());
     saver.tick(&bench.home, due, false).unwrap();
@@ -780,4 +785,193 @@ fn saves_held_then_readings_changed_and_flushed_write_the_values_file_once() {
     assert_eq!(storage.attempts.get(), 1);
     assert_eq!(storage.writes(DEVICE_VALUES_FILE), 1);
     assert!(!control.is_held());
+}
+
+// ---- The cadences by kind (spec 085) ----
+
+impl Bench {
+    /// The motion sensor reports `on` at `at`: a state of a device (a boolean).
+    fn motion(&mut self, at: u64, on: bool) {
+        self.with_rig(at, |rig| rig.measure(&motion(PIR, on)));
+    }
+
+    /// Every device reports: the same states again (never a state change) and a temperature, so
+    /// no status goes offline.
+    fn alive(&mut self, at: u64, value: f64) {
+        self.with_rig(at, |rig| {
+            rig.measure(&temperature(1, value));
+            rig.measure(&motion(PIR, false));
+            rig.measure(&state(RELAY, false));
+        });
+    }
+
+    fn values_writes(storage: &MemStorage) -> usize {
+        storage.writes(DEVICE_VALUES_FILE)
+    }
+}
+
+#[test]
+fn only_numeric_reports_write_the_readings_once_an_hour() {
+    let mut bench = Bench::new();
+    let storage = std::mem::take(&mut bench.storage);
+    let mut saver = delayed(&storage);
+    for minute in 1..60 {
+        let at = T0 + minute * MINUTE;
+        bench.alive(at, 20.0 + minute as f64 / 10.0);
+        saver.tick(&bench.home, at, false).unwrap();
+    }
+    assert_eq!(Bench::values_writes(&storage), 0, "nothing in 59 minutes");
+    bench.alive(T0 + HOUR, 30.0);
+    saver.tick(&bench.home, T0 + HOUR, false).unwrap();
+    assert_eq!(Bench::values_writes(&storage), 1, "one write at 60 minutes");
+}
+
+#[test]
+fn a_boolean_changing_10_minutes_after_the_last_write_is_written_at_that_tick() {
+    let mut bench = Bench::new();
+    let storage = std::mem::take(&mut bench.storage);
+    let mut saver = delayed(&storage);
+    bench.motion(T0 + STATE_WRITE_INTERVAL_MS, true);
+    saver
+        .tick(&bench.home, T0 + STATE_WRITE_INTERVAL_MS, false)
+        .unwrap();
+    assert_eq!(Bench::values_writes(&storage), 1);
+}
+
+#[test]
+fn a_boolean_changing_3_minutes_after_a_write_waits_for_10_minutes_after_that_write() {
+    let mut bench = Bench::new();
+    let storage = std::mem::take(&mut bench.storage);
+    let mut saver = delayed(&storage);
+    bench.motion(T0 + 3 * MINUTE, true);
+    for at in [3 * MINUTE, 9 * MINUTE] {
+        saver.tick(&bench.home, T0 + at, false).unwrap();
+    }
+    assert_eq!(Bench::values_writes(&storage), 0);
+    saver
+        .tick(&bench.home, T0 + STATE_WRITE_INTERVAL_MS, false)
+        .unwrap();
+    assert_eq!(Bench::values_writes(&storage), 1);
+}
+
+#[test]
+fn a_status_going_offline_by_silence_is_a_state_written_at_the_later_of_both_times() {
+    let mut bench = Bench::new();
+    let storage = std::mem::take(&mut bench.storage);
+    let mut saver = delayed(&storage);
+    // A write of the readings 3 minutes before the silence is noticed.
+    let silence = T0 + 30 * HOUR;
+    lock(&bench.home).devices.mark_measures_changed();
+    saver.tick(&bench.home, silence - 3 * MINUTE, true).unwrap();
+    assert_eq!(Bench::values_writes(&storage), 1);
+    assert!(lock(&bench.home).devices.refresh_status(silence));
+    assert_eq!(
+        lock(&bench.home).devices.reading_changes(),
+        (true, false),
+        "a status is a state"
+    );
+    saver.tick(&bench.home, silence, false).unwrap();
+    assert_eq!(Bench::values_writes(&storage), 1, "not before 10 minutes");
+    saver
+        .tick(
+            &bench.home,
+            silence - 3 * MINUTE + STATE_WRITE_INTERVAL_MS,
+            false,
+        )
+        .unwrap();
+    assert_eq!(Bench::values_writes(&storage), 2);
+    // Back online: the next message makes it a state again, with the 10-minute rule.
+    let back = silence + 8 * MINUTE;
+    bench.read(back, 22.0);
+    assert!(lock(&bench.home).devices.reading_changes().0);
+    saver.tick(&bench.home, back, false).unwrap();
+    assert_eq!(Bench::values_writes(&storage), 2, "10 minutes not passed");
+    saver
+        .tick(&bench.home, back + STATE_WRITE_INTERVAL_MS, false)
+        .unwrap();
+    assert_eq!(Bench::values_writes(&storage), 3);
+}
+
+#[test]
+fn a_failed_readings_write_of_states_gives_the_states_back_and_the_backoff_retries_it() {
+    let mut bench = Bench::new();
+    let storage = std::mem::take(&mut bench.storage);
+    let mut saver = delayed(&storage).with_sink(|_| {});
+    bench.motion(T0 + MINUTE, true);
+    let due = T0 + STATE_WRITE_INTERVAL_MS;
+    *storage.fail_file.borrow_mut() = Some(DEVICE_VALUES_FILE.to_string());
+    saver.tick(&bench.home, due, false).unwrap();
+    assert_eq!(
+        lock(&bench.home).devices.reading_changes(),
+        (true, true),
+        "the states are back (with the measures of the same message)"
+    );
+    *storage.fail_file.borrow_mut() = None;
+    saver.tick(&bench.home, due + RETRY_MS - 1, false).unwrap();
+    assert_eq!(
+        Bench::values_writes(&storage),
+        1,
+        "only the failed try, not before the backoff"
+    );
+    saver.tick(&bench.home, due + RETRY_MS, false).unwrap();
+    assert_eq!(Bench::values_writes(&storage), 2);
+    assert_eq!(lock(&bench.home).devices.reading_changes(), (false, false));
+}
+
+#[test]
+fn the_gate_opening_restarts_both_intervals_a_state_is_written_10_minutes_after() {
+    let mut bench = Bench::new();
+    let storage = std::mem::take(&mut bench.storage);
+    let open = Arc::new(AtomicBool::new(false));
+    let gate = Arc::clone(&open);
+    let mut saver = Saver::new(&storage, 0).with_gate(move || gate.load(Ordering::SeqCst));
+    saver.tick(&bench.home, 1_000, false).unwrap();
+    open.store(true, Ordering::SeqCst);
+    bench.motion(T, true);
+    saver.tick(&bench.home, T, false).unwrap();
+    saver.tick(&bench.home, T + MINUTE, false).unwrap();
+    assert_eq!(Bench::values_writes(&storage), 0, "not at the clock's jump");
+    saver
+        .tick(&bench.home, T + STATE_WRITE_INTERVAL_MS, false)
+        .unwrap();
+    assert_eq!(Bench::values_writes(&storage), 1, "10 minutes after");
+}
+
+#[test]
+fn a_definition_write_clears_both_flags_and_restarts_both_intervals() {
+    let mut bench = Bench::new();
+    let storage = std::mem::take(&mut bench.storage);
+    let mut saver = delayed(&storage);
+    bench.rename_device(T, "Renamed sensor");
+    bench.motion(T, true);
+    bench.read(T, 23.0);
+    saver.tick(&bench.home, T, false).unwrap();
+    saver.tick(&bench.home, T + 2_000, false).unwrap();
+    assert_eq!(storage.writes(DEVICES_FILE), 1);
+    assert_eq!(lock(&bench.home).devices.reading_changes(), (false, false));
+    bench.motion(T + 3_000, false);
+    saver
+        .tick(&bench.home, T + 2_000 + STATE_WRITE_INTERVAL_MS - 1, false)
+        .unwrap();
+    assert_eq!(
+        Bench::values_writes(&storage),
+        0,
+        "10 minutes from the write"
+    );
+    saver
+        .tick(&bench.home, T + 2_000 + STATE_WRITE_INTERVAL_MS, false)
+        .unwrap();
+    assert_eq!(Bench::values_writes(&storage), 1);
+}
+
+#[test]
+fn the_recipe_state_is_written_at_60_minutes_not_at_59() {
+    let mut bench = Bench::new();
+    let storage = std::mem::take(&mut bench.storage);
+    let mut saver = delayed(&storage);
+    lock(&bench.home).mark_recipe_state_unsaved();
+    saver.tick(&bench.home, T0 + 59 * MINUTE, false).unwrap();
+    assert_eq!(storage.writes(RECIPE_STATE_FILE), 0);
+    saver.tick(&bench.home, T0 + 60 * MINUTE, false).unwrap();
+    assert_eq!(storage.writes(RECIPE_STATE_FILE), 1);
 }

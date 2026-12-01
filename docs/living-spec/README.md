@@ -80,12 +80,19 @@ Each of the three programs starts and says which tool it is, with its version:
   It writes a change of definitions (a device, a zone, an equipment, a binding, a recipe instance)
   2 seconds after it first sees it unsaved, so a burst of changes gives one write per file; a stop
   (the console's restart) writes at once. The devices' readings (each data's value and times, the
-  device's status and last seen) go to their own compact file, `device-values.json`, every 10
-  minutes and at a stop (spec 082): in steady running the box writes that small file, and
+  device's status and last seen) go to their own compact file, `device-values.json` (spec 082),
+  by kind (spec 085, D113): the **states** (a data that is not a number: on/off, contact,
+  presence, an action, a colour; and the status) 10 minutes after the last write of the readings
+  when one changed (a value received again equal changes nothing), the **measures** (a number:
+  temperature, power, battery, position; and the last seen) every 60 minutes when unsaved, and
+  everything at a stop; a write carries all the readings. In steady running with nothing changing
+  state the box writes about 2 files an hour (that small file and `recipe-state.json`), and
   `devices.json` only when a definition changed, or at a stop when one is unsaved (it still
   carries the readings of its write, so an older release reads a whole home). A power cut loses at
-  most the definitions of those last 2 seconds (and one loop turn) and the devices' readings of the
-  last 10 minutes (decision D40). Its
+  most the definitions of those last 2 seconds (and one loop turn), the devices' state changes of
+  the last 10 minutes, their measures and last-seen times of the last 60 minutes (they come back
+  with the devices' next reports) and the recipes' state and logs of the last 60 minutes
+  (decisions D40, D113). Its
   serial console also reads three lines (never from the network): `panic` (logs `console: panic asked`,
   then panics on purpose: the box restarts once with the cause `panic`, see "Supervises its
   engine"; the box check's fault), `saves hold` (logs `saves: held,
@@ -94,9 +101,9 @@ Each of the three programs starts and says which tool it is, with its version:
   flush` (logs `saves: flush asked`; at the saver's next tick, once the clock is set, it writes each
   file that has unsaved changes once, ends the hold and logs `saves: flushed, <k> files written`; a
   failed write is retried as any save). A stop still writes while held; a restart of the radio
-  inside the engine does not. When the clock is set, the 10 minutes of the devices' readings start
-  from that moment (the saver started in 1970), so a boot writes no `device-values.json` for its
-  readings alone.
+  inside the engine does not. When the clock is set, the 10 and 60 minutes of the devices' readings
+  start from that moment (the saver started in 1970), so a boot writes no `device-values.json` for
+  its readings alone.
   Every firmware image logs `flash: <n> writes since boot` after each write to `/data` (a save of a
   file, whatever its size, a removal, a rename, the boot marker's write and removal; counted once
   attempted, even when it fails; a 32-bit count that stops at its maximum); after a save of a file
@@ -411,12 +418,14 @@ before this was possible keep only their battery data until paired again.
 The host keeps them in `devices.json` in its data folder (owner-only): a device paired, renamed
 or deleted is written within 2 seconds under `--serve` (a burst of changes gives one write) and at
 once with `--pair`; the devices' readings (status, last seen, each data's value and times) are in
-the compact `device-values.json` beside it, written every 10 minutes and when the host stops
+the compact `device-values.json` beside it, written by the same rule (states 10 minutes after a change, measures every 60 minutes) and
+when the host stops
 (`devices.json` is then written only if a definition is unsaved, and it still carries the readings
 of its write; `--pair` runs the same two-file saver, so it writes `device-values.json` too, at the
 interval and when it stops; only the `DeviceStore::save` and `Devices::to_json` paths of tests write
 the whole `devices.json` alone). A lasting write failure of a device file is retried after a minute,
-the wait doubling up to 10 minutes and back to a minute after a success. At the start the readings' file is applied over `devices.json`, the newer of the two
+the wait doubling up to 10 minutes and back to a minute after a success (a failed write gives
+back the flags it cleared: states stay due at the 10-minute rule, measures at the 60-minute one). At the start the readings' file is applied over `devices.json`, the newer of the two
 winning per device (its `lastSeen` then `updatedAt`) and per data (its `lastUpdated`), a tie applying the file (a reading taken before the clock was set
 keeps its value), so a restart
 keeps them; a missing file changes nothing, and one that cannot be used (unreadable, not JSON,
@@ -1059,7 +1068,7 @@ the wall clock.
 - **Its state and log across a restart** (spec 066, D93): each instance's state (a JSON object, at
   most 512 bytes) and its last 20 log lines are in `recipe-state.json`, a file of its own (an
   older release never reads it), an array of `{id, state, log}` with the log entries as the API
-  serves them. It is written at most every 10 minutes (6 writes an hour), only when a state or a log
+  serves them. It is written at most every 60 minutes (1 write an hour), only when a state or a log
   changed, and at once on a stop or a flush, never with the definitions. At the next start the
   log is back (its ids go on) and the script finds its state in `api.state` when its `start` runs
   (it rewrites its keys as it likes; Sowel does the same, and neither persists timers: a script

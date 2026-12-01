@@ -1,8 +1,9 @@
 //! When the devices are written to storage, so the box's flash lasts: a change of definitions to
 //! `devices.json` at the saver's next write (after its definition delay when one is set, spec
-//! 025), the readings (values, `lastSeen`, status) to the compact `device-values.json` every 10
-//! minutes when they changed, and both on stop or a flush (spec 082). The storage is an adapter;
-//! only one thread (the radio loop) writes.
+//! 025), the readings to the compact `device-values.json`: the states (a data that is not a
+//! number, the status) 10 minutes after the last write of the readings, the measures (numbers,
+//! `lastSeen`) 60 minutes after it (spec 085), and everything on stop or a flush (spec 082). The
+//! storage is an adapter; only one thread (the radio loop) writes.
 
 use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -16,8 +17,13 @@ use super::model::{
 use super::registry::Devices;
 use crate::home::{Home, ListCursor};
 
-/// Values and `lastSeen` are written at most this often, in milliseconds (6 writes an hour).
-pub const VALUE_WRITE_INTERVAL_MS: u64 = 10 * 60 * 1000;
+/// Changed states (a data that is not a number, a status) are written at most this often, in
+/// milliseconds (6 writes an hour); it is also the cap of the retry backoff (D113).
+pub const STATE_WRITE_INTERVAL_MS: u64 = 10 * 60 * 1000;
+
+/// Measures (numbers) and `lastSeen` are written at most this often, in milliseconds, unless a
+/// write of the states carries them earlier (D113).
+pub const MEASURE_WRITE_INTERVAL_MS: u64 = 60 * 60 * 1000;
 
 /// Where the devices are kept between runs: the host's `devices.json`, the box's flash.
 pub trait DeviceStore {
@@ -42,18 +48,22 @@ pub struct WritePolicy {
     /// `last_write` before the write in progress: a failed write gives it back, so the readings
     /// stay as due as they were (the saver's retry delay keeps it from a tight loop).
     before: u64,
+    /// The (states, measures) flags the write in progress cleared: a failed write gives back
+    /// exactly these.
+    cleared: (bool, bool),
 }
 
 impl WritePolicy {
-    /// `now` is the start time in milliseconds: the first value write is 10 minutes later.
+    /// `now` is the start time in milliseconds: the first readings write is 10 (states) or 60 (measures) minutes later.
     pub fn new(now: u64) -> Self {
         WritePolicy {
             last_write: now,
             before: now,
+            cleared: (false, false),
         }
     }
 
-    /// The values' interval starts again from `now` (the clock was just set: the time it started
+    /// The readings' intervals start again from `now` (the clock was just set: the time it started
     /// from is meaningless).
     pub fn restart(&mut self, now: u64) {
         self.last_write = now;
@@ -68,17 +78,24 @@ impl WritePolicy {
         if !home.devices.changes().0 {
             return None;
         }
+        self.cleared = home.devices.reading_changes();
         home.devices.clear_definitions_and_values();
         self.before = self.last_write;
         self.last_write = now;
         Some(ListCursor::saved_devices(home))
     }
 
-    /// True when `device-values.json` is due: readings unsaved and `forced`, or the interval since
-    /// the last write of the readings passed.
+    /// True when `device-values.json` is due: readings unsaved and `forced`, or states unsaved and
+    /// 10 minutes since the last write of the readings, or measures unsaved and 60 minutes.
     pub fn values_due(&self, devices: &Devices, now: u64, forced: bool) -> bool {
-        devices.changes().1
-            && (forced || now.saturating_sub(self.last_write) >= VALUE_WRITE_INTERVAL_MS)
+        self.readings_due(devices.reading_changes(), now, forced)
+    }
+
+    fn readings_due(&self, (states, measures): (bool, bool), now: u64, forced: bool) -> bool {
+        let since = now.saturating_sub(self.last_write);
+        (states || measures) && forced
+            || states && since >= STATE_WRITE_INTERVAL_MS
+            || measures && since >= MEASURE_WRITE_INTERVAL_MS
     }
 
     /// `device-values.json`, when readings are unsaved and `forced` (a stop or a flush) or the
@@ -93,6 +110,7 @@ impl WritePolicy {
         if !self.values_due(&home.devices, now, forced) {
             return None;
         }
+        self.cleared = home.devices.reading_changes();
         home.devices.clear_values();
         self.before = self.last_write;
         self.last_write = now;
@@ -103,27 +121,38 @@ impl WritePolicy {
     /// again. The saver tries again after `RETRY_MS`.
     pub fn devices_failed(&mut self, devices: &mut Devices) {
         devices.mark_definitions_changed();
-        devices.mark_values_changed();
+        self.give_back(devices);
         self.last_write = self.before;
     }
 
     /// The write of `device-values.json` failed: the readings are unsaved again.
     pub fn values_failed(&mut self, devices: &mut Devices) {
-        devices.mark_values_changed();
+        self.give_back(devices);
         self.last_write = self.before;
     }
 
+    fn give_back(&mut self, devices: &mut Devices) {
+        let (states, measures) = std::mem::take(&mut self.cleared);
+        if states {
+            devices.mark_states_changed();
+        }
+        if measures {
+            devices.mark_measures_changed();
+        }
+    }
+
     /// The snapshot to write now, or `None`. A change of definitions is due at once; changed
-    /// values are due after the interval since the last write, or when `stopping`.
+    /// readings are due by the rule of `values_due`, or when `stopping`.
     pub fn due(&mut self, devices: &mut Devices, now: u64, stopping: bool) -> Option<String> {
-        let (definitions, values) = devices.changes();
-        let values_due =
-            values && (stopping || now.saturating_sub(self.last_write) >= VALUE_WRITE_INTERVAL_MS);
+        let definitions = devices.changes().0;
+        let readings = devices.reading_changes();
+        let values_due = self.readings_due(readings, now, stopping);
         if !definitions && !values_due {
             return None;
         }
         // No copy of the devices: serialised straight into a buffer of the exact size.
         let json = devices.to_json().ok()?;
+        self.cleared = readings;
         devices.clear_changes();
         self.last_write = now;
         Some(json)
@@ -131,7 +160,7 @@ impl WritePolicy {
 
     /// The write failed: what was in it is due again after the interval (never in a tight loop).
     pub fn failed(&mut self, devices: &mut Devices, now: u64) {
-        devices.mark_values_changed();
+        self.give_back(devices);
         self.last_write = now;
     }
 }

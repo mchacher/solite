@@ -19,8 +19,8 @@ pub use model::{
 pub(crate) use model::{iso, iso_option};
 pub(crate) use persist::parse_values;
 pub use persist::{
-    DeviceStore, VALUE_WRITE_INTERVAL_MS, VALUES_VERSION, WritePolicy, has_reading, lock,
-    parse_list, stored_item, to_json, values_item,
+    DeviceStore, MEASURE_WRITE_INTERVAL_MS, STATE_WRITE_INTERVAL_MS, VALUES_VERSION, WritePolicy,
+    has_reading, lock, parse_list, stored_item, to_json, values_item,
 };
 pub(crate) use registry::json_number;
 pub use registry::{Devices, MAX_DATA, MAX_DEVICES, MAX_NAME_CHARS, MAX_ORDERS, Random};

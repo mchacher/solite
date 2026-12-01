@@ -93,8 +93,11 @@ pub struct Devices {
     items: Vec<DeviceWithDetails>,
     /// A device was added, renamed, removed, or got data or orders.
     definitions: bool,
-    /// A value, a `lastSeen` or a status changed.
-    values: bool,
+    /// A data that is not a number changed value, or a status changed (spec 085): saved 10
+    /// minutes after the last readings write.
+    states: bool,
+    /// A numeric data was updated or a `lastSeen` moved (spec 085): saved every 60 minutes.
+    measures: bool,
     /// (address, capability byte) of announces of devices not in `items`; at most
     /// `MAX_ANNOUNCES`.
     announces: Vec<([u8; 8], u8)>,
@@ -165,7 +168,7 @@ impl Devices {
         }
         Devices {
             items: list,
-            values: forgot,
+            measures: forgot,
             ..Devices::default()
         }
     }
@@ -213,13 +216,13 @@ impl Devices {
             }
         }
         if forgot {
-            self.values = true;
+            self.measures = true;
         }
         skipped
     }
 
     /// The box's clock was just set: moves every date taken before it (still in 1970) forward by
-    /// the jump. Marks the values as changed, and the definitions when a `createdAt` moved (a
+    /// the jump. Marks the measures as changed, and the definitions when a `createdAt` moved (a
     /// definition field, spec 082). True when a date moved.
     pub fn shift_before_clock(&mut self, jump: u64) -> bool {
         let mut moved = false;
@@ -245,7 +248,7 @@ impl Devices {
             }
         }
         if moved {
-            self.values = true;
+            self.measures = true;
         }
         moved
     }
@@ -336,14 +339,20 @@ impl Devices {
             .ok_or_else(|| "cannot serialise the devices".into())
     }
 
-    /// (definitions changed, values changed) since they were last cleared.
+    /// (definitions changed, readings changed: states or measures) since they were last cleared.
     pub fn changes(&self) -> (bool, bool) {
-        (self.definitions, self.values)
+        (self.definitions, self.states || self.measures)
+    }
+
+    /// (states changed, measures changed) since the readings were last cleared (spec 085).
+    pub fn reading_changes(&self) -> (bool, bool) {
+        (self.states, self.measures)
     }
 
     pub fn clear_changes(&mut self) {
         self.definitions = false;
-        self.values = false;
+        self.states = false;
+        self.measures = false;
     }
 
     /// `devices.json` is being written: it holds the definitions and the readings.
@@ -353,15 +362,20 @@ impl Devices {
 
     /// `device-values.json` is being written: the readings only.
     pub fn clear_values(&mut self) {
-        self.values = false;
+        self.states = false;
+        self.measures = false;
     }
 
     pub fn mark_definitions_changed(&mut self) {
         self.definitions = true;
     }
 
-    pub fn mark_values_changed(&mut self) {
-        self.values = true;
+    pub fn mark_states_changed(&mut self) {
+        self.states = true;
+    }
+
+    pub fn mark_measures_changed(&mut self) {
+        self.measures = true;
     }
 
     fn index_of(&self, eui64: &[u8; 8]) -> Option<usize> {
@@ -633,7 +647,7 @@ impl Devices {
 
     fn mark_seen(&mut self, index: usize, now: u64) {
         self.items[index].device.last_seen = Some(now);
-        self.values = true;
+        self.measures = true;
         let id = self.items[index].device.id;
         self.pings.retain(|(p, _, _)| *p != id);
     }
@@ -799,6 +813,7 @@ impl Devices {
                 if let (Some(data), MeasureValue::Bool(alarm)) = (data, measure.value) {
                     let on = if data.key == "contact" { !alarm } else { alarm };
                     let previous = set_value(data, Value::Bool(on), now);
+                    self.states |= state_changed(data, &previous);
                     updated(device, data, &previous);
                 }
                 continue;
@@ -822,6 +837,7 @@ impl Devices {
                 _ => continue,
             };
             let previous = set_value(data, value, now);
+            self.states |= state_changed(data, &previous);
             updated(device, data, &previous);
         }
         self.merge_colour(index, event, now, updated);
@@ -881,6 +897,7 @@ impl Devices {
             object.insert(field.to_string(), json_number(value));
         }
         let previous = set_value(data, Value::Object(object), now);
+        self.states |= state_changed(data, &previous);
         updated(device, data, &previous);
     }
 
@@ -956,7 +973,7 @@ impl Devices {
             if status != device.status {
                 self.items[index].device.status = status;
                 self.items[index].device.updated_at = now;
-                self.values = true;
+                self.states = true;
                 changed = true;
                 if let Some(live) = &self.live {
                     let device = &self.items[index].device;
@@ -1032,6 +1049,12 @@ fn set_value(data: &mut DeviceData, value: Value, now: u64) -> Value {
     }
     data.last_updated = Some(now);
     previous
+}
+
+/// True when a data that is not a number took a new value (a state, spec 085); a measure is
+/// marked by the `lastSeen` that moves with every message.
+fn state_changed(data: &DeviceData, previous: &Value) -> bool {
+    data.value_type != ValueType::Number && data.value != *previous
 }
 
 fn power_of(capability: u8) -> PowerSource {

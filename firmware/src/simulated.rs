@@ -328,7 +328,7 @@ pub fn run(before: usize) -> Result<(), String> {
     #[cfg(feature = "flash-saves")]
     {
         saver.tick(&home, wall_ms(), true)?;
-        lock(&home).devices.mark_values_changed();
+        lock(&home).devices.mark_measures_changed();
     }
     saver.tick(&home, wall_ms(), true)?;
     #[cfg(feature = "flash-saves")]
