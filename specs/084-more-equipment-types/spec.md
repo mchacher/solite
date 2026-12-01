@@ -170,6 +170,10 @@ interface. Result, 2026-12-01, Mac (the host with `scenarios/plug.json`, a meter
 API's create with `deviceIds` binds every data, as Sowel's `createWithAutoBindings`; the form's
 binding plan filters by type), its order `state` OFF answered 200, its dashboard pin 201 (400
 before); a `water_valve` on the same plug: the zone's `waterValvesOpen` 1, `waterValvesTotal` 1,
-`lightsOn` 0 (the water heater counts as no light). The box was unplugged from USB this morning, so
-its run (one relay bound once) waits for the next session at the box.
+`lightsOn` 0 (the water heater counts as no light).
+
+Box, 2026-12-01, the image of this branch flashed by USB with `--keep-storage`: the box's own
+ZBMINIR2 relay bound as a test `water_heater` gives the binding `state` (`light_state`, false) and
+the order `state`; the test equipment then deleted (two definition writes); no order was sent to the
+relay (it drives something real in the home).
 
