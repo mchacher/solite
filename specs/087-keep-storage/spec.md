@@ -1,4 +1,4 @@
-# Spec 086: A home never erased because its partition does not mount
+# Spec 087: A home never erased because its partition does not mount
 
 ## Context
 
@@ -121,8 +121,8 @@ A 4 KB buffer, freed after the read; the raw read only after 3 failed mounts (8 
 - The mount fails once and succeeds on a retry: mounted, a warning.
 - The raw read fails on a later chunk: kept.
 - An OTA image just installed, then a kept start: it waits for a confirmation it never gets; at the
-  next start the bootloader may go back to the other slot, which formats if it is older than 086.
-  Accepted until both slots carry 086 (decided below).
+  next start the bootloader may go back to the other slot, which formats if it is older than 087.
+  Accepted until both slots carry 087 (decided below).
 - A restore marker on a kept partition: never read (not mounted).
 
 ## Sowel contract
@@ -134,7 +134,7 @@ None.
 - Blank means the data region all `0xFF`, read raw: the mount's error code cannot tell a
   never-written partition from a damaged one, and the trailer is written by the attempt itself.
 - No network in the kept state: nothing written until the user acts over USB.
-- The OTA rollback to a pre-086 slot is accepted rather than marking an unconfirmed image valid in
+- The OTA rollback to a pre-087 slot is accepted rather than marking an unconfirmed image valid in
   the kept state (marking it valid would keep an image that may be what broke the mount).
 - The decision in the core behind a trait, tested on the Mac (CLAUDE.md).
 - Decision D114.
