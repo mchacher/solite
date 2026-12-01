@@ -3,7 +3,7 @@
 //! them on the Mac without HTTP. It resets the radio, finds its serial speed, starts its network
 //! (backup in `/data/zigbee.json`), opens pairing for a few minutes after a power-on boot, runs
 //! the loop, restarts a wedged radio, and logs the serial buffer and the heap every few minutes.
-//! The thread is on the task watchdog; an error that ends it (radio that stays silent or
+//! The thread is on the task watchdog (as is the `saver` thread, which writes the files, spec 083); an error that ends it (radio that stays silent or
 //! stopped, no radio start, an engine error) goes through the supervisor's last rung: the files
 //! are saved and the ESP32 restarts with the reason kept (spec 036).
 //! With Wi-Fi (spec 023) it hands the loaded home and its live hub to `main`, which serves them;
@@ -36,8 +36,8 @@ use solite_core::auth::BootPresence;
 use solite_core::backup::{BackupFiles, Pacing};
 use solite_core::devices::lock;
 use solite_core::engine::{
-    self, Clocks, DEFINITION_DELAY_MS, LoadMeter, RunError, SaveControl, Saver, Storage, load_home,
-    load_line,
+    self, Clocks, DEFINITION_DELAY_MS, LoadMeter, LoopSaves, RunError, SaveControl, Saver, Storage,
+    load_home, load_line,
 };
 use solite_core::heap_line;
 use solite_core::home::Home;
@@ -61,6 +61,7 @@ use crate::job_thread::{self, FETCH_STACK_BYTES, StackPlace};
 use crate::memory;
 use crate::ota::ENGINE_RUNNING;
 use crate::radio_uart::{UartTransport, reset_radio};
+use crate::saver_thread::{self, SaverThread, SharedSaver, with_saver};
 use crate::storage::{self, BASE, FatStorage};
 use crate::supervisor;
 use crate::wifi::{CLOCK_SET, Event, WIFI_STARTED};
@@ -407,21 +408,46 @@ fn run(events: Option<&Sender<Event>>, home_sent: &mut bool) -> Result<(), Failu
     }
     // The saves wait for the clock (spec 023 R3.2); a stop writes whatever the gate says. The
     // console holds and flushes them, and a burst of changes gives one write (spec 025).
-    let mut saver = Saver::new(FatStorage::new(), wall_ms())
-        .with_gate(|| CLOCK_SET.load(Ordering::SeqCst))
-        .with_control(&SAVES)
-        .with_definition_delay(DEFINITION_DELAY_MS)
-        .with_feed(supervisor::feed);
+    // Shared with the `saver` thread, which ticks it while the loop runs (spec 083).
+    let saver: SharedSaver = Arc::new(Mutex::new(
+        Saver::new(FatStorage::new(), wall_ms())
+            .with_gate(|| CLOCK_SET.load(Ordering::SeqCst))
+            .with_control(&SAVES)
+            .with_definition_delay(DEFINITION_DELAY_MS)
+            .with_feed(supervisor::feed),
+    ));
     // From here the files can be saved by the last rung.
-    let result = drive(&link, &home, &mut saver, start);
+    let result = drive(&link, &home, &saver, start);
     match result {
         Ok(()) => Ok(()),
         Err(mut failure) => {
             log::error!("{}", failure.message);
-            let mut save = || saver.tick(&home, wall_ms(), true);
+            // The saver may be in a file: bounded wait, then restart without the save.
+            let mut save =
+                || with_saver(&saver, |saver| saver.tick(&home, wall_ms(), true)).and_then(|r| r);
             supervisor::last_rung_restart(failure.reason, &failure.message, &mut save);
             failure.handled = true;
             Err(failure)
+        }
+    }
+}
+
+/// What the engine's loop does about the saves (spec 083): it feeds the engine thread's
+/// watchdog and writes nothing, the `saver` thread writes. Without that thread (it could not
+/// start) the loop saves as the host does, through the shared saver.
+struct EngineSaves<'a> {
+    inline: Option<&'a SharedSaver>,
+}
+
+impl LoopSaves for EngineSaves<'_> {
+    fn feed(&mut self) {
+        supervisor::feed();
+    }
+
+    fn tick(&mut self, home: &Mutex<Home>, now: u64) -> Result<(), String> {
+        match self.inline {
+            Some(saver) => lock(saver).tick(home, now, false),
+            None => Ok(()),
         }
     }
 }
@@ -430,7 +456,7 @@ fn run(events: Option<&Sender<Event>>, home_sent: &mut bool) -> Result<(), Failu
 fn drive(
     link: &Link,
     home: &Arc<Mutex<Home>>,
-    saver: &mut Saver<FatStorage>,
+    saver: &SharedSaver,
     start: Instant,
 ) -> Result<(), Failure> {
     let mono = move || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -468,6 +494,15 @@ fn drive(
         monotonic: Arc::new(mono),
     };
     let stop = &STOP;
+    // The files are saved on their own thread from here (spec 083), while the loop reads the radio.
+    let mut writer: Option<SaverThread> =
+        match saver_thread::spawn(Arc::clone(saver), Arc::clone(home), &LOAD) {
+            Ok(thread) => Some(thread),
+            Err(e) => {
+                log::error!("{e}: the engine's loop saves instead");
+                None
+            }
+        };
     let mut restarts = Restarts::new();
     let mut slot: Option<Wired> = Some(radio);
     loop {
@@ -479,10 +514,13 @@ fn drive(
         };
         // The update's probation counts the engine's loop as healthy while it runs (spec 032 R5).
         ENGINE_RUNNING.store(true, Ordering::SeqCst);
+        let mut saves = EngineSaves {
+            inline: writer.is_none().then_some(saver),
+        };
         let ran = engine::run_metered(
             radio,
             home,
-            saver,
+            &mut saves,
             &clocks,
             stop,
             &mut fill,
@@ -492,11 +530,19 @@ fn drive(
         );
         ENGINE_RUNNING.store(false, Ordering::SeqCst);
         let error = match ran {
-            // Stopped (the console's restart): the files due are saved first.
+            // Stopped (the console's restart, an update): the `saver` thread ends first (at most
+            // the file in progress), then the files due are saved, then `STOPPED` is set.
             Ok(_) => {
-                return saver
-                    .tick(home, wall_ms(), true)
-                    .map_err(|e| Failure::new(Reason::EngineError, e));
+                if let Some(thread) = writer.take() {
+                    thread.stop();
+                }
+                return match with_saver(saver, |saver| saver.tick(home, wall_ms(), true)) {
+                    Ok(saved) => saved.map_err(|e| Failure::new(Reason::EngineError, e)),
+                    Err(busy) => {
+                        log::warn!("{busy}");
+                        Ok(())
+                    }
+                };
             }
             // A storage error, or a failed measure: the last rung saves what it can and restarts
             // the box.
@@ -508,7 +554,8 @@ fn drive(
         // A radio error restarts the radio, a few times: each failed attempt counts again.
         let mut last = error.to_string();
         loop {
-            let mut save = || saver.tick(home, wall_ms(), false);
+            let mut save =
+                || with_saver(saver, |saver| saver.tick(home, wall_ms(), false)).and_then(|r| r);
             let mut finish = || lock(home).pairing_mut().finished();
             let mut reset = || {
                 if let Err(e) = reset_radio() {

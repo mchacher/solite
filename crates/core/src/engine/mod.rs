@@ -81,6 +81,28 @@ impl From<RunError> for String {
     }
 }
 
+/// What the engine's loop does about the saves, at each turn (spec 083). `Saver` is the usual
+/// one: it feeds the watchdog and writes what is due in the loop (the host and the QEMU image).
+/// The box's loop gets one that writes nothing, its `saver` thread ticking the shared `Saver`.
+pub trait LoopSaves {
+    /// Called at the start of each turn: the engine thread's watchdog.
+    fn feed(&mut self);
+    /// Called at the end of each turn, with the wall clock; an error ends the loop.
+    fn tick(&mut self, home: &Mutex<Home>, now: u64) -> Result<(), String>;
+}
+
+impl<S: Storage> LoopSaves for Saver<S> {
+    fn feed(&mut self) {
+        Saver::feed(self);
+    }
+
+    /// Writes what is due; a tick that is not a stop never returns an error (a failed write is
+    /// shown and tried again at its retry time).
+    fn tick(&mut self, home: &Mutex<Home>, now: u64) -> Result<(), String> {
+        Saver::tick(self, home, now, false)
+    }
+}
+
 /// Runs the loop until `stop` is set; `Ok(true)` then. The radio's network is started and the
 /// radio only listens: the caller did it, and shows what it wants of it. `fill` is the random
 /// source. With `verbose`, the lines of the measures received go to `sink`, one call per line; the
@@ -118,12 +140,13 @@ pub fn run<T: RadioTransport, C: FnMut() -> u64, S: Storage>(
 /// `run`, recording in `load` the four longest times of the loop (spec 080): the wait for the home
 /// lock, the hold of it, the stretch away from the radio (from the end of one `poll_pairing` to
 /// the start of the next; the first turn of a call records none, so no stretch spans a restart)
-/// and the save step.
+/// and the save step (the `saves`' tick: on the box, which saves on its own thread, one that
+/// writes nothing).
 #[allow(clippy::too_many_arguments)]
-pub fn run_metered<T: RadioTransport, C: FnMut() -> u64, S: Storage>(
+pub fn run_metered<T: RadioTransport, C: FnMut() -> u64>(
     radio: &mut Radio<T, C>,
     home: &Mutex<Home>,
-    saver: &mut Saver<S>,
+    saver: &mut dyn LoopSaves,
     clocks: &Clocks,
     stop: &AtomicBool,
     fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>,
@@ -217,7 +240,7 @@ pub fn run_metered<T: RadioTransport, C: FnMut() -> u64, S: Storage>(
             }
         }
         let saving = Instant::now();
-        let saved = saver.tick(home, now, false);
+        let saved = saver.tick(home, now);
         load.record_save(saving.elapsed());
         saved?;
     }

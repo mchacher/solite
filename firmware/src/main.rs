@@ -30,6 +30,8 @@ mod ota;
 mod radio_engine;
 #[cfg(feature = "radio")]
 mod radio_uart;
+#[cfg(feature = "radio")]
+mod saver_thread;
 #[cfg(feature = "scripts")]
 mod script_alloc;
 #[cfg(feature = "scripts")]
