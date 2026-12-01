@@ -11,7 +11,7 @@ use super::storage::{
     RECIPES_FILE, SETTINGS_FILE, SOWEL_FILE, Storage, ZONES_FILE,
 };
 use crate::backup::{BackupState, WriteMark};
-use crate::devices::{VALUE_WRITE_INTERVAL_MS, WritePolicy, lock};
+use crate::devices::{STATE_WRITE_INTERVAL_MS, WritePolicy, lock};
 use crate::home::{Home, ListCursor};
 
 /// A zones, equipments, recipes, settings or auth file that could not be written is tried again after this, in
@@ -25,10 +25,10 @@ pub const RETRY_MS: u64 = 60 * 1000;
 pub const DEFINITION_DELAY_MS: u64 = 2_000;
 
 /// The state and log of the recipe instances (`recipe-state.json`, spec 066) are written at most
-/// this often, in milliseconds, whatever the number of log lines and state changes: at most 6
-/// writes an hour, each of at most 111 KB (decision D93). A stop or a flush writes at once.
-/// Bound: a power cut loses the state and log of the last 10 minutes.
-pub const RECIPE_STATE_INTERVAL_MS: u64 = 10 * 60 * 1000;
+/// this often, in milliseconds, whatever the number of log lines and state changes: at most 1
+/// write an hour, of at most 111 KB (decisions D93, D113). A stop or a flush writes at once.
+/// Bound: a power cut loses the state and log of the last 60 minutes.
+pub const RECIPE_STATE_INTERVAL_MS: u64 = 60 * 60 * 1000;
 
 /// The saves held and flushed from the box's serial console (spec 025 R1): two flags, in RAM only,
 /// so a restart starts with saves not held. One `static` of it is shared by the console and the
@@ -103,7 +103,7 @@ pub struct Saver<S: Storage> {
     /// Not before this time is a failed `devices.json` or `device-values.json` tried again.
     devices_retry_at: u64,
     /// The wait after the last failure of a device file: `RETRY_MS`, doubled on each consecutive
-    /// failure up to `VALUE_WRITE_INTERVAL_MS`, reset by a success (spec 082 R2).
+    /// failure up to `STATE_WRITE_INTERVAL_MS`, reset by a success (spec 082 R2).
     devices_backoff: u64,
     /// The same for the removal of the script files a factory reset asked (spec 042 R3.9).
     removal_retry_at: u64,
@@ -318,12 +318,12 @@ impl<S: Storage> Saver<S> {
                     (self.sink)(&message);
                     self.policy.devices_failed(&mut lock(home).devices);
                     self.devices_retry_at = now + self.devices_backoff;
-                    self.devices_backoff = (self.devices_backoff * 2).min(VALUE_WRITE_INTERVAL_MS);
+                    self.devices_backoff = (self.devices_backoff * 2).min(STATE_WRITE_INTERVAL_MS);
                 }
             }
         }
         drop(devices_mark);
-        // `device-values.json`: readings unsaved for 10 minutes, or a stop or a flush. A write of
+        // `device-values.json`: states unsaved for 10 minutes, measures for 60, or a stop or a flush. A write of
         // `devices.json` just now carried them: nothing left to write.
         let values_due =
             device_files_open && self.policy.values_due(&lock(home).devices, now, forced);
@@ -348,7 +348,7 @@ impl<S: Storage> Saver<S> {
                     (self.sink)(&message);
                     self.policy.values_failed(&mut lock(home).devices);
                     self.devices_retry_at = now + self.devices_backoff;
-                    self.devices_backoff = (self.devices_backoff * 2).min(VALUE_WRITE_INTERVAL_MS);
+                    self.devices_backoff = (self.devices_backoff * 2).min(STATE_WRITE_INTERVAL_MS);
                 }
             }
         }

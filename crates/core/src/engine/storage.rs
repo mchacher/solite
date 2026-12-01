@@ -16,8 +16,8 @@ use crate::zones::{self, Zone};
 /// The devices, as Sowel's `DeviceWithDetails` list.
 pub const DEVICES_FILE: &str = "devices.json";
 /// The devices' readings (spec 082): status, `lastSeen` and each data's value and times, a JSON
-/// object of at most `MAX_VALUES_FILE_BYTES`, rewritten every 10 minutes. Not in the backup; a
-/// restore removes it.
+/// object of at most `MAX_VALUES_FILE_BYTES`, rewritten 10 minutes after a state changes and every
+/// 60 minutes for measures (spec 085). Not in the backup; a restore removes it.
 pub const DEVICE_VALUES_FILE: &str = "device-values.json";
 /// The most `device-values.json` is read at, in bytes: 64 devices of 8 data at their longest
 /// values take about 44 KB (measured by `memory_worst_case.rs`); a longer file is not one this build wrote and is ignored.

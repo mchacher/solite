@@ -1954,7 +1954,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   progress line and no supervisor card error beyond its generic text. The firmware needs no change; the
   CI builds the same images.
 
-## D93: The recipes' state and log are kept across a restart, in a file of their own, every 10 minutes (spec 066)
+## D93: The recipes' state and log are kept across a restart, in a file of their own, every 10 minutes (spec 066; cadence superseded by D113)
 
 - **Date**: 2026-11-29. The user was asleep: the session decided, each point with its reason.
 - **Context**: the roadmap's "recipe logs and state kept across a restart". Sowel keeps both in
@@ -2418,7 +2418,7 @@ QEMU image has neither these threads, nor the supervisor, nor a network); the fe
 in release builds by `crates/host/tests/release_workflow.rs`. The `ota` thread, which hosts the
 tick, stays unwatched (roadmap inbox).
 
-## D110: The devices' readings in a file of their own, `devices.json` only at a definition change (spec 082, replaces the write cadence of D13 and D40)
+## D110: The devices' readings in a file of their own, `devices.json` only at a definition change (spec 082, replaces the write cadence of D13 and D40; cadence superseded by D113)
 
 2026-12-01. The devices' readings (status, last seen, `updatedAt`, each data's value and times) are
 written to `device-values.json` every 10 minutes and at a stop or a flush; `devices.json` is
@@ -2461,3 +2461,19 @@ proposes them: they are picked by hand. A named deviation: the heater's pilot wi
 (`pilot_wire_mode`, `set_pilot_wire_mode`, its category aliases) is not ported, no device of
 Solite produces it yet; `vmc`, the valve's irrigation and flow, and the other 20 types wait for a
 real device.
+
+## D113: Save by kind of data: states 10 minutes, measures and recipe state 60 minutes (spec 085)
+
+2026-12-01. `device-values.json` is written 10 minutes after the last write of the readings when a
+state changed (a data whose Sowel `type` is not `number`: on/off, contact, presence, an action, a
+colour; a device's status), and every 60 minutes when only measures (numbers, `lastSeen`) are
+unsaved; a write carries all the readings. `recipe-state.json` is written at most every 60
+minutes when changed. Stop, flush, the update, the last rung and the definitions (2 s) are
+unchanged; the retry backoff's cap stays 10 minutes. This replaces the cadences of D110 (readings
+every 10 minutes) and D93 (recipe state every 10 minutes). Why: on the box a save costs about 1 s
+and rewrites about 10 flash sectors, 9 of them the FAT's directory and table whatever the file's
+size, and each rewrite of the sector that lists every file risks the whole home on a power cut;
+what a sensor reports again by itself (a temperature, a battery level) comes back within the hour,
+and no recipe reads its state back at start. A power cut now loses at most 10 minutes of state
+changes, 60 minutes of measures and last-seen times, 60 minutes of recipe state and logs. Source:
+`inputs/note-sauvegardes.md`, step 1 of the save plan.

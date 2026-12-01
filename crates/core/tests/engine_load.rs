@@ -563,7 +563,7 @@ fn a_change_made_while_the_saver_thread_is_in_a_file_is_written_by_the_forced_ti
                 break;
             }
         }
-        lock(home).devices.mark_values_changed();
+        lock(home).devices.mark_states_changed();
         stop.store(true, Ordering::SeqCst);
         thread.join().unwrap();
     });

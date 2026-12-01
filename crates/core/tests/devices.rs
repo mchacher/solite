@@ -10,8 +10,8 @@ use std::thread;
 
 use solite_core::devices::{
     DeviceStatus, DeviceStore, DeviceWithDetails, Devices, MAX_DATA, MAX_DEVICES, MAX_ORDERS,
-    PowerSource, VALUE_WRITE_INTERVAL_MS, ValueType, WritePolicy, data_for_cluster, lock,
-    orders_for_cluster, parse_list,
+    MEASURE_WRITE_INTERVAL_MS, PowerSource, STATE_WRITE_INTERVAL_MS, ValueType, WritePolicy,
+    data_for_cluster, lock, orders_for_cluster, parse_list,
 };
 use solite_core::radio::measures::{Measure, Value, decode};
 use solite_core::radio::{Activity, MeasureEvent, PairingEvent, Sender};
@@ -562,32 +562,33 @@ fn a_store_gives_back_what_it_was_given() {
 }
 
 #[test]
-fn values_changing_for_9_minutes_are_not_written_and_at_10_minutes_one_write_is() {
+fn numeric_readings_for_59_minutes_are_not_written_and_at_60_minutes_one_write_is() {
     let mut devices = Devices::new();
     snzb02(&mut devices, &mut counter());
     let store = MemoryStore::default();
     let mut policy = WritePolicy::new(T0);
     turn(&mut policy, &mut devices, &store, T0, false); // the pairing: definitions
     assert_eq!(store.saved.borrow().len(), 1);
-    for second in 1..=540 {
+    for minute in 1..MEASURE_WRITE_INTERVAL_MS / 60_000 {
+        let at = T0 + minute * 60_000;
         devices
             .measures(
-                &temperature(20.0 + (second as f64) / 100.0),
-                T0 + second * 1000,
+                &temperature(20.0 + (minute as f64) / 100.0),
+                at,
                 &mut counter(),
             )
             .unwrap();
-        turn(&mut policy, &mut devices, &store, T0 + second * 1000, false);
+        turn(&mut policy, &mut devices, &store, at, false);
     }
     assert_eq!(
         store.saved.borrow().len(),
         1,
-        "no value write before 10 minutes"
+        "no value write before 60 minutes"
     );
     devices
         .measures(
             &temperature(30.0),
-            T0 + VALUE_WRITE_INTERVAL_MS,
+            T0 + MEASURE_WRITE_INTERVAL_MS,
             &mut counter(),
         )
         .unwrap();
@@ -595,7 +596,7 @@ fn values_changing_for_9_minutes_are_not_written_and_at_10_minutes_one_write_is(
         &mut policy,
         &mut devices,
         &store,
-        T0 + VALUE_WRITE_INTERVAL_MS,
+        T0 + MEASURE_WRITE_INTERVAL_MS,
         false,
     );
     assert_eq!(store.saved.borrow().len(), 2);
@@ -608,10 +609,45 @@ fn values_changing_for_9_minutes_are_not_written_and_at_10_minutes_one_write_is(
         &mut policy,
         &mut devices,
         &store,
-        T0 + 2 * VALUE_WRITE_INTERVAL_MS,
+        T0 + 2 * MEASURE_WRITE_INTERVAL_MS,
         false,
     );
     assert_eq!(store.saved.borrow().len(), 2);
+}
+
+#[test]
+fn the_single_file_path_writes_measures_at_60_minutes_and_a_state_at_10() {
+    let mut devices = Devices::new();
+    snzb02(&mut devices, &mut counter());
+    let mut policy = WritePolicy::new(T0);
+    assert!(policy.due(&mut devices, T0, false).is_some());
+    devices.mark_measures_changed();
+    assert!(
+        policy
+            .due(&mut devices, T0 + STATE_WRITE_INTERVAL_MS, false)
+            .is_none(),
+        "measures wait 60 minutes"
+    );
+    assert!(
+        policy
+            .due(&mut devices, T0 + MEASURE_WRITE_INTERVAL_MS, false)
+            .is_some()
+    );
+    devices.mark_states_changed();
+    assert!(
+        policy
+            .due(&mut devices, T0 + MEASURE_WRITE_INTERVAL_MS + 1000, false)
+            .is_none()
+    );
+    assert!(
+        policy
+            .due(
+                &mut devices,
+                T0 + MEASURE_WRITE_INTERVAL_MS + STATE_WRITE_INTERVAL_MS,
+                false
+            )
+            .is_some()
+    );
 }
 
 #[test]
@@ -658,7 +694,7 @@ fn a_failed_write_is_tried_again_after_the_interval_not_in_a_loop() {
     assert!(policy.due(&mut devices, T0 + 1000, false).is_none());
     assert!(
         policy
-            .due(&mut devices, T0 + VALUE_WRITE_INTERVAL_MS, false)
+            .due(&mut devices, T0 + STATE_WRITE_INTERVAL_MS, false)
             .is_some()
     );
 }
@@ -1189,6 +1225,8 @@ fn the_clock_set_moves_every_date_taken_before_it_by_the_jump_and_flags_definiti
     );
     // `createdAt` is a definition field (spec 082): `devices.json` is written once with it.
     assert_eq!(home.devices.changes(), (true, true));
+    // The shifted times are measures (spec 085): the 60-minute rule.
+    assert_eq!(home.devices.reading_changes(), (false, true));
 }
 
 #[test]
@@ -2016,4 +2054,79 @@ fn a_remote_gets_the_action_data_and_each_press_is_an_update_even_when_equal() {
             (value("toggle"), value("recall_7")),
         ]
     );
+}
+
+fn event_of(kind: &'static str, value: Value) -> MeasureEvent {
+    MeasureEvent {
+        sender: Sender::Eui64(EUI),
+        endpoint: 1,
+        measures: vec![Measure {
+            kind,
+            value,
+            unit: "",
+            device_value: None,
+        }],
+    }
+}
+
+#[test]
+fn a_boolean_changing_is_a_state_and_the_same_boolean_again_only_a_measure() {
+    let mut devices = colour_bulb();
+    devices.clear_changes();
+    let at = |devices: &mut Devices, on: bool, now: u64| {
+        devices
+            .measures(
+                &event_of("light_state", Value::Bool(on)),
+                now,
+                &mut counter(),
+            )
+            .unwrap();
+    };
+    at(&mut devices, true, T0 + 1000);
+    assert_eq!(
+        devices.reading_changes(),
+        (true, true),
+        "a state, and lastSeen"
+    );
+    devices.clear_changes();
+    at(&mut devices, true, T0 + 2000);
+    assert_eq!(
+        devices.reading_changes(),
+        (false, true),
+        "no state, only lastSeen"
+    );
+}
+
+#[test]
+fn a_colour_changing_is_a_state() {
+    let mut devices = colour_bulb();
+    colour_frame(
+        &mut devices,
+        &[("color_x", 0.2), ("color_y", 0.6)],
+        T0 + 1000,
+    );
+    devices.clear_changes();
+    colour_frame(
+        &mut devices,
+        &[("color_x", 0.2), ("color_y", 0.6)],
+        T0 + 2000,
+    );
+    assert_eq!(devices.reading_changes(), (false, true), "same colour");
+    colour_frame(&mut devices, &[("color_x", 0.3)], T0 + 3000);
+    assert_eq!(devices.reading_changes(), (true, true), "a new colour");
+}
+
+#[test]
+fn a_brightness_changing_is_a_measure_and_never_a_state() {
+    let mut devices = colour_bulb();
+    devices.clear_changes();
+    devices
+        .measures(
+            &event_of("light_brightness", Value::Number(120.0)),
+            T0 + 1000,
+            &mut counter(),
+        )
+        .unwrap();
+    assert!(!devices.reading_changes().0);
+    assert!(devices.reading_changes().1);
 }
