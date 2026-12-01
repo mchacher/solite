@@ -2437,20 +2437,26 @@ fn the_scale_of_a_plug_is_read_once_its_reporting_is_set_up_and_its_values_are_s
     let mut h = started(with_device(plug()));
     h.radio.permit_join(180).unwrap();
     poll_for(&mut h, 30_000);
-    // One Read Attributes of the four scale attributes of each cluster.
+    // One Read Attributes of the scale attributes of each cluster: six for Electrical
+    // Measurement (power, current, voltage; spec 090), two for Metering.
     let reads = sends_on(&h, 0x0104, 0x0B04);
     let reads: Vec<_> = reads.iter().filter(|m| m.message[2] == 0x00).collect();
     assert_eq!(reads.len(), 1, "one scale read of Electrical Measurement");
     assert_eq!(
         reads[0].message[3..],
-        [0x04, 0x06, 0x05, 0x06, 0x02, 0x06, 0x03, 0x06]
+        [
+            0x04, 0x06, 0x05, 0x06, 0x02, 0x06, 0x03, 0x06, 0x00, 0x06, 0x01, 0x06
+        ]
     );
     let reads = sends_on(&h, 0x0104, 0x0702);
     assert_eq!(reads.iter().filter(|m| m.message[2] == 0x00).count(), 1);
-    // The device reports, in its own units: 1205 tenths of a watt, 520 mA, 12340 Wh.
+    // The device reports, in its own units: 1205 tenths of a watt, 520 mA, 2304 tenths of a
+    // volt (the divisor read through the sim's `PLUG_SCALE`), 98 %, 12340 Wh.
     let report = solite_sim::DeviceReport {
         power: Some(120.5),
         current: Some(0.52),
+        voltage: Some(230.4),
+        power_factor: Some(0.98),
         energy: Some(12.34),
         ..solite_sim::DeviceReport::default()
     };
@@ -2465,7 +2471,15 @@ fn the_scale_of_a_plug_is_read_once_its_reporting_is_set_up_and_its_values_are_s
         "{lines:?}"
     );
     assert!(
-        lines.iter().any(|l| l.ends_with("energy 12.34 kWh")),
+        lines.iter().any(|l| l.ends_with("energy_total 12.34 kWh")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.ends_with("mains_voltage 230.4 V")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.ends_with("power_factor 0.98")),
         "{lines:?}"
     );
 }

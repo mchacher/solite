@@ -2593,3 +2593,29 @@ a sector (every 16 erases) stays ESP-IDF's; a rollback to an older release, a re
 reset made there, then this release again, finds the slots of the replaced home (the older release
 removed only its file) and applies them unless that release saved a newer file meanwhile (the load
 skips the devices it does not know).
+
+## D117: The box's `energy` is Sowel's Wh delta, the counter is `energy_total`; voltage and power factor are added at the first reading (spec 090)
+
+2026-12-01. On the box `energy` was the meter's counter in kWh, rounded to 10 Wh. In Sowel it is
+the Wh used since the previous report (an additive delta its history writer sums) and the counter
+is another data, `energy_total` (category `generic`). The box now has both: `energy_total` is the
+Metering `0x0702` CurrentSummationDelivered counter in kWh to 3 decimals (1 Wh), and `energy` is the
+registry's delta between two counters, with the rules of Sowel's Zigbee2MQTT plugin
+(`energy-counter.ts`): the first report ever gives 0 and sets the baseline; a counter that goes back
+or a jump above `MAX_DELTA_WH` (10,000 Wh) gives 0, a log line, and the baseline is set again. The
+baseline is the saved `energy_total`, so the Wh used while the box was off are credited at the first
+report after the start. A device paired before is converted at its first counter report (its kWh
+`energy` keeps its id and becomes the Wh `energy`, `energy_total` is added with the old value; a
+device already at 8 data has its `energy` turned into `energy_total` in place). The mains voltage
+(`voltage`, V, one per device, the mains' winning over a battery's) and the `power_factor` (0 to 1)
+are added at the first valid reading, the way `tamper` is (spec 009), because the data are made per
+cluster and the answer of a device to each reporting attribute is not plumbed; their reporting, and
+the meters' pace, follow half of Sowel's stale windows. The user agreed on 2026-12-01 (spec 086,
+"Decided with the user") that the meaning of `energy` changes before anything on Sowel's side reads
+the box. Costs: a plug paired before shows its kWh counter as `energy` until its first report after
+the update and keeps its old reporting pace and no `voltage` until it is paired again; after a power
+cut the first report credits the Wh since the last saved counter, up to 60 minutes of which were
+already seen (the measures are saved hourly, D113), which nothing on the box sums yet.
+Alternatives: computing the delta in the radio layer (it holds no state across restarts);
+converting stored devices at load (no random source for the new data's id, and the readings file is
+matched by key); a separate `mains_voltage` data key (Sowel has one `voltage`).

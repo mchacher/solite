@@ -369,13 +369,14 @@ Measures are read from the standard Zigbee clusters, without a device definition
 in Sowel: `temperature` (°C), `humidity` (%), `pressure` (hPa), `luminosity` (lx), `motion`,
 `light_state`, `light_brightness` (%), `light_color_temp` (mired), the parts of a colour
 `color_x`, `color_y` (0 to 1, four decimals), `color_hue` (°), `color_saturation` (%), `battery`
-(%), `voltage` (V), and `alarm`, `tamper` (IAS zone notifications, sent by enrolled alarm
+(%), `voltage` (V, a battery's), `mains_voltage` (V, 1 decimal), `power_factor` (−1 to 1, 2
+decimals), `energy_total` (kWh, 3 decimals), and `alarm`, `tamper` (IAS zone notifications, sent by enrolled alarm
 devices), and `action` (a remote's On/Off, Level and Scenes commands, shown `action toggle`; its output clusters are bound and the `reporting:` line lists it as `action`); booleans are shown `motion true`, `light_state on`. A colour bulb's reporting is set up
 for its colour temperature and X/Y (`light_color` in the `reporting:` line). The banner and the radio's lines come first, as with `--pair`.
 Invalid values and
 implausible ones (temperature outside −50 to 150 °C, humidity outside 0 to 100 %, a colour
-temperature of 0 or above 1000 mireds, X or Y above `0xFEFF`, a hue or saturation of 255) are not
-shown.
+temperature of 0 or above 1000 mireds, X or Y above `0xFEFF`, a hue or saturation of 255, a mains
+voltage of 0xFFFF or above 500 V, a power factor of 0x80 or beyond ±100) are not shown.
 A device is shown by its 64-bit address, or by its network address when the radio does not know
 it. The host answers each report as Zigbee requires (a default response). A sensor reports at most
 every 30 s and at least every hour; its battery every few hours.
@@ -402,14 +403,39 @@ equipment's data), so a device heard during the wait shows the real date and sta
 Its data (`DeviceData`), one per measure, are named as Sowel's Zigbee2MQTT plugin names them:
 `temperature` (°C), `humidity` (%), `pressure` (hPa), `illuminance` (luminosity, lx), `occupancy`
 (motion), `state` (light_state), `brightness` (0 to 254), `color_temp` (light_color_temp, mired),
-`color` (light_color, type `json`), `battery` (%), `voltage` (mV), and for a metering plug `power`
-(W, Electrical Measurement `0x0B04` ActivePower, else Metering `0x0702` InstantaneousDemand; one
-`power` when a device has both), `energy` (kWh, Metering CurrentSummationDelivered) and `current`
-(A, Electrical Measurement RMSCurrent); each with its last `value` and `lastUpdated`. The
+`color` (light_color, type `json`), `battery` (%), `voltage` (mV, a battery's; V, the mains', see
+below), and for a metering plug `power` (W, Electrical Measurement `0x0B04` ActivePower, else
+Metering `0x0702` InstantaneousDemand; one `power` when a device has both), `energy` (Wh used since
+the previous report, never negative), `energy_total` (kWh, the Metering `0x0702`
+CurrentSummationDelivered counter), `current` (A, Electrical Measurement RMSCurrent), and, when the
+device reports them, `voltage` (V, RMSVoltage `0x0505`) and `power_factor` (PowerFactor `0x0510`, no
+unit); each with its last `value` and `lastUpdated`. Sowel's names (its Zigbee2MQTT plugin):
+`energy` has the category `energy`, `energy_total` and `power_factor` `generic`. The
 multiplier and divisor of these clusters are read once the reporting is set up (and again at the
 next report when they are not known, for instance after a restart): a value received before is not
 published, the next report carries it; a divisor of 0 or absent counts as 1, a multiplier absent as 1.
-Power is a whole number of W, energy and current have 2 decimals. The mains voltage is not a data. A remote (an endpoint with On/Off, Level or Scenes among its output clusters and
+Power is a whole number of W, current has 2 decimals, `energy_total` 3 (1 Wh), `voltage` 1,
+`power_factor` 2.
+
+The first counter report of a device sets its baseline and gives `energy` 0; a counter that goes
+back, or a jump above 10,000 Wh, gives 0 and sets the baseline again (a log line); otherwise
+`energy` is the Wh since the previous report. The baseline is the saved `energy_total`, so the Wh
+used while the box was off are credited at the first report after the start; after a power cut that
+can include up to 60 minutes of Wh already seen (the measures are saved every 60 minutes; up to
+10,000 Wh are credited). A device paired before gets this at its first counter report: its `energy`
+(kWh) becomes `energy` (Wh) with the same id, and `energy_total` is added with the old value (a
+counter at most 10 Wh below that value, rounded as it was, gives 0 without a warning at that report
+only). `voltage` and `power_factor` are added at the first valid reading, so a device that does not
+report them has none; a device with a battery voltage and a mains voltage has the mains' only (the
+data turns to V, its value reset, and a battery reading is ignored). A plug paired before this
+version shows its kWh counter as `energy` until its first report after the update, and keeps its
+old reporting pace and no `voltage` until it is paired again; a device with 8 data has its `energy`
+turned into `energy_total` and no Wh `energy`. A meter's power is reported at least every 60 s, its
+current and voltage every 150 s, its power factor every 600 s and its counter every 300 s, on a
+change of 1 unit (5 for the power factor), at most every 10 s (60 s for the voltage, the power
+factor and the counter); a device paired earlier keeps its settings until paired again.
+
+A remote (an endpoint with On/Off, Level or Scenes among its output clusters and
 On/Off not among its input clusters) is bound at pairing, on each of those output clusters, and
 gets `action` (category `action`, type `text`): the generic name of the command it sends, `on`,
 `off`, `toggle`, `brightness_move_up`, `brightness_move_down`, `brightness_step_up`,
@@ -803,7 +829,7 @@ enabled and disabled (see "Shows the home in the browser").
   `water_heater`, `heater`, `water_valve`), and `light_color` counts as a light in the zone
   aggregation; the other 20 have no rule and no zone count of their own (a `door` or a `display`
   adds nothing to `doorsTotal` or `displaysTotal`). The `water_heater` binds `state` (its relay's
-  `state`, `on`, `R1` to `R4` orders), `power`, `energy` and its water temperature, aliased
+  `state`, `on`, `R1` to `R4` orders), `power`, `energy` (the Wh since the previous report, as in Sowel) and its water temperature, aliased
   `water_temperature` so that it stays out of the room's average; the `heater` binds its relay
   (data `light_state` and `generic`, orders `state`, `on`, `R1` to `R4`, the channels aliased
   `state`), relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
@@ -1578,8 +1604,8 @@ The engine records, in RAM, the readings of the numeric data bound to an equipme
 `power` or `current` (spec 067, decision D94): the mean of each half hour, 48 half hours (24
 hours) for each of at most 8 series, one per (equipment, alias), the first 8 to report. A
 ninth is not recorded; a series whose equipment or binding is gone is dropped when a place is
-wanted. Booleans, texts and the cumulative `energy`, `battery`, `voltage` and `shutter_position`
-are not recorded. Nothing is recorded before the clock is set. The history is lost at a restart.
+wanted. Booleans, texts, `energy` (the Wh delta), `energy_total`, `power_factor`, `battery`, `voltage` and
+`shutter_position` are not recorded. Nothing is recorded before the clock is set. The history is lost at a restart.
 Three routes, Sowel's (`src/api/routes/history.ts`), behind the home's password:
 
 - `GET /api/v1/history/<equipmentId>`: `{"aliases": [...]}`, the aliases with data in the last 24
@@ -2034,12 +2060,12 @@ pairing is open) and `report` (measures by Sowel category, allowed per kind), at
 | `button` | TEST BTN01 (synthetic remote, battery, output clusters On/Off and Level) | once bound, the command a report's `action` names (`on`, `off`, `toggle`, `brightness_move_up`, `brightness_move_down`), the same one twice if the scenario says so |
 | `shutter` | TEST SHT01 (synthetic shutter, mains) | answers Up, Down, Stop and Go To Lift Percentage by moving 10 points a second towards its target (1 s of scenario time, shortened by `--speed`), reporting each step; starts closed; a report takes `position` (0 to 100, 100 open) and puts it there at once |
 | `thermostat` | TEST THM01 (synthetic thermostat, mains) | answers the read of its temperature and setpoint and the Write Attributes of the setpoint (the write is answered, then reported); a report takes `temperature` (the measured one) and `setpoint` (5 to 30 °C) |
-| `plug` | TEST PLG01 (synthetic metering plug, mains) | `light_state` after its commands; answers the reads of the scale (power divisor 10, current and energy divisor 1000, multipliers 1); a report takes `light_state`, `power` (W), `current` (A) and `energy` (kWh) |
+| `plug` | TEST PLG01 (synthetic metering plug, mains) | `light_state` after its commands; answers the reads of the scale (power and voltage divisor 10, current and energy divisor 1000, multipliers 1); a report takes `light_state`, `power` (W), `current` (A), `voltage` (V, 0 to 500), `power_factor` (−1 to 1) and `energy` (kWh, the counter) |
 
 The simulated radio keeps its network and its devices in `solite-data/sim/` (or `--data`),
 apart from the real dongle's backup, so a second run resumes. Shipped scenarios:
 `scenarios/snzb02.json` (one sensor), `scenarios/garage.json` (a sensor, a motion sensor, a
-relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug) `scenarios/shutter.json` (one shutter) and `scenarios/thermostat.json` (one thermostat).
+relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug), `scenarios/plug-restart.json` (the same plug, its counter above `plug.json`'s last, for the restart's credit, spec 090), `scenarios/shutter.json` (one shutter) and `scenarios/thermostat.json` (one thermostat).
 
 `SOLITE_PASSWORD=<password> sh scripts/demo-garage.sh [<port> | <address>[:<port>]]` sets the garage up through the API (the two scripts read the password from `SOLITE_PASSWORD`, never from an argument, and the user name from `SOLITE_USER`, `admin` when unset: they ask `/auth/status`, set the account up when it is required (display name = user name), else log in, and send the token on every request; without `SOLITE_PASSWORD`: `<script>: set SOLITE_PASSWORD (the password of the box)`, exit 2; a refused login or setup prints the host's text, exit 1; the password is never printed): a
 number alone is a port on `127.0.0.1`, anything else an address (port 80 by default); nothing

@@ -5,8 +5,8 @@
   ],
   "events": [
     { "at": "2s", "device": "plug", "do": "join" },
-    { "at": "30s", "device": "plug", "do": "report", "light_state": "on", "power": 120.5, "current": 0.52, "energy": 12.34 },
-    { "at": "1m", "device": "plug", "do": "report", "power": 98, "current": 0.43 },
+    { "at": "30s", "device": "plug", "do": "report", "light_state": "on", "power": 120.5, "current": 0.52, "voltage": 230.4, "power_factor": 0.98, "energy": 12.34 },
+    { "at": "1m", "device": "plug", "do": "report", "power": 98, "current": 0.43, "voltage": 230.4, "power_factor": 0.98 },
     { "at": "1m30s", "device": "plug", "do": "report", "power": 1150, "current": 5.02, "energy": 12.36 },
     { "at": "2m", "device": "plug", "do": "report", "power": 0, "current": 0, "energy": 12.37 }
   ]

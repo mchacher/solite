@@ -288,7 +288,7 @@ fn a_plug_is_a_test_plg01_mains_device_with_the_electrical_clusters() {
 }
 
 #[test]
-fn the_shipped_plug_scenario_gives_power_current_and_energy_with_the_scale_applied() {
+fn the_shipped_plug_scenario_gives_power_current_voltage_and_the_counter_with_the_scale_applied() {
     let text = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../scenarios/plug.json"
@@ -302,7 +302,10 @@ fn the_shipped_plug_scenario_gives_power_current_and_energy_with_the_scale_appli
     // 1205 tenths of a watt, 520 mA, 12340 Wh.
     assert!(has("power 121 W"), "{lines:?}");
     assert!(has("current 0.52 A"), "{lines:?}");
-    assert!(has("energy 12.34 kWh"), "{lines:?}");
+    assert!(has("energy_total 12.34 kWh"), "{lines:?}");
+    // Spec 090: RMSVoltage 2304 with the divisor 10 the scale read answered, PowerFactor 98.
+    assert!(has("mains_voltage 230.4 V"), "{lines:?}");
+    assert!(has("power_factor 0.98"), "{lines:?}");
     assert!(has("power 1150 W"), "{lines:?}");
     assert!(has("current 5.02 A"), "{lines:?}");
 }

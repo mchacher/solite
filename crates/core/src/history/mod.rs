@@ -155,8 +155,8 @@ impl Resolution {
 }
 
 /// The categories recorded: Sowel's defaults ON (`src/shared/history-defaults.ts`) that the box
-/// has, less the cumulative `energy`, and the slow `battery`, `voltage` and `shutter_position`,
-/// which would take a series of the 8. The aliases `setpoint` and `power` are on whatever their
+/// has, less `energy` (the Wh delta), `energy_total` and `power_factor`, and the slow `battery`,
+/// `voltage` and `shutter_position`, which would take a series of the 8. The aliases `setpoint` and `power` are on whatever their
 /// category.
 pub fn recorded(alias: &str, category: &str) -> bool {
     matches!(alias, "setpoint" | "power")

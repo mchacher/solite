@@ -1410,3 +1410,52 @@ fn the_equipment_with_every_optional_field_keeps_them_all() {
         assert!(keys.contains(field), "{field} lost: {keys:?}");
     }
 }
+
+#[test]
+fn the_metering_data_have_the_names_types_categories_and_units_of_sowels_plugin() {
+    // Spec 090 (R6). The literals are copied from Sowel's Zigbee2MQTT plugin at `f2c78fa`
+    // (`src/energy-counter.ts`, `src/z2m-parser.ts`): `energy` is the Wh since the previous
+    // report, `energy_total` the counter, `voltage` in V (category `voltage`), `power_factor`
+    // without an entry of `PROPERTY_TO_CATEGORY` (so `generic`). Nothing reads the plugin here;
+    // the one real check against Sowel is that each category is in the snapshot's `DataCategory`.
+    let plugin = [
+        ("power", ValueType::Number, "power", Some("W")),
+        ("energy", ValueType::Number, "energy", Some("Wh")),
+        ("energy_total", ValueType::Number, "generic", Some("kWh")),
+        ("current", ValueType::Number, "current", Some("A")),
+        ("voltage", ValueType::Number, "voltage", Some("V")),
+        ("power_factor", ValueType::Number, "generic", None),
+    ];
+    let mut specs: Vec<&catalog::DataSpec> = Vec::new();
+    for cluster in [0x0702, 0x0B04] {
+        specs.extend(catalog::data_for_cluster(cluster));
+    }
+    let readings: Vec<catalog::DataSpec> = ["mains_voltage", "power_factor"]
+        .iter()
+        .map(|kind| catalog::data_for_reading(kind).expect("a first-reading data"))
+        .collect();
+    specs.extend(readings.iter());
+    for (key, value_type, category, unit) in plugin {
+        let spec = specs
+            .iter()
+            .find(|s| s.key == key)
+            .unwrap_or_else(|| panic!("no data `{key}` in the catalog"));
+        assert_eq!(
+            (spec.value_type, spec.category, spec.unit),
+            (value_type, category, unit),
+            "{key}"
+        );
+    }
+    let snapshot: Snapshot =
+        serde_json::from_str(&fs::read_to_string(snapshot_path()).expect("the snapshot file"))
+            .expect("a snapshot");
+    let categories = snapshot.unions.get("DataCategory").expect("DataCategory");
+    for spec in &specs {
+        assert!(
+            categories.contains(spec.category),
+            "`{}`: category `{}` is not in Sowel's DataCategory",
+            spec.key,
+            spec.category
+        );
+    }
+}
