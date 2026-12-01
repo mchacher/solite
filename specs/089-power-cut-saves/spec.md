@@ -227,7 +227,7 @@ the merge.
 - [ ] AC6: the firmware refuses `CONFIG_FATFS_IMMEDIATE_FSYNC` at build; `release.sh` refuses a
   `power-cut-probe` image. Checked: the power-cut image's ELF holds the line `release.sh` greps for; the
   `compile_error!` is not exercised (it needs ESP-IDF rebuilt with the option).
-- [ ] AC5 (box, the user present, gate before the merge): the radio image flashed
+- [ ] AC5 (box, the user present, before the next release): the radio image flashed
   `--keep-storage`; the making of `state.slots` logs its time (`slots: state.slots made in <ms> ms`,
   the saver feeding the watchdog meanwhile); the first save logs `sync 0, names 0` and the old file removed; `saves probe`,
   the box unplugged during the writes, replugged: `probe: seq` at least the last written, the home
@@ -279,7 +279,10 @@ Nothing exposed changes: the file names, their JSON and the API are as they are.
   runs on the saver's thread, not in the start; a read without the file reads the old file only.
 - **QEMU's prefilled partition holds a zeroed `state.slots`** (built): QEMU's slow flash takes
   80 s to make it; the creation path is run in QEMU for `probe.slots` only, and on the box.
-- **No merge without the box check and the user's yes**: this request did not grant a merge.
+- **Merged before the box check** (the user's question, 2026-12-01, with the merge granted): the
+  CI is green, QEMU runs the very FatFS code of ESP-IDF the box runs, and the core's cut tests and
+  QEMU's power-cut run pass. The box check (AC5) moves from before the merge to before the next
+  release: it confirms the real flash's behaviour, it does not guard the code.
 
 ## How the user will check it
 
