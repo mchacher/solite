@@ -60,3 +60,29 @@ describe("ZoneAggregationPills, the shutter pill (spec 069, R1)", () => {
     expect(text(container)).not.toMatch(/[·—]/);
   });
 });
+
+describe("ZoneAggregationPills, the water-valve pill (spec 084)", () => {
+  it("shows open of total, 1/2 for two valves of which one is open", () => {
+    const { container } = render(
+      <ZoneAggregationPills
+        zoneId="z"
+        data={aggregate({ waterValvesTotal: 2, waterValvesOpen: 1 })}
+      />,
+    );
+    expect(text(container)).toContain("1/2");
+    expect(text(container)).not.toMatch(/[·—]/);
+  });
+
+  it("shows 0/1 for a valve that is closed, and no pill without a valve", () => {
+    const closed = render(
+      <ZoneAggregationPills
+        zoneId="z"
+        data={aggregate({ waterValvesTotal: 1, waterValvesOpen: 0 })}
+      />,
+    );
+    expect(text(closed.container)).toContain("0/1");
+    cleanup();
+    const none = render(<ZoneAggregationPills zoneId="z" data={aggregate({ temperature: 20 })} />);
+    expect(text(none.container)).not.toContain("/");
+  });
+});

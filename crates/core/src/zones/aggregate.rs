@@ -14,7 +14,7 @@ use crate::equipments::{
 };
 
 /// Sowel's `ZoneAggregatedData`. The fields of what Solite has no equipment for (doors,
-/// valves, power, displays, sunlight) are present with their empty value.
+/// valve flow, power, displays, sunlight) are present with their empty value.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZoneAggregatedData {
@@ -86,6 +86,8 @@ struct Sum {
     shutter_positions: u32,
     shutters_open: u32,
     shutters_total: u32,
+    water_valves_open: u32,
+    water_valves_total: u32,
     unavailable: BTreeMap<String, Vec<String>>,
 }
 
@@ -109,6 +111,8 @@ impl Sum {
         self.shutter_positions += other.shutter_positions;
         self.shutters_open += other.shutters_open;
         self.shutters_total += other.shutters_total;
+        self.water_valves_open += other.water_valves_open;
+        self.water_valves_total += other.water_valves_total;
         for (category, names) in &other.unavailable {
             self.unavailable
                 .entry(category.clone())
@@ -151,8 +155,8 @@ impl Sum {
                 .map(|m| js_round(m) as i64),
             doors_open: 0,
             doors_total: 0,
-            water_valves_open: 0,
-            water_valves_total: 0,
+            water_valves_open: self.water_valves_open,
+            water_valves_total: self.water_valves_total,
             water_flow_total: None,
             power_total: None,
             sunrise: None,
@@ -262,6 +266,20 @@ fn accumulate(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipment) {
     }
 }
 
+/// What one water valve adds (`accumulateWaterValve`): 1 to the total, and 1 to the open count
+/// when its binding aliased `state` is on (found by alias: some valves publish their state as a
+/// `light_state`). The flow sum is not kept: nothing produces a flow yet.
+fn accumulate_water_valve(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipment) {
+    sum.water_valves_total += 1;
+    let is_open = item
+        .data_bindings
+        .iter()
+        .find(|binding| binding.alias == "state")
+        .and_then(|binding| index.resolve(binding))
+        .is_some_and(|(_, data)| active(&data.value));
+    sum.water_valves_open += u32::from(is_open);
+}
+
 /// The aggregated data of every zone, with `motion_since` empty (the home fills it in).
 pub fn compute(
     zones: &Zones,
@@ -295,9 +313,11 @@ pub fn compute(
             }
             continue;
         }
-        // A water valve has counts of its own in Sowel (`accumulateWaterValve`, not in Solite's
-        // subset): its bindings are not added to the room's.
-        if item.equipment.kind != EquipmentType::WaterValve {
+        // A water valve has counts of its own (`accumulateWaterValve`): its bindings are not added
+        // to the room's.
+        if item.equipment.kind == EquipmentType::WaterValve {
+            accumulate_water_valve(sum, &index, item);
+        } else {
             accumulate(sum, &index, item);
         }
     }

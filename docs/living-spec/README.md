@@ -150,8 +150,8 @@ Each of the three programs starts and says which tool it is, with its version:
   whole heap (internal RAM and PSRAM), free before the engine started minus the lowest free seen
   until the home's scenario has played again with the `motion-light` runtime loaded and the three
   instances running (the depth script comes after it). At its end the phase loads eight scripts
-  together in the home's runtime (`motion-light`, the other six of the catalogue and the 32 KB
-  `big-recipe` with its 4 instances) and logs `script phase: 8 scripts 8 loaded, runtime <n> B of
+  together in the home's runtime (`motion-light`, six others of the catalogue's eight, `switch-light`
+  being left out, and the 32 KB `big-recipe` with its 4 instances) and logs `script phase: 8 scripts 8 loaded, runtime <n> B of
   <n> B, shares ...`, `script phase: 8 scripts internal RAM <KB> KB free at the lowest` and the
   count of blocks with what their owner costs; the run fails when fewer than eight load, the
   runtime holds more than 896 KB, or the internal RAM falls under 64 KB.
@@ -765,12 +765,25 @@ enabled and disabled (see "Shows the home in the browser").
   when it reads the list again.
 - **Equipments**: a device removed takes its bindings away from the equipments, each of which then
   gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
-  by (`GET /api/v1/equipments?type=`); eight have Sowel's binding rules (`light_onoff`,
-  `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`, `thermostat`, `button`), and
-  `light_color` counts as a light in the zone aggregation; the other 23 have no rule and no zone
-  count of their own (a `door` or a `display` adds nothing to `doorsTotal` or `displaysTotal`);
-  as in Sowel, a `weather` equipment and a `water_valve`'s bindings stay out of the room's
-  figures. `POST /api/v1/equipments {name, type, zoneId, deviceIds}` binds every
+  by (`GET /api/v1/equipments?type=`); eleven have Sowel's binding rules (`light_onoff`,
+  `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`, `thermostat`, `button`,
+  `water_heater`, `heater`, `water_valve`), and `light_color` counts as a light in the zone
+  aggregation; the other 20 have no rule and no zone count of their own (a `door` or a `display`
+  adds nothing to `doorsTotal` or `displaysTotal`). The `water_heater` binds `state` (its relay's
+  `state`, `on`, `R1` to `R4` orders), `power`, `energy` and its water temperature, aliased
+  `water_temperature` so that it stays out of the room's average; the `heater` binds its relay
+  (data `light_state` and `generic`, orders `state`, `on`, `R1` to `R4`, the channels aliased
+  `state`), relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
+  `battery` and `generic` data and the orders `state`, `irrigation_duration`, `irrigation_interval`,
+  `irrigation_capacity`, `total_number` and `auto_close_when_water_shortage`, aliased `status`,
+  `duration`, `interval`, `capacity`, `cycles` and `autoCloseOnShortage` (no device of the box
+  produces the irrigation keys yet). Recognition never proposes these three: they are picked by
+  hand, and a plain relay is still proposed as a `light_onoff`. As in Sowel, a `weather`
+  equipment and a `water_valve`'s bindings stay out of the room's figures, and a valve that is
+  not `offline` counts in `waterValvesTotal` (and in `waterValvesOpen` when its binding aliased
+  `state` is on, `true` or `"ON"`), rolled up into the parent zones; a valve's flow is not
+  counted (`waterFlowTotal` stays absent). The dashboard accepts the equipments of these
+  eleven types. `POST /api/v1/equipments {name, type, zoneId, deviceIds}` binds every
   data and order of the given devices under their key as alias (`temperature`, `state`...) (the
   interface binds otherwise: see "Shows the home in the browser");
   bindings are added or removed one by one under `.../data-bindings` and `.../order-bindings`.
@@ -846,7 +859,9 @@ enabled and disabled (see "Shows the home in the browser").
   `allShuttersOpen` / `allShuttersStop` / `allShuttersClose` (shutters; the first `shutter_move`;
   `OPEN`, `STOP`, `CLOSE`) and `allThermostatsSetpoint` (thermostats; `set_setpoint`, the value from
   the body); the keys of types the box has no equipment for (`allAwnings*`,
-  `allThermostatsPowerOn|Off`, `allHeatersMode`) are accepted and reach nothing (`executed: 0`).
+  `allThermostatsPowerOn|Off`) are accepted and reach nothing (`executed: 0`); `allHeatersMode` is
+  accepted and reaches nothing either, though the box has heaters: a heater's order comes from its
+  wiring, which the box does not carry for zone orders.
   Checks, in order: 404 `Zone not found`, 400 `Invalid zone order key: <key>`, 400 `Zone order
   '<key>' requires a value in the request body`, 400 `Zone order 'allHeatersMode' requires a heater
   mode`. A disabled equipment, or one with no binding of the category, is skipped. Each order goes
@@ -860,7 +875,7 @@ enabled and disabled (see "Shows the home in the browser").
   number of motion sensors and `motionSince` (none while the clock is not set, that is before
   2020-01-01, as on a box that has not reached the time server: the first computation after the
   clock is set gives the time); open doors and windows; water leak, smoke; lights
-  on and in total; shutters; equipments unavailable by category. The root zone also carries `sunrise`, `sunset` and `isDaylight` (see "Keeps the home's settings"); the other zones `null`. It is recomputed after every batch of measures, status change and edit.
+  on and in total; shutters; water valves (open and total); equipments unavailable by category. The root zone also carries `sunrise`, `sunset` and `isDaylight` (see "Keeps the home's settings"); the other zones `null`. It is recomputed after every batch of measures, status change and edit.
 
 Zones, equipments, modes and the home's settings are kept in `zones.json`, `equipments.json`, `modes.json` and `settings.json` beside `devices.json`, written
 within 2 seconds of a change (one write for a burst of changes; at once on stop); on load, references to things that no longer exist are dropped or moved
@@ -1244,6 +1259,32 @@ info has no `actions`; `POST .../actions` is ignored).
   configured`...), `Button equipment not found: <id>`, `Button "<name>" has no "action" data
   binding`.
 
+### Runs the presence-heater recipe
+
+`presence-heater` is a script recipe, the port of Sowel's `sowel-recipe-presence-heater` 1.0.1
+(`recipes/scripts/presence-heater.js`): Sowel's id, name, icon `Heater`, settings (the night
+settings in the `night` group), French and English texts, validation texts and behaviour, version
+`1.0.1`. It is signed with the recipe key at a release, like the other catalogue scripts.
+
+- **Settings**: `zone`, `heaters` (`heater` equipments, each with a `state` order), `timeout`
+  (default `30m`), optionally a night window (`nightStart`, `nightEnd`, both or none) and
+  `maxOnDuration`.
+- **What it does**: fil pilote convention, relay off = comfort, relay on = eco. Motion in the zone
+  sets the heaters to comfort (the relay off); `timeout` without motion sets them to eco (the relay
+  on); at the start they are set to what the zone calls for. The night window (it may pass midnight,
+  the home's time, checked every minute) forces eco whatever the motion and gives comfort back when
+  it ends with motion present; while the clock is not set no night window is active.
+  `maxOnDuration` forces eco after that long in comfort, motion or not. A relay changed by hand
+  (neither the recipe's echo nor within 5 s of its order) suspends the recipe until the zone has
+  been still for `timeout`, which ends with eco. The order sent is `state` with `"ON"` or `"OFF"`
+  (the box's orders carry no list of accepted values). The state holds `currentMode` (`eco`,
+  `comfort`), `overrideMode`, `timerExpiresAt` and `failsafeExpiresAt`.
+- **Validation texts** (Sowel's, in its order): `Zone parameter is required`, `Zone not found:
+  <id>`, `At least one heater is required`, `Heater equipment not found: <id>`, `Equipment "<name>"
+  is not a heater`, `Heater "<name>" has no "state" order binding`, the duration text,
+  `nightStart and nightEnd must both be provided or both omitted`, `nightStart must be in HH:MM
+  format` (and `nightEnd`).
+
 ### Runs the state-watch recipe
 
 `state-watch` is a script recipe, the port of Sowel's `sowel-recipe-state-watch` 3.1.0
@@ -1626,7 +1667,7 @@ copy embedded in the radio image at build time.
   **Edit mode** ("Edit", or "Edit the dashboard" under the grid on a phone, then "Done"): drag a tile to
   reorder (or the keyboard), rename it in place, change its icon, choose a sensor's shown values,
   remove it (a refused change is shown above the grid); "Add a widget" opens Sowel's window with two tabs, Equipment (a room, then its
-  equipments of the eight types with rules) and Zone (a room and one of the four families). The
+  equipments of the eleven types with rules) and Zone (a room and one of the four families). The
   edit mode, its window and the phone's sheet load on first use. Attached to Sowel the page has no
   edit button; its tiles still act.
 - **The room** (spec 069, as Sowel's zone page): the room's name as the title from `lg` (below it the top
@@ -1790,7 +1831,7 @@ copy embedded in the radio image at build time.
     names, at most 8 of each kind), one request after the other. The first refusal stops it and
     shows the host's text; what was written so far stays (the bindings list shows it). "Save" stays
     disabled with no device ticked or when the devices give nothing the type uses; for a type with
-    no binding rules (one of Sowel's 23 others) it says "This type is completed binding by
+    no binding rules (one of Sowel's 20 others) it says "This type is completed binding by
     binding".
   - **Bindings**: closed at first, the total count; opened, the data bindings (alias, category,
     device, key, value with its unit, "None" when none) and the order bindings (alias, type, device,

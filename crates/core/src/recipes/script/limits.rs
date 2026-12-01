@@ -39,7 +39,7 @@ pub const SCRIPT_LOAD_LIMIT_MS: u64 = 1000;
 /// the call is made.
 pub const SCRIPT_STACK_BYTES: usize = 16 * 1024;
 /// A recipe's definition (`RecipeInfo` as JSON text) is at most this many bytes, checked at load.
-/// The largest of the catalogue's seven is 8,005 bytes (`schedule-on-off`, 20 slots, two languages);
+/// The largest of the catalogue's eight is 8,005 bytes (`schedule-on-off`, 20 slots, two languages);
 /// the engine keeps one copy of each of 8 recipes' definitions: 64 KB at most (12 KB took the worst case to 1,069,838 bytes, over its 1 MiB ceiling).
 pub const MAX_INFO_BYTES: usize = 8 * 1024;
 /// Timers an instance holds, at most. Worst case: 16 entries of about 100 bytes per instance.

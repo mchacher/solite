@@ -1,8 +1,9 @@
 // Ported from Sowel ui/src/components/dashboard/EquipmentWidget.tsx (commit e706a146), the classes
 // and the layouts unchanged. Cuts (spec 075): everything but the light, the shutter, the
 // thermostat, the sensor (the button reads as a sensor), the switch (through the presentation
-// descriptor) and the generic tile: the water heater, VMC, gate, heater, energy meter, solar
-// panel, UPS, cars and chargers, weather and forecast, appliance, water valve, pool cover, camera,
+// descriptor, which also serves the water heater, the heater and the water valve, spec 084) and
+// the generic tile: VMC, gate, energy meter, solar panel, UPS, cars and chargers, weather and
+// forecast, appliance, pool cover, camera,
 // the timed tile (the box has no timed command), the awning, the door and the pool heat pump
 // branches, and the battery alerts store (the hook's `batteryAlert` is always empty).
 import { useState } from "react";

@@ -720,7 +720,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   the Mac and moved to a box, and fit the existing bound. Merging zones rather than replacing them
   avoids deleting a room that holds equipments.
 
-## D43: Solite is a checked subset of Sowel (replaces D3's equipment types and D14's kinds and flags)
+## D43: Solite is a checked subset of Sowel (replaces D3's equipment types and D14's kinds and flags) (superseded by D112)
 
 - **Date**: 2026-11-24 (spec 027, decided in an autonomous run, for the user's review)
 - **Choice**: every name and value Solite has is Sowel's (`src/shared/types.ts` wins), or a
@@ -2450,6 +2450,20 @@ and the QEMU image keep the saves in their loop. The task watchdog's subscriptio
 (it was one flag for the engine thread). A hung `saver` thread restarts the chip as `watchdog`
 rather than with a reason of spec 081 (D109): accepted.
 
+<<<<<<< HEAD
+## D112: Eleven equipment types with behaviour: water heater, heater (relay wiring), water valve (spec 084, supersedes D43's "eight types" and "water valve counts stay 0")
+
+2026-12-01. `water_heater`, `heater` and `water_valve` get Sowel's binding rules and aliases
+(`bindingUtils.ts`), their controls (the heater as Sowel's relay `HeaterControl`: relay on = eco,
+off = comfort, an unknown reading assumes nothing) and a dashboard tile; a zone counts its water
+valves (`waterValvesTotal`, `waterValvesOpen`, an offline valve not counted, as Sowel's
+`accumulateWaterValve`); Sowel's `presence-heater` recipe joins the catalogue. Recognition never
+proposes them: they are picked by hand. A named deviation: the heater's pilot wire
+(`pilot_wire_mode`, `set_pilot_wire_mode`, its category aliases) is not ported, no device of
+Solite produces it yet; `vmc`, the valve's irrigation and flow, and the other 20 types wait for a
+real device.
+>>>>>>> origin/main
+
 ## D113: Save by kind of data: states 10 minutes, measures and recipe state 60 minutes (spec 085)
 
 2026-12-01. `device-values.json` is written 10 minutes after the last write of the readings when a
@@ -2465,3 +2479,4 @@ what a sensor reports again by itself (a temperature, a battery level) comes bac
 and no recipe reads its state back at start. A power cut now loses at most 10 minutes of state
 changes, 60 minutes of measures and last-seen times, 60 minutes of recipe state and logs. Source:
 `inputs/note-sauvegardes.md`, step 1 of the save plan.
+=======

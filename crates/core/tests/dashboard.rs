@@ -122,13 +122,29 @@ fn a_create_for_something_that_does_not_exist_or_is_not_served_is_400() {
         (status, &body["error"]),
         (400, &json!("Recipe instance not found"))
     );
-    let boiler = rig.equipment("Boiler", "water_heater", &g.zone, &[]);
-    let (status, body) = equipment_widget(&mut rig, &boiler);
+    let gate = rig.equipment("Gate", "door", &g.zone, &[]);
+    let (status, body) = equipment_widget(&mut rig, &gate);
     assert_eq!(
         (status, &body["error"]),
         (400, &json!("Equipment type not supported on the dashboard"))
     );
     assert_eq!(rig.get(WIDGETS), (200, json!([])));
+}
+
+#[test]
+fn a_water_heater_a_heater_and_a_water_valve_can_be_pinned() {
+    // Spec 084: the three types have rules, so the dashboard accepts them (D104's rule).
+    let (mut rig, _) = rig();
+    let g = rig.garage();
+    for (name, kind) in [
+        ("Boiler", "water_heater"),
+        ("Radiator", "heater"),
+        ("Tap", "water_valve"),
+    ] {
+        let id = rig.equipment(name, kind, &g.zone, &[]);
+        let (status, body) = equipment_widget(&mut rig, &id);
+        assert_eq!(status, 201, "{kind}: {body}");
+    }
 }
 
 #[cfg(feature = "script-recipes")]

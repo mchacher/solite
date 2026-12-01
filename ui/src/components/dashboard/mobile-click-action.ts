@@ -1,6 +1,7 @@
 // Ported from Sowel ui/src/components/dashboard/mobile-click-action.ts (commit e706a146). Cuts: the
-// gate (confirmed or not), the water heater, the water valve, the weather and the forecast, and
-// the guarded `confirm` gesture: the box has none of those types. Kept: the sheet for the
+// gate (confirmed or not), the weather and the forecast, and the guarded `confirm` gesture: the
+// box has none of those types. The water heater, the water valve and the heater (spec 084) tap
+// through their presentation's toggle. Kept: the sheet for the
 // dimmable lights, the shutter, the thermostat and the sensor; the direct toggle for the on/off
 // light and the switch.
 import type { TFunction } from "i18next";

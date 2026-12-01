@@ -1,12 +1,13 @@
-//! Sowel's binding rules for eight equipment types (spec 027 R2.2), ported from Sowel's
+//! Sowel's binding rules for eleven equipment types (specs 027 R2.2 and 084), ported from Sowel's
 //! `ui/src/components/equipments/bindingUtils.ts`: which data categories and order keys a type
 //! may bind (`RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`), and the alias a binding
-//! gets (`resolveAlias` and its maps, `uniqueAlias`). The other 23 types have no rules here:
+//! gets (`resolveAlias` and its maps, `uniqueAlias`). The other 20 types have no rules here:
 //! nothing is proposed for them, their bindings are added by hand.
 //!
-//! Cut from Sowel's tables: every entry of the 23 other types, and the per-type alias entries of
-//! `gate`, `heater`, `water_heater`, `water_valve`, `media_player`, `ev_charger` and
-//! `electric_vehicle`.
+//! Cut from Sowel's tables: every entry of the 20 other types, the per-type alias entries of
+//! `gate`, `media_player`, `ev_charger` and `electric_vehicle`, and the heater's pilot wire
+//! (`pilot_wire_mode` data, `set_pilot_wire_mode` order category, `HEATER_CATEGORY_ALIASES`): no
+//! device of Solite produces them yet (spec 084, a named deviation).
 
 use super::{EquipmentType, MAX_ALIAS_CHARS};
 use crate::devices::ValueType;
@@ -14,7 +15,8 @@ use crate::devices::ValueType;
 /// Sowel's `THERMOSTAT_STATE_ALIAS`: a thermostat's boolean run state is bound under it.
 pub const THERMOSTAT_STATE_ALIAS: &str = "state";
 
-/// Whether this type has binding rules here: the eight types of spec 027 R2.2.
+/// Whether this type has binding rules here: the eight types of spec 027 R2.2 and the water
+/// heater, the heater and the water valve of spec 084.
 pub fn has_rules(kind: EquipmentType) -> bool {
     matches!(
         kind,
@@ -26,10 +28,13 @@ pub fn has_rules(kind: EquipmentType) -> bool {
             | EquipmentType::Sensor
             | EquipmentType::Button
             | EquipmentType::Thermostat
+            | EquipmentType::WaterHeater
+            | EquipmentType::Heater
+            | EquipmentType::WaterValve
     )
 }
 
-/// Sowel's `RELEVANT_DATA` for the eight types: the data categories a type may bind.
+/// Sowel's `RELEVANT_DATA` for the eleven types: the data categories a type may bind.
 pub fn relevant_data(kind: EquipmentType, category: &str) -> bool {
     let categories: &[&str] = match kind {
         EquipmentType::LightOnoff | EquipmentType::Switch => &["light_state"],
@@ -65,19 +70,31 @@ pub fn relevant_data(kind: EquipmentType, category: &str) -> bool {
             "operation_mode",
             "generic",
         ],
+        EquipmentType::WaterHeater => &["light_state", "temperature", "power", "energy"],
+        EquipmentType::Heater => &["generic", "light_state"],
+        EquipmentType::WaterValve => &["light_state", "battery", "generic"],
         _ => &[],
     };
     categories.contains(&category)
 }
 
-/// Sowel's `RELEVANT_ORDERS` and `BIND_ALL_ORDER_TYPES` for the eight types: the order keys a
+/// Sowel's `RELEVANT_ORDERS` and `BIND_ALL_ORDER_TYPES` for the eleven types: the order keys a
 /// type may bind (a thermostat binds every order its device has).
 pub fn relevant_order(kind: EquipmentType, key: &str) -> bool {
     let keys: &[&str] = match kind {
         EquipmentType::Thermostat => return true,
-        EquipmentType::LightOnoff | EquipmentType::Switch => {
-            &["state", "on", "R1", "R2", "R3", "R4"]
-        }
+        EquipmentType::LightOnoff
+        | EquipmentType::Switch
+        | EquipmentType::Heater
+        | EquipmentType::WaterHeater => &["state", "on", "R1", "R2", "R3", "R4"],
+        EquipmentType::WaterValve => &[
+            "state",
+            "irrigation_duration",
+            "irrigation_interval",
+            "irrigation_capacity",
+            "total_number",
+            "auto_close_when_water_shortage",
+        ],
         EquipmentType::LightDimmable => &["state", "on", "brightness", "R1", "R2", "R3", "R4"],
         EquipmentType::LightColor => &[
             "state",
@@ -126,7 +143,8 @@ fn data_category_alias(category: &str) -> Option<&'static str> {
     })
 }
 
-/// Sowel's `TYPE_CATEGORY_ALIASES` for the eight types: a thermostat's.
+/// Sowel's `TYPE_CATEGORY_ALIASES` for the eleven types: a thermostat's, and the water heater's
+/// water temperature (kept out of the room's average).
 fn type_category_alias(kind: EquipmentType, category: &str) -> Option<&'static str> {
     match (kind, category) {
         (EquipmentType::Thermostat, "toggle_power") => Some("power"),
@@ -135,11 +153,12 @@ fn type_category_alias(kind: EquipmentType, category: &str) -> Option<&'static s
         (EquipmentType::Thermostat, "operation_mode" | "set_operation_mode") => {
             Some("operationMode")
         }
+        (EquipmentType::WaterHeater, "temperature") => Some("water_temperature"),
         _ => None,
     }
 }
 
-/// Sowel's `STANDARD_ALIASES` for the eight types: per-type key aliases.
+/// Sowel's `STANDARD_ALIASES` for the eleven types: per-type key aliases.
 fn standard_alias(kind: EquipmentType, key: &str) -> Option<&'static str> {
     match (kind, key) {
         (EquipmentType::Thermostat, "targetTemperature") => Some("setpoint"),
@@ -148,9 +167,18 @@ fn standard_alias(kind: EquipmentType, key: &str) -> Option<&'static str> {
             EquipmentType::LightOnoff
             | EquipmentType::LightDimmable
             | EquipmentType::LightColor
-            | EquipmentType::Switch,
+            | EquipmentType::Switch
+            | EquipmentType::Heater,
             "R1" | "R2" | "R3" | "R4",
         ) => Some("state"),
+        (EquipmentType::WaterValve, "current_device_status") => Some("status"),
+        (EquipmentType::WaterValve, "irrigation_duration") => Some("duration"),
+        (EquipmentType::WaterValve, "irrigation_interval") => Some("interval"),
+        (EquipmentType::WaterValve, "irrigation_capacity") => Some("capacity"),
+        (EquipmentType::WaterValve, "total_number") => Some("cycles"),
+        (EquipmentType::WaterValve, "auto_close_when_water_shortage") => {
+            Some("autoCloseOnShortage")
+        }
         _ => None,
     }
 }

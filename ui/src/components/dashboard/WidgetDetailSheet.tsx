@@ -1,7 +1,8 @@
 // Ported from Sowel ui/src/components/dashboard/WidgetDetailSheet.tsx (commit e706a146), the
 // classes and the layouts unchanged. Cuts (spec 075): everything but the dimmable and colour light,
 // the shutter, the thermostat and the sensor sheets, and the lights, shutters, heating and sensors
-// zone sheets: the weather station, forecast, heater, gate, VMC, car and charger sheets, the
+// zone sheets: the weather station, forecast, heater, gate, VMC, car and charger sheets (the
+// heater, the water heater and the water valve are plain toggles on their tile, spec 084), the
 // awning, door and pool cover branches, the heaters' mode buttons, and the awning, water and pool
 // zone sheets. Changes: the footer link to the equipment's page is a hash link (Solite has no
 // router, D19). Part of the lazy chunk of the phone's sheets.

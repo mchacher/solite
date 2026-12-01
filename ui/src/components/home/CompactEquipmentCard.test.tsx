@@ -18,6 +18,7 @@ import {
 import { App } from "../../App";
 import { useEquipments } from "../../store/useEquipments";
 import { CompactEquipmentCard } from "./CompactEquipmentCard";
+import { heater, waterHeater, waterValve } from "../dashboard/tile-fixtures";
 import { dataBinding, equipment as equipmentOf, sensor } from "../../test-utils";
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../../types";
 
@@ -559,5 +560,82 @@ describe("a refused order, from any control", () => {
     // The stepper puts the device's setpoint back (21), not the 21.5 asked.
     expect(flat(document.body.textContent)).toContain("21");
     expect(flat(document.body.textContent)).not.toContain("21.5");
+  });
+});
+
+describe("the water heater, heater and water valve rows (spec 084)", () => {
+  it("a water heater: a toggle sending OFF, the power and the water temperature", async () => {
+    const execute = vi.fn(async () => {});
+    const { container } = render(
+      <CompactEquipmentCard
+        equipment={waterHeater("w", "Boiler", "z", true, { waterTemperature: 56, power: 1500 })}
+        onExecuteOrder={execute}
+      />,
+    );
+    expect(container.textContent).toContain("56");
+    expect(container.textContent).toMatch(/1[.,]5\s*kW/);
+    fireEvent.click(screen.getByTitle("Turn off"));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("w", "state", "OFF"));
+  });
+
+  it("a water heater without power or temperature shows the toggle alone, with no day energy", () => {
+    const { container } = render(
+      <CompactEquipmentCard
+        equipment={waterHeater("w", "Boiler", "z", false)}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByTitle("Turn on")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/Wh/);
+  });
+
+  it("a water valve: a plain toggle, sending ON when closed", async () => {
+    const execute = vi.fn(async () => {});
+    render(
+      <CompactEquipmentCard
+        equipment={waterValve("v", "Garden valve", "z", false)}
+        onExecuteOrder={execute}
+      />,
+    );
+    fireEvent.click(screen.getByTitle("Turn on"));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("v", "state", "ON"));
+  });
+
+  it("a heater: the eco / comfort pill and a toggle; ON is eco, comfort is sent as OFF", async () => {
+    const execute = vi.fn(async () => {});
+    render(
+      <CompactEquipmentCard
+        equipment={heater("h", "Radiator", "z", true)}
+        onExecuteOrder={execute}
+      />,
+    );
+    expect(screen.getByText("Eco")).toBeTruthy();
+    fireEvent.click(screen.getByTitle("Switch to comfort"));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("h", "state", "OFF"));
+  });
+
+  it("a heater with no reading reads Unknown", () => {
+    render(
+      <CompactEquipmentCard
+        equipment={heater("h", "Radiator", "z", null)}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Unknown")).toBeTruthy();
+  });
+
+  it("a disabled one shows its name only, no control", () => {
+    for (const eq of [
+      waterHeater("w", "Boiler", "z", true),
+      waterValve("v", "Garden valve", "z", true),
+      heater("h", "Radiator", "z", true),
+    ]) {
+      const { unmount } = render(
+        <CompactEquipmentCard equipment={{ ...eq, enabled: false }} onExecuteOrder={vi.fn()} />,
+      );
+      expect(screen.getByText(eq.name)).toBeTruthy();
+      expect(screen.queryByRole("button")).toBeNull();
+      unmount();
+    }
   });
 });

@@ -61,13 +61,14 @@ describe("EquipmentForm", () => {
     expect(next().disabled).toBe(true);
   });
 
-  it("offers the eight types sorted by label, light_color among them", () => {
+  it("offers the eleven types sorted by label, light_color among them", () => {
     setup();
     const labels = Array.from((screen.getByLabelText("Type") as HTMLSelectElement).options).map(
       (o) => o.textContent,
     );
     expect(labels).toEqual([
       "Button or remote",
+      "Electric Heater",
       "Light (Color)",
       "Light (Dimmable)",
       "Light (On/Off)",
@@ -75,6 +76,8 @@ describe("EquipmentForm", () => {
       "Sensor",
       "Shutter",
       "Thermostat",
+      "Water Heater",
+      "Water valve",
     ]);
     expect((screen.getByLabelText("Type") as HTMLSelectElement).value).toBe("light_onoff");
   });

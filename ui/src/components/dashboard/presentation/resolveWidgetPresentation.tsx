@@ -1,13 +1,26 @@
 // Ported from Sowel ui/src/components/dashboard/presentation/resolveWidgetPresentation.tsx (commit
-// e706a146). Cuts: the media player and the pool pump (the box serves neither); the switch is the
-// one migrated type left.
+// e706a146). Cuts: the media player and the pool pump (the box serves neither). Spec 084 adds the
+// water heater, the heater and the water valve, which Sowel draws in their own sub-widgets of
+// `EquipmentWidget`: here the descriptor shows them as the row does (the water heater's water
+// temperature and power, the heater's eco / comfort, the valve's open / closed) with the toggle
+// as the only control (the water heater's day energy and the valve's flow and irrigation
+// settings are left out).
 import { createElement } from "react";
 import type { TFunction } from "i18next";
 import type { DashboardWidget, EquipmentWithDetails } from "../../../types";
 import { CUSTOM_ICON_REGISTRY, customIconProps } from "../widget-icons";
-import { PlugWidgetIcon } from "../WidgetIcons";
+import {
+  HeaterWidgetIcon,
+  PlugWidgetIcon,
+  WaterHeaterIcon,
+  WaterValveWidgetIcon,
+} from "../WidgetIcons";
 import type { WidgetControl, WidgetPresentation } from "./types";
 import { findToggleBinding, isOnFromStateBinding, toggleValues } from "./resolve-helpers";
+import { heaterModeOrder, resolveHeaterState } from "../../../lib/heater-contract";
+import { heaterModeKey } from "../../equipments/heaterMode";
+import { formatPower, formatTemperature } from "../../../lib/format";
+import { resolvePowerReading } from "../../../lib/power-reading";
 
 // Spec 149 (issue #325): single source of truth for a widget type's
 // icon/state/controls. Returns null for types not migrated: callers fall
@@ -53,6 +66,68 @@ function resolveSwitch(equipment: EquipmentWithDetails, t: TFunction): WidgetPre
   };
 }
 
+function resolveWaterHeater(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
+  const on = isOnFromStateBinding(equipment);
+  const secondary: string[] = [];
+  const water = equipment.dataBindings.find((b) => b.alias === "water_temperature");
+  if (typeof water?.value === "number") {
+    secondary.push(formatTemperature(water.value, { style: "compact" }));
+  }
+  const power = resolvePowerReading(
+    equipment,
+    equipment.dataBindings.find((b) => b.category === "power"),
+  );
+  if (power.watts !== null) secondary.push(formatPower(power.watts));
+  return {
+    icon: () => <WaterHeaterIcon on={on} />,
+    isActive: on,
+    state: {
+      primary: on ? t("controls.on") : t("controls.off"),
+      ...(secondary.length > 0 ? { secondary } : {}),
+    },
+    controls: toggleControlOf(equipment, on, ["light_toggle", "toggle_power"]),
+  };
+}
+
+function resolveWaterValve(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
+  const open = isOnFromStateBinding(equipment);
+  return {
+    icon: () => <WaterValveWidgetIcon open={open} />,
+    isActive: open,
+    state: { primary: open ? t("controls.opened") : t("controls.closed") },
+    controls: toggleControlOf(equipment, open, ["valve_toggle", "light_toggle", "toggle_power"]),
+  };
+}
+
+/**
+ * A relay heater: ON is eco, OFF is comfort, no reading is unknown (Sowel's `HeaterEquipmentWidget`).
+ * The toggle is "on" while the heater is in comfort, so a tap sends eco, and from an unknown state
+ * a tap puts it in comfort.
+ */
+function resolveHeater(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
+  const state = resolveHeaterState(equipment.dataBindings);
+  const comfort = state.mode === "comfort";
+  const toComfort = heaterModeOrder(equipment.orderBindings, "comfort");
+  const toEco = heaterModeOrder(equipment.orderBindings, "eco");
+  return {
+    icon: () => <HeaterWidgetIcon comfort={comfort} />,
+    isActive: comfort,
+    state: { primary: t(heaterModeKey(state.mode)) },
+    controls:
+      toComfort && toEco
+        ? [
+            {
+              kind: "toggle",
+              alias: toComfort.alias,
+              on: comfort,
+              onValue: toComfort.value,
+              offValue: toEco.value,
+            },
+          ]
+        : [],
+  };
+}
+
 /**
  * Resolve the presentation descriptor for a dashboard equipment widget.
  * Returns null when the equipment type has not been migrated: the caller
@@ -64,6 +139,21 @@ export function resolveWidgetPresentation(
   // Localizer for descriptor state text (on/off words; spec 196 2a).
   t: TFunction,
 ): WidgetPresentation | null {
-  const byType = equipment.type === "switch" ? resolveSwitch(equipment, t) : null;
+  const byType = resolveByType(equipment, t);
   return byType && withCustomIcon(widget, byType);
+}
+
+function resolveByType(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation | null {
+  switch (equipment.type) {
+    case "switch":
+      return resolveSwitch(equipment, t);
+    case "water_heater":
+      return resolveWaterHeater(equipment, t);
+    case "water_valve":
+      return resolveWaterValve(equipment, t);
+    case "heater":
+      return resolveHeater(equipment, t);
+    default:
+      return null;
+  }
 }

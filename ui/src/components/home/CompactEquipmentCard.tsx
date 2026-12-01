@@ -1,7 +1,10 @@
 // Ported from Sowel ui/src/components/home/CompactEquipmentCard.tsx (Sowel commit 5da84dc1, UI
-// 1.87.0), cut to the eight types of the box (spec 069, decision D96): lights, switch, sensor,
-// shutter, thermostat, button and the generic row. Cut: the other types' readings and controls,
-// the camera, the weather summaries, the timed command, the solar channel, Sowel's router state.
+// 1.87.0), cut to the eleven types of the box (specs 069 and 084, decision D96): lights, switch,
+// sensor, shutter, thermostat, button, water heater, heater, water valve and the generic row. Cut:
+// the other types' readings and controls, the camera, the weather summaries, the timed command, the
+// solar channel, Sowel's router state, the water heater's day energy (the box keeps no day
+// computation), the water valve's flow and irrigation settings (a plain toggle, `LightControl`) and
+// the heater's pilot-wire mode menu.
 // Changes: the row's link is a hash link; the thermostat has no power button (`toggle_power` is
 // not served, spec 051); the text of a refused order stays under the row for five seconds
 // (`role="alert"`, spec 030): the box answers with a reason Sowel's engine has not.
@@ -14,6 +17,7 @@ import { useEquipmentState, formatValue } from "../equipments/useEquipmentState"
 import { SensorValues } from "../equipments/SensorValues";
 import { LightControl } from "../equipments/LightControl";
 import { findMainOnOffOrder } from "../equipments/bindingUtils";
+import { HeaterControl, HeaterModeBadge } from "../equipments/HeaterControl";
 import { ShutterControl, ShutterStatePill } from "../equipments/ShutterControl";
 import { ThermostatCard, ThermostatInsideTemp } from "../equipments/ThermostatCard";
 import { EquipmentStatusBadge } from "../equipments/EquipmentStatusBadge";
@@ -22,7 +26,7 @@ import { hasRowStateIcon, rowStateOf } from "./row-state-icon";
 import { EquipmentRow, RowControls, RowName, RowReadings, RowSpacer } from "./equipment-row-layout";
 import { resolvePowerReading } from "../../lib/power-reading";
 import { formatRelative } from "../../lib/format-relative";
-import { formatPower } from "../../lib/format";
+import { formatPower, formatTemperature } from "../../lib/format";
 import { hashForDetail } from "../layout/admin-nav-items";
 
 /** How long the text of a refused order stays under the equipment, in milliseconds. */
@@ -47,6 +51,9 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
   const {
     isLight,
     isSwitch,
+    isWaterHeater,
+    isWaterValve,
+    isHeater,
     isSensor,
     isThermostat,
     stateBinding,
@@ -57,7 +64,17 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
     running,
   } = useEquipmentState(equipment);
   const isShutter = equipment.type === "shutter";
-  const isKnownType = isLight || isSwitch || isSensor || isShutter || isThermostat;
+  const isKnownType =
+    isLight ||
+    isSwitch ||
+    isWaterHeater ||
+    isWaterValve ||
+    isHeater ||
+    isSensor ||
+    isShutter ||
+    isThermostat;
+  // The equipments the row draws with the on/off control of a light.
+  const isRelay = isLight || isSwitch || isWaterHeater || isWaterValve;
   const primaryBinding = !isKnownType ? (equipment.dataBindings[0] ?? null) : null;
 
   // A switch that meters its power shows it live next to the toggle; a bare relay has no power
@@ -66,8 +83,17 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
     equipment,
     equipment.dataBindings.find((b) => b.category === "power"),
   );
-  const switchPowerW = isSwitch ? powerReading.watts : null;
-  const switchPowerStale = isSwitch && powerReading.verdict === "stale" ? powerReading.since : null;
+  // A water heater on a metered relay shows it the same way (spec 084).
+  const switchPowerW = isSwitch || isWaterHeater ? powerReading.watts : null;
+  const switchPowerStale =
+    (isSwitch || isWaterHeater) && powerReading.verdict === "stale" ? powerReading.since : null;
+  // Water heater: the water temperature next to the toggle (aliased water_temperature).
+  const waterHeaterTempC = isWaterHeater
+    ? (() => {
+        const p = equipment.dataBindings.find((b) => b.alias === "water_temperature");
+        return typeof p?.value === "number" ? p.value : null;
+      })()
+    : null;
 
   const family = familyOf(equipment);
   const iconTile = tileClasses(family, running);
@@ -204,15 +230,20 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
         )}
 
         {/* A light with no state order (read only) shows its state as the reading. */}
-        {(isLight || isSwitch) && controls && (
+        {isRelay && controls && (
           <RowReadings>
-            {isSwitch && switchPowerW !== null && (
+            {waterHeaterTempC !== null && (
+              <span className="text-small font-semibold text-text-secondary tabular-nums">
+                {formatTemperature(waterHeaterTempC, { style: "compact" })}
+              </span>
+            )}
+            {(isSwitch || isWaterHeater) && switchPowerW !== null && (
               <span className="text-small font-semibold text-text tabular-nums">
                 {formatPower(switchPowerW)}
               </span>
             )}
             {/* The age beside the mark says the number is gone on purpose (#839). */}
-            {isSwitch && switchPowerStale && (
+            {(isSwitch || isWaterHeater) && switchPowerStale && (
               <span className="flex items-baseline gap-1">
                 <span className="text-micro text-text-tertiary">
                   {formatRelative(switchPowerStale, t)}
@@ -228,9 +259,26 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
             )}
           </RowReadings>
         )}
-        {(isLight || isSwitch) && controls && !!findMainOnOffOrder(equipment.orderBindings) && (
+        {isRelay && controls && !!findMainOnOffOrder(equipment.orderBindings) && (
           <RowControls>
             <LightControl equipment={equipment} onExecuteOrder={execFor} compact />
+          </RowControls>
+        )}
+
+        {/* Heater: the Confort / Éco pill gives way; the toggle shows it too */}
+        {isHeater && controls && (
+          <RowReadings>
+            <HeaterModeBadge equipment={equipment} />
+          </RowReadings>
+        )}
+        {isHeater && controls && (
+          <RowControls>
+            <HeaterControl
+              equipment={equipment}
+              onExecuteOrder={execFor}
+              compact
+              withReadings={false}
+            />
           </RowControls>
         )}
 

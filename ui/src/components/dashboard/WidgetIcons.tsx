@@ -1,8 +1,9 @@
 // Ported from Sowel ui/src/components/dashboard/WidgetIcons.tsx (commit e706a146), the drawings
-// unchanged. Cuts: every drawing of a family the box does not serve (awning, gate, heater, water
-// heater, water leak, smoke, CO2, pressure, energy meter, pool, water valve, air compressor,
-// 3D printer, sliding gate, garage door); kept: the light bulb, the shutter, the thermometer, the
-// multi-sensor and its humidity, luminosity, motion and contact variants, and the plug.
+// unchanged. Cuts: every drawing of a family the box does not serve (awning, gate, water leak,
+// smoke, CO2, pressure, energy meter, pool, air compressor, 3D printer, sliding gate, garage
+// door); kept: the light bulb, the shutter, the thermometer, the multi-sensor and its humidity,
+// luminosity, motion and contact variants, the plug, and (spec 084) the water heater, the heater
+// and the water valve.
 /**
  * Shared SVG icons for dashboard widgets (4-zone layout).
  * All icons: 96x96 rendered, viewBox 0 0 56 56, className="text-illu", currentColor.
@@ -580,6 +581,249 @@ export function ContactSensorIcon({ open }: { open: boolean }) {
           strokeWidth="0.8"
           strokeOpacity="0.1"
           strokeDasharray="2 2"
+        />
+      )}
+    </svg>
+  );
+}
+
+/**
+ * Spec 135 — water heater (chauffe-eau / cumulus). A wall tank with cold-in /
+ * hot-out pipes and a water gauge. `on` (heating): amber (`text-active`) with a
+ * warm glow and rising heat waves; off: neutral primary stroke.
+ */
+export function WaterHeaterIcon({ on }: { on: boolean }) {
+  const id = useId();
+  const bodyGrad = `wh-body-${id}`;
+  const waterGrad = `wh-water-${id}`;
+
+  return (
+    <svg
+      width="120"
+      height="120"
+      viewBox="0 0 56 56"
+      fill="none"
+      className={on ? "text-active" : "text-illu"}
+    >
+      <defs>
+        <linearGradient id={bodyGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity={on ? 0.22 : 0.1} />
+          <stop offset="100%" stopColor="currentColor" stopOpacity={on ? 0.12 : 0.05} />
+        </linearGradient>
+        <linearGradient id={waterGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity={on ? 0.45 : 0.22} />
+          <stop offset="100%" stopColor="currentColor" stopOpacity={on ? 0.28 : 0.12} />
+        </linearGradient>
+      </defs>
+
+      {on && <ellipse cx="28" cy="29" rx="20" ry="22" fill="currentColor" opacity="0.07" />}
+
+      {/* Cold-in / hot-out pipes */}
+      <g stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeOpacity="0.55">
+        <path d="M22 9V5.5a2 2 0 012-2h1" fill="none" />
+        <path d="M34 9V5.5a2 2 0 00-2-2h-1" fill="none" />
+      </g>
+
+      {/* Tank body */}
+      <rect
+        x="16"
+        y="9"
+        width="24"
+        height="39"
+        rx="10"
+        fill={`url(#${bodyGrad})`}
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeOpacity={on ? 0.65 : 0.4}
+      />
+
+      {/* Water fill (lower ~55%) */}
+      <path d="M16 27v11a10 10 0 0010 10h4a10 10 0 0010-10V27z" fill={`url(#${waterGrad})`} />
+
+      {/* Heat waves (on) or gauge marks (off) */}
+      {on ? (
+        <g
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinecap="round"
+          strokeOpacity="0.6"
+          fill="none"
+        >
+          <path d="M24 36c0-2 2-2 2-4s-2-2-2-4" />
+          <path d="M28 37c0-2 2-2 2-4s-2-2-2-4" />
+          <path d="M32 36c0-2 2-2 2-4s-2-2-2-4" />
+        </g>
+      ) : (
+        <g stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeOpacity="0.3">
+          <line x1="34.5" y1="16" x2="34.5" y2="18" />
+          <line x1="34.5" y1="21" x2="34.5" y2="23" />
+        </g>
+      )}
+
+      {/* Thermostat / status dot */}
+      <circle cx="28" cy="20" r="2" fill="currentColor" opacity={on ? 0.8 : 0.4} />
+    </svg>
+  );
+}
+
+// ============================================================
+// Heater icon — radiator for heater/fil pilote widgets
+// ============================================================
+export function HeaterWidgetIcon({ comfort }: { comfort: boolean }) {
+  const id = useId();
+  const finGrad = `heater-fin-${id}`;
+
+  return (
+    <svg
+      width="120"
+      height="120"
+      viewBox="0 0 56 56"
+      fill="none"
+      className={comfort ? "text-heat" : "text-illu"}
+    >
+      <defs>
+        <linearGradient id={finGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity={comfort ? 0.4 : 0.15} />
+          <stop offset="100%" stopColor="currentColor" stopOpacity={comfort ? 0.25 : 0.08} />
+        </linearGradient>
+      </defs>
+
+      <rect x="6" y="12" width="44" height="3" rx="1.5" fill="currentColor" opacity="0.25" />
+
+      {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+        <rect key={i} x={9 + i * 6} y="16" width="4" height="24" rx="1" fill={`url(#${finGrad})`} />
+      ))}
+
+      <rect x="6" y="41" width="44" height="3" rx="1.5" fill="currentColor" opacity="0.25" />
+
+      <rect x="10" y="44" width="3" height="4" rx="0.5" fill="currentColor" opacity="0.2" />
+      <rect x="43" y="44" width="3" height="4" rx="0.5" fill="currentColor" opacity="0.2" />
+
+      {comfort && (
+        <g stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeOpacity="0.25">
+          <path d="M16 8 Q18 5 16 2" fill="none" />
+          <path d="M28 8 Q30 5 28 2" fill="none" />
+          <path d="M40 8 Q42 5 40 2" fill="none" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+// ============================================================
+// Water valve (widget) — gate valve with handle position + flow
+// ============================================================
+export function WaterValveWidgetIcon({ open }: { open: boolean }) {
+  // Pipe horizontal across the bottom; valve body in the center; handle
+  // horizontal when OPEN, vertical when CLOSED. Water flow visible only
+  // when OPEN.
+  return (
+    <svg
+      width="120"
+      height="120"
+      viewBox="0 0 56 56"
+      fill="none"
+      className={open ? "text-active" : "text-illu"}
+    >
+      {/* Pipe (horizontal) */}
+      <rect
+        x="4"
+        y="32"
+        width="48"
+        height="10"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        fill="var(--color-surface)"
+      />
+      {/* Flanges */}
+      <line
+        x1="9"
+        y1="32"
+        x2="9"
+        y2="42"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <line
+        x1="47"
+        y1="32"
+        x2="47"
+        y2="42"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+
+      {/* Water flow inside the pipe (only when open) */}
+      {open && (
+        <>
+          <path
+            d="M12 37 Q16 35 20 37 T28 37 T36 37 T44 37"
+            stroke="var(--illu-water)"
+            strokeWidth="1.4"
+            fill="none"
+            strokeLinecap="round"
+          />
+          <path
+            d="M12 39.5 Q16 37.5 20 39.5 T28 39.5 T36 39.5 T44 39.5"
+            stroke="var(--illu-water)"
+            strokeWidth="1.0"
+            fill="none"
+            strokeLinecap="round"
+            strokeOpacity="0.5"
+          />
+        </>
+      )}
+
+      {/* Valve body (vertical extension) */}
+      <rect
+        x="22"
+        y="20"
+        width="12"
+        height="14"
+        rx="1"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        fill="var(--color-surface)"
+      />
+
+      {/* Stem */}
+      <line
+        x1="28"
+        y1="10"
+        x2="28"
+        y2="22"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+
+      {/* Handle: horizontal (open) / vertical (closed) */}
+      {open ? (
+        <rect
+          x="14"
+          y="8"
+          width="28"
+          height="4"
+          rx="2"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          fill="currentColor"
+          fillOpacity="0.18"
+        />
+      ) : (
+        <rect
+          x="26"
+          y="2"
+          width="4"
+          height="16"
+          rx="2"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          fill="currentColor"
+          fillOpacity="0.18"
         />
       )}
     </svg>
