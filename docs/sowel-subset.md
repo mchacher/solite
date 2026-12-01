@@ -317,7 +317,8 @@ Differences of value in the multi-output relays (D119), no new name: a relay's o
 `state_l<n>` from the endpoint number (1 to 8), as Sowel's Zigbee2MQTT plugin names a MINI DUO's;
 model-specific names (`left`, `right`, Tuya's remapped channels) are not produced; at most 4
 outputs; the equipment form's picker does not hide a channel already bound (Sowel's
-`freeCandidates`), and its solar-panel labels are not ported.
+`freeCandidates`), ticks the first channel of a device with several until another is picked
+(Sowel ticks none), and its solar-panel labels are not ported.
 
 Differences of value in the authentication (D47 to D49, D105), none a new name: up to 8 accounts
 (see **Users**; no API token, no MFA: `trustedDeviceToken` is accepted and ignored); `preferences`
