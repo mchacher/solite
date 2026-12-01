@@ -478,6 +478,8 @@ Decided with the user on 2026-12-01:
   around it (QEMU first, then one pass on the box with the user's yes to flash). Until it has run,
   086b is blocked.
 
+- 086a changes what `energy` means on the box's API: **agreed** (a delta of Wh, the counter
+  under `energy_total`, as Sowel), before anything on Sowel's side reads the box.
 - Meters: **one main meter and four others** (`MAX_ENERGY_METERS` 5); 8 days of half hours and
   26 months of days kept.
 - If the spike finds that a write inside a pre-allocated file still touches the file system's
@@ -489,10 +491,8 @@ Decided with the user on 2026-12-01:
 
 Still open:
 
-1. 086a changes what `energy` means on the box's API (a delta of Wh, the counter moving to
-   `energy_total`, as Sowel). Agreed, and before anything on Sowel's side reads the box?
-2. The Energy page with SVG bars instead of Sowel's charts (decided later).
-3. 086g (the timed action as a dead-man's switch): wanted, and when? (kept open)
+1. The Energy page with SVG bars instead of Sowel's charts (decided later).
+2. 086g (the timed action as a dead-man's switch): wanted, and when? (kept open)
 
 ## How the user will check it
 
