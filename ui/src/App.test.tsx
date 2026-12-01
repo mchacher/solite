@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { setLanguage } from "./i18n";
+import { useSupervisor } from "./store/useSupervisor";
 import {
   FakeWebSocket,
   openSocket,
@@ -712,5 +713,135 @@ describe("App, the gate (spec 029)", () => {
     render(<App />);
     expect(await screen.findByText("Cannot reach Solite")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+describe("App, the safe-mode banner (spec 092)", () => {
+  const ROUTE = "GET /api/v1/system/supervisor";
+  const status = (mode: string) => ({
+    body: {
+      mode,
+      bootCause: "panic",
+      lastIncident: "panic",
+      restartsLastHour: 3,
+      restartsLastDay: 3,
+    },
+  });
+  const SAFE = status("safe");
+  const banner = () => screen.queryByText(/Safe mode: the box restarted too often/);
+
+  it("an administrator sees it on the dashboard and on another page", async () => {
+    window.location.hash = "#/dashboard";
+    await boot({ zones: tree() }, { [ROUTE]: SAFE });
+    expect(await screen.findByText(/Safe mode: the box restarted too often/)).toBeTruthy();
+    window.location.hash = "#/resources";
+    await waitFor(() => expect(window.location.hash).toBe("#/resources"));
+    await screen.findByRole("heading", { level: 1, name: "Resources" });
+    expect(banner()).toBeTruthy();
+  });
+
+  it("shows nothing when the route answers normal", async () => {
+    const api = await boot({ zones: tree() }, { [ROUTE]: status("normal") });
+    await waitFor(() => expect(api.count(ROUTE)).toBeGreaterThan(0));
+    expect(banner()).toBeNull();
+  });
+
+  it("the login screen and the setup screen show no banner and do not read the route", async () => {
+    const api = mockApi({
+      "GET /api/v1/auth/status": { body: { setupRequired: true } },
+      [ROUTE]: SAFE,
+    });
+    render(<App />);
+    await screen.findByText("Create the first administrator account to get started.");
+    expect(banner()).toBeNull();
+    expect(api.count(ROUTE)).toBe(0);
+    cleanup();
+    resetStores();
+    const login = mockApi({ ...homeRoutes({ zones: tree() }), [ROUTE]: SAFE });
+    render(<App />);
+    await screen.findByRole("button", { name: "Log in" });
+    expect(banner()).toBeNull();
+    expect(login.count(ROUTE)).toBe(0);
+  });
+
+  it("a standard user's session does not read the route and sees no banner", async () => {
+    const api = await boot(
+      { zones: tree(), equipments: [light("l", "House light", "house", false)] },
+      { "POST /api/v1/auth/refresh": { body: standardTokens() }, [ROUTE]: SAFE },
+    );
+    await screen.findByRole("navigation");
+    expect(api.count(ROUTE)).toBe(0);
+    expect(banner()).toBeNull();
+  });
+
+  it("attached to a Sowel and safe: both banners, the safe-mode one first", async () => {
+    await boot(
+      { zones: tree() },
+      {
+        [ROUTE]: SAFE,
+        "GET /api/v1/system/sowel": {
+          body: {
+            attached: true,
+            name: "Sowel",
+            url: null,
+            attachedAt: "2026-11-29T10:00:00.000Z",
+          },
+        },
+      },
+    );
+    const safe = await screen.findByText(/Safe mode: the box restarted too often/);
+    const attached = await screen.findByText(/Attached to Sowel: this page reads only/);
+    const lines = screen.getAllByRole("status");
+    expect(lines.indexOf(safe.closest('[role="status"]') as HTMLElement)).toBeLessThan(
+      lines.indexOf(attached.closest('[role="status"]') as HTMLElement),
+    );
+  });
+
+  it("a later read answering 401 sends the session to the login screen, banner gone", async () => {
+    // The two first reads (start-up, first open) say safe; the third is refused, and so is the refresh that follows.
+    let reads = 0;
+    let refreshes = 0;
+    await boot(
+      { zones: tree() },
+      {
+        [ROUTE]: () =>
+          ++reads <= 2 ? SAFE : { status: 401, body: { error: "Invalid or expired token" } },
+        "POST /api/v1/auth/refresh": () =>
+          ++refreshes === 1
+            ? { body: authTokens() }
+            : { status: 401, body: { error: "Invalid or expired refresh token" } },
+      },
+    );
+    await screen.findByText(/Safe mode: the box restarted too often/);
+    await act(async () => {
+      await useSupervisor.getState().fetch();
+    });
+    expect(await screen.findByRole("button", { name: "Log in" })).toBeTruthy();
+    expect(banner()).toBeNull();
+  });
+
+  it("an older image whose route answers 404 shows no banner and no error", async () => {
+    const api = await boot(
+      { zones: tree() },
+      { [ROUTE]: { status: 404, body: { error: "Not found" } } },
+    );
+    await waitFor(() => expect(api.count(ROUTE)).toBeGreaterThan(0));
+    expect(banner()).toBeNull();
+    expect(screen.queryByText(/not found/i)).toBeNull();
+  });
+
+  it("the start-up read shows the banner even if the socket never opens", async () => {
+    mockApi({ ...homeRoutes({ zones: tree() }), [ROUTE]: SAFE });
+    storeSession();
+    render(<App />);
+    // No openSocket(): the socket stays connecting.
+    expect(await screen.findByText(/Safe mode: the box restarted too often/)).toBeTruthy();
+    expect(FakeWebSocket.last.readyState).not.toBe(1);
+  });
+
+  it("an administrator's first load reads the route twice, as /system/sowel", async () => {
+    const api = await boot({ zones: tree() }, { [ROUTE]: SAFE });
+    await waitFor(() => expect(api.count(ROUTE)).toBe(2));
+    expect(api.count("GET /api/v1/system/sowel")).toBe(2);
   });
 });

@@ -5,6 +5,7 @@ import { expect, vi } from "vitest";
 import { disconnect, useLive } from "./store/useLive";
 import { setAccessToken, setReadOnly } from "./api/client";
 import { useSowel } from "./store/useSowel";
+import { useSupervisor } from "./store/useSupervisor";
 import { useUpdateEvents } from "./store/useUpdateEvents";
 import { useAuth } from "./store/useAuth";
 import { setLanguage } from "./i18n";
@@ -292,6 +293,7 @@ export function resetStores(): void {
   setAccessToken(null);
   setReadOnly(false);
   useSowel.setState({ link: null });
+  useSupervisor.setState({ status: null });
   useUpdateEvents.setState({
     progress: null,
     error: null,
