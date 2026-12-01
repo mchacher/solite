@@ -8,7 +8,9 @@
 //!
 //! With the cargo feature `flash-saves` (the measuring image, spec 020) every save goes to the
 //! flash and is timed: the time of a `Storage::write` call is the time the radio loop is held. The
-//! run logs `saves: <n> written to flash, longest <ms> ms (<file>, <KB> KB), total <ms> ms`.
+//! run logs `saves: <n> written to flash, longest <ms> ms (<file>, <KB> KB), total <ms> ms;
+//! devices.json <ms> ms, device-values.json <ms> ms` (the longest write of each device file, `-`
+//! for a file not written, spec 082).
 
 use std::cell::Cell;
 #[cfg(not(feature = "flash-saves"))]
@@ -20,6 +22,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use esp_idf_svc::sys::esp_fill_random;
 use solite_core::EngineStats;
 use solite_core::devices::lock;
+#[cfg(feature = "flash-saves")]
+use solite_core::engine::DEVICE_VALUES_FILE;
 use solite_core::engine::{
     self, Clocks, DEVICES_FILE, LoadMeter, Saver, Storage, load_home, load_line,
 };
@@ -103,6 +107,10 @@ struct SaveStats {
     longest_ms: u64,
     longest_file: String,
     longest_bytes: usize,
+    /// The longest write of `devices.json` and of `device-values.json` (spec 082), `None` while
+    /// not written.
+    devices_ms: Option<u64>,
+    values_ms: Option<u64>,
 }
 
 impl Storage for RunStorage {
@@ -144,6 +152,14 @@ impl Storage for RunStorage {
         let mut stats = lock(&self.stats);
         stats.count += 1;
         stats.total_ms = stats.total_ms.saturating_add(ms);
+        let slot = match name {
+            DEVICES_FILE => Some(&mut stats.devices_ms),
+            DEVICE_VALUES_FILE => Some(&mut stats.values_ms),
+            _ => None,
+        };
+        if let Some(slot) = slot {
+            *slot = Some(slot.map_or(ms, |longest| longest.max(ms)));
+        }
         if ms >= stats.longest_ms {
             stats.longest_ms = ms;
             stats.longest_file = name.to_string();
@@ -307,17 +323,27 @@ pub fn run(before: usize) -> Result<(), String> {
         );
         to_flash.store(true, Ordering::SeqCst);
     }
+    // The measuring image ends with readings only unsaved (spec 082): a stop first writes what
+    // is unsaved, then a reading changes and the last stop writes the readings' file alone, timed.
+    #[cfg(feature = "flash-saves")]
+    {
+        saver.tick(&home, wall_ms(), true)?;
+        lock(&home).devices.mark_values_changed();
+    }
     saver.tick(&home, wall_ms(), true)?;
     #[cfg(feature = "flash-saves")]
     {
         let stats = lock(&stats);
+        let shown = |ms: Option<u64>| ms.map_or("-".to_string(), |ms| format!("{ms} ms"));
         log::info!(
-            "saves: {} written to flash, longest {} ms ({}, {} KB), total {} ms",
+            "saves: {} written to flash, longest {} ms ({}, {} KB), total {} ms; devices.json {}, device-values.json {}",
             stats.count,
             stats.longest_ms,
             stats.longest_file,
             stats.longest_bytes.div_ceil(1024),
-            stats.total_ms
+            stats.total_ms,
+            shown(stats.devices_ms),
+            shown(stats.values_ms)
         );
     }
     log::info!("{}", load_line(&load.snapshot()));

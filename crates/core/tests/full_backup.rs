@@ -1183,6 +1183,63 @@ fn a_restore_of_a_refused_archive_leaves_the_state_idle_and_a_good_one_leaves_it
     );
 }
 
+// ---- The readings' file (spec 082) ----
+
+#[test]
+fn a_restore_removes_the_values_file_and_its_marker_says_so() {
+    let archive = export(&full_box());
+    let target = other_box();
+    target.put("device-values.json", br#"{"version":1,"devices":[]}"#);
+    target.put("device-values.json.new", b"{}");
+    assert_eq!(restore(&target, &archive, true).0, 200);
+    let marker = target.text(MARKER).unwrap();
+    assert!(
+        marker.lines().any(|l| l == "remove device-values.json"),
+        "{marker}"
+    );
+    apply(&target);
+    assert!(!target.has("device-values.json"));
+    assert!(!target.has("device-values.json.new"));
+    assert!(!target.has(MARKER));
+}
+
+#[test]
+fn a_full_archive_of_ten_files_and_the_values_removal_is_a_marker_of_eleven_steps() {
+    let source = full_box();
+    source.put("mode-impacts.json", b"[]");
+    source.put("dashboard-widgets.json", b"[]");
+    let archive = export(&source);
+    let target = other_box();
+    target.put("device-values.json", br#"{"version":1,"devices":[]}"#);
+    assert_eq!(restore(&target, &archive, true).0, 200);
+    let marker = target.text(MARKER).unwrap();
+    // Ten promotions (every file of the archive, so no removal of a file the archive lacks), the
+    // removal of the readings, the end.
+    assert_eq!(
+        marker.lines().filter(|l| l.starts_with("promote ")).count(),
+        10,
+        "{marker}"
+    );
+    assert!(marker.contains("remove device-values.json"));
+    assert_eq!(apply_pending(&mut target.clone()).unwrap(), 10);
+    assert!(!target.has("device-values.json"));
+    assert!(!target.has(MARKER));
+}
+
+#[test]
+fn a_marker_naming_the_values_file_to_promote_or_an_unlisted_file_to_remove_is_discarded() {
+    for marker in [
+        "promote device-values.json\nend\n",
+        "remove device-values.json.new\nend\n",
+        "remove users.json\nend\n",
+    ] {
+        let target = other_box();
+        target.put(MARKER, marker.as_bytes());
+        assert_eq!(apply_pending(&mut target.clone()).unwrap(), 0, "{marker:?}");
+        assert!(target.nothing_staged(), "{marker:?}");
+    }
+}
+
 // ---- Modes (spec 062) ----
 
 /// A modes file with one mode of this name, as the Saver writes it.

@@ -15,7 +15,7 @@ use super::format::{
     ManifestFile, PREFIX_BYTES,
 };
 use super::{
-    ARCHIVE_FILES, BackupFiles, BackupTicket, CHUNK_BYTES, MAX_ARCHIVE_BYTES,
+    ARCHIVE_FILES, BackupFiles, BackupTicket, CHUNK_BYTES, EXTRA_REMOVALS, MAX_ARCHIVE_BYTES,
     MAX_BACKUP_ITERATIONS, MAX_FILE_BYTES, MAX_FILES, MAX_MANIFEST_BYTES, Pacing, Refusal,
     StagedFile, WIFI_FILE, ZIGBEE_FILE, archive_file, password_from_header, password_required,
 };
@@ -352,6 +352,9 @@ fn run(
             marker.push_str(&format!("remove {}\n", file.name));
         }
     }
+    for name in EXTRA_REMOVALS {
+        marker.push_str(&format!("remove {name}\n"));
+    }
     marker.push_str(MARKER_END);
     marker.push('\n');
     files.commit(&marker).map_err(failed)?;
@@ -380,14 +383,19 @@ fn parse_marker(text: &str) -> Option<Vec<Step>> {
             return lines.next().is_none().then_some(steps);
         }
         let (verb, name) = line.split_once(' ')?;
-        let file = archive_file(name)?;
         steps.push(match verb {
-            "promote" => Step::Promote(file.name),
-            "remove" => Step::Remove(file.name),
+            "promote" => Step::Promote(archive_file(name)?.name),
+            "remove" => Step::Remove(match archive_file(name) {
+                Some(file) => file.name,
+                None => EXTRA_REMOVALS
+                    .iter()
+                    .copied()
+                    .find(|extra| *extra == name)?,
+            }),
             _ => return None,
         });
-        // At most one step per file.
-        if steps.len() > MAX_FILES {
+        // At most one step per file of the archive, and one per extra removal.
+        if steps.len() > MAX_FILES + EXTRA_REMOVALS.len() {
             return None;
         }
     }

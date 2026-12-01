@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::storage::{
-    AUTH_FILE, DEVICES_FILE, EQUIPMENTS_FILE, MODES_FILE, RECIPE_STATE_FILE, RECIPES_FILE,
-    SETTINGS_FILE, SOWEL_FILE, Storage, ZONES_FILE,
+    AUTH_FILE, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, MODES_FILE, RECIPE_STATE_FILE,
+    RECIPES_FILE, SETTINGS_FILE, SOWEL_FILE, Storage, ZONES_FILE,
 };
 use crate::backup::{BackupState, WriteMark};
-use crate::devices::{WritePolicy, lock};
+use crate::devices::{VALUE_WRITE_INTERVAL_MS, WritePolicy, lock};
 use crate::home::{Home, ListCursor};
 
 /// A zones, equipments, recipes, settings or auth file that could not be written is tried again after this, in
@@ -100,6 +100,11 @@ pub struct Saver<S: Storage> {
     devices_only: bool,
     /// Not before this time are the zones and equipments tried again after a failure.
     retry_at: u64,
+    /// Not before this time is a failed `devices.json` or `device-values.json` tried again.
+    devices_retry_at: u64,
+    /// The wait after the last failure of a device file: `RETRY_MS`, doubled on each consecutive
+    /// failure up to `VALUE_WRITE_INTERVAL_MS`, reset by a success (spec 082 R2).
+    devices_backoff: u64,
     /// The same for the removal of the script files a factory reset asked (spec 042 R3.9).
     removal_retry_at: u64,
     /// Where a write failure is shown; the log until the caller gives its own.
@@ -130,6 +135,8 @@ impl<S: Storage> Saver<S> {
             policy: WritePolicy::new(now),
             devices_only: false,
             retry_at: 0,
+            devices_retry_at: 0,
+            devices_backoff: RETRY_MS,
             removal_retry_at: 0,
             sink: Box::new(|message| log::warn!("{message}")),
             gate: None,
@@ -142,7 +149,7 @@ impl<S: Storage> Saver<S> {
         }
     }
 
-    /// A saver that writes `devices.json` only.
+    /// A saver that writes the two device files only (`devices.json` and `device-values.json`).
     pub fn devices_only(store: S, now: u64) -> Self {
         Saver {
             devices_only: true,
@@ -235,7 +242,7 @@ impl<S: Storage> Saver<S> {
         // time, never later (and a change meanwhile is written at the next turn).
         // A file left due because an export reads the files is written at the next turn after the
         // export, without a new wait.
-        if !failed && !skipped && now >= self.retry_at {
+        if !failed && !skipped && now >= self.retry_at && now >= self.devices_retry_at {
             self.pending_since = None;
         }
         if flush {
@@ -290,23 +297,62 @@ impl<S: Storage> Saver<S> {
     ) -> Result<(usize, bool, bool), String> {
         let (mut written, mut failed, mut skipped) = (0, false, false);
         let state = lock(home).backup_state();
+        // A failed device file waits for its retry, except on a stop or a flush.
+        let device_files_open = forced || now >= self.devices_retry_at;
+        // `devices.json`: a definition changed; it carries the readings and so clears their flag.
         let devices_mark = write_mark(&state, stopping);
         skipped |= devices_mark.is_none();
         let devices = devices_mark
             .as_ref()
-            .and_then(|_| self.policy.due_stream(&mut lock(home), now, forced));
+            .filter(|_| device_files_open)
+            .and_then(|_| self.policy.devices_due_stream(&mut lock(home), now));
         if let Some(cursor) = devices {
             match self.write(home, cursor, DEVICES_FILE) {
-                Ok(()) => written += 1,
+                Ok(()) => {
+                    written += 1;
+                    self.devices_backoff = RETRY_MS;
+                }
                 Err(message) if stopping => return Err(message),
                 Err(message) => {
                     failed = true;
                     (self.sink)(&message);
-                    self.policy.failed(&mut lock(home).devices, now);
+                    self.policy.devices_failed(&mut lock(home).devices);
+                    self.devices_retry_at = now + self.devices_backoff;
+                    self.devices_backoff = (self.devices_backoff * 2).min(VALUE_WRITE_INTERVAL_MS);
                 }
             }
         }
         drop(devices_mark);
+        // `device-values.json`: readings unsaved for 10 minutes, or a stop or a flush. A write of
+        // `devices.json` just now carried them: nothing left to write.
+        let values_due =
+            device_files_open && self.policy.values_due(&lock(home).devices, now, forced);
+        let values_mark = if values_due {
+            write_mark(&state, stopping)
+        } else {
+            None
+        };
+        skipped |= values_due && values_mark.is_none();
+        let values = values_mark
+            .as_ref()
+            .and_then(|_| self.policy.values_due_stream(&mut lock(home), now, forced));
+        if let Some(cursor) = values {
+            match self.write(home, cursor, DEVICE_VALUES_FILE) {
+                Ok(()) => {
+                    written += 1;
+                    self.devices_backoff = RETRY_MS;
+                }
+                Err(message) if stopping => return Err(message),
+                Err(message) => {
+                    failed = true;
+                    (self.sink)(&message);
+                    self.policy.values_failed(&mut lock(home).devices);
+                    self.devices_retry_at = now + self.devices_backoff;
+                    self.devices_backoff = (self.devices_backoff * 2).min(VALUE_WRITE_INTERVAL_MS);
+                }
+            }
+        }
+        drop(values_mark);
         if self.devices_only || !(forced || now >= self.retry_at) {
             return Ok((written, failed, skipped));
         }

@@ -1157,7 +1157,7 @@ fn dates(devices: &Devices, index: usize) -> Vec<Option<u64>> {
 }
 
 #[test]
-fn the_clock_set_moves_every_date_taken_before_it_by_the_jump_and_flags_values_only() {
+fn the_clock_set_moves_every_date_taken_before_it_by_the_jump_and_flags_definitions_and_values() {
     use solite_core::home::Home;
     let mut home = Home::from_devices(heard_at(1, BOOT), BOOT);
     home.observe_wall(5_000);
@@ -1187,7 +1187,8 @@ fn the_clock_set_moves_every_date_taken_before_it_by_the_jump_and_flags_values_o
             .iter()
             .any(|d| d.last_updated.is_none() && d.last_changed.is_none())
     );
-    assert_eq!(home.devices.changes(), (false, true));
+    // `createdAt` is a definition field (spec 082): `devices.json` is written once with it.
+    assert_eq!(home.devices.changes(), (true, true));
 }
 
 #[test]

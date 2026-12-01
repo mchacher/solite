@@ -17,6 +17,11 @@
 //! - `devices/registry.rs::MAX_DATA`: 8 data on each device, keys of 32 characters.
 //! - `devices/registry.rs::MAX_ORDERS`: 4 orders on each device.
 //! - `devices/registry.rs::MAX_NAME_CHARS`: device names of 64 characters.
+//! - `engine/storage.rs::MAX_VALUES_FILE_BYTES` (spec 082): `device-values.json` of the 64 devices
+//!   with their 8 data at their values (keys of 32 characters, 13-digit times, the lights' colour
+//!   object), written chunk by chunk from `ListCursor::saved_values` like `devices.json`, one chunk
+//!   alive at a time and its bytes summed; it must be under this bound, which the load reads it
+//!   at. Not in the backup (the archive's files are unchanged).
 //! - `zones/mod.rs::MAX_ZONES`: root plus 31 zones through the API; a 33rd is refused.
 //! - `zones/mod.rs::MAX_NAME_CHARS`: zone names of 64 characters.
 //! - `zones/mod.rs::MAX_ICON_CHARS`: zone icons of 32 characters.
@@ -226,6 +231,7 @@ use solite_core::dashboard::{
     MAX_WIDGETS_FILE_BYTES,
 };
 use solite_core::devices::{DeviceWithDetails, Devices, Id, MAX_DEVICES};
+use solite_core::engine::MAX_VALUES_FILE_BYTES;
 use solite_core::equipments::{
     Alias, Extras, Field, MAX_BINDINGS, MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, MAX_ID_CHARS,
     Piece, RawObject,
@@ -747,6 +753,18 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         home.take_equipments_cursor().expect("equipments to write"),
         home.take_modes_cursor().expect("modes to write"),
     ];
+    // The readings' file (spec 082), chunk by chunk: its bytes are summed, never held. It is not
+    // in the archive, so it is counted apart from `file_bytes`.
+    let mut values_bytes = 0;
+    let mut values_cursor = ListCursor::saved_values(&home);
+    while let Some(chunk) = values_cursor.next_chunk(&home).unwrap() {
+        values_bytes += chunk.len();
+    }
+    assert!(
+        values_bytes < MAX_VALUES_FILE_BYTES,
+        "device-values.json of the worst case: {values_bytes} bytes"
+    );
+    println!("memory worst case: device-values.json {values_bytes} bytes");
     // The bytes of each file as saved: the archive of spec 035 must hold them (R9).
     let mut file_bytes: Vec<usize> = Vec::new();
     for cursor in &mut cursors {

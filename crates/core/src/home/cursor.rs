@@ -10,7 +10,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 
 use super::Home;
-use crate::devices::{Id, stored_item};
+use crate::devices::{Id, VALUES_VERSION, has_reading, stored_item, values_item};
 use crate::equipments::{EquipmentType, details};
 
 /// Items written per chunk.
@@ -24,6 +24,8 @@ enum Kind {
     Equipments,
     /// `devices.json`.
     SavedDevices,
+    /// `device-values.json` (spec 082): a JSON object whose `devices` array is the list.
+    SavedValues,
     /// `zones.json`.
     SavedZones,
     /// `equipments.json`.
@@ -128,6 +130,13 @@ impl ListCursor {
         ListCursor::new(Kind::SavedDevices, ids, 0)
     }
 
+    /// `device-values.json`: the readings of every device that has one, in the order the devices
+    /// are kept.
+    pub fn saved_values(home: &Home) -> Self {
+        let ids = home.devices.list().iter().map(|d| d.device.id).collect();
+        ListCursor::new(Kind::SavedValues, ids, 0)
+    }
+
     /// `zones.json`.
     pub fn saved_zones(home: &Home) -> Self {
         let ids = home.zones().list().iter().map(|z| z.id).collect();
@@ -216,7 +225,11 @@ impl ListCursor {
         }
         let mut wrote_any = self.wrote_any;
         if !self.opened {
-            w.write_all(b"[")?;
+            if self.kind == Kind::SavedValues {
+                write!(w, "{{\"version\":{VALUES_VERSION},\"devices\":[")?;
+            } else {
+                w.write_all(b"[")?;
+            }
         }
         let end = (self.next + CHUNK_ITEMS).min(self.ids.len());
         for id in &self.ids[self.next..end] {
@@ -231,7 +244,12 @@ impl ListCursor {
         }
         let finished = end >= self.ids.len();
         if finished {
-            w.write_all(b"]")?;
+            // The values' list is the `devices` member of an object.
+            w.write_all(if self.kind == Kind::SavedValues {
+                b"]}"
+            } else {
+                b"]"
+            })?;
         }
         Ok((end, wrote_any, finished))
     }
@@ -239,6 +257,7 @@ impl ListCursor {
     fn exists(&self, home: &Home, id: &Id) -> bool {
         match self.kind {
             Kind::Devices | Kind::SavedDevices => home.devices.get_by_id(id).is_some(),
+            Kind::SavedValues => home.devices.get_by_id(id).is_some_and(has_reading),
             Kind::SavedSettings | Kind::SavedAuth | Kind::SavedSowel => false,
             Kind::SavedZones => home.zones().get(id).is_some(),
             Kind::SavedModes => home.modes().get(id).is_some(),
@@ -259,6 +278,10 @@ impl ListCursor {
             },
             Kind::SavedDevices => match home.devices.get_by_id(id) {
                 Some(item) => serde_json::to_writer(&mut *w, &stored_item(item)),
+                None => return Ok(()),
+            },
+            Kind::SavedValues => match home.devices.get_by_id(id) {
+                Some(item) => serde_json::to_writer(&mut *w, &values_item(item)),
                 None => return Ok(()),
             },
             Kind::SavedZones => match home.zones().get(id) {

@@ -42,7 +42,10 @@ Each of the three programs starts and says which tool it is, with its version:
   Max as in QEMU; the measuring image (cargo feature `flash-saves`, which turns on `sim`) is built to
   run the realistic home on the box with every save written to the flash, and logs, instead of the count of
   saves run without the emulator's flash, `saves: <n> written to flash, longest <ms> ms (<file>,
-  <KB> KB), total <ms> ms`: the time each save holds the radio loop. After the last save it logs
+  <KB> KB), total <ms> ms; devices.json <ms> ms, device-values.json <ms> ms`: the time each save
+  holds the radio loop, with the longest write of each device file (`-` for a file not written;
+  the run ends with readings only unsaved, so its last stop writes `device-values.json`, spec
+  082). After the last save it logs
   `storage-after: /data, <used> KB used of <size> KB`, the use of the FAT partition by the home.
   The radio image (cargo feature `radio`, never with `sim`: `radio and sim are two images`) is built
   in its own target folder with its own ESP-IDF settings (`firmware/sdkconfig.radio.defaults`,
@@ -64,8 +67,13 @@ Each of the three programs starts and says which tool it is, with its version:
   The radio image is a development image: its API is open on the local network (decision D33).
   It writes a change of definitions (a device, a zone, an equipment, a binding, a recipe instance)
   2 seconds after it first sees it unsaved, so a burst of changes gives one write per file; a stop
-  (the console's restart) writes at once. A power cut loses at most the definitions of those last
-  2 seconds (and one loop turn) and the devices' values of the last 10 minutes (decision D40). Its
+  (the console's restart) writes at once. The devices' readings (each data's value and times, the
+  device's status and last seen) go to their own compact file, `device-values.json`, every 10
+  minutes and at a stop (spec 082): in steady running the box writes that small file, and
+  `devices.json` only when a definition changed, or at a stop when one is unsaved (it still
+  carries the readings of its write, so an older release reads a whole home). A power cut loses at
+  most the definitions of those last 2 seconds (and one loop turn) and the devices' readings of the
+  last 10 minutes (decision D40). Its
   serial console also reads three lines (never from the network): `panic` (logs `console: panic asked`,
   then panics on purpose: the box restarts once with the cause `panic`, see "Supervises its
   engine"; the box check's fault), `saves hold` (logs `saves: held,
@@ -74,12 +82,13 @@ Each of the three programs starts and says which tool it is, with its version:
   flush` (logs `saves: flush asked`; at its next turn, once the clock is set, the engine writes each
   file that has unsaved changes once, ends the hold and logs `saves: flushed, <k> files written`; a
   failed write is retried as any save). A stop still writes while held; a restart of the radio
-  inside the engine does not. When the clock is set, the 10 minutes of the devices' values start
-  from that moment (the saver started in 1970), so a boot writes no `devices.json` for its values
-  alone.
+  inside the engine does not. When the clock is set, the 10 minutes of the devices' readings start
+  from that moment (the saver started in 1970), so a boot writes no `device-values.json` for its
+  readings alone.
   Every firmware image logs `flash: <n> writes since boot` after each write to `/data` (a save of a
   file, whatever its size, a removal, a rename, the boot marker's write and removal; counted once
-  attempted, even when it fails; a 32-bit count that stops at its maximum).
+  attempted, even when it fails; a 32-bit count that stops at its maximum); after a save of a file
+  the line names the file and the save's time: `flash: <n> writes since boot (<file>, <ms> ms)`.
 - **On the Mac, in an emulated ESP32**: `sh scripts/qemu.sh` boots the firmware in Espressif's
   QEMU, with 2 MB of PSRAM, and runs the engine in it with the simulated radio and a realistic
   home (50 devices, 10 zones, 50 equipments, 3 `motion-light` instances, the files of
@@ -387,8 +396,19 @@ before this was possible keep only their battery data until paired again.
 
 The host keeps them in `devices.json` in its data folder (owner-only): a device paired, renamed
 or deleted is written within 2 seconds under `--serve` (a burst of changes gives one write) and at
-once with `--pair`, the latest values every 10 minutes, and everything at once when the host stops,
-so a restart keeps them. At most 64 devices, 8 data and 4 orders each (a stored device over the bound keeps its first 8 data, logged once, `devices: <name>: <n> data, <n - 8> not kept (at most 8)`); beyond: `pairing: device store
+once with `--pair`; the devices' readings (status, last seen, each data's value and times) are in
+the compact `device-values.json` beside it, written every 10 minutes and when the host stops
+(`devices.json` is then written only if a definition is unsaved, and it still carries the readings
+of its write; `--pair` runs the same two-file saver, so it writes `device-values.json` too, at the
+interval and when it stops; only the `DeviceStore::save` and `Devices::to_json` paths of tests write
+the whole `devices.json` alone). A lasting write failure of a device file is retried after a minute,
+the wait doubling up to 10 minutes and back to a minute after a success. At the start the readings' file is applied over `devices.json`, the newer of the two
+winning per device (its `lastSeen` then `updatedAt`) and per data (its `lastUpdated`), a tie applying the file (a reading taken before the clock was set
+keeps its value), so a restart
+keeps them; a missing file changes nothing, and one that cannot be used (unreadable, not JSON,
+another version) is logged once, `devices: values file ignored: <reason>`, and ignored, as are
+entries of a device or a data that is gone (counted in one line); the boot goes on and never
+rewrites `devices.json` for it. Times before the clock was ever set are dropped. At most 64 devices, 8 data and 4 orders each (a stored device over the bound keeps its first 8 data, logged once, `devices: <name>: <n> data, <n - 8> not kept (at most 8)`); beyond: `pairing: device store
 full (64), <address> ignored`. A `devices.json` that cannot be read stops the host
 (`devices: <file>: cannot read: <reason>`), never overwritten. One host at a time per data folder.
 
@@ -606,7 +626,7 @@ and a person at the box confirms (decisions D47 to D49).
   recipe instance, the installed script recipes (the runtimes dropped, the files removed by the
   saver), equipment, device (forgotten: it stays in the Zigbee network) and zone but the
   root (its name and description back to a first start's), the settings, every account
-  (`users.json` removed) and every session, then answers 204; `auth.json` becomes `{"version":1}`. The API then answers 403 `Setup
+  (`users.json` and `device-values.json` removed) and every session, then answers 204; `auth.json` becomes `{"version":1}`. The API then answers 403 `Setup
   required`. It keeps the Zigbee network and its keys (`zigbee.json`), the Wi-Fi settings and the
   network setting, so the deletion is partial: forgotten devices come back when they announce
   themselves during a pairing window.
@@ -891,7 +911,11 @@ token:
   recipe is installed.
 - **What it holds**: `devices.json`, `zones.json`, `equipments.json`, `modes.json`,
   `mode-impacts.json`, `dashboard-widgets.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
-  network file and `wifi.json` (the box only), **encrypted**. Never in it: the accounts
+  network file and `wifi.json` (the box only), **encrypted**. Its `devices.json` is a whole home,
+  readings included, as the export streams them from RAM. Never in it: `device-values.json` (a
+  restore removes the file of the home it replaces, so those readings are never applied over the
+  restored home; a restore applied by an older release leaves it, harmless: the newer reading
+  wins), the accounts
   (`auth.json` and `users.json`: a restore keeps the box's own accounts, and its sessions end with the restart, so
   the user logs in again) and the network setting (`auto`, `wifi`, `ethernet`: the box's hardware
   link). A home file the box has never written is absent from the file, and a restore of an archive

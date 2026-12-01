@@ -1083,6 +1083,16 @@ fn the_factory_reset_removes_users_json_and_every_session() {
 }
 
 #[test]
+fn the_factory_reset_removes_device_values_json() {
+    let server = Server::with_users(&[local(1, "lea", Role::Standard, true)]);
+    server
+        .files
+        .put("device-values.json", r#"{"version":1,"devices":[]}"#);
+    lock(&server.home).factory_reset(T0).unwrap();
+    assert!(server.files.text("device-values.json").is_none());
+}
+
+#[test]
 fn a_write_while_a_backup_reads_the_files_is_409() {
     let server = Server::with_users(&[local(1, "lea", Role::Standard, true)]);
     let admin = server.admin();

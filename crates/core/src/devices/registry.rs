@@ -170,8 +170,57 @@ impl Devices {
         }
     }
 
+    /// Applies the readings of `device-values.json` over the devices read from `devices.json`
+    /// (spec 082 R3): per device its status, `lastSeen` and `updatedAt` together when the file's
+    /// pair (`lastSeen`, `updatedAt`, a missing time lowest) is greater or equal; per data, found by key,
+    /// its value and times when the file's `lastUpdated` is greater or equal (a tie, two missing
+    /// times included, applies the file: a reading taken before the clock was set survives). The newer of the two files
+    /// wins, so a `devices.json` written after the readings keeps its own. A time before the
+    /// clock was set is dropped (the boot that took it is gone) and the values are marked as
+    /// changed. Returns the entries skipped (a device or a key not found).
+    pub(crate) fn apply_values(&mut self, file: Vec<super::persist::ValuesIn>) -> usize {
+        let unknown = |date: Option<u64>| date.filter(|d| *d >= CLOCK_SET_AFTER_MS);
+        // A time that was there and is dropped.
+        let dropped = |date: Option<u64>| date.is_some() && unknown(date).is_none();
+        let (mut skipped, mut forgot) = (0, false);
+        for entry in file {
+            let Some(item) = self.items.iter_mut().find(|d| d.device.id == entry.id) else {
+                skipped += 1;
+                continue;
+            };
+            forgot |= dropped(entry.last_seen) || dropped(entry.updated_at);
+            let (last_seen, updated_at) = (unknown(entry.last_seen), unknown(entry.updated_at));
+            let device = &mut item.device;
+            if (last_seen, updated_at) >= (device.last_seen, Some(device.updated_at)) {
+                device.status = entry.status;
+                device.last_seen = last_seen;
+                if let Some(updated_at) = updated_at {
+                    device.updated_at = updated_at;
+                }
+            }
+            for (key, value, last_updated, last_changed) in entry.data {
+                let Some(data) = item.data.iter_mut().find(|d| *d.key == *key) else {
+                    skipped += 1;
+                    continue;
+                };
+                forgot |= dropped(last_updated) || dropped(last_changed);
+                let (last_updated, last_changed) = (unknown(last_updated), unknown(last_changed));
+                if last_updated >= data.last_updated {
+                    data.value = value;
+                    data.last_updated = last_updated;
+                    data.last_changed = last_changed;
+                }
+            }
+        }
+        if forgot {
+            self.values = true;
+        }
+        skipped
+    }
+
     /// The box's clock was just set: moves every date taken before it (still in 1970) forward by
-    /// the jump. Marks the values as changed, never the definitions. True when a date moved.
+    /// the jump. Marks the values as changed, and the definitions when a `createdAt` moved (a
+    /// definition field, spec 082). True when a date moved.
     pub fn shift_before_clock(&mut self, jump: u64) -> bool {
         let mut moved = false;
         let shift = |date: &mut u64| {
@@ -185,7 +234,10 @@ impl Devices {
         let shift_opt = |date: &mut Option<u64>| date.as_mut().is_some_and(shift);
         for item in &mut self.items {
             moved |= shift_opt(&mut item.device.last_seen);
-            moved |= shift(&mut item.device.created_at);
+            if shift(&mut item.device.created_at) {
+                moved = true;
+                self.definitions = true;
+            }
             moved |= shift(&mut item.device.updated_at);
             for data in &mut item.data {
                 moved |= shift_opt(&mut data.last_updated);
@@ -292,6 +344,20 @@ impl Devices {
     pub fn clear_changes(&mut self) {
         self.definitions = false;
         self.values = false;
+    }
+
+    /// `devices.json` is being written: it holds the definitions and the readings.
+    pub fn clear_definitions_and_values(&mut self) {
+        self.clear_changes();
+    }
+
+    /// `device-values.json` is being written: the readings only.
+    pub fn clear_values(&mut self) {
+        self.values = false;
+    }
+
+    pub fn mark_definitions_changed(&mut self) {
+        self.definitions = true;
     }
 
     pub fn mark_values_changed(&mut self) {

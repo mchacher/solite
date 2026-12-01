@@ -538,7 +538,6 @@ fn restarting_serve_keeps_the_devices_their_ids_and_their_last_values() {
 fn ctrl_c_while_serving_writes_the_store_and_exits_130() {
     let dir = data_dir();
     pair(&dir);
-    let before = std::fs::read_to_string(dir.join("devices.json")).unwrap();
     let serving = serve(&dir, "100", &["--verbose"]);
     // The measures are shown too with --verbose.
     let start = Instant::now();
@@ -553,10 +552,11 @@ fn ctrl_c_while_serving_writes_the_store_and_exits_130() {
         }
     }
     assert_eq!(serving.interrupt(), Some(130));
-    let after = std::fs::read_to_string(dir.join("devices.json")).unwrap();
-    assert_ne!(
-        before, after,
-        "the values seen while serving were written on stop"
+    // The readings go to their own file (spec 082), written on stop.
+    let values = std::fs::read_to_string(dir.join("device-values.json")).unwrap();
+    assert!(
+        values.contains(r#""temperature""#),
+        "the values seen while serving were written on stop: {values}"
     );
 }
 
@@ -606,7 +606,6 @@ fn a_devices_file_that_does_not_parse_stops_serve_and_pair_and_is_left_alone() {
 fn a_client_that_stalls_in_its_body_blocks_neither_other_requests_nor_ctrl_c() {
     let dir = data_dir();
     pair(&dir);
-    let before = std::fs::read_to_string(dir.join("devices.json")).unwrap();
     let serving = serve(&dir, "100", &[]);
     // Promises 10000 bytes, sends one, and stays connected.
     let mut stalled = TcpStream::connect(("127.0.0.1", serving.port)).unwrap();
@@ -623,8 +622,11 @@ fn a_client_that_stalls_in_its_body_blocks_neither_other_requests_nor_ctrl_c() {
     temperature_other_than(&serving, &first);
     // Ctrl-C: saved and out with 130, the stalled client still connected.
     assert_eq!(serving.interrupt(), Some(130));
-    let after = std::fs::read_to_string(dir.join("devices.json")).unwrap();
-    assert_ne!(before, after, "the store was written on stop");
+    let values = std::fs::read_to_string(dir.join("device-values.json")).unwrap();
+    assert!(
+        values.contains(r#""temperature""#),
+        "the store was written on stop: {values}"
+    );
     drop(stalled);
 }
 

@@ -2417,3 +2417,21 @@ when, in QEMU" is replaced by a proof on the box with a `watch-hooks` image flas
 QEMU image has neither these threads, nor the supervisor, nor a network); the feature is refused
 in release builds by `crates/host/tests/release_workflow.rs`. The `ota` thread, which hosts the
 tick, stays unwatched (roadmap inbox).
+
+## D110: The devices' readings in a file of their own, `devices.json` only at a definition change (spec 082, replaces the write cadence of D13 and D40)
+
+2026-12-01. The devices' readings (status, last seen, `updatedAt`, each data's value and times) are
+written to `device-values.json` every 10 minutes and at a stop or a flush; `devices.json` is
+written when a definition changes (after D40's 2 s coalesce) and at a stop or a flush only when one
+is unsaved. A write of `devices.json` counts as a write of the readings (it carries them). At boot
+the readings' file is applied over `devices.json`, the newer winning per device (`lastSeen` then
+`updatedAt`) and per data (`lastUpdated`); a file that cannot be read is ignored, never stops the
+boot. Why: the readings changed every 10 minutes, so the whole 98 KB file was rewritten for them
+(3.8 s on the box, the radio deaf meanwhile); the readings' file is about 7 % of it (6.9 KB of
+94.6 KB in the realistic home). `devices.json` keeps its full format, readings included, so a
+rollback (D54) reads a whole home, with readings as old as its last definition change (stale until
+the radio speaks). The readings' file stays out of the backup, as `recipe-state.json` (D93), and a
+restore removes it so the replaced home's readings never apply to the restored one. A restore
+marker written by this build (a `remove device-values.json` line, 11 steps for a full archive) is
+refused by an older release: only reachable when the restart that applies a restore boots an older
+image (an unconfirmed update rolled back at that very restart); the current home then stays.
