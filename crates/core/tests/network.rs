@@ -449,12 +449,23 @@ fn pair_alone_asks_for_the_pairing_window() {
 }
 
 #[test]
+fn saves_probe_is_read_and_takes_no_argument() {
+    assert_eq!(
+        parse_console_line(b"saves probe now"),
+        ConsoleCommand::Unknown
+    );
+    assert_eq!(parse_console_line(b"saves  probe"), ConsoleCommand::Unknown);
+}
+
+#[test]
 fn saves_hold_and_saves_flush_are_read_with_or_without_a_carriage_return() {
     for (line, expected) in [
         (&b"saves hold"[..], ConsoleCommand::SavesHold),
         (b"saves hold\r", ConsoleCommand::SavesHold),
         (b"saves flush", ConsoleCommand::SavesFlush),
         (b"saves flush\r\n", ConsoleCommand::SavesFlush),
+        (b"saves probe", ConsoleCommand::SavesProbe),
+        (b"saves probe\r", ConsoleCommand::SavesProbe),
     ] {
         assert_eq!(parse_console_line(line), expected, "{line:?}");
     }

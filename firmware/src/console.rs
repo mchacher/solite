@@ -18,6 +18,7 @@ use solite_core::engine::{FLUSH_ASKED_LINE, HOLD_LINE};
 use solite_core::network::{ConsoleCommand, MAX_CONSOLE_LINE, parse_console_line};
 
 use crate::radio_engine::{PAIR_ASKED, SAVES, STOP, STOPPED};
+use crate::slot_files;
 use crate::storage;
 use crate::supervisor;
 
@@ -127,6 +128,12 @@ fn act(line: &[u8]) {
         ConsoleCommand::SavesFlush => {
             SAVES.ask_flush();
             log::info!("{FLUSH_ASKED_LINE}");
+        }
+        ConsoleCommand::SavesProbe => {
+            // Its own thread, its stack in internal RAM (the flash, D59): the console goes on.
+            if let Err(e) = slot_files::probe_start() {
+                log::error!("{e}");
+            }
         }
         ConsoleCommand::Panic => {
             log::warn!("console: panic asked");
