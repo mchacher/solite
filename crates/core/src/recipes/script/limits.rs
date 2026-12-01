@@ -35,9 +35,17 @@ pub const SCRIPT_CALL_LIMIT_MS: u64 = 200;
 /// Loading a script (compile, top level, the `recipe()` call, its info) takes at most this long:
 /// it is done once, and compiling is slow on the box.
 pub const SCRIPT_LOAD_LIMIT_MS: u64 = 1000;
-/// QuickJS's stack limit: a deep recursion stops at this many bytes of stack, on whichever thread
-/// the call is made.
+/// QuickJS's stack limit on the box: a deep recursion stops at this many bytes of stack, on
+/// whichever thread the call is made.
 pub const SCRIPT_STACK_BYTES: usize = 16 * 1024;
+/// The limit a runtime gets: the box's 16 KB on a 32-bit build; twice that on the Mac and the CI
+/// (64 bits, frames about twice as large, debug builds larger still), as the memory limits double
+/// there. On 64 bits the box's figure left about 100 bytes of slack in a debug build.
+pub const RUNTIME_STACK_BYTES: usize = if cfg!(target_pointer_width = "32") {
+    SCRIPT_STACK_BYTES
+} else {
+    2 * SCRIPT_STACK_BYTES
+};
 /// A recipe's definition (`RecipeInfo` as JSON text) is at most this many bytes, checked at load.
 /// The largest of the catalogue's eight is 8,005 bytes (`schedule-on-off`, 20 slots, two languages);
 /// the engine keeps one copy of each of 8 recipes' definitions: 64 KB at most (12 KB took the worst case to 1,069,838 bytes, over its 1 MiB ceiling).
@@ -261,7 +269,7 @@ pub fn configure(
     quickjs_limit: usize,
 ) {
     runtime.set_memory_limit(quickjs_limit);
-    runtime.set_max_stack_size(SCRIPT_STACK_BYTES);
+    runtime.set_max_stack_size(RUNTIME_STACK_BYTES);
     runtime.set_gc_threshold(limit / 4 * 3);
     let (gate, clock) = (Arc::clone(gate), Arc::clone(clock));
     runtime.set_interrupt_handler(Some(Box::new(move || {
