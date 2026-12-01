@@ -46,8 +46,6 @@ gets only small function objects.
 ## Out of scope
 
 - **Precompiling recipes to QuickJS bytecode** (D115 gives the reasons).
-- **Dropping the line tables** (`pc2line`, about 2 KB per context on the Mac) through a define in the
-  vendored `rquickjs-sys`. It goes as one line in the roadmap's inbox, not into this spec.
 - **A declarative format** in place of JavaScript (D73).
 - **The other script limits**: the 224 KB share per recipe, 8 recipes, 4 instances per recipe, 16 in
   all, 32 KB of source. The admission room (160 KB) and the PSRAM reserve (512 KB) do not change.
@@ -358,6 +356,9 @@ for it):
   target gives S ≈ 17 KB.
 - With `D` not the limit: G ≈ 136 KB, L = floor16(136 − 48) = 80 KB, C = 816 KB,
   SHARED_MEMORY_LIMIT = 768 KB, a **margin of +26 KB**.
+- **Measured at the build** (D115): S = 16,040 B, D = 183,392 B, B = 36,864 B (the engine's peak with the
+  16 filled instances less the same with empty books, rounded up), L = 80 KB, C = 816 KB,
+  SHARED_MEMORY_LIMIT = 780 KB, margin +26 KB.
 
 The margin depends on both the per-context target and the book's bound. That is why both are
 measured after each piece.
@@ -377,7 +378,7 @@ box, its blocks of 512 bytes or less land in internal RAM (`CONFIG_SPIRAM_MALLOC
 | State | one text of at most 512 bytes |
 | Timers | 16 |
 | Handlers | `MAX_HANDLERS` = 32 per instance (equipment, zone and motion together), new; refused with `Too many handlers (at most 32)`. The catalogue uses at most 5; today only the 224 KB share bounds them |
-| Aliases | one `String` per instance, at most 32 distinct of at most 64 bytes; handlers hold indexes, not copies |
+| Aliases | one `String` per instance, each distinct alias kept once, at most 64 bytes each and **512 bytes in all** (`MAX_ALIAS_TOTAL_BYTES`, approved by the user, 2026-12-01, against 32 x 64 = 2,048 before: the aliases were 33 of the book's 52 KB); a handler on an alias already listened to adds none; a distinct alias that would pass 512 is refused `Too many alias bytes (at most 512)`, after the checks of the pairs and the handlers; handlers hold indexes, not copies |
 | Pairs | not stored: counted from handlers × slot ids, at most 32 |
 | The call's output | on `CallCx`, one call at a time: 20 lines of at most 1600 bytes |
 
@@ -499,8 +500,7 @@ Found by `grep -rnw 896` and by `grep -rn "shim\|end of each call\|__host\|bad e
 - **README.md, CLAUDE.md, `.claude/skills`**: none found (searched "896", "shim", "end of each
   call").
 - **docs/specs-index.md**:64 and older `specs/`: history, left as written.
-- **docs/roadmap.html**, the K5 row: updated by the roadmap review after the feature, with the
-  inbox line for the line tables.
+- **docs/roadmap.html**, the K5 row and the follow-ups of spec 088's review (one inbox line each).
 
 ## Acceptance criteria
 
@@ -565,6 +565,22 @@ Found by `grep -rnw 896` and by `grep -rn "shim\|end of each call\|__host\|bad e
   `at` answering 0, a stale `cancel` and `state.delete` answer `false` and `state.get` answers
   `undefined`; main's dead object answered from its own timers and state, which the engine no longer
   holds.
+- **Alias bytes** (approved by the user, 2026-12-01): the distinct aliases of an instance hold at
+  most 512 bytes in all; `on` with a new alias past it answers `Too many alias bytes (at most
+  512)`. The catalogue uses a few dozen bytes. No golden case changes.
+- **More than 32 handlers** (approved by the user, 2026-12-01): see above, with the golden case
+  `pairs/thirty_two_and_a_33rd` (one changed line) and `pairs/the_same_alias_twice_is_one_pair`
+  (40 handlers, not compared).
+- **A native call deep in the script's stack** (approved by the user, 2026-12-01): a call of the
+  one native function made when the stack used since the call began passes `SCRIPT_STACK_BYTES`
+  less 1.5 KB (the box's build only) fails as a stack overflow, as QuickJS fails a deep JavaScript
+  call; `depth-host` looks for the deepest level that fits over 90 levels.
+- **Error line numbers** (approved by the user, 2026-12-01): a function keeps no line table
+  (`JS_NO_PC2LINE` in the vendored `rquickjs-sys`, about 2 KB a context); an error's `stack` has no
+  line numbers; the engine reads an error's `message` only.
+- **The collector** (approved by the user, 2026-12-01): above 85 % of the limit or the share, the
+  runtime is collected after a call only when it grew by 8 KB since the last collection, and always
+  above 90 %.
 - **A forged handle** fails the recipe (`called the engine with a handle that is not its own`).
 
 ## Sowel contract

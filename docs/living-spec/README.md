@@ -161,7 +161,7 @@ Each of the three programs starts and says which tool it is, with its version:
   being left out, and the 32 KB `big-recipe` with its 4 instances) and logs `script phase: 8 scripts 8 loaded, runtime <n> B of
   <n> B, shares ...`, `script phase: 8 scripts internal RAM <KB> KB free at the lowest` and the
   count of blocks with what their owner costs; the run fails when fewer than eight load, the
-  runtime holds more than `SHARED_MEMORY_LIMIT` KB (896 KB), or the runtime less the smallest share is above the limit less
+  runtime holds more than `SHARED_MEMORY_LIMIT` KB (780 KB), or the runtime less the smallest share is above the limit less
   160 KB (it logs `script phase: admission runtime - smallest share <n> B, limit - 160 KB <n> B`: the last of
   the eight would not have been admitted), or the internal RAM falls under 64 KB. The phase also logs the
   shim's cost in the first context and in each other one, the Rust-side bytes included (`engine study: shim ...`).
@@ -1351,7 +1351,7 @@ same routes and from a room's page, with the same log, state and events.
   Sowel's draft does not have; `get(slot, alias)`; `order(slot, alias, value)`, to every enabled
   equipment of the slot, answering the ones refused; timers `after` (at least 100 ms), `every` (at
   least 1 s), `at("HH:MM")` in the home's time zone, `cancel`, at most 16; at most 32 handlers (`on`,
-  `onZone` and `onMotionReport` together; the 33rd answers `Too many handlers (at most 32)`); `now()` (`time`, the home's time of day `localTime` as `HH:MM` in its time zone (UTC when it has none, `null` while the clock is not set) and its weekday `localWeekday` (0 = Sunday, as `Date.getDay()`, `null` then too), and the sun);
+  `onZone` and `onMotionReport` together; the 33rd answers `Too many handlers (at most 32)`); the distinct aliases of `on` hold at most 512 bytes in all; `now()` (`time`, the home's time of day `localTime` as `HH:MM` in its time zone (UTC when it has none, `null` while the clock is not set) and its weekday `localWeekday` (0 = Sunday, as `Date.getDay()`, `null` then too), and the sun);
   `state.set/get/delete` (at most 512 bytes, served as the instance's `state`, kept in memory only: it goes when the instance stops, as Sowel's `stop()` clears it, and a script has no stop hook); `log`, `log.warn`,
   `log.error`, `console.log` (at most 20 lines per call). It names equipments only through its
   slots: a call with another name answers `Unknown slot`, and a script has no way to reach an
@@ -1484,7 +1484,7 @@ same routes and from a room's page, with the same log, state and events.
   on another box the restored instances stay stopped until the recipe is installed.
 - **Bounds**: 8 scripts of at most 32 KB, at most 4 instances of each and 16 in all (a fifth is
   refused: 400 `Too many instances of <recipe id> (max 4)`; on restore the fifth and later fail to
-  restore with that text and stay stopped); all run in one QuickJS runtime of at most `SHARED_MEMORY_LIMIT` (896 KB) on the
+  restore with that text and stay stopped); all run in one QuickJS runtime of at most `SHARED_MEMORY_LIMIT` (780 KB) on the
   box (twice that on the Mac, whose pointers are twice as large), each in a context of its own, shared by
   its instances. Each recipe has a share of at most 224 KB (448 KB on the Mac): the bytes allocated
   while its code runs (its load, its calls, its timers), less those freed then, are counted to it
@@ -1511,9 +1511,9 @@ same routes and from a room's page, with the same log, state and events.
   collection left, is followed by a garbage collection (one also runs inside a call once the recipe
   has used three quarters of its room, before it is failed for its share). The engine keeps each instance's handlers, timers and state, and
   each call's log lines, itself, and holds their bounds at each call of the API (the state a JSON
-  object of at most 512 bytes, at most 16 timers, 32 handlers, aliases of at most 64 bytes, at most 21 log lines).
+  object of at most 512 bytes, at most 16 timers, 32 handlers, aliases of at most 64 bytes and 512 bytes in all (a ninth distinct alias of 64 bytes answers `Too many alias bytes (at most 512)`), at most 21 log lines).
   A script reaches what the engine keeps only through the API. A call that leaves its nearest
-  monotonic timer due past 2^53 ms fails the recipe. A fifth instance never runs, whichever way it
+  monotonic timer due past 2^53 ms fails the recipe. A call into the engine made with less than 1.5 KB of the script's stack left (the box's build) fails the recipe as a stack overflow, as a deep JavaScript call does. A fifth instance never runs, whichever way it
   is started (a restart after a failure leaves it stopped, `Failed to restart: Too many instances
   of <recipe id> (max 4)`). On the box the scripts' memory is in PSRAM and every call into a script
   runs on a stack of 32 KB: the engine thread's, in internal RAM, or the `script` thread's, made at
@@ -2768,7 +2768,7 @@ In the emulated ESP32 it stays under 350 KB for the realistic home with the fixt
 playing on the simulated radio inside the image (no network, no HTTP client, logs as the scenario
 fills them). The same image pulls a release from an in-memory fetch adapter on a thread of 20 KB
 and must leave 8 KB of that stack unused, the room for the TLS handshake the box runs. Script
-recipes have a ceiling of their own, 896 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 8 recipes of at most 224 KB each; the instances' bookkeeping, 64 KB at its bounds, is Rust heap beside it), counted beside the
+recipes have a ceiling of their own, 816 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 780 KB, 8 recipes of at most 224 KB each, and the instances' bookkeeping, 36 KB at its bounds), counted beside the
 engine's in both the realistic home and the worst case. It stays
 under 1 MB with every bound of the core at its maximum (64 devices of 8 data, 32 zones, 64
 equipments of 8 bindings and 8192 bytes of Sowel's optional equipment fields, 16 recipe instances of 16 lights and 16 buttons, 4 live clients with
