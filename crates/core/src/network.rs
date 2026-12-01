@@ -391,6 +391,8 @@ pub enum ConsoleCommand {
     SavesHold,
     /// `saves flush`: each file with unsaved changes written once, then the hold ended.
     SavesFlush,
+    /// `saves probe`: writes in a loop for 60 seconds to the probe's slots (spec 089 R4).
+    SavesProbe,
     /// `panic`: panics on purpose, the box check's fault (spec 036 R12).
     Panic,
     Empty,
@@ -426,6 +428,7 @@ pub fn parse_console_line(line: &[u8]) -> ConsoleCommand {
         ("pair", None) => ConsoleCommand::Pair,
         ("saves", Some("hold")) => ConsoleCommand::SavesHold,
         ("saves", Some("flush")) => ConsoleCommand::SavesFlush,
+        ("saves", Some("probe")) => ConsoleCommand::SavesProbe,
         ("panic", None) => ConsoleCommand::Panic,
         _ => ConsoleCommand::Unknown,
     }

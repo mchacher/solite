@@ -24,6 +24,13 @@ use crate::radio::{
 pub const MAX_DEVICES: usize = 64;
 /// Data of one device; one past it is not added.
 pub const MAX_DATA: usize = 8;
+/// The most Wh one counter report may credit (Sowel's `MAX_DELTA_WH`, its Zigbee2MQTT plugin's
+/// `energy-counter.ts`): a bigger jump is a meter that was reset or replaced, and gives 0. Not a
+/// memory bound, so not `pub` (`memory_worst_case.rs` lists the `pub` ones).
+const MAX_DELTA_WH: f64 = 10_000.0;
+/// The most Wh a counter may fall below the stored kWh value, at the conversion report only,
+/// without a warning: the old value was rounded to 10 Wh (spec 090, R2).
+const CONVERSION_GRACE_WH: f64 = 10.0;
 /// Orders of one device; one past it is not added.
 pub const MAX_ORDERS: usize = 4;
 /// Announces remembered for devices not identified yet; the oldest is dropped past this.
@@ -803,8 +810,16 @@ impl Devices {
         if added {
             self.sorted(index, now);
         }
+        let converted = self.prepare_electrical(index, event, now, random)?;
         for measure in &event.measures {
             let DeviceWithDetails { device, data, .. } = &mut self.items[index];
+            if measure.kind == "energy_total" {
+                // The counter and the Wh since the previous one (spec 090); both are numbers.
+                if let MeasureValue::Number(counter) = measure.value {
+                    apply_counter(device, data, counter, converted, now, updated);
+                }
+                continue;
+            }
             if measure.kind == "alarm" {
                 // The zone's data: `contact` is true when closed, the alarm bit clear.
                 let data = data
@@ -828,6 +843,11 @@ impl Devices {
             let Some(data) = data.iter_mut().find(|d| d.key == key) else {
                 continue;
             };
+            // One `voltage` per device: the mains' (V) wins over a battery's (mV).
+            let mains = data.unit.as_deref() == Some("V");
+            if mains != (measure.kind == "mains_voltage") && key == "voltage" {
+                continue;
+            }
             let value = match (measure.value, data.value_type) {
                 (MeasureValue::Number(n), ValueType::Number) => {
                     json_number(measure.device_value.unwrap_or(n))
@@ -844,6 +864,122 @@ impl Devices {
         self.mark_seen(index, now);
         self.refresh_status(now);
         Ok(())
+    }
+
+    /// What the measures of one frame need before their values are set (spec 090): a stored
+    /// kWh `energy` is converted at the first counter report, and the mains voltage and the
+    /// power factor are added at their first valid reading. True when a stored device was
+    /// converted by this frame.
+    fn prepare_electrical(
+        &mut self,
+        index: usize,
+        event: &MeasureEvent,
+        now: u64,
+        random: Random,
+    ) -> Result<bool, String> {
+        let mut changed = false;
+        let mut converted = false;
+        for measure in &event.measures {
+            match measure.kind {
+                "energy_total" => {
+                    let done = self.convert_energy(index, random)?;
+                    converted |= done;
+                    changed |= done;
+                }
+                "mains_voltage" => changed |= self.add_mains_voltage(index, random)?,
+                "power_factor" => {
+                    if let Some(spec) = catalog::data_for_reading(measure.kind) {
+                        changed |= self.add_data(index, &spec, random)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if changed {
+            self.sorted(index, now);
+        }
+        Ok(converted)
+    }
+
+    /// The first mains voltage of a device: its `voltage` data is added, or, when it has a
+    /// battery's (mV), turned into the mains' (V) with its value reset. True when the data
+    /// changed.
+    fn add_mains_voltage(&mut self, index: usize, random: Random) -> Result<bool, String> {
+        let existing = self.items[index]
+            .data
+            .iter()
+            .position(|d| d.key == "voltage");
+        let Some(at) = existing else {
+            let Some(spec) = catalog::data_for_reading("mains_voltage") else {
+                return Ok(false);
+            };
+            return self.add_data(index, &spec, random);
+        };
+        let data = &mut self.items[index].data[at];
+        if data.unit.as_deref() == Some("V") {
+            return Ok(false);
+        }
+        data.unit = Some(Cow::Borrowed("V"));
+        data.value = Value::Null;
+        data.last_updated = None;
+        data.last_changed = None;
+        Ok(true)
+    }
+
+    /// A stored device with a kWh `energy` (paired before spec 090): at its first counter report
+    /// the data becomes the Wh `energy` (same id, value 0) and `energy_total` is added with the
+    /// old value. A device with no room for the second data has its `energy` turned into
+    /// `energy_total` in place (same id), and no Wh `energy`. True when it converted something.
+    fn convert_energy(&mut self, index: usize, random: Random) -> Result<bool, String> {
+        let item = &self.items[index];
+        let Some(at) = item
+            .data
+            .iter()
+            .position(|d| d.key == "energy" && d.unit.as_deref() == Some("kWh"))
+        else {
+            return Ok(false);
+        };
+        let has_total = item.data.iter().any(|d| d.key == "energy_total");
+        let room = item.data.len() < MAX_DATA;
+        let total_id = if !has_total && room {
+            Some(new_id(random)?)
+        } else {
+            None
+        };
+        if !has_total && !room {
+            log::warn!(
+                "{}: {MAX_DATA} data, no room for energy_total: energy is the counter, in kWh",
+                item.device.source_device_id
+            );
+        }
+        let data = &mut self.items[index].data[at];
+        if let Some(id) = total_id {
+            let total = DeviceData {
+                id,
+                key: Cow::Borrowed("energy_total"),
+                value_type: ValueType::Number,
+                category: Cow::Borrowed("generic"),
+                value: data.value.clone(),
+                unit: Some(Cow::Borrowed("kWh")),
+                last_updated: data.last_updated,
+                last_changed: data.last_changed,
+            };
+            data.category = Cow::Borrowed("energy");
+            data.unit = Some(Cow::Borrowed("Wh"));
+            data.value = Value::from(0);
+            data.last_updated = None;
+            data.last_changed = None;
+            self.items[index].data.push(total);
+        } else if has_total {
+            data.unit = Some(Cow::Borrowed("Wh"));
+            data.value = Value::from(0);
+            data.last_updated = None;
+            data.last_changed = None;
+        } else {
+            data.key = Cow::Borrowed("energy_total");
+            data.category = Cow::Borrowed("generic");
+        }
+        Ok(true)
     }
 
     /// The colour measures of one frame, merged into the `color` object (Zigbee2MQTT's, spec 031)
@@ -1023,6 +1159,52 @@ impl Devices {
         let text = eui_string(eui64);
         self.deleted.iter().any(|d| **d == *text)
     }
+}
+
+/// A counter report (spec 090): sets `energy_total`, then `energy`, the Wh since the previous
+/// counter (Sowel's `energy-counter.ts`). The baseline is the stored `energy_total`: none yet,
+/// a counter that went back, or a jump above `MAX_DELTA_WH` give 0 (the last two with a warning)
+/// and the counter becomes the baseline. `converted`: the device was converted by this report,
+/// whose stored value was rounded to 10 Wh.
+fn apply_counter(
+    device: &Device,
+    data: &mut [DeviceData],
+    counter: f64,
+    converted: bool,
+    now: u64,
+    updated: &mut dyn FnMut(&Device, &DeviceData, &Value),
+) {
+    let Some(total) = data.iter().position(|d| d.key == "energy_total") else {
+        return;
+    };
+    let baseline = data[total].value.as_f64();
+    let previous = set_value(&mut data[total], json_number(counter), now);
+    updated(device, &data[total], &previous);
+    let Some(energy) = data.iter().position(|d| d.key == "energy") else {
+        return;
+    };
+    let delta = baseline.map_or(0.0, |baseline| {
+        let wh = ((counter - baseline) * 1000.0).round();
+        if wh < 0.0 {
+            if !(converted && -wh <= CONVERSION_GRACE_WH) {
+                log::warn!(
+                    "{}: the energy counter went back ({baseline} to {counter} kWh): 0 Wh",
+                    device.source_device_id
+                );
+            }
+            0.0
+        } else if wh > MAX_DELTA_WH {
+            log::warn!(
+                "{}: the energy counter jumped by {wh} Wh (above {MAX_DELTA_WH}): 0 Wh",
+                device.source_device_id
+            );
+            0.0
+        } else {
+            wh
+        }
+    });
+    let previous = set_value(&mut data[energy], json_number(delta), now);
+    updated(device, &data[energy], &previous);
 }
 
 /// The fields of the `color` object, the most it holds (R2 of spec 031).

@@ -483,6 +483,11 @@ if [ -n "$PREBUILT" ]; then
     echo "release: the prebuilt image does not carry $RECIPE_PUB_FILE's key" >&2
     exit 1
   }
+  # The power-cut probe (spec 089 R4.3) is a test image's: it writes the flash for 60 s at boot.
+  if grep -aqF 'probe: started at boot' "$PREBUILT/app.bin"; then
+    echo "release: the prebuilt image holds the power-cut probe (feature power-cut-probe): never released" >&2
+    exit 1
+  fi
   echo "release: prebuilt image from $PREBUILT"
 fi
 
@@ -570,6 +575,7 @@ own_builder() {
     _elf=$_image_dir/solite-firmware
     [ -f "$_elf" ] || fw_fail "$_elf not found after the build."
     grep -aqF 'radio: uart ' "$_elf" || fw_fail "the build is not the radio image (feature radio)."
+    ! grep -aqF 'probe: started at boot' "$_elf" || fw_fail "the build holds the power-cut probe (feature power-cut-probe): never released."
     grep -aqF 'solite-ui ' "$_elf" || fw_fail "the radio build has no embedded interface (no solite-ui marker)."
     grep -aqF "$_k" "$_elf" || fw_fail "the prebuilt image does not carry $PUB_FILE's key"
     grep -aqF "$RECIPE_PUB" "$_elf" || fw_fail "the prebuilt image does not carry $RECIPE_PUB_FILE's key"

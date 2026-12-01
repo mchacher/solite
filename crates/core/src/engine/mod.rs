@@ -6,6 +6,7 @@
 
 pub mod load;
 mod saver;
+pub mod slots;
 mod storage;
 
 use std::fmt;
@@ -25,6 +26,12 @@ pub use storage::{
     load_equipments, load_home, load_modes, load_recipe_state, load_recipes, load_settings,
     load_sowel_link, load_zones, recover_interrupted_save, script_file, temporary_name,
     warn_over_cap_once,
+};
+
+pub use slots::{
+    PROBE_REGIONS, PROBE_SLOTS_FILE, Region, SLOT_SECTOR, STATE_REGIONS, STATE_SLOTS_FILE,
+    SlotMedium, Slots, file_bytes, first_sector_offsets, read_slotted, remove_slotted,
+    save_slotted, save_slotted_from,
 };
 
 pub use load::{LoadMeter, LoadSnapshot, load_line};

@@ -87,22 +87,39 @@ Each of the three programs starts and says which tool it is, with its version:
   It writes a change of definitions (a device, a zone, an equipment, a binding, a recipe instance)
   2 seconds after it first sees it unsaved, so a burst of changes gives one write per file; a stop
   (the console's restart) writes at once. The devices' readings (each data's value and times, the
-  device's status and last seen) go to their own compact file, `device-values.json` (spec 082),
+  device's status and last seen) go to a compact content of their own, `device-values.json` (spec 082; on the box in slots, below),
   by kind (spec 085, D113): the **states** (a data that is not a number: on/off, contact,
   presence, an action, a colour; and the status) 10 minutes after the last write of the readings
   when one changed (a value received again equal changes nothing), the **measures** (a number:
   temperature, power, battery, position; and the last seen) every 60 minutes when unsaved, and
   everything at a stop; a write carries all the readings. In steady running with nothing changing
-  state the box writes about 2 files an hour (that small file and `recipe-state.json`), and
+  state the box makes about 2 saves an hour (the readings and `recipe-state.json`), and
   `devices.json` only when a definition changed, or at a stop when one is unsaved (it still
   carries the readings of its write, so an older release reads a whole home). A power cut loses at
   most the definitions of those last 2 seconds (and one loop turn), the devices' state changes of
   the last 10 minutes, their measures and last-seen times of the last 60 minutes (they come back
   with the devices' next reports) and the recipes' state and logs of the last 60 minutes
-  (decisions D40, D113). Its
+  (decisions D40, D113). On the box (spec 089, D116), the readings (`device-values.json`) and the
+  recipes' state (`recipe-state.json`) are not files of their own: each is kept in two slots of
+  `state.slots`, a file of 528 KB reserved once and kept open, written in turn, each slot with a
+  sequence number and a check (CRC). A save rewrites only the sectors of the slot it writes, never
+  the partition's directory or allocation table, so a power cut during it loses that save only
+  (the other slot, the previous save, is read at the next start) and never another file; the
+  names stay the names of that content, and the Mac host keeps them as files. A
+  `device-values.json` or `recipe-state.json` file found on the box (an older release's) is read
+  first, then removed after the next save of its slots. If `state.slots` cannot be made (a full
+  partition), the box logs `slots: <reason>, saving as files` once and saves them as files. The
+  first read of each at a start logs `slots: <name>: seq <n> in slot A|B, the other <seq m|invalid>`
+  or `slots: <name>: empty`. Its
   serial console also reads three lines (never from the network): `panic` (logs `console: panic asked`,
   then panics on purpose: the box restarts once with the cause `panic`, see "Supervises its
-  engine"; the box check's fault), `saves hold` (logs `saves: held,
+  engine"; the box check's fault), `saves probe` (the radio image, spec 089: logs `probe: writing
+  for 60 s`, then writes an 8 KB payload in a loop for 60 seconds to the slots of `probe.slots`,
+  by the same code as the readings' slots, logging `probe: wrote seq <n> in <ms> ms` after each
+  write and `probe: done, <k> writes` at the end, or `probe: already running`; it is there to
+  unplug the box during a write; at every start, when `probe.slots` exists, the box logs `probe:
+  seq <n> valid in slot A|B, the other <seq m|invalid>` and `probe: files <count>, <bytes> bytes`,
+  the files of `/data` but the two slot files), `saves hold` (logs `saves: held,
   nothing is written until saves flush or a restart`; from then on nothing is written, every change
   stays in RAM, and a restart, the serial port being opened included, forgets the hold) and `saves
   flush` (logs `saves: flush asked`; at the saver's next tick, once the clock is set, it writes each
@@ -116,7 +133,8 @@ Each of the three programs starts and says which tool it is, with its version:
   attempted, even when it fails; a 32-bit count that stops at its maximum); after a save of a file
   the line names the file, the save's time and where it went: `flash: <n> writes since boot (<file>,
   <ms> ms: write <a>, sync <b>, names <c>)`, the content written, the file's sync and the renames and
-  removals that give the complete file its name, in milliseconds.
+  removals that give the complete file its name, in milliseconds; a save into slots (spec 089)
+  says `sync 0, names 0`.
 - **On the Mac, in an emulated ESP32**: `sh scripts/qemu.sh` boots the firmware in Espressif's
   QEMU, with 2 MB of PSRAM, and runs the engine in it with the simulated radio and a realistic
   home (50 devices, 10 zones, 50 equipments, 3 `motion-light` instances, the files of
@@ -177,7 +195,7 @@ Each of the three programs starts and says which tool it is, with its version:
   application in the first slot, at the offset the built table gives. Allocations above 4 KB go
   to PSRAM; 64 KB of internal RAM are kept for the network and DMA, and the TLS library takes its
   buffers from PSRAM.
-  The box's files are saved through a temporary file (`<name>.tmp`), synced then renamed to `<name>.new`: FatFS refuses a rename onto an existing file, so a save deletes the old one then renames `.new`; a read that finds `<name>` missing and `<name>.new` present recovers it and logs a line, and deletes any `.tmp` (a write that did not end, never promoted).
+  The box's files but the two kept in slots (`device-values.json`, `recipe-state.json`, spec 089) are saved through a temporary file (`<name>.tmp`), synced then renamed to `<name>.new`: FatFS refuses a rename onto an existing file, so a save deletes the old one then renames `.new`; a read that finds `<name>` missing and `<name>.new` present recovers it and logs a line, and deletes any `.tmp` (a write that did not end, never promoted).
 - **In the browser**: the home screen (see "Shows the home in the browser"), in Sowel's Hybrid or
   Dark theme (Light, System or Dark, kept in the browser, the system's by default).
 
@@ -351,13 +369,14 @@ Measures are read from the standard Zigbee clusters, without a device definition
 in Sowel: `temperature` (°C), `humidity` (%), `pressure` (hPa), `luminosity` (lx), `motion`,
 `light_state`, `light_brightness` (%), `light_color_temp` (mired), the parts of a colour
 `color_x`, `color_y` (0 to 1, four decimals), `color_hue` (°), `color_saturation` (%), `battery`
-(%), `voltage` (V), and `alarm`, `tamper` (IAS zone notifications, sent by enrolled alarm
+(%), `voltage` (V, a battery's), `mains_voltage` (V, 1 decimal), `power_factor` (−1 to 1, 2
+decimals), `energy_total` (kWh, 3 decimals), and `alarm`, `tamper` (IAS zone notifications, sent by enrolled alarm
 devices), and `action` (a remote's On/Off, Level and Scenes commands, shown `action toggle`; its output clusters are bound and the `reporting:` line lists it as `action`); booleans are shown `motion true`, `light_state on`. A colour bulb's reporting is set up
 for its colour temperature and X/Y (`light_color` in the `reporting:` line). The banner and the radio's lines come first, as with `--pair`.
 Invalid values and
 implausible ones (temperature outside −50 to 150 °C, humidity outside 0 to 100 %, a colour
-temperature of 0 or above 1000 mireds, X or Y above `0xFEFF`, a hue or saturation of 255) are not
-shown.
+temperature of 0 or above 1000 mireds, X or Y above `0xFEFF`, a hue or saturation of 255, a mains
+voltage of 0xFFFF or above 500 V, a power factor of 0x80 or beyond ±100) are not shown.
 A device is shown by its 64-bit address, or by its network address when the radio does not know
 it. The host answers each report as Zigbee requires (a default response). A sensor reports at most
 every 30 s and at least every hour; its battery every few hours.
@@ -384,14 +403,39 @@ equipment's data), so a device heard during the wait shows the real date and sta
 Its data (`DeviceData`), one per measure, are named as Sowel's Zigbee2MQTT plugin names them:
 `temperature` (°C), `humidity` (%), `pressure` (hPa), `illuminance` (luminosity, lx), `occupancy`
 (motion), `state` (light_state), `brightness` (0 to 254), `color_temp` (light_color_temp, mired),
-`color` (light_color, type `json`), `battery` (%), `voltage` (mV), and for a metering plug `power`
-(W, Electrical Measurement `0x0B04` ActivePower, else Metering `0x0702` InstantaneousDemand; one
-`power` when a device has both), `energy` (kWh, Metering CurrentSummationDelivered) and `current`
-(A, Electrical Measurement RMSCurrent); each with its last `value` and `lastUpdated`. The
+`color` (light_color, type `json`), `battery` (%), `voltage` (mV, a battery's; V, the mains', see
+below), and for a metering plug `power` (W, Electrical Measurement `0x0B04` ActivePower, else
+Metering `0x0702` InstantaneousDemand; one `power` when a device has both), `energy` (Wh used since
+the previous report, never negative), `energy_total` (kWh, the Metering `0x0702`
+CurrentSummationDelivered counter), `current` (A, Electrical Measurement RMSCurrent), and, when the
+device reports them, `voltage` (V, RMSVoltage `0x0505`) and `power_factor` (PowerFactor `0x0510`, no
+unit); each with its last `value` and `lastUpdated`. Sowel's names (its Zigbee2MQTT plugin):
+`energy` has the category `energy`, `energy_total` and `power_factor` `generic`. The
 multiplier and divisor of these clusters are read once the reporting is set up (and again at the
 next report when they are not known, for instance after a restart): a value received before is not
 published, the next report carries it; a divisor of 0 or absent counts as 1, a multiplier absent as 1.
-Power is a whole number of W, energy and current have 2 decimals. The mains voltage is not a data. A remote (an endpoint with On/Off, Level or Scenes among its output clusters and
+Power is a whole number of W, current has 2 decimals, `energy_total` 3 (1 Wh), `voltage` 1,
+`power_factor` 2.
+
+The first counter report of a device sets its baseline and gives `energy` 0; a counter that goes
+back, or a jump above 10,000 Wh, gives 0 and sets the baseline again (a log line); otherwise
+`energy` is the Wh since the previous report. The baseline is the saved `energy_total`, so the Wh
+used while the box was off are credited at the first report after the start; after a power cut that
+can include up to 60 minutes of Wh already seen (the measures are saved every 60 minutes; up to
+10,000 Wh are credited). A device paired before gets this at its first counter report: its `energy`
+(kWh) becomes `energy` (Wh) with the same id, and `energy_total` is added with the old value (a
+counter at most 10 Wh below that value, rounded as it was, gives 0 without a warning at that report
+only). `voltage` and `power_factor` are added at the first valid reading, so a device that does not
+report them has none; a device with a battery voltage and a mains voltage has the mains' only (the
+data turns to V, its value reset, and a battery reading is ignored). A plug paired before this
+version shows its kWh counter as `energy` until its first report after the update, and keeps its
+old reporting pace and no `voltage` until it is paired again; a device with 8 data has its `energy`
+turned into `energy_total` and no Wh `energy`. A meter's power is reported at least every 60 s, its
+current and voltage every 150 s, its power factor every 600 s and its counter every 300 s, on a
+change of 1 unit (5 for the power factor), at most every 10 s (60 s for the voltage, the power
+factor and the counter); a device paired earlier keeps its settings until paired again.
+
+A remote (an endpoint with On/Off, Level or Scenes among its output clusters and
 On/Off not among its input clusters) is bound at pairing, on each of those output clusters, and
 gets `action` (category `action`, type `text`): the generic name of the command it sends, `on`,
 `off`, `toggle`, `brightness_move_up`, `brightness_move_down`, `brightness_step_up`,
@@ -452,7 +496,11 @@ does (it forms one, with its backup, on a radio that has none; the errors and th
 are `--pair`'s, before `serving:`), listens, keeps the devices up to date, sends the orders it receives, and serves on `127.0.0.1` only (the box serves in its own section below; the port must also be free on `[::1]`, which a browser tries first for `localhost`: if another program has it, the host says so and exits 1), with Sowel's bearer token (see "Protects the home with a password"; a browser page
 from another site is also refused by a `Host` check, and by an `Origin` check on `/ws`). With
 `--recipe-script <file.js>` (repeatable) it also runs recipes written as scripts (see "Runs script
-recipes"). The routes:
+recipes"). `--serve` also takes `--force-safe-mode safe|safe-bare`, which serves the home as if the
+supervisor held that mode (the demo of the safe-mode banner on the Mac): `GET
+/api/v1/system/supervisor` answers it with `bootCause` and `lastIncident` `panic` and 3 restarts,
+and the writes are refused with 503 as in the safe mode. Without `--serve`, without a value or with
+another value: usage error. The routes:
 
 | Route | Answer |
 | ----- | ------ |
@@ -659,7 +707,8 @@ and a person at the box confirms (decisions D47 to D49).
   recipe instance, the installed script recipes (the runtimes dropped, the files removed by the
   saver), equipment, device (forgotten: it stays in the Zigbee network) and zone but the
   root (its name and description back to a first start's), the settings, every account
-  (`users.json` and `device-values.json` removed) and every session, then answers 204; `auth.json` becomes `{"version":1}`. The API then answers 403 `Setup
+  (`users.json` removed and the devices' readings emptied: the slots of `device-values.json` on
+  the box, the file on the Mac) and every session, then answers 204; `auth.json` becomes `{"version":1}`. The API then answers 403 `Setup
   required`. It keeps the Zigbee network and its keys (`zigbee.json`), the Wi-Fi settings and the
   network setting, so the deletion is partial: forgotten devices come back when they announce
   themselves during a pairing window.
@@ -804,14 +853,14 @@ enabled and disabled (see "Shows the home in the browser").
   `state` is sent when the press is marked (`unknown`) and after each update of a data binding of
   a gate (the derived value, no `previous`). A pool cover's first data binding is a virtual
   `cover_state` (category `cover_state`): `CLOSED` at a position of 5 or less, `OPEN` at 95 or
-  more, `PARTIAL` between, `null` with no numeric position. A gate or a pool cover with no data
+  more, `PARTIAL` between (a boolean or an empty reading counts as 0, as Sowel's `Number`), `null` with no position. A gate or a pool cover with no data
   binding is not `offline` for lack of bindings (the virtual binding counts), and adds no device;
   the API, the zone aggregation and the `equipment.status.changed` events agree on it. A `door`
   not `offline` counts in `doorsTotal` (and in `doorsOpen` unless its state is `closed` or
   `unknown`: its word `OPEN`, `CLOSED`, `OPENING`, `CLOSING` or `FAULT` in any case, else its
   position above 0), rolled up into the parent zones; its position is not a shutter's, and the
   awnings, the pool covers and the pool pumps are in no shutter or light count. The `water_heater` binds `state` (its relay's
-  `state`, `on`, `R1` to `R4` orders), `power`, `energy` and its water temperature, aliased
+  `state`, `on`, `R1` to `R4` orders), `power`, `energy` (the Wh since the previous report, as in Sowel) and its water temperature, aliased
   `water_temperature` so that it stays out of the room's average; the `heater` binds its relay
   (data `light_state` and `generic`, orders `state`, `on`, `R1` to `R4`, the channels aliased
   `state`), relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
@@ -994,8 +1043,9 @@ token:
   `mode-impacts.json`, `dashboard-widgets.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
   network file and `wifi.json` (the box only), **encrypted**. Its `devices.json` is a whole home,
   readings included, as the export streams them from RAM. Never in it: `device-values.json` (a
-  restore removes the file of the home it replaces, so those readings are never applied over the
-  restored home; a restore applied by an older release leaves it, harmless: the newer reading
+  restore empties the readings of the home it replaces (their slots on the box, spec 089, and the
+  file an older release may have left), so those readings are never applied over the restored
+  home; a restore applied by an older release leaves it, harmless: the newer reading
   wins), the accounts
   (`auth.json` and `users.json`: a restore keeps the box's own accounts, and its sessions end with the restart, so
   the user logs in again) and the network setting (`auto`, `wifi`, `ethernet`: the box's hardware
@@ -1124,8 +1174,8 @@ the wall clock.
   stays stopped with `Failed to restore: At least one light is required`. A `recipes.json` that
   cannot be read stops the host; an entry beyond 16, or with an id already seen, is dropped.
 - **Its state and log across a restart** (spec 066, D93): each instance's state (a JSON object, at
-  most 512 bytes) and its last 20 log lines are in `recipe-state.json`, a file of its own (an
-  older release never reads it), an array of `{id, state, log}` with the log entries as the API
+  most 512 bytes) and its last 20 log lines are kept as `recipe-state.json` (on the box in the
+  slots of `state.slots`, spec 089; an older release never reads it), an array of `{id, state, log}` with the log entries as the API
   serves them. It is written at most every 60 minutes (1 write an hour), only when a state or a log
   changed, and at once on a stop or a flush, never with the definitions. At the next start the
   log is back (its ids go on) and the script finds its state in `api.state` when its `start` runs
@@ -1587,8 +1637,8 @@ The engine records, in RAM, the readings of the numeric data bound to an equipme
 `power` or `current` (spec 067, decision D94): the mean of each half hour, 48 half hours (24
 hours) for each of at most 8 series, one per (equipment, alias), the first 8 to report. A
 ninth is not recorded; a series whose equipment or binding is gone is dropped when a place is
-wanted. Booleans, texts and the cumulative `energy`, `battery`, `voltage` and `shutter_position`
-are not recorded. Nothing is recorded before the clock is set. The history is lost at a restart.
+wanted. Booleans, texts, `energy` (the Wh delta), `energy_total`, `power_factor`, `battery`, `voltage` and
+`shutter_position` are not recorded. Nothing is recorded before the clock is set. The history is lost at a restart.
 Three routes, Sowel's (`src/api/routes/history.ts`), behind the home's password:
 
 - `GET /api/v1/history/<equipmentId>`: `{"aliases": [...]}`, the aliases with data in the last 24
@@ -1985,6 +2035,15 @@ copy embedded in the radio image at build time.
   the mode (a safe mode in the error colour, with a line saying the engine is stopped, the interface and the updates still work, and the
   box tries again by itself), why the box last started, the last incident (`None` when there is none; a reason the interface does not
   know is shown as the box wrote it) and the restarts counted in the last hour and the last day. French and English.
+  **The banner** (spec 092): while the mode is `safe` or `safe-bare`, a line
+  under the top bar of every page of the home says that the box restarted too often, its
+  automations are stopped, the interface and the updates still work and the box tries again by
+  itself (restarting it or installing an update also ends it); in the bare safe mode it adds that
+  the home is not loaded. An administrator also sees a "Health" link to the Resources page. It is
+  shown to administrators (a standard user's session does not read the route, D105), not on the
+  login, setup or unreachable screens. The interface reads `GET /api/v1/system/supervisor` when the
+  home starts and each time the live socket opens, so a restart of the box shows or removes the
+  banner; a read that fails shows nothing. French and English.
   The **Restart** card (Version): a "Restart" button, a confirmation ("Restart the box? It
   is back in about a minute."; Cancel sends nothing), then `POST /api/v1/system/restart`, whose 200
   opens the update overlay titled "Restarting" ("The box is restarting. The page will reload by
@@ -2045,12 +2104,12 @@ pairing is open) and `report` (measures by Sowel category, allowed per kind), at
 | `button` | TEST BTN01 (synthetic remote, battery, output clusters On/Off and Level) | once bound, the command a report's `action` names (`on`, `off`, `toggle`, `brightness_move_up`, `brightness_move_down`), the same one twice if the scenario says so |
 | `shutter` | TEST SHT01 (synthetic shutter, mains) | answers Up, Down, Stop and Go To Lift Percentage by moving 10 points a second towards its target (1 s of scenario time, shortened by `--speed`), reporting each step; starts closed; a report takes `position` (0 to 100, 100 open) and puts it there at once |
 | `thermostat` | TEST THM01 (synthetic thermostat, mains) | answers the read of its temperature and setpoint and the Write Attributes of the setpoint (the write is answered, then reported); a report takes `temperature` (the measured one) and `setpoint` (5 to 30 °C) |
-| `plug` | TEST PLG01 (synthetic metering plug, mains) | `light_state` after its commands; answers the reads of the scale (power divisor 10, current and energy divisor 1000, multipliers 1); a report takes `light_state`, `power` (W), `current` (A) and `energy` (kWh) |
+| `plug` | TEST PLG01 (synthetic metering plug, mains) | `light_state` after its commands; answers the reads of the scale (power and voltage divisor 10, current and energy divisor 1000, multipliers 1); a report takes `light_state`, `power` (W), `current` (A), `voltage` (V, 0 to 500), `power_factor` (−1 to 1) and `energy` (kWh, the counter) |
 
 The simulated radio keeps its network and its devices in `solite-data/sim/` (or `--data`),
 apart from the real dongle's backup, so a second run resumes. Shipped scenarios:
 `scenarios/snzb02.json` (one sensor), `scenarios/garage.json` (a sensor, a motion sensor, a
-relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug) `scenarios/shutter.json` (one shutter) and `scenarios/thermostat.json` (one thermostat).
+relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug), `scenarios/plug-restart.json` (the same plug, its counter above `plug.json`'s last, for the restart's credit, spec 090), `scenarios/shutter.json` (one shutter) and `scenarios/thermostat.json` (one thermostat).
 
 `SOLITE_PASSWORD=<password> sh scripts/demo-garage.sh [<port> | <address>[:<port>]]` sets the garage up through the API (the two scripts read the password from `SOLITE_PASSWORD`, never from an argument, and the user name from `SOLITE_USER`, `admin` when unset: they ask `/auth/status`, set the account up when it is required (display name = user name), else log in, and send the token on every request; without `SOLITE_PASSWORD`: `<script>: set SOLITE_PASSWORD (the password of the box)`, exit 2; a refused login or setup prints the host's text, exit 1; the password is never printed): a
 number alone is a port on `127.0.0.1`, anything else an address (port 80 by default); nothing
@@ -2415,7 +2474,7 @@ the flash.
   "normal"|"safe"|"safe-bare", "bootCause": "<reason>"|"power-on", "lastIncident":
   "<reason>"|null, "restartsLastHour": <n>, "restartsLastDay": <n>}`; `lastIncident` is the last
   reason other than `asked` and `safe-mode-retry` since the power-on. Another method: 405. The
-  host program answers the default (`normal`, `power-on`, `null`, 0, 0). A deviation from Sowel,
+  host program answers the default (`normal`, `power-on`, `null`, 0, 0), or the mode `--force-safe-mode` names (then `panic`, `panic`, 3, 3). A deviation from Sowel,
   which has no supervisor (decision D58).
 - **Not supervised.** The host program (it has no restart of its own), the image QEMU runs and the
   box's image without the radio: only the radio image is.

@@ -16,6 +16,7 @@ git config core.hooksPath .githooks                     # once, after a clone (C
 cargo run -p solite-host                     # the host program (Mac)
 cargo run -p solite-host -- --radio tcp://<address>:6638 [--pair|--listen]   # identify the Dongle Max's radio | start the network and pair | show the measures
 cargo run -p solite-host -- --sim scenarios/garage.json --pair 30|--serve --speed 10 [--recipe-script recipes/scripts/motion-light.js]   # no dongle | API, interface :8080 (+ a JavaScript script recipe)
+cargo run -p solite-host -- --sim scenarios/garage.json --serve --force-safe-mode safe|safe-bare   # serves the home as if the box were in safe mode (the banner's demo)
 cd ui && npm run dev                             # the interface in development, :5173 (host on :8080)
 SOLITE_PASSWORD=<password> sh scripts/demo-garage.sh [port | address[:port]]    # the demo garage, through the API
 SOLITE_PASSWORD=<password> sh scripts/measure-api.sh <address>[:port] [--keep]  # the 17 requests of an equipment with 8 + 8 bindings (Mac sim; box: once per milestone)
@@ -32,6 +33,7 @@ sh scripts/validate.sh --changed | --pre-merge   # while developing: the touched
 sh scripts/validate.sh [--fast] [--skip-slow] [--only rust|ui|firmware|qemu|e2e|audit]  # the verdict; --fast: pre-commit hook; --only: one group (CI jobs), e2e opt-in, audit: the dependencies, online, cargo-deny needed (D107); --skip-slow: no slow test, no QEMU (main; nightly: full)
 sh scripts/qemu.sh                               # the engine run in the firmware, in Espressif's QEMU
 sh scripts/qemu.sh --box --storage blank|good|damaged|wl-damaged  # a demo, not in validate (about 75 s a run): the box's image over a blank / good / damaged FAT / damaged wear-levelling partition: formatted / mounted / kept (the two `storage:` lines, no `network:`) / mounted (ESP-IDF rebuilds the wear-levelling's state; the files are kept on a fresh image only: on a used box the rebuilt state reads the sectors shifted, the mount fails and the partition is kept, its old wear-levelling position lost)
+sh scripts/qemu.sh --power-cut <n>                 # a demo, not in validate (about a minute a run, n from 1 to 50): the box's image with the power-cut probe over the good partition, killed (SIGKILL) at a random instant of its writes, n times; each next boot must read a probe sequence at least the last written, the same `probe: files` line and no format: `qemu: power cut <n> runs: all intact` (spec 089; the order of the writes and that a cut leaves the previous save readable, not that no metadata is written, nor a torn sector)
 ```
 
 `sh scripts/validate.sh` is the verdict: docs, format, lint, types, the Sowel contract, tests, UI

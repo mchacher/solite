@@ -86,7 +86,13 @@ const SETPOINT: DataSpec = number("setpoint", "setpoint", Some("°C"));
 const BATTERY: DataSpec = number("battery", "battery", Some("%"));
 const VOLTAGE: DataSpec = number("voltage", "voltage", Some("mV"));
 const POWER: DataSpec = number("power", "power", Some("W"));
-const ENERGY: DataSpec = number("energy", "energy", Some("kWh"));
+/// The Wh used since the previous report, made by the registry from `ENERGY_TOTAL` (spec 090).
+const ENERGY: DataSpec = number("energy", "energy", Some("Wh"));
+/// The meter's counter, Sowel's `energy_total`.
+const ENERGY_TOTAL: DataSpec = number("energy_total", "generic", Some("kWh"));
+/// The mains voltage, added at the first valid reading; the unit tells it from a battery's.
+const VOLTAGE_MAINS: DataSpec = number("voltage", "voltage", Some("V"));
+const POWER_FACTOR: DataSpec = number("power_factor", "generic", None);
 const CURRENT: DataSpec = number("current", "current", Some("A"));
 
 const STATE_ORDER: OrderSpec = OrderSpec {
@@ -170,8 +176,11 @@ pub fn data_for_cluster(cluster: u16) -> &'static [DataSpec] {
         // A remote's bound output clusters (spec 049), not a cluster of the specification.
         crate::radio::measures::REMOTE_ACTION => &[ACTION],
         // A device with both clusters gets one `power` (the registry keeps the first of a key).
+        // The mains voltage and the power factor are not here: they are added at the first
+        // valid reading (`data_for_reading`).
         0x0B04 => &[POWER, CURRENT],
-        0x0702 => &[POWER, ENERGY],
+        // The counter before its delta: a device with one data slot left keeps the counter (R2).
+        0x0702 => &[POWER, ENERGY_TOTAL, ENERGY],
         _ => &[],
     }
 }
@@ -204,14 +213,32 @@ fn zone_flag_spec(kind: &str) -> Option<&'static DataSpec> {
     }
 }
 
+/// The data a measure adds the first time it is read valid, when its cluster does not give it at
+/// pairing: the mains voltage and the power factor (spec 090, as the zone flags, spec 009).
+pub fn data_for_reading(kind: &str) -> Option<DataSpec> {
+    reading_spec(kind).copied()
+}
+
+/// The kinds of measure `data_for_reading` knows.
+const READINGS: [&str; 2] = ["mains_voltage", "power_factor"];
+
+fn reading_spec(kind: &str) -> Option<&'static DataSpec> {
+    match kind {
+        "mains_voltage" => Some(&VOLTAGE_MAINS),
+        "power_factor" => Some(&POWER_FACTOR),
+        _ => None,
+    }
+}
+
 /// Every data spec of the catalog: the clusters' (every cluster number is tried, so one added to
-/// `data_for_cluster` is found), the IAS zone types' and the zone flags'. The contract check
-/// (spec 027) reads their categories.
+/// `data_for_cluster` is found), the IAS zone types', the zone flags' and the first-reading ones.
+/// The contract check (spec 027) reads their categories.
 pub fn all_data() -> impl Iterator<Item = &'static DataSpec> {
     (0..=u16::MAX)
         .flat_map(|cluster| data_for_cluster(cluster).iter())
         .chain((0..=u16::MAX).flat_map(|zone_type| data_for_zone_type(zone_type).iter()))
         .chain(ZONE_FLAGS.iter().filter_map(|kind| zone_flag_spec(kind)))
+        .chain(READINGS.iter().filter_map(|kind| reading_spec(kind)))
 }
 
 /// Every order spec of the catalog (every cluster number is tried).
@@ -252,10 +279,11 @@ pub fn key_for_measure(kind: &str) -> Option<&'static str> {
         "setpoint" => "setpoint",
         "light_color_temp" => "color_temp",
         "battery" => "battery",
-        "voltage" => "voltage",
+        "voltage" | "mains_voltage" => "voltage",
         "power" => "power",
-        "energy" => "energy",
+        "energy_total" => "energy_total",
         "current" => "current",
+        "power_factor" => "power_factor",
         "tamper" => "tamper",
         "battery_low" => "battery_low",
         _ => return None,
@@ -264,7 +292,7 @@ pub fn key_for_measure(kind: &str) -> Option<&'static str> {
 
 /// Where a data key comes in the table of spec 008 (R2): the order data are listed in.
 pub fn data_rank(key: &str) -> usize {
-    const ORDER: [&str; 23] = [
+    const ORDER: [&str; 25] = [
         "temperature",
         "humidity",
         "pressure",
@@ -281,7 +309,9 @@ pub fn data_rank(key: &str) -> usize {
         "voltage",
         "power",
         "energy",
+        "energy_total",
         "current",
+        "power_factor",
         "tamper",
         "battery_low",
         "action",
@@ -333,7 +363,9 @@ static WORDS: &[&str] = &[
     "setpoint",
     "power",
     "energy",
+    "energy_total",
     "current",
+    "power_factor",
     // Data categories.
     "luminosity",
     "motion",
@@ -352,7 +384,9 @@ static WORDS: &[&str] = &[
     "mired",
     "mV",
     "W",
+    "Wh",
     "kWh",
+    "V",
     "A",
     // Order categories.
     "light_toggle",

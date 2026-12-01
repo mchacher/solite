@@ -12,6 +12,7 @@ import { useZoneAggregation } from "./useZoneAggregation";
 import { useZones } from "./useZones";
 import { useHomeSettings } from "./useHomeSettings";
 import { useSowel } from "./useSowel";
+import { useSupervisor } from "./useSupervisor";
 import { useUpdateEvents } from "./useUpdateEvents";
 import { useTimezone } from "./useTimezone";
 import { useRecipes } from "./useRecipes";
@@ -121,6 +122,8 @@ function refetchAll(): void {
   void useHomeSettings.getState().fetch();
   void useTimezone.getState().fetch();
   void useSowel.getState().fetch();
+  // The mode only changes with a restart, which closes the socket: read it at each opening (spec 092).
+  if (useAuth.getState().user?.role === "admin") void useSupervisor.getState().fetch();
 }
 
 function apply(event: LiveEvent): void {

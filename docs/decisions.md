@@ -2570,6 +2570,56 @@ lost (the backup does not hold it). Source: `inputs/note-sauvegardes.md`, step 2
   - One native per operation (one function object and one box per operation per context).
   - Keeping 896 KB (the budget stays negative).
 
+## D116: The readings and the recipes' state in A/B slots of a file kept open (spec 089)
+
+2026-12-01. On the box, `device-values.json` and `recipe-state.json`, the only files written in
+steady running (spec 085), are kept in `state.slots`: a file of 528 KB made once, kept open for the
+whole run and never synced or closed, of two regions (one per name) of two slots each, written in
+turn. A slot holds a 64-byte header (magic, version, region, sequence, length, the payload's CRC-32
+and the header's) and the JSON as before; a save writes the payload's sectors after the first, then
+the first sector last, into the slot that is not current; the current slot is the valid one with
+the higher sequence. FatFS updates a file's directory entry only on a sync or a close and writes
+whole aligned sectors straight to the partition, so such a save rewrites no FAT metadata, and a
+power cut during it tears at most the slot being written. An old file of the same name is read
+first (only an older release or the time before the first slot save writes one) and removed after
+the next slot save. The Mac host keeps plain files. Why: each save through `.tmp`, sync and renames
+rewrote in place, about 5 times, the one sector holding every file's directory entry: a cut there
+loses the whole home (`inputs/note-sauvegardes.md`). Rejected: LittleFS (a reformat, an older
+release would format it), a raw partition (a new table, a USB flash of every box), NVS (too small
+for 7 KB every 10 minutes), fewer renames (the same exposure). Accepted: the definitions' files keep
+their save, exposed only while a person changes the home; a cut between a slot save and the old
+file's removal reads the old file once (one cadence older); the wear-levelling layer's own move of
+a sector (every 16 erases) stays ESP-IDF's; a rollback to an older release, a restore or a factory
+reset made there, then this release again, finds the slots of the replaced home (the older release
+removed only its file) and applies them unless that release saved a newer file meanwhile (the load
+skips the devices it does not know).
+
+## D117: The box's `energy` is Sowel's Wh delta, the counter is `energy_total`; voltage and power factor are added at the first reading (spec 090)
+
+2026-12-01. On the box `energy` was the meter's counter in kWh, rounded to 10 Wh. In Sowel it is
+the Wh used since the previous report (an additive delta its history writer sums) and the counter
+is another data, `energy_total` (category `generic`). The box now has both: `energy_total` is the
+Metering `0x0702` CurrentSummationDelivered counter in kWh to 3 decimals (1 Wh), and `energy` is the
+registry's delta between two counters, with the rules of Sowel's Zigbee2MQTT plugin
+(`energy-counter.ts`): the first report ever gives 0 and sets the baseline; a counter that goes back
+or a jump above `MAX_DELTA_WH` (10,000 Wh) gives 0, a log line, and the baseline is set again. The
+baseline is the saved `energy_total`, so the Wh used while the box was off are credited at the first
+report after the start. A device paired before is converted at its first counter report (its kWh
+`energy` keeps its id and becomes the Wh `energy`, `energy_total` is added with the old value; a
+device already at 8 data has its `energy` turned into `energy_total` in place). The mains voltage
+(`voltage`, V, one per device, the mains' winning over a battery's) and the `power_factor` (0 to 1)
+are added at the first valid reading, the way `tamper` is (spec 009), because the data are made per
+cluster and the answer of a device to each reporting attribute is not plumbed; their reporting, and
+the meters' pace, follow half of Sowel's stale windows. The user agreed on 2026-12-01 (spec 086,
+"Decided with the user") that the meaning of `energy` changes before anything on Sowel's side reads
+the box. Costs: a plug paired before shows its kWh counter as `energy` until its first report after
+the update and keeps its old reporting pace and no `voltage` until it is paired again; after a power
+cut the first report credits the Wh since the last saved counter, up to 60 minutes of which were
+already seen (the measures are saved hourly, D113), which nothing on the box sums yet.
+Alternatives: computing the delta in the radio layer (it holds no state across restarts);
+converting stored devices at load (no random source for the new data's id, and the readings file is
+matched by key); a separate `mains_voltage` data key (Sowel has one `voltage`).
+
 ## D118: Twenty equipment types with behaviour: energy meters, appliance, awning, door, gate, pool pump, pool cover (spec 091, supersedes D112's "eleven types" and "the other 20 types wait for a real device")
 
 2026-12-01. Nine more types get Sowel's binding rules, aliases, controls and dashboard tiles:

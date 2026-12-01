@@ -14,6 +14,23 @@
 #                               writes a fresh state and the FAT of this fresh image mounts with its files: mounted;
 #                               on a used box the fresh state is off by the moved spare sector:
 #                               kept, the old position lost)
+#   sh scripts/qemu.sh --box --power-cut <n>     (or `--power-cut <n>`, which implies `--box`)
+#                               the power-cut run (spec 089; a demo, not in validate.sh, about a
+#                               minute a run): the box's image built with the feature
+#                               `power-cut-probe` over the prefilled partition of `--storage good`.
+#                               It starts the probe (60 s of writes to `probe.slots`, 5 s after the
+#                               storage line); each of the n runs (1 to 50) boots on the same
+#                               flash.bin, waits for `probe: wrote seq` lines, kills QEMU (SIGKILL)
+#                               at a random instant within the next 3 seconds, and the next boot
+#                               must show `probe: seq <n> valid` with n at least the last `wrote
+#                               seq` before the kill, the same `probe: files` line as the second
+#                               boot, no `storage: formatted` and no kept state; one more boot
+#                               after the last kill checks it too. A kill stops QEMU between two
+#                               flash operations, never inside an erase or a program: it proves
+#                               the order of the slot writes and that a cut leaves the previous
+#                               save readable, not that no metadata is written, nor a torn sector
+#                               (the core's tests and the box's).
+#                               Ends with `qemu: power cut <n> runs: all intact`.
 #
 # Builds the firmware (release), assembles a 16 MB flash image (bootloader, partition table,
 # application, and for the sim image a data partition already holding the realistic home, made on
@@ -63,18 +80,26 @@ TARGET_DIR=firmware/target/xtensa-esp32-espidf/release
 
 MODE=sim
 STORAGE_KIND=blank
-USAGE="usage: sh scripts/qemu.sh [--box [--storage blank|good|damaged|wl-damaged]]"
+POWER_CUT=
+USAGE="usage: sh scripts/qemu.sh [--box [--storage blank|good|damaged|wl-damaged | --power-cut <n>] | --power-cut <n>]"
 case "$1" in
   "") ;;
-  --box)
+  --box|--power-cut)
     MODE=box
-    shift
+    [ "$1" = --box ] && shift
     case "$1" in
       "") ;;
       --storage)
         STORAGE_KIND=$2
         case "$STORAGE_KIND" in blank|good|damaged|wl-damaged) ;; *) fail "$USAGE" ;; esac
         [ $# -eq 2 ] || fail "$USAGE"
+        ;;
+      --power-cut)
+        POWER_CUT=$2
+        case "$POWER_CUT" in ''|*[!0-9]*) fail "$USAGE" ;; esac
+        [ "$POWER_CUT" -ge 1 ] && [ "$POWER_CUT" -le 50 ] || fail "--power-cut takes 1 to 50 runs. $USAGE"
+        [ $# -eq 2 ] || fail "$USAGE"
+        STORAGE_KIND=good
         ;;
       *) fail "$USAGE" ;;
     esac
@@ -102,6 +127,8 @@ fi
 echo "== Firmware build ($MODE image)"
 if [ "$MODE" = sim ]; then
   (cd firmware && cargo build --release --features sim,scripts --quiet)
+elif [ -n "$POWER_CUT" ]; then
+  (cd firmware && cargo build --release --features power-cut-probe --quiet)
 else
   (cd firmware && cargo build --release --quiet)
 fi
@@ -158,6 +185,11 @@ if [ "$MODE" = sim ] || [ "$STORAGE_KIND" != blank ]; then
         || fail "firmware/src/simulated.rs's SEED entry $f is not read from firmware/fixtures/$f."
       cp "firmware/fixtures/$f" "$WORK/storage/$f" || fail "firmware/fixtures/$f is missing."
     done
+    # The slot file of the readings and the recipes' state (spec 089, 132 sectors of zeros: the
+    # size solite_core::engine::file_bytes(STATE_REGIONS) gives), made here: the firmware writes it
+    # whole at its first save, which took 80 s of the emulator's slow flash.
+    dd if=/dev/zero of="$WORK/storage/state.slots" bs=4096 count=132 2>/dev/null \
+      || fail "cannot make the slot file of the prefilled data partition."
   fi
   "$PY" "$IDF_PATH/components/fatfs/wl_fatfsgen.py" --output_file "$WORK/storage.bin" \
     --partition_size "$(fw_bytes "$STORAGE_SIZE")" --sector_size 4096 --long_name_support \
@@ -201,14 +233,15 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-echo "== QEMU"
-"$QEMU" -nographic -monitor none -machine esp32 -m 2M \
-  -drive "file=$WORK/flash.bin,if=mtd,format=raw" \
-  -drive "file=$WORK/efuse.bin,if=none,format=raw,id=efuse" \
-  -global driver=nvram.esp32.efuse,property=drive,value=efuse \
-  -global driver=timer.esp32.timg,property=wdt_disable,value=true \
-  -serial "file:$LOG" </dev/null >/dev/null 2>"$WORK/qemu.err" &
-QPID=$!
+start_qemu() {
+  "$QEMU" -nographic -monitor none -machine esp32 -m 2M \
+    -drive "file=$WORK/flash.bin,if=mtd,format=raw" \
+    -drive "file=$WORK/efuse.bin,if=none,format=raw,id=efuse" \
+    -global driver=nvram.esp32.efuse,property=drive,value=efuse \
+    -global driver=timer.esp32.timg,property=wdt_disable,value=true \
+    -serial "file:$LOG" </dev/null >/dev/null 2>"$WORK/qemu.err" &
+  QPID=$!
+}
 
 broken() { fw_broken "$LOG" qemu; }
 ok() { fw_lines_ok "$LOG" "$MODE"; }
@@ -219,6 +252,63 @@ show_failure() {
   [ -s "$WORK/qemu.err" ] && { echo "qemu: QEMU said:" >&2; cat "$WORK/qemu.err" >&2; }
   exit 1
 }
+
+# The power-cut run (spec 089 R5): n boots killed at random instants of the probe's writes, then
+# one more boot; every boot after the first is checked against what the one before it wrote.
+if [ -n "$POWER_CUT" ]; then
+  echo "== QEMU (power cut, $POWER_CUT runs)"
+  BOOT_WAIT=180
+  LAST=0
+  FILES_LINE=
+  BOOT=1
+  while [ "$BOOT" -le $((POWER_CUT + 1)) ]; do
+    : > "$LOG"
+    start_qemu
+    # The probe's first write: the boot, the 5 s wait and, the first time, the file's making.
+    waited=0
+    until grep -aq 'probe: wrote seq ' "$LOG"; do
+      broken && show_failure "run $BOOT: the firmware panicked or rebooted."
+      kill -0 "$QPID" 2>/dev/null || show_failure "run $BOOT: QEMU stopped by itself."
+      [ "$waited" -lt "$BOOT_WAIT" ] || show_failure "run $BOOT: no 'probe: wrote seq' line within $BOOT_WAIT seconds."
+      sleep 1
+      waited=$((waited + 1))
+    done
+    grep -aqE 'storage: formatted|not formatted|kept unreadable' "$LOG" \
+      && show_failure "run $BOOT: the firmware formatted or kept the partition: a metadata write was lost."
+    if [ "$BOOT" -gt 1 ]; then
+      SEQ=$(sed -n 's/.*probe: seq \([0-9][0-9]*\) valid.*/\1/p' "$LOG" | head -n 1)
+      [ -n "$SEQ" ] || show_failure "run $BOOT: no 'probe: seq <n> valid' line after the kill of run $((BOOT - 1)) (a probe was written before it)."
+      [ "$SEQ" -ge "$LAST" ] || show_failure "run $BOOT: probe: seq $SEQ valid, but run $((BOOT - 1)) had written seq $LAST before the kill."
+      FILES=$(sed -n 's/.*\(probe: files [0-9][0-9]*, [0-9][0-9]* bytes\).*/\1/p' "$LOG" | head -n 1)
+      [ -n "$FILES" ] || show_failure "run $BOOT: no 'probe: files' line."
+      if [ -z "$FILES_LINE" ]; then
+        FILES_LINE=$FILES
+      else
+        [ "$FILES" = "$FILES_LINE" ] || show_failure "run $BOOT: '$FILES' differs from the second boot's '$FILES_LINE': a file of /data changed."
+      fi
+      echo "qemu: run $((BOOT - 1)): killed after seq $LAST, next boot read seq $SEQ ($FILES)"
+    fi
+    if [ "$BOOT" -le "$POWER_CUT" ]; then
+      # A random instant within the next 3 seconds.
+      sleep "$(awk -v seed="$$$BOOT" 'BEGIN { srand(seed); printf "%.2f", rand() * 3 }')"
+      kill -KILL "$QPID" 2>/dev/null || true
+      wait "$QPID" 2>/dev/null || true
+      QPID=
+      LAST=$(grep -ao 'probe: wrote seq [0-9]*' "$LOG" | tail -n 1 | sed 's/.*seq //')
+      [ -n "$LAST" ] || show_failure "run $BOOT: no 'probe: wrote seq' line to compare with."
+    else
+      kill -KILL "$QPID" 2>/dev/null || true
+      wait "$QPID" 2>/dev/null || true
+      QPID=
+    fi
+    BOOT=$((BOOT + 1))
+  done
+  echo "qemu: power cut $POWER_CUT runs: all intact"
+  exit 0
+fi
+
+start_qemu
+echo "== QEMU"
 
 elapsed=0
 while [ "$elapsed" -lt "$TIMEOUT" ]; do

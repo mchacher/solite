@@ -141,7 +141,8 @@ fn every_row_of_the_cluster_table_gives_its_data() {
         electrical(0x0702),
         vec![
             ("power", "power", Some("W")),
-            ("energy", "energy", Some("kWh"))
+            ("energy_total", "generic", Some("kWh")),
+            ("energy", "energy", Some("Wh"))
         ]
     );
     // The orders: on/off, level and colour.
@@ -215,7 +216,7 @@ fn a_device_with_a_thermostat_and_a_temperature_cluster_has_both_temperatures() 
 }
 
 #[test]
-fn a_plug_with_both_electrical_clusters_has_one_power_one_energy_one_current() {
+fn a_plug_with_both_electrical_clusters_has_one_power_one_energy_its_total_one_current() {
     let mut devices = Devices::new();
     let mut random = counter();
     devices
@@ -226,7 +227,7 @@ fn a_plug_with_both_electrical_clusters_has_one_power_one_energy_one_current() {
         .unwrap();
     assert_eq!(
         keys(&devices.list()[0]),
-        ["state", "power", "energy", "current"]
+        ["state", "power", "energy", "energy_total", "current"]
     );
 }
 

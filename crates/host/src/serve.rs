@@ -35,6 +35,7 @@ use solite_core::radio::{Radio, RadioTransport, identity_lines, network_line};
 use solite_core::recipes::ScriptClock;
 use solite_core::recipes::install::{Inline, JobEnv, RecipeInstalls};
 use solite_core::recipes::script::{ScriptRuntimes, SystemRuntimes};
+use solite_core::supervisor::{Mode, Status};
 use solite_core::update::release::Limits;
 use solite_core::update::{Health as CoreHealth, MAX_UPLOAD_BYTES, Updates};
 use tiny_http::{Header, Response, Server};
@@ -605,6 +606,7 @@ pub fn serve<T: RadioTransport>(
     data: &std::path::Path,
     ui: &Path,
     scripts: &[PathBuf],
+    force_safe_mode: Option<Mode>,
     stop: &AtomicBool,
 ) -> Result<bool, String> {
     let store = FileStore::new(data);
@@ -614,6 +616,17 @@ pub fn serve<T: RadioTransport>(
         // first moment, API calls included.
         let mut guard = lock(&home);
         guard.orders().set_clock(Arc::new(monotonic_ms));
+        // The demo of the safe-mode banner (spec 092): the status of the mode asked for, as the
+        // Mac test of spec 036 sets it. The core refuses the writes in that mode.
+        if let Some(mode) = force_safe_mode {
+            guard.set_supervision(Status {
+                mode,
+                boot_cause: "panic",
+                last_incident: Some("panic"),
+                restarts_last_hour: 3,
+                restarts_last_day: 3,
+            });
+        }
         // At the host the person is at the keyboard: no button to press (spec 029 R6).
         guard.set_presence(AlwaysConfirmed);
         guard

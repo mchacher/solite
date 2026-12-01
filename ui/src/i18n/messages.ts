@@ -506,6 +506,11 @@ export const en: Messages = {
   "settings.restartConfirmTitle": "Restart the box?",
   "settings.restartConfirm": "Restart the box? It is back in about a minute.",
   "settings.restartAction": "Restart",
+  "supervisor.banner.safe":
+    "Safe mode: the box restarted too often, so its automations are stopped. The interface and the updates still work, and the box tries again by itself. Restarting it or installing an update also ends it.",
+  "supervisor.banner.safe-bare":
+    "Safe mode: the box restarted too often, so its automations are stopped and the home is not loaded. The interface and the updates still work, and the box tries again by itself. Restarting it or installing an update also ends it.",
+  "supervisor.banner.health": "Health",
   "supervisor.description":
     "How the box runs: its mode, why it last started, and the restarts it counts. Too many restarts put it in safe mode.",
   "supervisor.mode": "Mode",
@@ -1196,6 +1201,11 @@ export const fr: Messages = {
   "settings.restartConfirmTitle": "Redémarrer le boîtier ?",
   "settings.restartConfirm": "Redémarrer le boîtier ? Il revient dans environ une minute.",
   "settings.restartAction": "Redémarrer",
+  "supervisor.banner.safe":
+    "Mode sûr : le boîtier a redémarré trop souvent, ses automatisations sont donc arrêtées. L'interface et les mises à jour fonctionnent toujours, et le boîtier réessaie de lui-même. Le redémarrer ou installer une mise à jour y met aussi fin.",
+  "supervisor.banner.safe-bare":
+    "Mode sûr : le boîtier a redémarré trop souvent, ses automatisations sont donc arrêtées et la maison n'est pas chargée. L'interface et les mises à jour fonctionnent toujours, et le boîtier réessaie de lui-même. Le redémarrer ou installer une mise à jour y met aussi fin.",
+  "supervisor.banner.health": "Santé",
   "supervisor.description":
     "Comment le boîtier tourne : son mode, pourquoi il a démarré en dernier, et les redémarrages comptés. Trop de redémarrages le mettent en mode sûr.",
   "supervisor.mode": "Mode",

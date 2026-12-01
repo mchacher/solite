@@ -9,7 +9,7 @@ use solite_core::radio::ash::{AshFrame, DecodeEvent, Decoder, encode};
 use crate::devices::{
     AWAKE_MS, Attr, CieAnswer, ConfigureAnswer, DeviceReport, Kind, MOTION_CLEAR_MS, PLUG_SCALE,
     SHUTTER_POINTS_PER_SECOND, SimDevice, battery_report, button_command, color_raw,
-    color_temp_report, color_xy_report, electrical_report, humidity_report, level_report,
+    color_temp_report, color_xy_report, electrical_report_with, humidity_report, level_report,
     lift_report, metering_report, on_off_report, temperature_report, thermostat_report,
     zone_notification,
 };
@@ -490,12 +490,25 @@ impl Ncp {
                     frames.push((cluster, frame));
                 }
             }
-            if (report.power.is_some() || report.current.is_some())
-                && (device.reports_attribute(0x0B04, 0x050B)
-                    || device.reports_attribute(0x0B04, 0x0508))
+            if (report.power.is_some()
+                || report.current.is_some()
+                || report.voltage.is_some()
+                || report.power_factor.is_some())
+                && [0x050B, 0x0508, 0x0505, 0x0510]
+                    .iter()
+                    .any(|attribute| device.reports_attribute(0x0B04, *attribute))
             {
                 let tsn = device.next_tsn();
-                frames.push((0x0B04, electrical_report(tsn, report.power, report.current)));
+                frames.push((
+                    0x0B04,
+                    electrical_report_with(
+                        tsn,
+                        report.power,
+                        report.current,
+                        report.voltage,
+                        report.power_factor,
+                    ),
+                ));
             }
             if let Some(energy) = report.energy
                 && device.reports_attribute(0x0702, 0x0000)
@@ -1365,8 +1378,10 @@ impl Ncp {
                             frame.extend_from_slice(&[0x00, 0x20, device.saturation]);
                         }
                         // The scale of a plug (spec 048).
-                        (0x0B04, 0x0602..=0x0605) => {
+                        (0x0B04, 0x0600..=0x0605) => {
                             let value = match attribute {
+                                0x0600 => PLUG_SCALE.6,
+                                0x0601 => PLUG_SCALE.7,
                                 0x0602 => PLUG_SCALE.2,
                                 0x0603 => PLUG_SCALE.3,
                                 0x0604 => PLUG_SCALE.0,

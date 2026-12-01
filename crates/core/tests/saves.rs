@@ -17,7 +17,9 @@ use solite_core::engine::{
     flash_line, flushed_line,
 };
 use solite_core::home::Home;
-use support::{Garage, HOUR, MINUTE, PIR, RELAY, Rig, T0, motion, state, temperature};
+use solite_core::radio::measures::{Measure, Value};
+use solite_core::radio::{MeasureEvent, Sender};
+use support::{Garage, HOUR, MINUTE, PIR, RELAY, Rig, T0, eui, motion, state, temperature};
 
 /// A start a little after the rig's time, so `T0` is the saver's own start.
 const T: u64 = T0 + 1_000;
@@ -823,6 +825,54 @@ fn only_numeric_reports_write_the_readings_once_an_hour() {
     assert_eq!(Bench::values_writes(&storage), 0, "nothing in 59 minutes");
     bench.alive(T0 + HOUR, 30.0);
     saver.tick(&bench.home, T0 + HOUR, false).unwrap();
+    assert_eq!(Bench::values_writes(&storage), 1, "one write at 60 minutes");
+}
+
+#[test]
+fn energy_and_energy_total_reports_write_the_readings_once_an_hour_like_any_number() {
+    // Spec 090: the counter and its Wh delta are numbers (spec 085): measures, not states.
+    let mut bench = Bench::new();
+    let plug = eui(0x60);
+    bench.with_rig(T0, |rig| {
+        rig.home
+            .devices
+            .identified(plug, Some("TEST"), Some("PLG01"), T0, &mut *rig.random)
+            .unwrap();
+        rig.home
+            .devices
+            .reporting_configured(plug, &[0x0702], T0, &mut *rig.random)
+            .unwrap();
+    });
+    let storage = std::mem::take(&mut bench.storage);
+    let mut saver = delayed(&storage);
+    // The pairing is a definitions change: written after the delay; the 60 minutes start there.
+    let base = T0 + DEFINITION_DELAY_MS;
+    saver.tick(&bench.home, T0, false).unwrap();
+    saver.tick(&bench.home, base, false).unwrap();
+    assert_eq!(storage.writes(DEVICES_FILE), 1);
+    storage.per_file.borrow_mut().clear();
+    let counter = |kwh: f64| MeasureEvent {
+        sender: Sender::Eui64(plug),
+        endpoint: 1,
+        measures: vec![Measure {
+            kind: "energy_total",
+            value: Value::Number(kwh),
+            unit: "kWh",
+            device_value: None,
+        }],
+    };
+    for minute in 1..60 {
+        let at = base + minute * MINUTE;
+        bench.alive(at, 20.0);
+        bench.with_rig(at, |rig| {
+            rig.measure(&counter(1.0 + minute as f64 / 1000.0))
+        });
+        saver.tick(&bench.home, at, false).unwrap();
+    }
+    assert_eq!(Bench::values_writes(&storage), 0, "nothing in 59 minutes");
+    bench.alive(base + HOUR, 30.0);
+    bench.with_rig(base + HOUR, |rig| rig.measure(&counter(1.5)));
+    saver.tick(&bench.home, base + HOUR, false).unwrap();
     assert_eq!(Bench::values_writes(&storage), 1, "one write at 60 minutes");
 }
 

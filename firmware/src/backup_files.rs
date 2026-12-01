@@ -23,6 +23,7 @@ use solite_core::backup::Pacing;
 use solite_core::backup::{ARCHIVE_FILES, BackupFiles, Guarded, StagedFile};
 use solite_core::engine::{Storage, complete_name, temporary_name};
 
+use crate::slot_files;
 use crate::storage::{BASE, FatStorage, counted};
 
 const MARKER: &str = "restore.pending";
@@ -166,6 +167,13 @@ impl BackupFiles for DataFiles {
     }
 
     fn remove(&mut self, name: &str) -> Result<(), String> {
+        // A slotted name (the readings, spec 089 R3.7): its region is emptied and its old file,
+        // `.new` and `.tmp` removed, through the same handle as the saver's.
+        if slot_files::is_slotted(name)
+            && let Some(result) = slot_files::remove(name)
+        {
+            return result;
+        }
         remove_file(&self.live(name))?;
         remove_file(&self.dir.join(complete_name(name)))?;
         remove_file(&self.dir.join(temporary_name(name)))

@@ -17,6 +17,7 @@ import { useEquipments } from "./useEquipments";
 import { useDevices } from "./useDevices";
 import { useZoneAggregation } from "./useZoneAggregation";
 import { useZones } from "./useZones";
+import { useSupervisor } from "./useSupervisor";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -222,5 +223,60 @@ describe("stores", () => {
         .createWithBindings({ name: "Light", type: "light_onoff", zoneId: "root" }, plan),
     ).rejects.toThrow("Busy");
     expect(api.count("GET /api/v1/equipments")).toBe(1);
+  });
+});
+
+describe("useSupervisor (spec 092)", () => {
+  const SAFE = {
+    mode: "safe",
+    bootCause: "panic",
+    lastIncident: "panic",
+    restartsLastHour: 3,
+    restartsLastDay: 3,
+  };
+  const ROUTE = "GET /api/v1/system/supervisor";
+
+  it("fetch() keeps the answer", async () => {
+    mockApi({ [ROUTE]: { body: SAFE } });
+    await useSupervisor.getState().fetch();
+    expect(useSupervisor.getState().status).toEqual(SAFE);
+  });
+
+  it.each([403, 404, 500])(
+    "a read that fails with %s after a good one keeps the last status and does not throw",
+    async (code) => {
+      mockApi({ [ROUTE]: [{ body: SAFE }, { status: code, body: { error: "no" } }] });
+      await useSupervisor.getState().fetch();
+      await expect(useSupervisor.getState().fetch()).resolves.toBeUndefined();
+      expect(useSupervisor.getState().status).toEqual(SAFE);
+    },
+  );
+
+  it("a network error after a good read keeps the last status", async () => {
+    mockApi({ [ROUTE]: { body: SAFE } });
+    await useSupervisor.getState().fetch();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("network");
+      }),
+    );
+    await expect(useSupervisor.getState().fetch()).resolves.toBeUndefined();
+    expect(useSupervisor.getState().status).toEqual(SAFE);
+  });
+
+  it("a 401 after a good read keeps the last status and does not throw", async () => {
+    mockApi({
+      [ROUTE]: [{ body: SAFE }, { status: 401, body: { error: "Authentication required" } }],
+    });
+    await useSupervisor.getState().fetch();
+    await expect(useSupervisor.getState().fetch()).resolves.toBeUndefined();
+    expect(useSupervisor.getState().status).toEqual(SAFE);
+  });
+
+  it("a read that fails with no earlier read leaves the status null", async () => {
+    mockApi({ [ROUTE]: { status: 404, body: { error: "Not found" } } });
+    await useSupervisor.getState().fetch();
+    expect(useSupervisor.getState().status).toBeNull();
   });
 });

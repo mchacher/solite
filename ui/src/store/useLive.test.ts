@@ -20,6 +20,7 @@ import { useDevices } from "./useDevices";
 import { useDeviceDetail } from "./useDeviceDetail";
 import { usePairing } from "./usePairing";
 import { useSowel } from "./useSowel";
+import { useSupervisor } from "./useSupervisor";
 import { selectUpdateAvailable, useUpdateEvents } from "./useUpdateEvents";
 import { fetchJSON } from "../api/client";
 
@@ -454,5 +455,72 @@ describe("live store, token (spec 029)", () => {
     expect(FakeWebSocket.instances.length).toBe(2);
     await vi.advanceTimersByTimeAsync(1000);
     expect(FakeWebSocket.instances.length).toBe(3);
+  });
+
+  describe("the supervisor's status (spec 092)", () => {
+    const ROUTE = "GET /api/v1/system/supervisor";
+    const answer = (mode: string) => ({
+      body: {
+        mode,
+        bootCause: "panic",
+        lastIncident: "panic",
+        restartsLastHour: 3,
+        restartsLastDay: 3,
+      },
+    });
+    const reopen = async () => {
+      FakeWebSocket.last.drop();
+      await vi.advanceTimersByTimeAsync(1000);
+      FakeWebSocket.last.open();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    it("an administrator reads it at each open, and the answer changing removes the banner", async () => {
+      api = mockApi({
+        ...homeRoutes({ zones: [zone("root", "Home")] }),
+        [ROUTE]: [answer("safe"), answer("normal")],
+      });
+      connect();
+      FakeWebSocket.last.open();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.count(ROUTE)).toBe(1);
+      expect(useSupervisor.getState().status?.mode).toBe("safe");
+      await reopen();
+      expect(api.count(ROUTE)).toBe(2);
+      expect(useSupervisor.getState().status?.mode).toBe("normal");
+    });
+
+    it("a reopening whose read fails keeps the previous status", async () => {
+      api = mockApi({
+        ...homeRoutes({ zones: [zone("root", "Home")] }),
+        [ROUTE]: [answer("safe"), { status: 500, body: { error: "Internal" } }],
+      });
+      connect();
+      FakeWebSocket.last.open();
+      await vi.advanceTimersByTimeAsync(0);
+      await reopen();
+      expect(api.count(ROUTE)).toBe(2);
+      expect(useSupervisor.getState().status?.mode).toBe("safe");
+    });
+
+    it("fills the attached link and the status at the same open", async () => {
+      api = mockApi({
+        ...homeRoutes({ zones: [zone("root", "Home")] }),
+        [ROUTE]: answer("safe"),
+        "GET /api/v1/system/sowel": {
+          body: {
+            attached: true,
+            name: "Sowel",
+            url: null,
+            attachedAt: "2026-11-29T10:00:00.000Z",
+          },
+        },
+      });
+      connect();
+      FakeWebSocket.last.open();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useSowel.getState().link?.attached).toBe(true);
+      expect(useSupervisor.getState().status?.mode).toBe("safe");
+    });
   });
 });
