@@ -149,7 +149,7 @@ fn the_six_water_valve_aliases_are_sowels() {
 }
 
 #[test]
-fn only_the_eleven_types_have_rules() {
+fn only_the_twenty_types_have_rules() {
     let mut with: Vec<&str> = EquipmentType::ALL
         .into_iter()
         .filter(|kind| has_rules(*kind))
@@ -167,9 +167,177 @@ fn only_the_eleven_types_have_rules() {
         "water_heater",
         "heater",
         "water_valve",
+        "energy_meter",
+        "main_energy_meter",
+        "energy_production_meter",
+        "appliance",
+        "awning",
+        "door",
+        "gate",
+        "pool_pump",
+        "pool_cover",
     ];
     with.sort_unstable();
     expected.sort_unstable();
     assert_eq!(with, expected);
-    assert_eq!(EquipmentType::ALL.len() - with.len(), 20);
+    assert_eq!(EquipmentType::ALL.len() - with.len(), 11);
+}
+
+#[test]
+fn the_three_meters_bind_power_and_energy_and_no_order() {
+    for kind in [
+        EquipmentType::EnergyMeter,
+        EquipmentType::MainEnergyMeter,
+        EquipmentType::EnergyProductionMeter,
+    ] {
+        for category in ["power", "energy"] {
+            assert!(relevant_data(kind, category), "{kind:?} {category}");
+        }
+        assert!(!relevant_data(kind, "humidity"), "{kind:?}");
+        assert!(!relevant_data(kind, "generic"), "{kind:?}");
+        for key in ["state", "on", "R1", "position", "command"] {
+            assert!(!relevant_order(kind, key), "{kind:?} {key}");
+        }
+        // Sowel has no alias for them: the key stays.
+        assert_eq!(data_alias(kind, "power", "power"), "power");
+        assert_eq!(data_alias(kind, "energy", "energy"), "energy");
+    }
+}
+
+#[test]
+fn an_appliance_binds_generic_and_energy_but_not_power_and_no_order() {
+    let kind = EquipmentType::Appliance;
+    assert!(relevant_data(kind, "generic"));
+    assert!(relevant_data(kind, "energy"));
+    assert!(!relevant_data(kind, "power"));
+    for key in ["state", "on", "R1", "position"] {
+        assert!(!relevant_order(kind, key), "{key}");
+    }
+}
+
+const SHUTTER_ORDERS: [&str; 3] = ["position", "state", "target_position"];
+
+#[test]
+fn an_awning_binds_a_position_and_the_shutters_orders() {
+    let kind = EquipmentType::Awning;
+    assert!(relevant_data(kind, "shutter_position"));
+    assert!(!relevant_data(kind, "light_state"));
+    for key in SHUTTER_ORDERS {
+        assert!(relevant_order(kind, key), "{key}");
+    }
+    assert!(!relevant_order(kind, "R1"));
+}
+
+#[test]
+fn a_door_binds_a_position_or_a_generic_and_the_shutters_orders() {
+    let kind = EquipmentType::Door;
+    assert!(relevant_data(kind, "shutter_position"));
+    assert!(relevant_data(kind, "generic"));
+    assert!(!relevant_data(kind, "light_state"));
+    for key in SHUTTER_ORDERS {
+        assert!(relevant_order(kind, key), "{key}");
+    }
+    assert!(!relevant_order(kind, "R1"));
+}
+
+#[test]
+fn an_awning_and_a_door_alias_their_orders_and_position_as_a_shutter() {
+    for kind in [EquipmentType::Awning, EquipmentType::Door] {
+        assert_eq!(order_alias(kind, "x", Some("shutter_move")), "state");
+        assert_eq!(
+            order_alias(kind, "x", Some("set_shutter_position")),
+            "position"
+        );
+        assert_eq!(data_alias(kind, "x", "shutter_position"), "position");
+    }
+}
+
+#[test]
+fn a_gate_binds_a_trigger_and_a_contact() {
+    let kind = EquipmentType::Gate;
+    for category in ["generic", "contact_door"] {
+        assert!(relevant_data(kind, category), "{category}");
+    }
+    assert!(!relevant_data(kind, "light_state"));
+    for key in ["R1", "R2", "R3", "R4", "command", "gate_trigger"] {
+        assert!(relevant_order(kind, key), "{key}");
+    }
+    assert!(!relevant_order(kind, "state"));
+}
+
+#[test]
+fn every_trigger_of_a_gate_is_aliased_command_and_the_type_wins_over_the_global_state() {
+    let kind = EquipmentType::Gate;
+    assert_eq!(order_alias(kind, "R2", None), "command");
+    assert_eq!(order_alias(kind, "gate_trigger", None), "command");
+    assert_eq!(order_alias(kind, "x", Some("gate_trigger")), "command");
+    assert_eq!(order_alias(kind, "x", Some("light_toggle")), "command");
+    assert_eq!(order_alias(kind, "x", Some("toggle_power")), "command");
+}
+
+#[test]
+fn light_toggle_stays_state_on_a_switch_and_a_light() {
+    for kind in [EquipmentType::Switch, EquipmentType::LightOnoff] {
+        assert_eq!(order_alias(kind, "R1", Some("light_toggle")), "state");
+    }
+}
+
+#[test]
+fn a_pool_pump_binds_a_relay() {
+    let kind = EquipmentType::PoolPump;
+    assert!(relevant_data(kind, "light_state"));
+    assert!(relevant_data(kind, "generic"));
+    assert!(!relevant_data(kind, "shutter_position"));
+    for key in [
+        "state", "on", "R1", "R2", "R3", "R4", "power1", "power2", "power3", "power4",
+    ] {
+        assert!(relevant_order(kind, key), "{key}");
+    }
+    assert!(!relevant_order(kind, "position"));
+}
+
+#[test]
+fn a_pool_pumps_key_r1_keeps_its_key_and_its_categories_give_state() {
+    let kind = EquipmentType::PoolPump;
+    assert_eq!(order_alias(kind, "R1", None), "R1");
+    assert_eq!(order_alias(kind, "R1", Some("light_toggle")), "state");
+    assert_eq!(order_alias(kind, "R1", Some("pool_pump_toggle")), "state");
+}
+
+#[test]
+fn a_pool_cover_binds_a_position_and_nine_order_keys() {
+    let kind = EquipmentType::PoolCover;
+    for category in ["shutter_position", "position", "generic"] {
+        assert!(relevant_data(kind, category), "{category}");
+    }
+    assert!(!relevant_data(kind, "light_state"));
+    for key in [
+        "state",
+        "position",
+        "target_position",
+        "shutter_state",
+        "shutter_position",
+        "shutter1_state",
+        "shutter1_position",
+        "shutter2_state",
+        "shutter2_position",
+    ] {
+        assert!(relevant_order(kind, key), "{key}");
+    }
+    assert!(!relevant_order(kind, "R1"));
+}
+
+#[test]
+fn a_pool_cover_aliases_its_move_and_position_categories() {
+    let kind = EquipmentType::PoolCover;
+    assert_eq!(order_alias(kind, "x", Some("pool_cover_move")), "state");
+    assert_eq!(order_alias(kind, "x", Some("shutter_move")), "state");
+    assert_eq!(
+        order_alias(kind, "x", Some("pool_cover_position")),
+        "position"
+    );
+    assert_eq!(
+        order_alias(kind, "x", Some("set_shutter_position")),
+        "position"
+    );
 }

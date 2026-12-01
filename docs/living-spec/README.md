@@ -824,11 +824,42 @@ enabled and disabled (see "Shows the home in the browser").
   when it reads the list again.
 - **Equipments**: a device removed takes its bindings away from the equipments, each of which then
   gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
-  by (`GET /api/v1/equipments?type=`); eleven have Sowel's binding rules (`light_onoff`,
+  by (`GET /api/v1/equipments?type=`); twenty have Sowel's binding rules (`light_onoff`,
   `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`, `thermostat`, `button`,
-  `water_heater`, `heater`, `water_valve`), and `light_color` counts as a light in the zone
-  aggregation; the other 20 have no rule and no zone count of their own (a `door` or a `display`
-  adds nothing to `doorsTotal` or `displaysTotal`). The `water_heater` binds `state` (its relay's
+  `water_heater`, `heater`, `water_valve`, `energy_meter`, `main_energy_meter`,
+  `energy_production_meter`, `appliance`, `awning`, `door`, `gate`, `pool_pump`, `pool_cover`),
+  and `light_color` counts as a light in the zone aggregation; the other eleven (`vmc` and the ten
+  that come from a network or a cloud) have no rule and no zone count (a `display` adds nothing to
+  `displaysTotal`). The three energy meters bind the `power` and
+  `energy` data and no order; the `appliance` binds `generic` and `energy` data and no order. A
+  second `main_energy_meter` is refused on create `409 A main energy meter already exists`, a
+  second `energy_production_meter` `409 A production energy meter already exists`; a `PUT` that
+  changes an equipment to one of them is allowed even when one exists, as Sowel's; the
+  `energy_meter` and the `appliance` have no limit. Recognition never proposes the nine (the four
+  of the energy family and the five below): they are picked by hand, and a metering plug is still
+  proposed as a `light_onoff`. The `awning`, the `door` and the `pool_cover` bind a position (the
+  `door` also a `generic` reading, its end-state word) and the shutter's orders (`position`,
+  `state`, `target_position`; the cover also the `shutter*` keys); the `gate` binds its trigger
+  (`R1` to `R4`, `command`, `gate_trigger`, or an on/off relay order) under the alias `command` and
+  a `contact_door` or `generic` reading; the `pool_pump` binds its relay (data `light_state` and
+  `generic`, orders `state`, `on`, `R1` to `R4`, `power1` to `power4`, an `R1` keeping its key as
+  alias). `POST /api/v1/equipments` with `deviceIds` binds a gate's orders under `command` (the
+  first; the next keep their key, a key already taken is skipped). A gate's first data binding is
+  a **virtual** `state` (id `virtual:gate_state:<id>`, category `gate_state`, type `enum`, empty
+  `deviceId` and `deviceDataId`): `closed` when its first boolean `contact_door` reading is `true`,
+  `open` when `false`, `unknown` otherwise; after a successful order on `command` it is `unknown`
+  until any data binding of the gate updates (the mark lives in RAM, one per gate, and dies with
+  the gate or a restart; a failed order marks nothing). `equipment.data.changed` with alias
+  `state` is sent when the press is marked (`unknown`) and after each update of a data binding of
+  a gate (the derived value, no `previous`). A pool cover's first data binding is a virtual
+  `cover_state` (category `cover_state`): `CLOSED` at a position of 5 or less, `OPEN` at 95 or
+  more, `PARTIAL` between (a boolean or an empty reading counts as 0, as Sowel's `Number`), `null` with no position. A gate or a pool cover with no data
+  binding is not `offline` for lack of bindings (the virtual binding counts), and adds no device;
+  the API, the zone aggregation and the `equipment.status.changed` events agree on it. A `door`
+  not `offline` counts in `doorsTotal` (and in `doorsOpen` unless its state is `closed` or
+  `unknown`: its word `OPEN`, `CLOSED`, `OPENING`, `CLOSING` or `FAULT` in any case, else its
+  position above 0), rolled up into the parent zones; its position is not a shutter's, and the
+  awnings, the pool covers and the pool pumps are in no shutter or light count. The `water_heater` binds `state` (its relay's
   `state`, `on`, `R1` to `R4` orders), `power`, `energy` (the Wh since the previous report, as in Sowel) and its water temperature, aliased
   `water_temperature` so that it stays out of the room's average; the `heater` binds its relay
   (data `light_state` and `generic`, orders `state`, `on`, `R1` to `R4`, the channels aliased
@@ -842,7 +873,7 @@ enabled and disabled (see "Shows the home in the browser").
   not `offline` counts in `waterValvesTotal` (and in `waterValvesOpen` when its binding aliased
   `state` is on, `true` or `"ON"`), rolled up into the parent zones; a valve's flow is not
   counted (`waterFlowTotal` stays absent). The dashboard accepts the equipments of these
-  eleven types. `POST /api/v1/equipments {name, type, zoneId, deviceIds}` binds every
+  twenty types. `POST /api/v1/equipments {name, type, zoneId, deviceIds}` binds every
   data and order of the given devices under their key as alias (`temperature`, `state`...) (the
   interface binds otherwise: see "Shows the home in the browser");
   bindings are added or removed one by one under `.../data-bindings` and `.../order-bindings`.
@@ -916,9 +947,11 @@ enabled and disabled (see "Shows the home in the browser").
   `allLightsOn` / `allLightsOff` (lights; `ON` / `OFF` on every `light_toggle` binding),
   `allLightsBrightness` (dimmable and colour lights; `set_brightness`, the value from the body),
   `allShuttersOpen` / `allShuttersStop` / `allShuttersClose` (shutters; the first `shutter_move`;
-  `OPEN`, `STOP`, `CLOSE`) and `allThermostatsSetpoint` (thermostats; `set_setpoint`, the value from
-  the body); the keys of types the box has no equipment for (`allAwnings*`,
-  `allThermostatsPowerOn|Off`) are accepted and reach nothing (`executed: 0`); `allHeatersMode` is
+  `OPEN`, `STOP`, `CLOSE`), `allAwningsRetract` / `allAwningsStop` / `allAwningsExtend` (awnings; the
+  same `shutter_move` and values: an awning is no shutter and a shutter no awning) and
+  `allThermostatsSetpoint` (thermostats; `set_setpoint`, the value from
+  the body); `allThermostatsPowerOn|Off` is accepted and reaches nothing (`executed: 0`), the
+  thermostat having no power order; `allHeatersMode` is
   accepted and reaches nothing either, though the box has heaters: a heater's order comes from its
   wiring, which the box does not carry for zone orders.
   Checks, in order: 404 `Zone not found`, 400 `Invalid zone order key: <key>`, 400 `Zone order
@@ -934,7 +967,7 @@ enabled and disabled (see "Shows the home in the browser").
   number of motion sensors and `motionSince` (none while the clock is not set, that is before
   2020-01-01, as on a box that has not reached the time server: the first computation after the
   clock is set gives the time); open doors and windows; water leak, smoke; lights
-  on and in total; shutters; water valves (open and total); equipments unavailable by category. The root zone also carries `sunrise`, `sunset` and `isDaylight` (see "Keeps the home's settings"); the other zones `null`. It is recomputed after every batch of measures, status change and edit.
+  on and in total; shutters; doors (open and total, the motorised ones); water valves (open and total); equipments unavailable by category. The root zone also carries `sunrise`, `sunset` and `isDaylight` (see "Keeps the home's settings"); the other zones `null`. It is recomputed after every batch of measures, status change and edit.
 
 Zones, equipments, modes and the home's settings are kept in `zones.json`, `equipments.json`, `modes.json` and `settings.json` beside `devices.json`, written
 within 2 seconds of a change (one write for a burst of changes; at once on stop); on load, references to things that no longer exist are dropped or moved
@@ -1716,7 +1749,10 @@ copy embedded in the radio image at build time.
   or a zone and a family, with Sowel's look and controls: a light (on or off by a click, its
   brightness for a dimmer or a colour bulb), a shutter (its position, open, stop, close), a
   thermostat (temperature, setpoint stepper), a sensor or a button (its values or its last
-  action, or the ones chosen; a low battery drawn), a plug (on or off); the mode of the recipes
+  action, or the ones chosen; a low battery drawn), a plug (on or off), an energy meter (its live
+  power in W or kW, a dash and the age when the reading is stale or missing, green for the
+  production meter, and never an energy figure: no surface reads `energy`), an appliance (off, or
+  its state and its power: on from 1 W up, or the word of a `state` binding); the mode of the recipes
   driving it as a pill. A zone tile covers the zone and its sub-zones: lights (how many on, all
   on, all off, the brightness when every light dims), shutters (how many open and their mean
   position, open and close all, stop when every one can), heating (mean temperature, on and off,
@@ -1730,7 +1766,7 @@ copy embedded in the radio image at build time.
   **Edit mode** ("Edit", or "Edit the dashboard" under the grid on a phone, then "Done"): drag a tile to
   reorder (or the keyboard), rename it in place, change its icon, choose a sensor's shown values,
   remove it (a refused change is shown above the grid); "Add a widget" opens Sowel's window with two tabs, Equipment (a room, then its
-  equipments of the eleven types with rules) and Zone (a room and one of the four families). The
+  equipments of the twenty types with rules) and Zone (a room and one of the four families). The
   edit mode, its window and the phone's sheet load on first use. Attached to Sowel the page has no
   edit button; its tiles still act.
 - **The room** (spec 069, as Sowel's zone page): the room's name as the title from `lg` (below it the top
@@ -1762,7 +1798,13 @@ copy embedded in the radio image at build time.
   **shutter** shows its state pill and has open, stop (when the shutter can stop) and close buttons
   and, from `sm`, a position slider that sends once on release. A **thermostat** shows the inside
   temperature and a setpoint stepper that sends one `set_setpoint` order after a pause between
-  clicks (no power button). A button is read as a sensor (its readings, no control); any other type shows
+  clicks (no power button). An **energy meter** (sub, main or production) shows its live power in W or kW, or a dash and the
+  age when the reading is stale or missing (green for the production meter), never an energy; an
+  **appliance** shows Off, or its state word and its power; neither has a control. An **awning**,
+  a **door** and a **pool cover** have the shutter's pill (deployed and retracted for the awning,
+  the door's word for the door) and buttons (retract and extend, open and close, left and right
+  for the cover); a **gate** shows its state pill and one button; a **pool pump** has the light's
+  toggle. A button is read as a sensor (its readings, no control); any other type shows
   its first binding's value, with no control. An equipment with a device offline among several shows an icon-only badge after its name;
   with every device offline it shows a minimal row (muted icon, name, badge, no reading or control);
   a disabled light, switch, shutter or thermostat shows its icon and name only (no reading, state
@@ -1881,7 +1923,9 @@ copy embedded in the radio image at build time.
   and under it the type, the room and "Disabled" when it is, with an **Edit** button (name and
   room, the type locked). **Controls**, only while it is enabled: a light, plug or switch whose
   on/off order is bound has its power button (`ON`/`OFF`; a refusal shows its text for 5 s); an
-  equipment with sensor data shows the values the room's row shows, also when disabled. The
+  equipment with sensor data shows the values the room's row shows, also when disabled; an
+  appliance shows a panel with its state and its power (off, or the state word, and the watts); a
+  gate shows its state and its button; an awning, a door and a pool cover the shutter's control. The
   **Configuration** card, in this order:
   - **Activation**: "Enabled" or "Disabled", and, opened, a switch that sends `enabled` to the host
     and waits for its answer; a refusal shows the host's text in the row and the switch goes
@@ -1894,7 +1938,7 @@ copy embedded in the radio image at build time.
     names, at most 8 of each kind), one request after the other. The first refusal stops it and
     shows the host's text; what was written so far stays (the bindings list shows it). "Save" stays
     disabled with no device ticked or when the devices give nothing the type uses; for a type with
-    no binding rules (one of Sowel's 20 others) it says "This type is completed binding by
+    no binding rules (one of Sowel's eleven others) it says "This type is completed binding by
     binding".
   - **Bindings**: closed at first, the total count; opened, the data bindings (alias, category,
     device, key, value with its unit, "None" when none) and the order bindings (alias, type, device,

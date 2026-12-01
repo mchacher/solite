@@ -1,17 +1,23 @@
 // Ported from Sowel ui/src/components/dashboard/presentation/resolveWidgetPresentation.tsx (commit
-// e706a146). Cuts: the media player and the pool pump (the box serves neither). Spec 084 adds the
+// e706a146). Cuts: the media player (the box serves none). Spec 091 adds the pool pump (its relay's
+// toggle and on / off; the daily runtime line is left out: nothing computes it). Spec 084 adds the
 // water heater, the heater and the water valve, which Sowel draws in their own sub-widgets of
 // `EquipmentWidget`: here the descriptor shows them as the row does (the water heater's water
 // temperature and power, the heater's eco / comfort, the valve's open / closed) with the toggle
 // as the only control (the water heater's day energy and the valve's flow and irrigation
-// settings are left out).
+// settings are left out). Spec 091 adds the three energy meters (the live power, or a dash and
+// the age of a stale reading; never an energy figure) and the appliance (its state and power;
+// the job phase, progress and remaining time are left out), with no control.
 import { createElement } from "react";
 import type { TFunction } from "i18next";
+import { WashingMachine } from "lucide-react";
 import type { DashboardWidget, EquipmentWithDetails } from "../../../types";
 import { CUSTOM_ICON_REGISTRY, customIconProps } from "../widget-icons";
 import {
+  EnergyMeterIcon,
   HeaterWidgetIcon,
   PlugWidgetIcon,
+  PoolPumpIcon,
   WaterHeaterIcon,
   WaterValveWidgetIcon,
 } from "../WidgetIcons";
@@ -19,8 +25,11 @@ import type { WidgetControl, WidgetPresentation } from "./types";
 import { findToggleBinding, isOnFromStateBinding, toggleValues } from "./resolve-helpers";
 import { heaterModeOrder, resolveHeaterState } from "../../../lib/heater-contract";
 import { heaterModeKey } from "../../equipments/heaterMode";
-import { formatPower, formatTemperature } from "../../../lib/format";
+import { EMPTY, formatPower, formatTemperature } from "../../../lib/format";
+import { formatRelative } from "../../../lib/format-relative";
 import { resolvePowerReading } from "../../../lib/power-reading";
+import { pickLivePowerBinding } from "../../../lib/energy-meter-display";
+import { applianceIsOn, applianceState, applianceStateLabelKey } from "../../../lib/appliance";
 
 // Spec 149 (issue #325): single source of truth for a widget type's
 // icon/state/controls. Returns null for types not migrated: callers fall
@@ -66,6 +75,18 @@ function resolveSwitch(equipment: EquipmentWithDetails, t: TFunction): WidgetPre
   };
 }
 
+function resolvePoolPump(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
+  const on = isOnFromStateBinding(equipment);
+  return {
+    icon: () => <PoolPumpIcon on={on} />,
+    isActive: on,
+    state: { primary: on ? t("controls.on") : t("controls.off") },
+    // Category-first, including `pool_pump_toggle`, so an unrelated boolean order on a multi-relay
+    // pump cannot win over the real toggle.
+    controls: toggleControlOf(equipment, on, ["pool_pump_toggle", "light_toggle", "toggle_power"]),
+  };
+}
+
 function resolveWaterHeater(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
   const on = isOnFromStateBinding(equipment);
   const secondary: string[] = [];
@@ -96,6 +117,61 @@ function resolveWaterValve(equipment: EquipmentWithDetails, t: TFunction): Widge
     isActive: open,
     state: { primary: open ? t("controls.opened") : t("controls.closed") },
     controls: toggleControlOf(equipment, open, ["valve_toggle", "light_toggle", "toggle_power"]),
+  };
+}
+
+/**
+ * An energy meter (spec 091): the live `power` binding only, never an energy (no surface of the
+ * box reads `energy`). A stale or missing reading is a dash, with the age of the stale one.
+ */
+function resolveEnergyMeter(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
+  const binding = pickLivePowerBinding(equipment.dataBindings);
+  const reading = resolvePowerReading(equipment, binding);
+  // The box's own `stale` flag withholds the figure too, as the age judged from the binding.
+  const flagged = reading.verdict === "current" && binding?.stale === true;
+  const watts = flagged ? null : reading.watts;
+  const since = flagged ? (binding?.lastUpdated ?? null) : reading.since;
+  return {
+    icon: () => <EnergyMeterIcon />,
+    isActive: false,
+    state: {
+      primary: watts !== null ? formatPower(watts) : EMPTY,
+      ...(reading.verdict === "stale" || flagged ? { secondary: [formatRelative(since, t)] } : {}),
+    },
+    controls: [],
+    accent: equipment.type === "energy_production_meter" ? "success" : null,
+  };
+}
+
+/** The appliance (spec 091): on or off from its power, else from its state; its power beside. */
+function resolveAppliance(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
+  const on = applianceIsOn(equipment.dataBindings);
+  const state = applianceState(equipment.dataBindings);
+  const labelKey = state ? applianceStateLabelKey(state) : null;
+  const power = resolvePowerReading(
+    equipment,
+    equipment.dataBindings.find((b) => b.alias === "power"),
+  );
+  return {
+    icon: (ctx) => (
+      <WashingMachine
+        size={ctx.surface === "mobile-card" ? 96 : 72}
+        strokeWidth={0.8}
+        className={on ? "text-active" : "text-illu"}
+      />
+    ),
+    isActive: on,
+    state: {
+      primary: !on
+        ? t("controls.off")
+        : state
+          ? labelKey
+            ? t(labelKey)
+            : state
+          : t("controls.on"),
+      ...(power.watts !== null ? { secondary: [formatPower(power.watts)] } : {}),
+    },
+    controls: [],
   };
 }
 
@@ -147,12 +223,20 @@ function resolveByType(equipment: EquipmentWithDetails, t: TFunction): WidgetPre
   switch (equipment.type) {
     case "switch":
       return resolveSwitch(equipment, t);
+    case "pool_pump":
+      return resolvePoolPump(equipment, t);
     case "water_heater":
       return resolveWaterHeater(equipment, t);
     case "water_valve":
       return resolveWaterValve(equipment, t);
     case "heater":
       return resolveHeater(equipment, t);
+    case "energy_meter":
+    case "main_energy_meter":
+    case "energy_production_meter":
+      return resolveEnergyMeter(equipment, t);
+    case "appliance":
+      return resolveAppliance(equipment, t);
     default:
       return null;
   }

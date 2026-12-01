@@ -2,7 +2,7 @@
 // 1.87.0). Cuts: the sparkline of each sensor pill (it reads the history, which the tool has not),
 // and the flow after the water-valve pill's count (the box reads no flow, spec 084). Spec 069: the
 // shutter pill is back (the box has shutters since spec 050); spec 084: the water-valve pill is
-// back (the box has water valves); no middle dot and no em dash in what it shows (R5).
+// back (the box has water valves); spec 091: the doors pill counts the doors the zone now sums; no middle dot and no em dash in what it shows (R5).
 import { Fragment, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {

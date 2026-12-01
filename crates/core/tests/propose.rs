@@ -309,3 +309,37 @@ fn a_plain_relay_is_proposed_as_a_light_never_as_a_water_heater_a_heater_or_a_va
         assert_eq!(p.kind, EquipmentType::LightOnoff, "device {n}");
     }
 }
+
+#[test]
+fn a_metering_plug_and_a_power_reading_are_never_proposed_as_a_meter_or_an_appliance() {
+    // Spec 091: the meters and the appliance are picked by hand.
+    let plug = synthetic(
+        10,
+        &[
+            ON_OFF_DATA,
+            ("power", "power", "number"),
+            ("energy", "energy", "number"),
+        ],
+        &[ON_OFF_ORDER],
+    );
+    assert_eq!(proposal(&plug).kind, EquipmentType::LightOnoff);
+    // A device that only reads a power: no meter proposed either.
+    let clamp = synthetic(
+        11,
+        &[("power", "power", "number"), ("energy", "energy", "number")],
+        &[],
+    );
+    if let Some(p) = propose(&clamp) {
+        assert!(
+            !matches!(
+                p.kind,
+                EquipmentType::EnergyMeter
+                    | EquipmentType::MainEnergyMeter
+                    | EquipmentType::EnergyProductionMeter
+                    | EquipmentType::Appliance
+            ),
+            "{:?}",
+            p.kind
+        );
+    }
+}

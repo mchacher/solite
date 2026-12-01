@@ -309,3 +309,35 @@ fn the_shipped_plug_scenario_gives_power_current_voltage_and_the_counter_with_th
     assert!(has("power 1150 W"), "{lines:?}");
     assert!(has("current 5.02 A"), "{lines:?}");
 }
+
+#[test]
+fn the_annex_types_scenario_has_a_contact_sensor_that_enrols_and_reports_open_and_closed() {
+    // Spec 091: a contact sensor (IAS zone of type 0x0015) for the gate's demo.
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scenarios/annex-types.json"
+    ))
+    .unwrap();
+    let mut s = sim(&text, None, 2);
+    s.start().unwrap();
+    {
+        let ncp = s.ncp.borrow();
+        let contact = ncp
+            .devices
+            .iter()
+            .find(|d| d.kind == solite_sim::Kind::Contact)
+            .expect("a contact sensor");
+        assert_eq!(contact.zone_type, Some(0x0015));
+        assert!(contact.input_clusters.contains(&0x0500));
+    }
+    let events = s.pair(200);
+    assert!(
+        identified(&events).contains(&(Some("eWeLink".to_string()), Some("CS01".to_string()))),
+        "{:?}",
+        identified(&events)
+    );
+    let lines = measure_lines(&events);
+    // It closes at 40 s, opens at 3 min and closes again at 5 min: three alarm notifications.
+    let alarms = lines.iter().filter(|l| l.contains("alarm")).count();
+    assert_eq!(alarms, 3, "{lines:?}");
+}

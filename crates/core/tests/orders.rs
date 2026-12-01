@@ -1450,3 +1450,95 @@ fn a_thermostat_refuses_a_setpoint_out_of_5_to_30_or_not_a_number() {
         );
     }
 }
+
+// ---- A gate's press (spec 091): the runner tells the queue which `command` orders succeeded ----
+
+/// A request of an order on this alias, for this equipment.
+fn request_on(equipment: solite_core::devices::Id, alias: &str, last: u8) -> OrderRequest {
+    OrderRequest {
+        equipment,
+        alias: alias.to_string(),
+        value: serde_json::Value::Null,
+        source: None,
+        commands: vec![to(last, None, Command::On)],
+    }
+}
+
+#[test]
+fn a_gates_command_with_no_value_on_a_boolean_relay_is_a_single_on() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Gate");
+    let relay = rig.relay(0x7A);
+    let gate = rig.equipment("Gate", "gate", &zone, &[&relay]);
+    assert_eq!(
+        commands(&mut rig, &gate, "command", "{}"),
+        Ok(vec![Command::On])
+    );
+    assert_eq!(
+        commands(&mut rig, &gate, "command", r#"{"value":null}"#),
+        Ok(vec![Command::On])
+    );
+}
+
+#[test]
+fn a_successful_order_on_command_reaches_the_queues_finished_list_and_the_list_is_emptied_by_a_read()
+ {
+    let mut h = paired(vec![relay(0x7A, 0x2001)]);
+    let home = Home::new(T0);
+    let queue = home.orders().clone();
+    let mut runner = OrderRunner::new();
+    let gate = solite_core::devices::Id::from_random([7; 16]);
+    let wait = queue
+        .push_waited(request_on(gate, "command", 0x7A), T0 + h.clock.get())
+        .unwrap();
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 500);
+    // The relay answered by default: the order succeeded.
+    assert_eq!(wait.wait(std::time::Duration::from_millis(1)), Ok(()));
+    assert_eq!(queue.take_finished_commands(), vec![gate]);
+    assert!(queue.take_finished_commands().is_empty());
+}
+
+#[test]
+fn an_order_on_another_alias_leaves_the_finished_list_empty_as_before() {
+    let mut h = paired(vec![relay(0x7A, 0x2001)]);
+    let home = Home::new(T0);
+    let queue = home.orders().clone();
+    let mut runner = OrderRunner::new();
+    let id = solite_core::devices::Id::from_random([8; 16]);
+    let wait = queue
+        .push_waited(request_on(id, "state", 0x7A), T0 + h.clock.get())
+        .unwrap();
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 500);
+    assert_eq!(wait.wait(std::time::Duration::from_millis(1)), Ok(()));
+    assert!(queue.take_finished_commands().is_empty());
+}
+
+#[test]
+fn a_failed_order_on_command_leaves_nothing_in_the_finished_list() {
+    let mut h = paired(vec![relay(0x7A, 0x2001)]);
+    h.ncp.borrow_mut().devices[0].refuse_commands = Some(0x81);
+    let home = Home::new(T0);
+    let queue = home.orders().clone();
+    let mut runner = OrderRunner::new();
+    let gate = solite_core::devices::Id::from_random([9; 16]);
+    let wait = queue
+        .push_waited(request_on(gate, "command", 0x7A), T0 + h.clock.get())
+        .unwrap();
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 500);
+    assert!(wait.wait(std::time::Duration::from_millis(1)).is_err());
+    assert!(queue.take_finished_commands().is_empty());
+}
+
+#[test]
+fn the_finished_list_never_grows_past_max_orders_and_drops_the_oldest() {
+    let queue = OrderQueue::new();
+    let ids: Vec<_> = (1..=5u8)
+        .map(|n| solite_core::devices::Id::from_random([n; 16]))
+        .collect();
+    for id in &ids {
+        queue.note_command_done(*id);
+    }
+    let kept = queue.take_finished_commands();
+    assert_eq!(kept.len(), solite_core::orders::MAX_ORDERS);
+    assert_eq!(kept, ids[ids.len() - solite_core::orders::MAX_ORDERS..]);
+}

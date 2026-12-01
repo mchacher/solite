@@ -280,6 +280,25 @@ fn all_shutters_close_sends_the_first_shutter_move_of_each_shutter() {
 }
 
 #[test]
+fn the_awnings_orders_reach_the_awning_only_and_not_the_shutter() {
+    // Spec 091: an awning is a type with rules; `allAwnings*` were already routed to it.
+    for (key, command) in [
+        ("allAwningsRetract", Command::ShutterOpen),
+        ("allAwningsStop", Command::ShutterStop),
+        ("allAwningsExtend", Command::ShutterClose),
+    ] {
+        let mut rig = Rig::new();
+        let zone = rig.zone("Terrace");
+        shutter(&mut rig, &zone, 0x7C);
+        let device = cluster_device(&mut rig, 0x7D, "SHT01", 0x0102);
+        rig.equipment("Awning", "awning", &zone, &[&device]);
+        let (answer, sent) = send(rig, &zone, key, "", Radio4::Answers);
+        assert_eq!(answer, counts(1, 0), "{key}");
+        assert_eq!(sent, vec![(0x7D, command)], "{key}");
+    }
+}
+
+#[test]
 fn all_lights_brightness_is_sent_with_a_value_and_a_400_without_one() {
     let mut rig = Rig::new();
     let zone = rig.zone("Salon");

@@ -1,13 +1,14 @@
 // Subset of Sowel ui/src/components/equipments/bindingUtils.ts (Sowel commit 5da84dc1, UI 1.87.0):
 // `findOrderByCategory`, `findMainOnOffOrder`, `relayStateOn` and `allSupportStop` (Sowel's lib/binding-utils.ts), copied unchanged with the
-// minimal binding types they take; and, for the eleven types that have Sowel's binding rules (specs
+// minimal binding types they take; and, for the twenty types that have Sowel's binding rules (specs
 // 019, 027 and 084), the binding plan: `RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`,
 // `STANDARD_ALIASES`, `ORDER_CATEGORY_ALIASES`, `DATA_CATEGORY_ALIASES`, `TYPE_CATEGORY_ALIASES`
 // (the entries of those types), `resolveAlias`, `isRelevantData`, `isRelevantOrder`, `uniqueAlias` and
-// `computeBindingPlan` (candidate path for lights, switches and shutters, legacy path for the
-// rest). The water heater, the heater and the water valve are key-driven (the legacy path), as the
-// core's `rules.rs` carries them (spec 084). Changes: no VMC, door, contract, historize or skip
-// options; the heater's `pilot_wire_mode` data, `set_pilot_wire_mode` order category and
+// `computeBindingPlan` (candidate path for lights, switches, shutters, awnings, doors, gates, pool
+// pumps and pool covers, legacy path for the rest). The water heater, the heater and the water valve are key-driven (the legacy path), as the
+// core's `rules.rs` carries them (spec 084). Changes: no VMC, contract, historize or skip
+// options (spec 091 adds the door's end-state word aliased `state`, the gate's `command` aliases and
+// the pool aliases); the heater's `pilot_wire_mode` data, `set_pilot_wire_mode` order category and
 // `HEATER_CATEGORY_ALIASES` are not ported (a named deviation, no device produces them); the plan keeps at most 8 data
 // and 8 order bindings and aliases of at most 32 characters (the API's bounds); `applyBindingPlan`
 // stops at the first refusal and throws it (Sowel's carries on). Spec 030, the equipment page:
@@ -33,6 +34,7 @@ import {
   CANDIDATE_BASED_TYPES,
   THERMOSTAT_STATE_ALIAS,
   computeBindingCandidates,
+  isDoorEndStateData,
 } from "../../lib/binding-candidates";
 
 interface MinimalOrderBinding {
@@ -153,6 +155,22 @@ export function allSupportStop(equipments: readonly EquipmentLikeForStopCheck[])
 // Binding plan (spec 019)
 // ============================================================
 
+/**
+ * Whether a data binding is the virtual one of a gate or a pool cover (spec 091): no device behind
+ * it (empty `deviceDataId`), served first in the list and built on read. It cannot be removed, and
+ * it is no device's binding.
+ */
+export function isVirtualBinding(binding: { deviceDataId: string }): boolean {
+  return binding.deviceDataId === "";
+}
+
+/** The data bindings a device holds: the list without the virtual one. */
+export function deviceDataBindings<T extends { deviceDataId: string }>(
+  bindings: readonly T[],
+): T[] {
+  return bindings.filter((b) => !isVirtualBinding(b));
+}
+
 /** The API's bound on the data bindings, and on the order bindings, of one equipment. */
 export const MAX_BINDINGS = 8;
 /** The API's bound on an alias (`Invalid alias` past it). */
@@ -192,6 +210,18 @@ const RELEVANT_DATA: Record<string, string[]> = {
   water_heater: ["light_state", "temperature", "power", "energy"],
   heater: ["generic", "light_state"],
   water_valve: ["light_state", "battery", "generic"],
+  // Spec 091: the meters read power and energy; the appliance a generic reading and its energy.
+  energy_meter: ["energy", "power"],
+  main_energy_meter: ["energy", "power"],
+  energy_production_meter: ["energy", "power"],
+  appliance: ["generic", "energy"],
+  // Spec 091: an awning binds a position, a door a position or its end-state word (a generic
+  // enum), a gate a generic reading or its contact, a pool pump its relay, a pool cover a position.
+  awning: ["shutter_position"],
+  door: ["shutter_position", "generic"],
+  gate: ["generic", "contact_door"],
+  pool_pump: ["light_state", "generic"],
+  pool_cover: ["shutter_position", "position", "generic"],
 };
 
 /** Maps equipment types to relevant order keys for auto-binding. */
@@ -213,6 +243,26 @@ const RELEVANT_ORDERS: Record<string, string[]> = {
     "total_number",
     "auto_close_when_water_shortage",
   ],
+  // Spec 091: the meters and the appliance are read only.
+  energy_meter: [],
+  main_energy_meter: [],
+  energy_production_meter: [],
+  appliance: [],
+  awning: ["position", "state", "target_position"],
+  door: ["position", "state", "target_position"],
+  gate: ["R1", "R2", "R3", "R4", "command", "gate_trigger"],
+  pool_pump: ["state", "on", "R1", "R2", "R3", "R4", "power1", "power2", "power3", "power4"],
+  pool_cover: [
+    "state",
+    "position",
+    "target_position",
+    "shutter_state",
+    "shutter_position",
+    "shutter1_state",
+    "shutter1_position",
+    "shutter2_state",
+    "shutter2_position",
+  ],
 };
 
 /** Types that bind EVERY order their device exposes (Sowel's spec 177). */
@@ -229,6 +279,9 @@ const STANDARD_ALIASES: Record<string, Record<string, string>> = {
   light_color: { R1: "state", R2: "state", R3: "state", R4: "state" },
   switch: { R1: "state", R2: "state", R3: "state", R4: "state" },
   heater: { R1: "state", R2: "state", R3: "state", R4: "state" },
+  // A gate's trigger is its `command`: a blind single-button gate (`gate_trigger`) and the relay
+  // keys resolve to it (a pool pump's `R1` keeps its key, as Sowel's).
+  gate: { gate_trigger: "command", R1: "command", R2: "command", R3: "command", R4: "command" },
   water_valve: {
     current_device_status: "status",
     irrigation_duration: "duration",
@@ -245,6 +298,10 @@ export const ORDER_CATEGORY_ALIASES: Record<string, string> = {
   toggle_power: "state",
   valve_toggle: "state",
   shutter_move: "state",
+  pool_pump_toggle: "state",
+  pool_cover_move: "state",
+  pool_cover_position: "position",
+  gate_trigger: "command",
   set_shutter_position: "position",
   set_brightness: "brightness",
   set_color_temp: "color_temp",
@@ -255,6 +312,7 @@ export const ORDER_CATEGORY_ALIASES: Record<string, string> = {
 /** Data category to alias, plugin-agnostic. */
 export const DATA_CATEGORY_ALIASES: Record<string, string> = {
   light_state: "state",
+  cover_state: "state",
   shutter_position: "position",
   light_brightness: "brightness",
   light_color_temp: "color_temp",
@@ -268,6 +326,9 @@ const TYPE_CATEGORY_ALIASES: Partial<Record<EquipmentType, Record<string, string
   // Spec 084: on a water heater a `temperature` reading is the WATER temperature, so it stays out
   // of the room's average (the zone only folds the alias exactly `temperature`).
   water_heater: { temperature: "water_temperature" },
+  // Spec 091 (Sowel's spec 150): on a gate an on/off relay order is the gate command; this wins
+  // over the global `state`.
+  gate: { light_toggle: "command", toggle_power: "command" },
   thermostat: {
     toggle_power: "power",
     temperature: "temperature",
@@ -381,11 +442,16 @@ function planAll(
       const allowedOrders = new Set(chosen.orderKeys);
       for (const d of data) {
         if (!allowedData.has(d.key)) continue;
+        // Sowel's spec 190: a door's end-state word is read under `state`, whatever the device
+        // calls it.
+        const doorWord = equipmentType === "door" && isDoorEndStateData(d, chosen.orderKeys);
         push(
           "data",
           device.id,
           d,
-          resolveAlias(d.key, equipmentType, DATA_CATEGORY_ALIASES, d.category, d.type),
+          doorWord
+            ? "state"
+            : resolveAlias(d.key, equipmentType, DATA_CATEGORY_ALIASES, d.category, d.type),
         );
       }
       for (const o of orders) {

@@ -734,6 +734,30 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
         }
     }
 
+    // Spec 091: a gate and a pool cover have a virtual first binding, with Sowel's fields; an empty
+    // `deviceId` or `deviceDataId` and the type `enum` are for their two categories only.
+    for kind in ["gate", "pool_cover"] {
+        let body = format!(r#"{{"name":"V","type":"{kind}","zoneId":"{zone_id}"}}"#);
+        let made = json(call(&mut home, "POST", "/api/v1/equipments", &body));
+        let id = made["id"].as_str().expect("an id").to_string();
+        let seen = json(call(
+            &mut home,
+            "GET",
+            &format!("/api/v1/equipments/{id}"),
+            "",
+        ));
+        for binding in seen["dataBindings"].as_array().expect("data bindings") {
+            add("DataBindingWithValue", binding);
+            let category = binding["category"].as_str().expect("a category");
+            let empty = binding["deviceId"] == "" || binding["deviceDataId"] == "";
+            let word = binding["type"] == "enum";
+            assert!(
+                !(empty || word) || VIRTUAL_CATEGORIES.contains(&category),
+                "only a virtual binding has an empty id or the type enum: {binding}"
+            );
+        }
+    }
+
     // Spec 075: a widget of each kind, through the routes (the storage is set above).
     let body = format!(
         r#"{{"type":"equipment","equipmentId":"{equipment_id}","label":"Lamp","icon":"sun","config":{{"visibleBindings":["state"],"timed":false}}}}"#
@@ -880,11 +904,18 @@ fn solite_names() -> Vec<Name> {
     names
 }
 
+/// The data categories the API serves: the catalog's, and the two of the virtual bindings
+/// (spec 091), which no device holds.
 fn data_categories() -> BTreeSet<String> {
     catalog::all_data()
         .map(|d| d.category.to_string())
+        .chain(VIRTUAL_CATEGORIES.iter().map(ToString::to_string))
         .collect()
 }
+
+/// The categories of the virtual data bindings: the only ones whose `deviceId` and
+/// `deviceDataId` may be empty and whose `type` may be `enum`.
+const VIRTUAL_CATEGORIES: [&str; 2] = ["gate_state", "cover_state"];
 
 fn order_categories() -> BTreeSet<String> {
     catalog::all_orders()
@@ -1409,6 +1440,23 @@ fn the_equipment_with_every_optional_field_keeps_them_all() {
     ] {
         assert!(keys.contains(field), "{field} lost: {keys:?}");
     }
+}
+
+#[test]
+fn the_subset_doc_names_the_virtual_bindings_and_their_two_categories() {
+    let doc = fs::read_to_string(root().join("docs/sowel-subset.md")).expect("the subset doc");
+    let section = doc
+        .split("### Virtual data bindings")
+        .nth(1)
+        .expect("a section on the virtual data bindings");
+    let section = section.split("\n## ").next().expect("a section");
+    for category in VIRTUAL_CATEGORIES {
+        assert!(
+            section.contains(category),
+            "{category} is named in the section"
+        );
+    }
+    assert!(section.contains("`enum`") && section.contains("empty"));
 }
 
 #[test]

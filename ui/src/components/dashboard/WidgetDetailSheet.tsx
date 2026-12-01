@@ -4,12 +4,15 @@
 // zone sheets: the weather station, forecast, heater, gate, VMC, car and charger sheets (the
 // heater, the water heater and the water valve are plain toggles on their tile, spec 084), the
 // awning, door and pool cover branches, the heaters' mode buttons, and the awning, water and pool
-// zone sheets. Changes: the footer link to the equipment's page is a hash link (Solite has no
+// zone sheets. Spec 091 brings the awning, door and pool cover back into the shutter's sheet (their
+// drawing, words and arrows; the gate is a direct tap on a phone, so it has no sheet). Changes: the footer link to the equipment's page is a hash link (Solite has no
 // router, D19). Part of the lazy chunk of the phone's sheets.
 import { useState, useMemo, useCallback, createElement } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Lightbulb,
   LightbulbOff,
@@ -27,7 +30,16 @@ import { useSetpointCommitDelay } from "../../hooks/useSetpointCommit";
 import { SetpointStepper } from "../equipments/SetpointStepper";
 import { resolveSetpoint, setpointLevel, zoneSetpointBounds } from "../equipments/setpoint";
 import { SensorValues } from "../equipments/SensorValues";
-import { LightBulbIcon, ShutterWidgetIcon, ThermometerIcon, MultiSensorIcon } from "./WidgetIcons";
+import {
+  LightBulbIcon,
+  ShutterWidgetIcon,
+  AwningWidgetIcon,
+  GarageDoorIcon,
+  PoolCoverIcon,
+  ThermometerIcon,
+  MultiSensorIcon,
+} from "./WidgetIcons";
+import { doorWordPill } from "../equipments/door-pill";
 import { CUSTOM_ICON_REGISTRY, customIconProps, shutterLevel } from "./widget-icons";
 import { BottomSheet } from "./BottomSheet";
 import { CardModePills } from "./CardModePills";
@@ -58,7 +70,8 @@ export function EquipmentDetailSheet({
   onExecuteOrder,
   onClose,
 }: EquipmentDetailProps) {
-  const { isLight, isShutter, isThermostat, isSensor, isOn } = useEquipmentState(equipment);
+  const { isLight, isShutter, isShutterFamily, isPoolCover, isThermostat, isSensor, isOn } =
+    useEquipmentState(equipment);
   // Solite's hook does not return the position (Sowel's does): read from the binding.
   const positionBinding = equipment.dataBindings.find((b) => b.category === "shutter_position");
   const shutterPosition = typeof positionBinding?.value === "number" ? positionBinding.value : null;
@@ -85,7 +98,10 @@ export function EquipmentDetailSheet({
         customIconProps(customEntry, {
           // "Is this thing doing something": each family reads it from the
           // state the hook already resolved.
-          on: isShutter ? shutterPosition !== null && shutterPosition > 0 : isOn,
+          on:
+            isShutter || isShutterFamily || isPoolCover
+              ? shutterPosition !== null && shutterPosition > 0
+              : isOn,
           position: shutterPosition ?? undefined,
           level: shutterPosition !== null ? shutterLevel(shutterPosition) : undefined,
         }),
@@ -108,7 +124,7 @@ export function EquipmentDetailSheet({
     );
   }
 
-  if (isShutter) {
+  if (isShutterFamily || isPoolCover) {
     return (
       <BottomSheet
         open
@@ -723,6 +739,24 @@ function ShutterDetailContent({
     positionBinding && typeof positionBinding.value === "number" ? positionBinding.value : null;
   const position = slider.displayValue(devicePosition);
   const level = position !== null ? shutterLevel(position) : null;
+  const isAwning = equipment.type === "awning";
+  const isDoor = equipment.type === "door";
+  const isPoolCover = equipment.type === "pool_cover";
+  const doorPill = doorWordPill(equipment);
+  const OpenIcon = isPoolCover ? ChevronLeft : ChevronUp;
+  const CloseIcon = isPoolCover ? ChevronRight : ChevronDown;
+  const openLabel = isAwning ? t("controls.retract") : t("controls.open");
+  const closeLabel = isAwning ? t("controls.extend") : t("controls.close");
+  const atHundred = isAwning
+    ? t("controls.deployed")
+    : isDoor
+      ? t("controls.doorOpen")
+      : t("controls.opened");
+  const atZero = isAwning
+    ? t("controls.retracted")
+    : isDoor
+      ? t("controls.doorClosed")
+      : t("controls.closed");
 
   // Resolve the move + position-set bindings by category first, falling back
   // to the conventional alias (`state`, `position`) and finally to any
@@ -765,8 +799,25 @@ function ShutterDetailContent({
     <div className="flex flex-col gap-6">
       {/* Icon centered */}
       <div className="flex justify-center">
-        <ShutterWidgetIcon level={level} />
+        {isAwning ? (
+          <AwningWidgetIcon deployed={position !== null && position > 0} />
+        ) : isDoor ? (
+          <GarageDoorIcon
+            open={doorPill ? doorPill.key === "controls.doorOpen" : (position ?? 0) > 0}
+          />
+        ) : isPoolCover ? (
+          <PoolCoverIcon position={position} />
+        ) : (
+          <ShutterWidgetIcon level={level} />
+        )}
       </div>
+      {doorPill && (
+        <div className="flex justify-center">
+          <span className={`text-small font-medium px-2 py-0.5 rounded-sm ${doorPill.className}`}>
+            {t(doorPill.key)}
+          </span>
+        </div>
+      )}
 
       {/* Position slider, full width horizontal */}
       {position !== null && hasPosition && (
@@ -783,11 +834,7 @@ function ShutterDetailContent({
             className="flex-1 h-12"
           />
           <span className="text-title font-semibold text-text tabular-nums min-w-[40px] text-right">
-            {position === 100
-              ? t("controls.opened")
-              : position === 0
-                ? t("controls.closed")
-                : formatPercent(position)}
+            {position === 100 ? atHundred : position === 0 ? atZero : formatPercent(position)}
           </span>
         </div>
       )}
@@ -798,9 +845,11 @@ function ShutterDetailContent({
           <button
             onClick={() => handleCommand("OPEN")}
             disabled={executing}
+            title={openLabel}
+            aria-label={openLabel}
             className="flex-1 h-12 flex items-center justify-center rounded-sm border border-border bg-surface text-text-secondary hover:bg-border-light transition-colors cursor-pointer active:scale-[0.97]"
           >
-            <ChevronUp size={20} strokeWidth={2} />
+            <OpenIcon size={20} strokeWidth={2} />
           </button>
           {hasStop && (
             <button
@@ -814,9 +863,11 @@ function ShutterDetailContent({
           <button
             onClick={() => handleCommand("CLOSE")}
             disabled={executing}
+            title={closeLabel}
+            aria-label={closeLabel}
             className="flex-1 h-12 flex items-center justify-center rounded-sm border border-border bg-surface text-text-secondary hover:bg-border-light transition-colors cursor-pointer active:scale-[0.97]"
           >
-            <ChevronDown size={20} strokeWidth={2} />
+            <CloseIcon size={20} strokeWidth={2} />
           </button>
         </div>
       )}

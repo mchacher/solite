@@ -1,7 +1,8 @@
 // Ported from Sowel ui/src/components/dashboard/widget-icons.ts (commit e706a146). Cuts: the
-// registry entries of drawings the box does not serve (awning, gate, heater, water heater, water
-// leak, smoke, CO2, pressure, pool, water valve, air compressor, 3D printer: the tile of the
-// heater, the water heater and the water valve takes its drawing from `WidgetIcons`, spec 084), the Lucide icons
+// registry entries of drawings the box does not serve (heater, water heater, water
+// leak, smoke, CO2, pressure, water valve, air compressor, 3D printer: the tile of the
+// heater, the water heater and the water valve takes its drawing from `WidgetIcons`, spec 084; spec
+// 091 brings back the awning, the three gate drawings and the two pool ones), the Lucide icons
 // and categories of those families, and the equipment types and families the box does not serve
 // in the default icon tables.
 import { createElement, type ComponentType, type ReactElement } from "react";
@@ -48,6 +49,12 @@ import type { EquipmentType, WidgetFamily } from "../../types";
 import {
   LightBulbIcon,
   ShutterWidgetIcon,
+  AwningWidgetIcon,
+  GateWidgetIcon,
+  SlidingGateIcon,
+  GarageDoorIcon,
+  PoolPumpIcon,
+  PoolCoverIcon,
   ThermometerIcon,
   MultiSensorIcon,
   HumiditySensorIcon,
@@ -107,6 +114,42 @@ export const CUSTOM_ICON_REGISTRY: Record<string, CustomIconEntry> = {
     component: ShutterWidgetIcon as ComponentType<Record<string, unknown>>,
     previewProps: { level: 2 },
     types: ["shutter", "shutters"],
+  },
+  awning: {
+    label: "Store banne",
+    component: AwningWidgetIcon as ComponentType<Record<string, unknown>>,
+    previewProps: { deployed: true },
+    types: ["awning", "awnings"],
+  },
+  gate: {
+    label: "Portail battant",
+    component: GateWidgetIcon as ComponentType<Record<string, unknown>>,
+    previewProps: { open: false },
+    types: ["gate", "door"],
+  },
+  sliding_gate: {
+    label: "Portail coulissant",
+    component: SlidingGateIcon as ComponentType<Record<string, unknown>>,
+    previewProps: { open: false },
+    types: ["gate", "door"],
+  },
+  garage_door: {
+    label: "Porte de garage",
+    component: GarageDoorIcon as ComponentType<Record<string, unknown>>,
+    previewProps: { open: false },
+    types: ["gate", "door"],
+  },
+  pool_pump: {
+    label: "Pompe piscine",
+    component: PoolPumpIcon as ComponentType<Record<string, unknown>>,
+    previewProps: { on: false },
+    types: ["pool_pump", "pool"],
+  },
+  pool_cover: {
+    label: "Volet piscine",
+    component: PoolCoverIcon as ComponentType<Record<string, unknown>>,
+    previewProps: { position: 50 },
+    types: ["pool_cover", "pool"],
   },
   thermometer: {
     label: "Thermomètre",
@@ -200,10 +243,15 @@ const EQUIPMENT_DEFAULT_ICONS: Partial<Record<EquipmentType, string>> = {
   light_dimmable: "Lightbulb",
   light_color: "Lightbulb",
   shutter: "ArrowUpDown",
+  awning: "ArrowUpDown",
   sensor: "Thermometer",
   thermostat: "Thermometer",
+  gate: "DoorOpen",
+  door: "DoorOpen",
   switch: "ToggleLeft",
   button: "CircleDot",
+  pool_pump: "Droplets",
+  pool_cover: "ArrowUpDown",
 };
 
 const FAMILY_DEFAULT_ICONS: Record<WidgetFamily, string> = {

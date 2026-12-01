@@ -77,7 +77,9 @@ pub enum EngineEvent {
         equipment_id: Id,
         alias: String,
         value: Value,
-        previous: Value,
+        /// Omitted from the JSON when absent (Sowel's `previous: undefined`, the derived gate state).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        previous: Option<Value>,
     },
     #[serde(rename = "equipment.status.changed")]
     EquipmentStatusChanged {
@@ -407,7 +409,7 @@ mod tests {
                 equipment_id: id,
                 alias: text(),
                 value: Value::Null,
-                previous: Value::Null,
+                previous: None,
             },
             EngineEvent::EquipmentStatusChanged {
                 equipment_id: id,

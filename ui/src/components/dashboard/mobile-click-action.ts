@@ -1,6 +1,6 @@
 // Ported from Sowel ui/src/components/dashboard/mobile-click-action.ts (commit e706a146). Cuts: the
-// gate (confirmed or not), the weather and the forecast, and the guarded `confirm` gesture: the
-// box has none of those types. The water heater, the water valve and the heater (spec 084) tap
+// guarded gate (its `confirm` gesture and the multi-action gate), the weather and the forecast: the
+// box has none of those. Spec 091: a gate with one boolean command acts on a tap (`now`). The water heater, the water valve and the heater (spec 084) tap
 // through their presentation's toggle. Kept: the sheet for the
 // dimmable lights, the shutter, the thermostat and the sensor; the direct toggle for the on/off
 // light and the switch.
@@ -8,6 +8,7 @@ import type { TFunction } from "i18next";
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
 import { findOrderByCategory } from "../equipments/bindingUtils";
 import { needsDetailSheet } from "./widget-utils";
+import { gateCommandOf } from "./gate-state";
 import { resolveWidgetPresentation } from "./presentation/resolveWidgetPresentation";
 
 /**
@@ -98,6 +99,14 @@ export function getMobileClickAction(
         },
       };
     }
+  }
+
+  // Gate: one boolean command is a direct press (no value: an impulse); a disabled gate, or one
+  // with no such command, does nothing on a tap.
+  if (type === "gate") {
+    const command = gateCommandOf(equipment);
+    if (!command) return undefined;
+    return { kind: "now", run: () => void onExecuteOrder(equipment.id, command.alias, null) };
   }
 
   // Sensor: open the detail sheet to see all data.

@@ -7,8 +7,10 @@ use std::collections::HashMap;
 use serde::{Serialize, Serializer};
 
 use super::status::{self, EquipmentStatus, Reading, StatusReason};
-use super::{DataBinding, Equipment, OrderBinding, StoredEquipment};
-use crate::devices::{Device, DeviceData, DeviceOrder, Devices, Id, ValueType, iso_option};
+use super::{DataBinding, Equipment, EquipmentType, OrderBinding, StoredEquipment};
+use crate::devices::{
+    Device, DeviceData, DeviceOrder, Devices, Id, ValueType, format_iso, iso_option,
+};
 
 /// The device and the data behind a binding (`None` when the data is gone: the binding is then
 /// dropped by `Home`, so it is seen only between two steps of a change).
@@ -131,17 +133,135 @@ struct OrderValue<'a> {
     max: Option<i64>,
 }
 
+/// The gate's state (Sowel's `deriveGateState`): `closed` when the first boolean `contact_door`
+/// binding is `true`, `open` when `false`, else `unknown` (no contact, a null or a non-boolean
+/// value); always `unknown` while a press is pending (`pending`).
+pub fn gate_state(devices: &Devices, item: &StoredEquipment, pending: bool) -> &'static str {
+    if pending {
+        return "unknown";
+    }
+    item.data_bindings
+        .iter()
+        .filter_map(|binding| resolve(devices, binding))
+        .filter(|(_, data)| data.category == "contact_door")
+        .find_map(|(_, data)| data.value.as_bool())
+        .map_or("unknown", |closed| if closed { "closed" } else { "open" })
+}
+
+/// The pool cover's state (Sowel's `deriveCoverState`), from the first `shutter_position`
+/// binding: `CLOSED` at 5 or less, `OPEN` at 95 or more, `PARTIAL` between, `None` with no
+/// numeric position (as Sowel's `Number(value)`: a numeric string counts, a boolean is 0 or 1 and
+/// an empty string is 0, so `CLOSED`).
+pub fn cover_state(devices: &Devices, item: &StoredEquipment) -> Option<&'static str> {
+    let (_, data) = item
+        .data_bindings
+        .iter()
+        .filter_map(|binding| resolve(devices, binding))
+        .find(|(_, data)| data.category == "shutter_position")?;
+    let position = match &data.value {
+        serde_json::Value::Number(n) => n.as_f64(),
+        serde_json::Value::String(text) if text.trim().is_empty() => Some(0.0),
+        serde_json::Value::String(text) => text.trim().parse::<f64>().ok(),
+        serde_json::Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
+        _ => None,
+    }
+    .filter(|p| p.is_finite())?;
+    Some(if position <= 5.0 {
+        "CLOSED"
+    } else if position >= 95.0 {
+        "OPEN"
+    } else {
+        "PARTIAL"
+    })
+}
+
+/// A virtual data binding (Sowel's `buildGateStateBinding`, `buildCoverStateBinding`): derived on
+/// read, never stored. Its own struct: Solite's `ValueType` has no enum and its ids are
+/// UUIDs, these two are empty strings.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VirtualValue {
+    id: String,
+    equipment_id: Id,
+    device_data_id: &'static str,
+    alias: &'static str,
+    device_id: &'static str,
+    device_name: &'static str,
+    key: &'static str,
+    #[serde(rename = "type")]
+    value_type: &'static str,
+    category: &'static str,
+    value: Option<&'static str>,
+    last_updated: String,
+    last_changed: String,
+    stale: bool,
+}
+
+impl VirtualValue {
+    fn new(
+        equipment: Id,
+        name: &'static str,
+        alias: &'static str,
+        value: Option<&'static str>,
+        now: u64,
+    ) -> VirtualValue {
+        VirtualValue {
+            id: format!("virtual:{name}:{equipment}"),
+            equipment_id: equipment,
+            device_data_id: "",
+            alias,
+            device_id: "",
+            device_name: "",
+            key: name,
+            value_type: "enum",
+            category: name,
+            value,
+            last_updated: format_iso(now),
+            last_changed: format_iso(now),
+            stale: false,
+        }
+    }
+}
+
+/// One entry of `dataBindings`: the virtual binding (first) or a real one.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Entry<'a> {
+    Virtual(VirtualValue),
+    Real(DataValue<'a>),
+}
+
 struct DataList<'a> {
     devices: &'a Devices,
     item: &'a StoredEquipment,
     now: u64,
+    /// A press on the gate has not been followed by a reading yet.
+    pending: bool,
 }
 
 impl Serialize for DataList<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.item.data_bindings.iter().filter_map(|binding| {
+        let equipment = self.item.equipment.id;
+        let virtual_binding = match self.item.equipment.kind {
+            EquipmentType::Gate => Some(VirtualValue::new(
+                equipment,
+                "gate_state",
+                "state",
+                Some(gate_state(self.devices, self.item, self.pending)),
+                self.now,
+            )),
+            EquipmentType::PoolCover => Some(VirtualValue::new(
+                equipment,
+                "cover_state",
+                "cover_state",
+                cover_state(self.devices, self.item),
+                self.now,
+            )),
+            _ => None,
+        };
+        let real = self.item.data_bindings.iter().filter_map(|binding| {
             let (device, data) = resolve(self.devices, binding)?;
-            Some(DataValue {
+            Some(Entry::Real(DataValue {
                 equipment_id: self.item.equipment.id,
                 binding,
                 device_id: device.id,
@@ -160,8 +280,9 @@ impl Serialize for DataList<'_> {
                     self.now,
                     self.item.equipment.kind,
                 ),
-            })
-        }))
+            }))
+        });
+        serializer.collect_seq(virtual_binding.map(Entry::Virtual).into_iter().chain(real))
     }
 }
 
@@ -203,12 +324,24 @@ pub struct Details<'a> {
     status_reason: Option<StatusReason>,
 }
 
-/// An equipment with its details, as of `now`.
-pub fn details<'a>(devices: &'a Devices, item: &'a StoredEquipment, now: u64) -> Details<'a> {
+/// An equipment with its details, as of `now`; `gate_pending` is the home's gates with a press
+/// not yet followed by a reading (it gives the gate's virtual `state`).
+pub fn details<'a>(
+    devices: &'a Devices,
+    item: &'a StoredEquipment,
+    now: u64,
+    gate_pending: &[Id],
+) -> Details<'a> {
+    let pending = gate_pending.contains(&item.equipment.id);
     let (status, status_reason) = status_of(devices, item, now);
     Details {
         equipment: &item.equipment,
-        data_bindings: DataList { devices, item, now },
+        data_bindings: DataList {
+            devices,
+            item,
+            now,
+            pending,
+        },
         order_bindings: OrderList { devices, item },
         status,
         status_reason,

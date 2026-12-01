@@ -2619,3 +2619,36 @@ already seen (the measures are saved hourly, D113), which nothing on the box sum
 Alternatives: computing the delta in the radio layer (it holds no state across restarts);
 converting stored devices at load (no random source for the new data's id, and the readings file is
 matched by key); a separate `mains_voltage` data key (Sowel has one `voltage`).
+
+## D118: Twenty equipment types with behaviour: energy meters, appliance, awning, door, gate, pool pump, pool cover (spec 091, supersedes D112's "eleven types" and "the other 20 types wait for a real device")
+
+2026-12-01. Nine more types get Sowel's binding rules, aliases, controls and dashboard tiles:
+`energy_meter`, `main_energy_meter`, `energy_production_meter`, `appliance`, `awning`, `door`,
+`gate`, `pool_pump`, `pool_cover`. Twenty of Sowel's 31 types have behaviour; the other eleven
+(`vmc`, waiting for a two-channel relay definition and the ordered sending of its steps, and ten
+that come from a network or a cloud) have none.
+
+- **Decided**: a gate and a pool cover have a **virtual** first data binding (`gate_state`,
+  `cover_state`), as Sowel's `buildGateStateBinding` and `buildCoverStateBinding`: built on read,
+  never stored or saved, with its own serialised struct (`type` `enum`, empty `deviceId` and
+  `deviceDataId`); the stored `DataBinding` and `ValueType` do not change. The virtual binding counts
+  as a binding for the status (`status::counts_virtual`, one rule for the API, the zone aggregation
+  and the status tracker). A gate's pressed mark follows Sowel's `trackGatePending` exactly: set
+  after a successful order on `command`, cleared by any update of a data binding of the gate, an
+  `equipment.data.changed` with alias `state` after each; the order runner tells the home through a
+  list of finished `command` orders held by the queue (at most `MAX_ORDERS`, the oldest dropped), which
+  the home reads at its next turn. A zone counts its doors (`accumulateDoor`: the word, else the
+  position). The metering types' energy is not shown (no surface reads `energy`: the tile shows the
+  live power), so the spec does not depend on spec 090.
+- **Not ported, named in `docs/sowel-subset.md`**: the LoRa `RS*` rule of the gate, the gate's
+  confirmation and `invertDirection`, the multi-action gate, `inferBindingCategory`, the appliance's
+  job fields and derived state, the pool pump's runtime, `powerTotal`, the electrical staleness
+  windows, the energy computed data, and the `awnings` zone tile (Sowel's own route refuses the
+  family).
+- **Why**: the nine are what a Zigbee box meets in an annex, and each was a type that could be
+  created and bound nothing. Sowel's virtual bindings are its way to give a gate an open state
+  from a contact; mirroring them keeps the JSON and the recipes' view the same.
+- **Alternatives**: giving `ValueType` an `enum` (touches every match on it for two bindings);
+  storing the gate state in the binding (a second source of truth); setting the pressed mark in
+  the order route (the route is not where the radio's outcome is known: Sowel marks after the
+  dispatch succeeded).

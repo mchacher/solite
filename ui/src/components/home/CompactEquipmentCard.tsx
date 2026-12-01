@@ -1,6 +1,10 @@
 // Ported from Sowel ui/src/components/home/CompactEquipmentCard.tsx (Sowel commit 5da84dc1, UI
-// 1.87.0), cut to the eleven types of the box (specs 069 and 084, decision D96): lights, switch,
-// sensor, shutter, thermostat, button, water heater, heater, water valve and the generic row. Cut:
+// 1.87.0), cut to the twenty types of the box (specs 069, 084 and 091, decision D96): lights,
+// switch, sensor, shutter, thermostat, button, water heater, heater, water valve, the three energy
+// meters, the appliance, the awning, the door, the gate, the pool pump, the pool cover and the
+// generic row. Spec 091: the gate's row has its state pill and one button (no confirmation, no
+// multi-action buttons). Spec 091: a meter's row shows its live power (never an
+// energy), the appliance's its state; the appliance's progress and remaining time are cut. Cut:
 // the other types' readings and controls, the camera, the weather summaries, the timed command, the
 // solar channel, Sowel's router state, the water heater's day energy (the box keeps no day
 // computation), the water valve's flow and irrigation settings (a plain toggle, `LightControl`) and
@@ -19,6 +23,7 @@ import { LightControl } from "../equipments/LightControl";
 import { findMainOnOffOrder } from "../equipments/bindingUtils";
 import { HeaterControl, HeaterModeBadge } from "../equipments/HeaterControl";
 import { ShutterControl, ShutterStatePill } from "../equipments/ShutterControl";
+import { GateControl, GateStateBadge } from "../equipments/GateControl";
 import { ThermostatCard, ThermostatInsideTemp } from "../equipments/ThermostatCard";
 import { EquipmentStatusBadge } from "../equipments/EquipmentStatusBadge";
 import { familyOf, tileClasses } from "../../lib/equipment-family";
@@ -28,6 +33,9 @@ import { resolvePowerReading } from "../../lib/power-reading";
 import { formatRelative } from "../../lib/format-relative";
 import { formatPower, formatTemperature } from "../../lib/format";
 import { hashForDetail } from "../layout/admin-nav-items";
+import { EMPTY } from "../../lib/format";
+import { pickLivePowerBinding } from "../../lib/energy-meter-display";
+import { applianceIsOn, applianceState, applianceStateLabelKey } from "../../lib/appliance";
 
 /** How long the text of a refused order stays under the equipment, in milliseconds. */
 export const ORDER_ERROR_MS = 5000;
@@ -54,6 +62,12 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
     isWaterHeater,
     isWaterValve,
     isHeater,
+    isEnergyMeter,
+    isAppliance,
+    isShutterFamily,
+    isGate,
+    isPoolPump,
+    isPoolCover,
     isSensor,
     isThermostat,
     stateBinding,
@@ -63,18 +77,22 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
     iconElement,
     running,
   } = useEquipmentState(equipment);
-  const isShutter = equipment.type === "shutter";
+  // The shutter, the awning, the door and the pool cover share the shutter's row control.
+  const isShutter = isShutterFamily || isPoolCover;
   const isKnownType =
     isLight ||
     isSwitch ||
     isWaterHeater ||
     isWaterValve ||
     isHeater ||
+    isEnergyMeter ||
+    isAppliance ||
     isSensor ||
     isShutter ||
+    isGate ||
     isThermostat;
-  // The equipments the row draws with the on/off control of a light.
-  const isRelay = isLight || isSwitch || isWaterHeater || isWaterValve;
+  // The equipments the row draws with the on/off control of a light (the pool pump is a relay).
+  const isRelay = isLight || isSwitch || isWaterHeater || isWaterValve || isPoolPump;
   const primaryBinding = !isKnownType ? (equipment.dataBindings[0] ?? null) : null;
 
   // A switch that meters its power shows it live next to the toggle; a bare relay has no power
@@ -195,6 +213,12 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
         />
         <RowSpacer />
 
+        {/* Energy meter (spec 091): the live power, or a dash and the age of a stale reading. */}
+        {isEnergyMeter && controls && <CompactEnergyValues equipment={equipment} />}
+
+        {/* Appliance (spec 091): its state, and its power. */}
+        {isAppliance && controls && <CompactAppliance equipment={equipment} />}
+
         {/* Sensor values: the first value (and a battery alert) stay, the others give way. */}
         {isSensor && (sensorBindings.length > 0 || batteryBindings.length > 0) && (
           <RowReadings>
@@ -282,7 +306,24 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
           </RowControls>
         )}
 
-        {/* Shutter: the state pill gives way, the buttons (and the slider, from sm) stay. */}
+        {/* Gate: the state pill gives way, the command stays. */}
+        {isGate && controls && (
+          <RowReadings fromSm={!rowState?.keepPill}>
+            <GateStateBadge equipment={equipment} />
+          </RowReadings>
+        )}
+        {isGate && controls && (
+          <RowControls>
+            <GateControl
+              equipment={equipment}
+              onExecuteOrder={execFor}
+              compact
+              withReadings={false}
+            />
+          </RowControls>
+        )}
+
+        {/* Shutter (and awning, door, pool cover): the state pill gives way, the buttons (and the slider, from sm) stay. */}
         {isShutter && controls && (
           <RowReadings fromSm={!rowState?.keepPill}>
             <ShutterStatePill equipment={equipment} />
@@ -312,5 +353,62 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
       </EquipmentRow>
       {refused}
     </div>
+  );
+}
+
+/** An energy meter's row (spec 091): the live power, never an energy; the production one in green. */
+function CompactEnergyValues({ equipment }: { equipment: EquipmentWithDetails }) {
+  const { t } = useTranslation();
+  const binding = pickLivePowerBinding(equipment.dataBindings);
+  const reading = resolvePowerReading(equipment, binding);
+  const flagged = reading.verdict === "current" && binding?.stale === true;
+  const watts = flagged ? null : reading.watts;
+  const since = flagged ? (binding?.lastUpdated ?? null) : reading.since;
+  const color = equipment.type === "energy_production_meter" ? "text-success" : "text-text";
+  return (
+    <RowReadings gap="3">
+      <span className={`text-small font-semibold ${color} tabular-nums`}>
+        {watts !== null ? formatPower(watts) : EMPTY}
+      </span>
+      {(reading.verdict === "stale" || flagged) && (
+        <span className="text-micro text-text-tertiary">{formatRelative(since, t)}</span>
+      )}
+    </RowReadings>
+  );
+}
+
+/** An appliance's row (spec 091): off, or its state word (on without one) and its power. */
+function CompactAppliance({ equipment }: { equipment: EquipmentWithDetails }) {
+  const { t } = useTranslation();
+  const isOn = applianceIsOn(equipment.dataBindings);
+  const state = applianceState(equipment.dataBindings);
+  const labelKey = state ? applianceStateLabelKey(state) : null;
+  const power = resolvePowerReading(
+    equipment,
+    equipment.dataBindings.find((b) => b.alias === "power"),
+  );
+  if (!isOn || state === "off") {
+    return (
+      <RowReadings>
+        <span className="text-micro text-text-tertiary">{t("controls.off")}</span>
+      </RowReadings>
+    );
+  }
+  const running = state === "running";
+  return (
+    <RowReadings gap="3">
+      <span
+        className={`text-micro font-medium px-1.5 py-0.5 rounded-full ${
+          running ? "bg-active-bg text-active-ink" : "bg-border-light text-text-tertiary"
+        }`}
+      >
+        {state ? (labelKey ? t(labelKey) : state) : t("controls.on")}
+      </span>
+      {power.watts !== null && (
+        <span className="text-small text-text-secondary tabular-nums">
+          {formatPower(power.watts)}
+        </span>
+      )}
+    </RowReadings>
   );
 }

@@ -3,6 +3,7 @@
 //! equipment-manager.ts`. An equipment binds device data and orders under aliases; recipes, the
 //! interface and the zone aggregation read equipments, never devices. No I/O: the caller writes.
 
+pub mod door;
 mod extras;
 pub mod propose;
 pub mod rules;
@@ -22,10 +23,10 @@ pub use extras::{
     RawObject,
 };
 pub use propose::{Proposal, propose};
-pub use status::{EquipmentStatus, StatusReason, is_stale, stale_window_ms};
+pub use status::{EquipmentStatus, StatusReason, counts_virtual, is_stale, stale_window_ms};
 pub use status_tracker::{StatusTracker, Transition};
 pub use view::status_of;
-pub use view::{Details, details};
+pub use view::{Details, cover_state, details, gate_state};
 pub(crate) use view::{Index, status_with};
 
 /// Equipments kept; one past it is refused (400).
@@ -41,7 +42,7 @@ pub const MAX_ALIAS_CHARS: usize = 32;
 macro_rules! equipment_types {
     ($($variant:ident => $name:literal,)+) => {
         /// Sowel's `EquipmentType` (`src/shared/types.ts` T:339): its 31 values, written as Sowel
-        /// writes them. Eight have binding rules (`rules.rs`); the others are accepted, stored
+        /// writes them. Twenty have binding rules (`rules.rs`); the others are accepted, stored
         /// and served.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
         pub enum EquipmentType {

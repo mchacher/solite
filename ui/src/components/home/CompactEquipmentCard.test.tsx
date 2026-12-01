@@ -18,7 +18,18 @@ import {
 import { App } from "../../App";
 import { useEquipments } from "../../store/useEquipments";
 import { CompactEquipmentCard } from "./CompactEquipmentCard";
-import { heater, waterHeater, waterValve } from "../dashboard/tile-fixtures";
+import {
+  appliance,
+  awning,
+  door,
+  energyMeter,
+  gate,
+  heater,
+  poolCover,
+  poolPump,
+  waterHeater,
+  waterValve,
+} from "../dashboard/tile-fixtures";
 import { dataBinding, equipment as equipmentOf, sensor } from "../../test-utils";
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../../types";
 
@@ -637,5 +648,142 @@ describe("the water heater, heater and water valve rows (spec 084)", () => {
       expect(screen.queryByRole("button")).toBeNull();
       unmount();
     }
+  });
+});
+
+describe("the energy meter and appliance rows (spec 091)", () => {
+  it("a meter's row shows its power and never an energy, with no control", () => {
+    const { container } = render(
+      <CompactEquipmentCard
+        equipment={energyMeter("m", "Meter", "z", 1257, { energy: 12000 })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(container.textContent).toMatch(/1[.,]3\s*kW/);
+    expect(container.textContent).not.toMatch(/Wh/);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("a meter with no power shows a dash; the production meter's figure is green", () => {
+    const none = render(
+      <CompactEquipmentCard
+        equipment={energyMeter("m", "Meter", "z", null)}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(none.container.textContent).toContain("–");
+    cleanup();
+    render(
+      <CompactEquipmentCard
+        equipment={energyMeter("p", "Solar", "z", 500, { type: "energy_production_meter" })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/500\s*W/).className).toContain("text-success");
+  });
+
+  it("an appliance's row says Off, or its state word and its power", () => {
+    render(
+      <CompactEquipmentCard
+        equipment={appliance("a", "Washer", "z", { power: 0 })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Off")).toBeTruthy();
+    cleanup();
+    render(
+      <CompactEquipmentCard
+        equipment={appliance("a", "Washer", "z", { power: 800, state: "running" })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Running")).toBeTruthy();
+    expect(screen.getByText(/800\s*W/)).toBeTruthy();
+  });
+});
+
+describe("the rows of the awning, door, gate, pool pump and pool cover (spec 091)", () => {
+  it("an awning's row has the awning's words and sends OPEN to retract", async () => {
+    const execute = vi.fn(async () => {});
+    render(
+      <CompactEquipmentCard
+        equipment={awning("aw", "Awning", "z", 100)}
+        onExecuteOrder={execute}
+      />,
+    );
+    expect(screen.getByText("Deployed")).toBeTruthy();
+    fireEvent.click(screen.getByTitle("Retract"));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("aw", "state", "OPEN"));
+    expect(screen.getByTitle("Extend")).toBeTruthy();
+  });
+
+  it("a door's row shows the pill of its word and the shutter's buttons", () => {
+    render(
+      <CompactEquipmentCard
+        equipment={door("do", "Garage door", "z", { word: "FAULT" })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Fault")).toBeTruthy();
+    expect(screen.getByTitle("Open")).toBeTruthy();
+    expect(screen.getByTitle("Close")).toBeTruthy();
+  });
+
+  it("a gate's row has its state pill and one button that sends the command with no value", async () => {
+    const execute = vi.fn(async () => {});
+    render(
+      <CompactEquipmentCard
+        equipment={gate("ga", "Gate", "z", "closed")}
+        onExecuteOrder={execute}
+      />,
+    );
+    expect(screen.getByText("Closed")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("ga", "command", null));
+  });
+
+  it("a gate with an enum command or disabled has no button", () => {
+    render(
+      <CompactEquipmentCard
+        equipment={gate("ga", "Gate", "z", "open", { orderType: "enum" })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+    render(
+      <CompactEquipmentCard
+        equipment={gate("ga", "Gate", "z", "open", { enabled: false })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("a pool pump's row has the light's toggle", async () => {
+    const execute = vi.fn(async () => {});
+    render(
+      <CompactEquipmentCard
+        equipment={poolPump("pp", "Pump", "z", false)}
+        onExecuteOrder={execute}
+      />,
+    );
+    fireEvent.click(screen.getByTitle("Turn on"));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("pp", "state", "ON"));
+  });
+
+  it("a pool cover's row has its position pill and the three buttons", async () => {
+    const execute = vi.fn(async () => {});
+    render(
+      <CompactEquipmentCard
+        equipment={poolCover("pc", "Cover", "z", 0)}
+        onExecuteOrder={execute}
+      />,
+    );
+    expect(screen.getByText("Closed")).toBeTruthy();
+    fireEvent.click(screen.getByTitle("Stop"));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("pc", "state", "STOP"));
+    expect(screen.getByTitle("Open")).toBeTruthy();
+    expect(screen.getByTitle("Close")).toBeTruthy();
   });
 });

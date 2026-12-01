@@ -1,5 +1,6 @@
 // Ported from Sowel ui/src/components/dashboard/presentation/PresentationWidget.tsx (commit
-// e706a146). Unchanged.
+// e706a146). One change (spec 091): the success accent of a descriptor (the production meter)
+// tints the state pill.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, Power } from "lucide-react";
@@ -61,7 +62,11 @@ export function PresentationWidget({
         <div className="flex flex-col items-start gap-1 pl-2">
           <span
             className={`text-caption font-medium px-2.5 py-0.5 rounded-full ${
-              isActive ? "bg-active-bg text-active-ink" : "bg-border-light text-text-tertiary"
+              presentation.accent === "success"
+                ? "bg-success/10 text-success"
+                : isActive
+                  ? "bg-active-bg text-active-ink"
+                  : "bg-border-light text-text-tertiary"
             }`}
           >
             {state.primary}

@@ -6,9 +6,14 @@ import { resetStores, zone } from "../../test-utils";
 import { WidgetGrid } from "./WidgetGrid";
 import { MobileZoneCard } from "./MobileZoneCard";
 import {
+  awning,
   button,
+  door,
   equipmentWidget,
+  gate,
   light,
+  poolCover,
+  poolPump,
   sensor,
   shutter,
   thermostat,
@@ -106,6 +111,46 @@ describe("the phone's tiles", () => {
     const tile = screen.getByRole("button", { name: /^Room.*1.*, open details$/ });
     fireEvent.click(tile);
     expect(await screen.findByText("All lights off")).toBeTruthy();
+  });
+});
+
+describe("the phone's tiles of spec 091", () => {
+  it("a gate acts on a tap: the command with no value, and says its state", () => {
+    const execute = grid([equipmentWidget("w", "ga")], [gate("ga", "Gate", "z", "closed")]);
+    const tile = screen.getByRole("button", { name: /Gate/ });
+    expect(tile.textContent).toContain("Closed");
+    fireEvent.click(tile);
+    expect(execute).toHaveBeenCalledWith("ga", "command", null);
+  });
+
+  it("a gate with an enum command, or disabled, does nothing on a tap", () => {
+    const execute = grid(
+      [equipmentWidget("w", "ga")],
+      [gate("ga", "Gate", "z", "closed", { orderType: "enum" })],
+    );
+    fireEvent.click(screen.getByText("Gate"));
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("a pool pump toggles on a tap, through its descriptor", () => {
+    const execute = grid([equipmentWidget("w", "pp")], [poolPump("pp", "Pump", "z", false)]);
+    fireEvent.click(screen.getByRole("button", { name: /Pump/ }));
+    expect(execute).toHaveBeenCalledWith("pp", "state", "ON");
+  });
+
+  it("an awning, a door and a pool cover open the shutter's sheet and say their words", async () => {
+    for (const [equipment, word, title] of [
+      [awning("a", "Awning", "z", 100), "Deployed", "Retract"],
+      [door("d", "Door", "z", { word: "FAULT" }), "Fault", "Open"],
+      [poolCover("c", "Cover", "z", 0), "Closed", "Open"],
+    ] as const) {
+      grid([equipmentWidget("w", equipment.id)], [equipment]);
+      const tile = screen.getByRole("button", { name: new RegExp(equipment.name) });
+      expect(tile.textContent).toContain(word);
+      fireEvent.click(tile);
+      expect(await screen.findByTitle(title)).toBeTruthy();
+      cleanup();
+    }
   });
 });
 

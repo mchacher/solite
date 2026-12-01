@@ -18,7 +18,16 @@ import {
   type Route,
 } from "../../test-utils";
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../../types";
-import { heater, waterHeater, waterValve } from "../dashboard/tile-fixtures";
+import {
+  appliance,
+  awning,
+  energyMeter,
+  gate,
+  heater,
+  poolCover,
+  waterHeater,
+  waterValve,
+} from "../dashboard/tile-fixtures";
 import { ChangeDeviceModal, DevicesSection, EquipmentDetailPage } from "./EquipmentDetailPage";
 
 const EQ = "/api/v1/equipments";
@@ -125,6 +134,42 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     expect(screen.getByText("Disabled", { selector: "span.text-warning-ink" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Off" })).toBeNull();
     expect(screen.queryByRole("heading", { level: 3, name: "Controls" })).toBeNull();
+  });
+
+  it("an appliance shows its panel with its state and power (spec 091)", () => {
+    setup([appliance("a", "Washer", "garage", { power: 800, state: "running" })]);
+    expect(screen.getByText("Running")).toBeTruthy();
+    expect(screen.getByText(/800\s*W/)).toBeTruthy();
+    expect(screen.getByText(/Appliance, Garage/)).toBeTruthy();
+  });
+
+  it("an energy meter lists its power and its energy as stored, with no energy figure (spec 091)", () => {
+    setup([energyMeter("m", "Meter", "garage", 1257, { energy: 12000 })]);
+    expect(screen.getByText(/Energy Meter \(sub-meter\), Garage/)).toBeTruthy();
+    openRow(/Bindings/);
+    expect(screen.getByText("energy")).toBeTruthy();
+    expect(screen.getByText("power")).toBeTruthy();
+  });
+
+  it("a gate shows its state and one button, and lists its virtual binding as served (spec 091)", () => {
+    setup([gate("ga", "Gate", "garage", "closed")]);
+    expect(screen.getByText(/Gate, Garage/)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: "Controls" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
+    openRow(/Bindings/);
+    expect(screen.getByText("(gate_state)")).toBeTruthy();
+    // The virtual binding cannot be removed: one remove button for the one real binding at most.
+    expect(screen.getAllByTestId("data-binding")[0].querySelector("button")).toBeNull();
+  });
+
+  it("an awning and a pool cover show the shutter's control (spec 091)", () => {
+    setup([awning("aw", "Awning", "garage", 100)]);
+    expect(screen.getByTitle("Retract")).toBeTruthy();
+    cleanup();
+    setup([poolCover("pc", "Cover", "garage", 40)]);
+    expect(screen.getByTitle("Open")).toBeTruthy();
+    openRow(/Bindings/);
+    expect(screen.getByText("(cover_state)")).toBeTruthy();
   });
 
   it("shows a sensor's values, also when disabled", () => {
@@ -540,7 +585,7 @@ describe("ChangeDeviceModal", () => {
   });
 
   it("disables Save for a type without binding rules, and says it is completed binding by binding", async () => {
-    mount({}, equipment("l", "Front door", "door", "garage"));
+    mount({}, equipment("l", "Front screen", "display", "garage"));
     await screen.findByLabelText("ZBMINIR2");
     expect(screen.getByText("This type is completed binding by binding")).toBeTruthy();
     await tick("ZBMINIR2");

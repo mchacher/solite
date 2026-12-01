@@ -1,0 +1,29 @@
+{
+  "radio": {"ezsp": 13, "stack": "7.4.4.0", "eui64": "8C6FB9FFFE654324", "network": "none"},
+  "devices": [
+    {"id": "relay1", "kind": "relay", "eui64": "00124B00C0102050"},
+    {"id": "relay2", "kind": "relay", "eui64": "00124B00C0102051"},
+    {"id": "contact", "kind": "contact", "eui64": "00124B00C0102052"},
+    {"id": "shutter", "kind": "shutter", "eui64": "00124B00C0102053"},
+    {"id": "plug", "kind": "plug", "eui64": "00124B00C0102054"},
+    {"id": "shutter2", "kind": "shutter", "eui64": "00124B00C0102055"}
+  ],
+  "events": [
+    {"at": "2s", "device": "relay1", "do": "join"},
+    {"at": "5s", "device": "relay2", "do": "join"},
+    {"at": "8s", "device": "contact", "do": "join"},
+    {"at": "11s", "device": "shutter", "do": "join"},
+    {"at": "14s", "device": "plug", "do": "join"},
+    {"at": "17s", "device": "shutter2", "do": "join"},
+    {"at": "30s", "device": "relay1", "do": "report", "light_state": "off"},
+    {"at": "30s", "device": "relay2", "do": "report", "light_state": "on"},
+    {"at": "40s", "device": "contact", "do": "report", "contact": true},
+    {"at": "40s", "device": "shutter", "do": "report", "position": 100},
+    {"at": "40s", "device": "plug", "do": "report", "light_state": "on", "power": 1257, "current": 5.4, "energy": 12.34},
+    {"at": "40s", "device": "shutter2", "do": "report", "position": 0},
+    {"at": "2m", "device": "plug", "do": "report", "power": 98, "current": 0.43},
+    {"at": "3m", "device": "contact", "do": "report", "contact": false},
+    {"at": "4m", "device": "shutter", "do": "report", "position": 40},
+    {"at": "5m", "device": "contact", "do": "report", "contact": true}
+  ]
+}

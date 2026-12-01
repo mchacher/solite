@@ -1,6 +1,6 @@
 // Subset of Sowel ui/src/components/equipments/equipment-running.ts (Sowel commit 5da84dc1, UI
-// 1.87.0): the eleven types of the box (spec 084 added the water heater, the heater and the water
-// valve; cut: pump, heat pump, VMC, EV and the others).
+// 1.87.0): the twelve types of the box that run (spec 084 added the water heater, the heater and
+// the water valve, spec 091 the pool pump; cut: heat pump, VMC, EV and the others).
 import type { EquipmentWithDetails } from "../../types";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { isHeaterRunning, resolveHeaterState } from "../../lib/heater-contract";
@@ -19,6 +19,7 @@ export function isRunning(equipment: EquipmentWithDetails): boolean {
     case "light_color":
     case "switch":
     case "water_valve":
+    case "pool_pump":
     case "water_heater":
       return relayStateOn(bindings);
     // Spec 217 in Sowel: the comfort mode, the relay off. A relay with no reading is unknown, so

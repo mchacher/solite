@@ -1075,3 +1075,214 @@ fn a_water_heaters_temperature_stays_out_of_the_rooms_temperature() {
     assert_eq!(data["temperature"], json!(18), "the sensor's only");
     assert_eq!(data["lightsTotal"], 0, "a water heater is no light");
 }
+
+// ---- Doors (spec 091 R3): Sowel's `accumulateDoor` ----
+
+/// A door device: a word (key `state`) and/or a position (key `position`), either optional.
+fn door_device(n: u8, word: Option<&str>, position: Option<Value>) -> Value {
+    let mut data = Vec::new();
+    if let Some(word) = word {
+        data.push(("state", "generic", "text", json!(word), Some(T0)));
+    }
+    if let Some(position) = position {
+        data.push(("position", "shutter_position", "number", position, Some(T0)));
+    }
+    device_json(n, &format!("Door {n}"), false, &data)
+}
+
+#[test]
+fn two_doors_one_open_are_one_of_two_and_a_numeric_state_is_not_a_word() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garage");
+    place(
+        &mut rig,
+        &zone,
+        "door",
+        "A",
+        door_device(1, Some("OPEN"), None),
+    );
+    place(
+        &mut rig,
+        &zone,
+        "door",
+        "B",
+        door_device(2, Some("closed"), None),
+    );
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(
+        (data["doorsTotal"].clone(), data["doorsOpen"].clone()),
+        (json!(2), json!(1))
+    );
+}
+
+#[test]
+fn moving_and_faulty_doors_count_open_and_an_unknown_one_counts_in_the_total_only() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garage");
+    place(
+        &mut rig,
+        &zone,
+        "door",
+        "A",
+        door_device(1, Some(" OPENING "), None),
+    );
+    place(
+        &mut rig,
+        &zone,
+        "door",
+        "B",
+        door_device(2, Some("FAULT"), None),
+    );
+    place(
+        &mut rig,
+        &zone,
+        "door",
+        "C",
+        door_device(3, None, Some(Value::Null)),
+    );
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(
+        (data["doorsTotal"].clone(), data["doorsOpen"].clone()),
+        (json!(3), json!(2))
+    );
+}
+
+#[test]
+fn without_a_word_the_position_decides_and_an_unknown_word_is_ignored() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garage");
+    place(
+        &mut rig,
+        &zone,
+        "door",
+        "A",
+        door_device(1, None, Some(json!(0))),
+    );
+    place(
+        &mut rig,
+        &zone,
+        "door",
+        "B",
+        door_device(2, None, Some(json!(30))),
+    );
+    place(
+        &mut rig,
+        &zone,
+        "door",
+        "C",
+        door_device(3, Some("AJAR"), Some(json!(40))),
+    );
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(
+        (data["doorsTotal"].clone(), data["doorsOpen"].clone()),
+        (json!(3), json!(2))
+    );
+}
+
+#[test]
+fn a_door_in_a_child_zone_rolls_up_and_its_position_is_no_shutter() {
+    let mut rig = Rig::new();
+    let house = rig.zone("House");
+    let (_, garage) = rig.post(
+        "/api/v1/zones",
+        json!({"name": "Garage", "parentId": house}),
+    );
+    let garage = text(&garage["id"]).to_string();
+    place(
+        &mut rig,
+        &garage,
+        "door",
+        "A",
+        door_device(1, None, Some(json!(60))),
+    );
+    let all = rig.get("/api/v1/zones/aggregation").1;
+    assert_eq!(all[&garage]["doorsTotal"], 1);
+    assert_eq!(all[&house]["doorsOpen"], 1);
+    assert_eq!(all[ROOT]["doorsTotal"], 1);
+    assert_eq!(all[&garage]["shuttersTotal"], 0);
+    assert_eq!(all[&garage]["averageShutterPosition"], Value::Null);
+}
+
+#[test]
+fn an_offline_door_is_not_counted() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garage");
+    let mut device = door_device(1, Some("OPEN"), None);
+    device["status"] = json!("offline");
+    place(&mut rig, &zone, "door", "A", device);
+    rig.now += 26 * HOUR;
+    rig.home.devices.refresh_status(rig.now);
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(
+        (data["doorsTotal"].clone(), data["doorsOpen"].clone()),
+        (json!(0), json!(0))
+    );
+}
+
+#[test]
+fn awnings_pool_covers_and_pool_pumps_are_in_no_shutter_or_light_count() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Terrace");
+    let position = |n: u8| {
+        device_json(
+            n,
+            "Mover",
+            false,
+            &[(
+                "position",
+                "shutter_position",
+                "number",
+                json!(50),
+                Some(T0),
+            )],
+        )
+    };
+    place(&mut rig, &zone, "awning", "Awning", position(1));
+    place(&mut rig, &zone, "pool_cover", "Cover", position(2));
+    let relay = device_json(
+        3,
+        "Pump relay",
+        false,
+        &[("state", "light_state", "boolean", json!(true), Some(T0))],
+    );
+    place(&mut rig, &zone, "pool_pump", "Pump", relay);
+    let data = aggregate(&mut rig, &zone);
+    for field in ["shuttersTotal", "shuttersOpen", "lightsOn", "lightsTotal"] {
+        assert_eq!(data[field], 0, "{field}");
+    }
+    assert_eq!(data["averageShutterPosition"], Value::Null);
+}
+
+#[test]
+fn an_offline_awning_or_pool_cover_is_not_unavailable_for_its_position() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Terrace");
+    for (n, kind) in [(1, "awning"), (2, "pool_cover")] {
+        let mut device = device_json(
+            n,
+            "Mover",
+            false,
+            &[(
+                "position",
+                "shutter_position",
+                "number",
+                json!(50),
+                Some(T0),
+            )],
+        );
+        device["status"] = json!("offline");
+        place(&mut rig, &zone, kind, kind, device);
+    }
+    let mut pump = device_json(
+        3,
+        "Pump relay",
+        false,
+        &[("state", "light_state", "boolean", json!(true), Some(T0))],
+    );
+    pump["status"] = json!("offline");
+    place(&mut rig, &zone, "pool_pump", "Pump", pump);
+    rig.now += 26 * HOUR;
+    rig.home.devices.refresh_status(rig.now);
+    let data = aggregate(&mut rig, &zone);
+    assert_eq!(data["unavailableEquipmentsByCategory"], json!({}));
+}
