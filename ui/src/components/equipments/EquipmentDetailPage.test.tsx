@@ -18,7 +18,13 @@ import {
   type Route,
 } from "../../test-utils";
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../../types";
-import { heater, waterHeater, waterValve } from "../dashboard/tile-fixtures";
+import {
+  appliance,
+  energyMeter,
+  heater,
+  waterHeater,
+  waterValve,
+} from "../dashboard/tile-fixtures";
 import { ChangeDeviceModal, DevicesSection, EquipmentDetailPage } from "./EquipmentDetailPage";
 
 const EQ = "/api/v1/equipments";
@@ -125,6 +131,21 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     expect(screen.getByText("Disabled", { selector: "span.text-warning-ink" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Off" })).toBeNull();
     expect(screen.queryByRole("heading", { level: 3, name: "Controls" })).toBeNull();
+  });
+
+  it("an appliance shows its panel with its state and power (spec 091)", () => {
+    setup([appliance("a", "Washer", "garage", { power: 800, state: "running" })]);
+    expect(screen.getByText("Running")).toBeTruthy();
+    expect(screen.getByText(/800\s*W/)).toBeTruthy();
+    expect(screen.getByText(/Appliance, Garage/)).toBeTruthy();
+  });
+
+  it("an energy meter lists its power and its energy as stored, with no energy figure (spec 091)", () => {
+    setup([energyMeter("m", "Meter", "garage", 1257, { energy: 12000 })]);
+    expect(screen.getByText(/Energy Meter \(sub-meter\), Garage/)).toBeTruthy();
+    openRow(/Bindings/);
+    expect(screen.getByText("energy")).toBeTruthy();
+    expect(screen.getByText("power")).toBeTruthy();
   });
 
   it("shows a sensor's values, also when disabled", () => {

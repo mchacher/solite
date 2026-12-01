@@ -192,6 +192,11 @@ const RELEVANT_DATA: Record<string, string[]> = {
   water_heater: ["light_state", "temperature", "power", "energy"],
   heater: ["generic", "light_state"],
   water_valve: ["light_state", "battery", "generic"],
+  // Spec 091: the meters read power and energy; the appliance a generic reading and its energy.
+  energy_meter: ["energy", "power"],
+  main_energy_meter: ["energy", "power"],
+  energy_production_meter: ["energy", "power"],
+  appliance: ["generic", "energy"],
 };
 
 /** Maps equipment types to relevant order keys for auto-binding. */
@@ -213,6 +218,11 @@ const RELEVANT_ORDERS: Record<string, string[]> = {
     "total_number",
     "auto_close_when_water_shortage",
   ],
+  // Spec 091: the meters and the appliance are read only.
+  energy_meter: [],
+  main_energy_meter: [],
+  energy_production_meter: [],
+  appliance: [],
 };
 
 /** Types that bind EVERY order their device exposes (Sowel's spec 177). */

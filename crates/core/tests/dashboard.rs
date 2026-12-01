@@ -147,6 +147,36 @@ fn a_water_heater_a_heater_and_a_water_valve_can_be_pinned() {
     }
 }
 
+#[test]
+fn the_energy_meters_and_the_appliance_can_be_pinned_and_a_weather_or_a_camera_cannot() {
+    // Spec 091 (block A): the four types have rules; the types with none stay refused.
+    let (mut rig, _) = rig();
+    let g = rig.garage();
+    for (name, kind) in [
+        ("Sub-meter", "energy_meter"),
+        ("Main", "main_energy_meter"),
+        ("Solar", "energy_production_meter"),
+        ("Washer", "appliance"),
+    ] {
+        let id = rig.equipment(name, kind, &g.zone, &[]);
+        let (status, body) = equipment_widget(&mut rig, &id);
+        assert_eq!(status, 201, "{kind}: {body}");
+    }
+    for (name, kind) in [
+        ("Sky", "weather"),
+        ("Cam", "camera"),
+        ("Pac", "pool_heat_pump"),
+    ] {
+        let id = rig.equipment(name, kind, &g.zone, &[]);
+        let (status, body) = equipment_widget(&mut rig, &id);
+        assert_eq!(
+            (status, &body["error"]),
+            (400, &json!("Equipment type not supported on the dashboard")),
+            "{kind}"
+        );
+    }
+}
+
 #[cfg(feature = "script-recipes")]
 #[test]
 fn a_recipe_widget_of_a_known_instance_is_refused_for_declaring_no_tile() {

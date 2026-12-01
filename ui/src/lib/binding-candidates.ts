@@ -1,7 +1,8 @@
 // Ported from Sowel's `src/shared/binding-candidates.ts` and `thermostat-contract.ts` (Sowel
 // commit 5da84dc1), for the types that have Sowel's binding rules and a candidate path (specs 019
 // and 027); the water heater, the heater and the water valve (spec 084) are key-driven in Solite, as
-// the core carries them (`bindingUtils.ts`), and have none here. Cut:
+// the core carries them (`bindingUtils.ts`), and have none here; the three energy meters and the
+// appliance (spec 091) have Sowel's single "all" candidate, and are key-driven in the plan. Cut:
 // every type but `light_onoff`, `light_dimmable`, `light_color`, `switch` and `shutter`; the
 // metering attach of a single-channel switch; the
 // `shutter_*` key convention (no Solite device has it: only Sowel's category fallback stays); the
@@ -126,6 +127,22 @@ export function computeBindingCandidates(
         .map((o) => o.key);
       if (orderKeys.length === 0) return [];
       return [{ id: "shutter1", label: "Shutter", dataKeys, orderKeys }];
+    }
+    case "energy_meter":
+    case "main_energy_meter":
+    case "energy_production_meter":
+    case "appliance": {
+      // Multi-value equipment (Sowel's rule): one candidate that groups everything; the
+      // key-driven rules of the plan then keep what the type may bind.
+      if (deviceData.length === 0 && deviceOrders.length === 0) return [];
+      return [
+        {
+          id: "all",
+          label: "All data/orders",
+          dataKeys: deviceData.map((d) => d.key),
+          orderKeys: deviceOrders.map((o) => o.key),
+        },
+      ];
     }
     default:
       return [];

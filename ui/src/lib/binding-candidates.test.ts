@@ -88,3 +88,37 @@ describe("isThermostatDevice", () => {
     );
   });
 });
+
+describe("the energy meters and the appliance (spec 091)", () => {
+  const plug = () =>
+    deviceWithData(
+      "p",
+      "Plug",
+      [
+        ["state", "light_state", "boolean"],
+        ["power", "power"],
+        ["energy", "energy"],
+      ],
+      {},
+      [{ key: "state", type: "boolean", category: "light_toggle" }],
+    );
+
+  it.each(["energy_meter", "main_energy_meter", "energy_production_meter", "appliance"] as const)(
+    'gives a metering plug one "all" candidate for %s',
+    (type) => {
+      const [data, orders] = of(plug());
+      expect(computeBindingCandidates(type, data, orders)).toEqual([
+        {
+          id: "all",
+          label: "All data/orders",
+          dataKeys: ["state", "power", "energy"],
+          orderKeys: ["state"],
+        },
+      ]);
+    },
+  );
+
+  it("gives a device with nothing no candidate", () => {
+    expect(computeBindingCandidates("energy_meter", [], [])).toEqual([]);
+  });
+});

@@ -21,6 +21,10 @@ const equipments = [
   equipmentOf("w", "Boiler", "water_heater", "z"),
   equipmentOf("r", "Radiator", "heater", "z"),
   equipmentOf("v", "Garden valve", "water_valve", "z"),
+  equipmentOf("m1", "Sub-meter", "energy_meter", "z"),
+  equipmentOf("m2", "Main meter", "main_energy_meter", "z"),
+  equipmentOf("m3", "Solar meter", "energy_production_meter", "z"),
+  equipmentOf("ap", "Washer", "appliance", "z"),
   equipmentOf("f", "Ventilation", "vmc", "z"),
   equipmentOf("a", "Awning", "awning", "z"),
 ];
@@ -62,6 +66,11 @@ describe("AddWidgetModal", () => {
       "Boiler",
       "Radiator",
       "Garden valve",
+      // Spec 091: the three energy meters and the appliance.
+      "Sub-meter",
+      "Main meter",
+      "Solar meter",
+      "Washer",
     ]) {
       expect(screen.getByText(name)).toBeTruthy();
     }

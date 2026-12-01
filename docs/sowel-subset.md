@@ -213,8 +213,9 @@ interface's files).
 
 ## Equipment types with behaviour
 
-The types with Sowel's binding rules (`equipments::rules`); the other 20 are accepted, stored and
-served, without rules. Recognition proposes the first eight; the last three are picked by hand (D112).
+The types with Sowel's binding rules (`equipments::rules`); the other 16 are accepted, stored and
+served, without rules. Recognition proposes the first eight; the last seven are picked by hand (D112,
+spec 091).
 
 | Type | Why |
 | ---- | --- |
@@ -229,6 +230,10 @@ served, without rules. Recognition proposes the first eight; the last three are 
 | `water_heater` | A water heater on a relay: on/off, its power, its energy, its water temperature (aliased `water_temperature`, out of the room's average); picked by hand (D112) |
 | `heater` | An electric heater on a relay, eco when on and comfort when off; picked by hand (D112) |
 | `water_valve` | A water or irrigation valve: on/off, the zone counts it (`waterValvesTotal`, `waterValvesOpen`); its irrigation keys are bound and aliased, nothing produces them yet; picked by hand (D112) |
+| `energy_meter` | A plug or a clamp on a circuit: it binds `power` and `energy`, no order; its tile shows the live power and never an energy (spec 091) |
+| `main_energy_meter` | The whole home's meter, same rules; one only: a second is refused 409 on create, not on update, as Sowel (spec 091) |
+| `energy_production_meter` | Solar production, same rules; one only, as above; its figure in the success colour (spec 091) |
+| `appliance` | A washing machine or a dryer on a plug: it binds `generic` and `energy`, no order; its tile shows its power and its state, on or off from the power; the job phase, progress and remaining time are not ported (spec 091) |
 
 Not ported from Sowel's heater contract (`src/shared/heater-contract.ts`, spec 217), D112: the
 pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,

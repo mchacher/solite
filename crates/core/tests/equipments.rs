@@ -2112,3 +2112,93 @@ fn the_catalog_lists_every_data_and_order_spec() {
     assert!(orders.contains(&"state") && orders.contains(&"brightness"));
     assert!(orders.contains(&"color_temp") && orders.contains(&"color"));
 }
+
+// ---- Energy meters and appliance (spec 091, block A) ----
+
+fn post_type(rig: &mut Rig, zone: &str, kind: &str) -> (u16, Value) {
+    rig.post(
+        "/api/v1/equipments",
+        json!({"name": "M", "type": kind, "zoneId": zone}),
+    )
+}
+
+#[test]
+fn a_second_main_or_production_meter_is_409_on_create_and_nothing_is_stored() {
+    let (mut rig, zone, _, _, _) = garage();
+    assert_eq!(post_type(&mut rig, &zone, "main_energy_meter").0, 201);
+    assert_eq!(
+        rig.refused(
+            "POST",
+            "/api/v1/equipments",
+            &json!({"name": "M2", "type": "main_energy_meter", "zoneId": zone}).to_string()
+        ),
+        (409, "A main energy meter already exists".to_string())
+    );
+    assert_eq!(post_type(&mut rig, &zone, "energy_production_meter").0, 201);
+    assert_eq!(
+        rig.refused(
+            "POST",
+            "/api/v1/equipments",
+            &json!({"name": "P2", "type": "energy_production_meter", "zoneId": zone}).to_string()
+        ),
+        (409, "A production energy meter already exists".to_string())
+    );
+    assert_eq!(rig.home.equipments().list().len(), 2, "nothing stored");
+}
+
+#[test]
+fn energy_meters_and_appliances_have_no_limit() {
+    let (mut rig, zone, _, _, _) = garage();
+    for kind in ["energy_meter", "energy_meter", "appliance", "appliance"] {
+        assert_eq!(post_type(&mut rig, &zone, kind).0, 201, "{kind}");
+    }
+}
+
+#[test]
+fn a_main_meter_deleted_can_be_created_again() {
+    let (mut rig, zone, _, _, _) = garage();
+    let (_, first) = post_type(&mut rig, &zone, "main_energy_meter");
+    let id = text(&first["id"]).to_string();
+    assert_eq!(rig.delete(&format!("/api/v1/equipments/{id}")).0, 204);
+    assert_eq!(post_type(&mut rig, &zone, "main_energy_meter").0, 201);
+}
+
+#[test]
+fn a_put_to_a_main_or_production_meter_is_allowed_while_one_exists() {
+    let (mut rig, zone, _, _, _) = garage();
+    post_type(&mut rig, &zone, "main_energy_meter");
+    post_type(&mut rig, &zone, "energy_production_meter");
+    let (_, plain) = post_type(&mut rig, &zone, "energy_meter");
+    let id = text(&plain["id"]).to_string();
+    for kind in ["main_energy_meter", "energy_production_meter"] {
+        let (status, body) = rig.put(&format!("/api/v1/equipments/{id}"), json!({"type": kind}));
+        assert_eq!(status, 200, "{kind}");
+        assert_eq!(body["type"], kind);
+    }
+}
+
+#[test]
+fn a_metering_plug_bound_to_an_energy_meter_gives_power_and_energy() {
+    let mut rig = Rig::new();
+    let plug = device_json(
+        7,
+        "Plug",
+        false,
+        &[
+            ("state", "light_state", "boolean", json!(true), Some(T0)),
+            ("power", "power", "number", json!(1257), Some(T0)),
+            ("energy", "energy", "number", json!(3.5), Some(T0)),
+            ("humidity", "humidity", "number", json!(40), Some(T0)),
+        ],
+    );
+    let plug_id = device_json_id(&plug);
+    rig.add_devices(vec![plug]);
+    let zone = rig.zone("Annex");
+    let id = rig.equipment("Plug", "energy_meter", &zone, &[&plug_id]);
+    let (_, body) = rig.get(&format!("/api/v1/equipments/{id}"));
+    let got = aliases(&body["dataBindings"]);
+    assert!(got.contains(&"power") && got.contains(&"energy"), "{got:?}");
+    // The API's create from `deviceIds` binds what the device has (Sowel's createWithAutoBindings);
+    // the rules narrow it on the interface side.
+    assert_eq!(body["type"], "energy_meter");
+}

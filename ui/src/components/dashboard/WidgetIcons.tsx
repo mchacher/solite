@@ -1,9 +1,9 @@
 // Ported from Sowel ui/src/components/dashboard/WidgetIcons.tsx (commit e706a146), the drawings
 // unchanged. Cuts: every drawing of a family the box does not serve (awning, gate, water leak,
-// smoke, CO2, pressure, energy meter, pool, air compressor, 3D printer, sliding gate, garage
-// door); kept: the light bulb, the shutter, the thermometer, the multi-sensor and its humidity,
-// luminosity, motion and contact variants, the plug, and (spec 084) the water heater, the heater
-// and the water valve.
+// smoke, CO2, pressure, pool, air compressor, 3D printer, sliding gate, garage door); kept: the
+// light bulb, the shutter, the thermometer, the multi-sensor and its humidity, luminosity, motion
+// and contact variants, the plug, (spec 084) the water heater, the heater and the water valve, and
+// (spec 091) the energy meter.
 /**
  * Shared SVG icons for dashboard widgets (4-zone layout).
  * All icons: 96x96 rendered, viewBox 0 0 56 56, className="text-illu", currentColor.
@@ -826,6 +826,78 @@ export function WaterValveWidgetIcon({ open }: { open: boolean }) {
           fillOpacity="0.18"
         />
       )}
+    </svg>
+  );
+}
+
+// ============================================================
+// Energy meter icon (spec 091)
+// ============================================================
+
+export function EnergyMeterIcon() {
+  const id = useId();
+  const bodyGrad = `energy-body-${id}`;
+  const screenGrad = `energy-screen-${id}`;
+
+  return (
+    <svg width="120" height="120" viewBox="0 0 56 56" fill="none" className="text-illu">
+      <defs>
+        <linearGradient id={bodyGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.12" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.06" />
+        </linearGradient>
+        <linearGradient id={screenGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.2" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.1" />
+        </linearGradient>
+      </defs>
+
+      {/* Meter body */}
+      <rect
+        x="10"
+        y="8"
+        width="36"
+        height="40"
+        rx="4"
+        fill={`url(#${bodyGrad})`}
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeOpacity="0.25"
+      />
+
+      {/* Display screen */}
+      <rect
+        x="14"
+        y="13"
+        width="28"
+        height="14"
+        rx="2"
+        fill={`url(#${screenGrad})`}
+        stroke="currentColor"
+        strokeWidth="0.8"
+        strokeOpacity="0.15"
+      />
+
+      {/* kWh digits hint */}
+      <text
+        x="28"
+        y="24"
+        textAnchor="middle"
+        fill="currentColor"
+        opacity="0.45"
+        fontSize="8"
+        fontWeight="700"
+        fontFamily="monospace"
+      >
+        kWh
+      </text>
+
+      {/* Lightning bolt */}
+      <path
+        d="M25 32 L29 32 L27 37 L31 37 L24 46 L26 40 L23 40 Z"
+        fill="currentColor"
+        opacity="0.35"
+      />
     </svg>
   );
 }

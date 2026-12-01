@@ -1,10 +1,10 @@
-//! Sowel's binding rules for eleven equipment types (specs 027 R2.2 and 084), ported from Sowel's
+//! Sowel's binding rules for fifteen equipment types (specs 027 R2.2, 084 and 091), ported from Sowel's
 //! `ui/src/components/equipments/bindingUtils.ts`: which data categories and order keys a type
 //! may bind (`RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`), and the alias a binding
-//! gets (`resolveAlias` and its maps, `uniqueAlias`). The other 20 types have no rules here:
+//! gets (`resolveAlias` and its maps, `uniqueAlias`). The other 16 types have no rules here:
 //! nothing is proposed for them, their bindings are added by hand.
 //!
-//! Cut from Sowel's tables: every entry of the 20 other types, the per-type alias entries of
+//! Cut from Sowel's tables: every entry of the 16 other types, the per-type alias entries of
 //! `gate`, `media_player`, `ev_charger` and `electric_vehicle`, and the heater's pilot wire
 //! (`pilot_wire_mode` data, `set_pilot_wire_mode` order category, `HEATER_CATEGORY_ALIASES`): no
 //! device of Solite produces them yet (spec 084, a named deviation).
@@ -31,10 +31,14 @@ pub fn has_rules(kind: EquipmentType) -> bool {
             | EquipmentType::WaterHeater
             | EquipmentType::Heater
             | EquipmentType::WaterValve
+            | EquipmentType::EnergyMeter
+            | EquipmentType::MainEnergyMeter
+            | EquipmentType::EnergyProductionMeter
+            | EquipmentType::Appliance
     )
 }
 
-/// Sowel's `RELEVANT_DATA` for the eleven types: the data categories a type may bind.
+/// Sowel's `RELEVANT_DATA` for the fifteen types: the data categories a type may bind.
 pub fn relevant_data(kind: EquipmentType, category: &str) -> bool {
     let categories: &[&str] = match kind {
         EquipmentType::LightOnoff | EquipmentType::Switch => &["light_state"],
@@ -73,12 +77,16 @@ pub fn relevant_data(kind: EquipmentType, category: &str) -> bool {
         EquipmentType::WaterHeater => &["light_state", "temperature", "power", "energy"],
         EquipmentType::Heater => &["generic", "light_state"],
         EquipmentType::WaterValve => &["light_state", "battery", "generic"],
+        EquipmentType::EnergyMeter
+        | EquipmentType::MainEnergyMeter
+        | EquipmentType::EnergyProductionMeter => &["energy", "power"],
+        EquipmentType::Appliance => &["generic", "energy"],
         _ => &[],
     };
     categories.contains(&category)
 }
 
-/// Sowel's `RELEVANT_ORDERS` and `BIND_ALL_ORDER_TYPES` for the eleven types: the order keys a
+/// Sowel's `RELEVANT_ORDERS` and `BIND_ALL_ORDER_TYPES` for the fifteen types: the order keys a
 /// type may bind (a thermostat binds every order its device has).
 pub fn relevant_order(kind: EquipmentType, key: &str) -> bool {
     let keys: &[&str] = match kind {
@@ -143,7 +151,7 @@ fn data_category_alias(category: &str) -> Option<&'static str> {
     })
 }
 
-/// Sowel's `TYPE_CATEGORY_ALIASES` for the eleven types: a thermostat's, and the water heater's
+/// Sowel's `TYPE_CATEGORY_ALIASES` for the fifteen types: a thermostat's, and the water heater's
 /// water temperature (kept out of the room's average).
 fn type_category_alias(kind: EquipmentType, category: &str) -> Option<&'static str> {
     match (kind, category) {
@@ -158,7 +166,7 @@ fn type_category_alias(kind: EquipmentType, category: &str) -> Option<&'static s
     }
 }
 
-/// Sowel's `STANDARD_ALIASES` for the eleven types: per-type key aliases.
+/// Sowel's `STANDARD_ALIASES` for the fifteen types: per-type key aliases.
 fn standard_alias(kind: EquipmentType, key: &str) -> Option<&'static str> {
     match (kind, key) {
         (EquipmentType::Thermostat, "targetTemperature") => Some("setpoint"),

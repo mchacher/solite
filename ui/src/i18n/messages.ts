@@ -15,6 +15,8 @@
 // - `update.*` say "Solite" where Sowel says "Sowel";
 // - `controls.heater.*` and the three `equipments.type.*` of spec 084: Sowel's texts, the pilot-wire
 //   modes left out;
+// - the four `equipments.type.*` of the meters and the appliance, `common.running`,
+//   `common.paused` and `appliance.state.*` (spec 091): Sowel's texts;
 // - punctuation: no middle dot, no em dash and no ellipsis character in displayed text.
 
 export type Messages = Record<string, string>;
@@ -274,6 +276,14 @@ export const en: Messages = {
   "equipments.type.heater": "Electric Heater",
   "equipments.type.water_heater": "Water Heater",
   "equipments.type.water_valve": "Water valve",
+  "equipments.type.energy_meter": "Energy Meter (sub-meter)",
+  "equipments.type.main_energy_meter": "Energy Meter (main)",
+  "equipments.type.energy_production_meter": "Energy Meter (production)",
+  "equipments.type.appliance": "Appliance",
+  "common.running": "Running",
+  "common.paused": "Paused",
+  "appliance.state.ready": "Ready",
+  "appliance.state.finished": "Finished",
   "controls.heater.comfort": "Comfort",
   "controls.heater.eco": "Eco",
   "controls.heater.unknown": "Unknown",
@@ -932,6 +942,14 @@ export const fr: Messages = {
   "equipments.type.heater": "Radiateur électrique",
   "equipments.type.water_heater": "Chauffe-eau",
   "equipments.type.water_valve": "Vanne d'arrosage",
+  "equipments.type.energy_meter": "Compteur d'énergie (sous-compteur)",
+  "equipments.type.main_energy_meter": "Compteur d'énergie (principal)",
+  "equipments.type.energy_production_meter": "Compteur d'énergie (production)",
+  "equipments.type.appliance": "Électroménager",
+  "common.running": "En cours",
+  "common.paused": "En pause",
+  "appliance.state.ready": "Prêt",
+  "appliance.state.finished": "Terminé",
   "controls.heater.comfort": "Confort",
   "controls.heater.eco": "Éco",
   "controls.heater.unknown": "Inconnu",

@@ -431,3 +431,42 @@ describe("the binding rules of the water heater, the heater and the water valve 
     ]);
   });
 });
+
+describe("the energy meters and the appliance (spec 091)", () => {
+  const plug = () =>
+    deviceWithData(
+      "p",
+      "Plug",
+      [
+        ["state", "light_state", "boolean"],
+        ["power", "power"],
+        ["energy", "energy"],
+        ["humidity", "humidity"],
+      ],
+      {},
+      [{ key: "state", type: "boolean", category: "light_toggle" }],
+    );
+
+  it.each(["energy_meter", "main_energy_meter", "energy_production_meter"])(
+    "binds power and energy only, and no order, for %s",
+    (type) => {
+      expect(summary(computeBindingPlan([plug()], type))).toEqual([
+        "data:power>power",
+        "data:energy>energy",
+      ]);
+    },
+  );
+
+  it("binds an appliance's generic and energy data, not its power, and no order", () => {
+    const device = deviceWithData("a", "Washer", [
+      ["status", "generic", "text"],
+      ["power", "power"],
+      ["energy", "energy"],
+    ]);
+    expect(summary(computeBindingPlan([device], "appliance"))).toEqual([
+      "data:status>status",
+      "data:energy>energy",
+    ]);
+    expect(isRelevantOrder("state", "appliance")).toBe(false);
+  });
+});

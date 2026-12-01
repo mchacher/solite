@@ -10,7 +10,8 @@
 // creation form's plan and stops at the first refusal. Added: the Enabled row (`EnabledRow`).
 // Spec 084: the water heater and the water valve take the light's on/off control, the heater its
 // eco / comfort one (`HeaterControl`); the valve's irrigation settings and the water heater's day
-// energy are left out.
+// energy are left out. Spec 091: the appliance has its panel (`AppliancePanel`: state and power);
+// the energy meters show their readings in the bindings list as stored.
 // The Edit button and the Configuration card (enabled, bindings, delete) are the administrator's,
 // as Sowel's `isAdmin` (spec 077).
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -55,6 +56,7 @@ import { EquipmentForm } from "./EquipmentForm";
 import { EquipmentStatusBadge } from "./EquipmentStatusBadge";
 import { LightControl } from "./LightControl";
 import { HeaterControl } from "./HeaterControl";
+import { AppliancePanel } from "./AppliancePanel";
 import { MissingBindingsModal } from "./MissingBindingsModal";
 import { Sparkline } from "../history/Sparkline";
 import { SensorValues } from "./SensorValues";
@@ -358,6 +360,9 @@ export function EquipmentDetailPage({
           )}
         </div>
       )}
+
+      {/* Appliance (spec 091): its state and power, read only. */}
+      {equipment.type === "appliance" && <AppliancePanel equipment={equipment} />}
 
       {/* Values: read, not sent, so also while disabled. */}
       {sensorBindings.length > 0 && (

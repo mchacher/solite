@@ -4,12 +4,16 @@
 // `EquipmentWidget`: here the descriptor shows them as the row does (the water heater's water
 // temperature and power, the heater's eco / comfort, the valve's open / closed) with the toggle
 // as the only control (the water heater's day energy and the valve's flow and irrigation
-// settings are left out).
+// settings are left out). Spec 091 adds the three energy meters (the live power, or a dash and
+// the age of a stale reading; never an energy figure) and the appliance (its state and power;
+// the job phase, progress and remaining time are left out), with no control.
 import { createElement } from "react";
 import type { TFunction } from "i18next";
+import { WashingMachine } from "lucide-react";
 import type { DashboardWidget, EquipmentWithDetails } from "../../../types";
 import { CUSTOM_ICON_REGISTRY, customIconProps } from "../widget-icons";
 import {
+  EnergyMeterIcon,
   HeaterWidgetIcon,
   PlugWidgetIcon,
   WaterHeaterIcon,
@@ -19,8 +23,11 @@ import type { WidgetControl, WidgetPresentation } from "./types";
 import { findToggleBinding, isOnFromStateBinding, toggleValues } from "./resolve-helpers";
 import { heaterModeOrder, resolveHeaterState } from "../../../lib/heater-contract";
 import { heaterModeKey } from "../../equipments/heaterMode";
-import { formatPower, formatTemperature } from "../../../lib/format";
+import { EMPTY, formatPower, formatTemperature } from "../../../lib/format";
+import { formatRelative } from "../../../lib/format-relative";
 import { resolvePowerReading } from "../../../lib/power-reading";
+import { pickLivePowerBinding } from "../../../lib/energy-meter-display";
+import { applianceIsOn, applianceState, applianceStateLabelKey } from "../../../lib/appliance";
 
 // Spec 149 (issue #325): single source of truth for a widget type's
 // icon/state/controls. Returns null for types not migrated: callers fall
@@ -100,6 +107,61 @@ function resolveWaterValve(equipment: EquipmentWithDetails, t: TFunction): Widge
 }
 
 /**
+ * An energy meter (spec 091): the live `power` binding only, never an energy (no surface of the
+ * box reads `energy`). A stale or missing reading is a dash, with the age of the stale one.
+ */
+function resolveEnergyMeter(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
+  const binding = pickLivePowerBinding(equipment.dataBindings);
+  const reading = resolvePowerReading(equipment, binding);
+  // The box's own `stale` flag withholds the figure too, as the age judged from the binding.
+  const flagged = reading.verdict === "current" && binding?.stale === true;
+  const watts = flagged ? null : reading.watts;
+  const since = flagged ? (binding?.lastUpdated ?? null) : reading.since;
+  return {
+    icon: () => <EnergyMeterIcon />,
+    isActive: false,
+    state: {
+      primary: watts !== null ? formatPower(watts) : EMPTY,
+      ...(reading.verdict === "stale" || flagged ? { secondary: [formatRelative(since, t)] } : {}),
+    },
+    controls: [],
+    accent: equipment.type === "energy_production_meter" ? "success" : null,
+  };
+}
+
+/** The appliance (spec 091): on or off from its power, else from its state; its power beside. */
+function resolveAppliance(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
+  const on = applianceIsOn(equipment.dataBindings);
+  const state = applianceState(equipment.dataBindings);
+  const labelKey = state ? applianceStateLabelKey(state) : null;
+  const power = resolvePowerReading(
+    equipment,
+    equipment.dataBindings.find((b) => b.alias === "power"),
+  );
+  return {
+    icon: (ctx) => (
+      <WashingMachine
+        size={ctx.surface === "mobile-card" ? 96 : 72}
+        strokeWidth={0.8}
+        className={on ? "text-active" : "text-illu"}
+      />
+    ),
+    isActive: on,
+    state: {
+      primary: !on
+        ? t("controls.off")
+        : state
+          ? labelKey
+            ? t(labelKey)
+            : state
+          : t("controls.on"),
+      ...(power.watts !== null ? { secondary: [formatPower(power.watts)] } : {}),
+    },
+    controls: [],
+  };
+}
+
+/**
  * A relay heater: ON is eco, OFF is comfort, no reading is unknown (Sowel's `HeaterEquipmentWidget`).
  * The toggle is "on" while the heater is in comfort, so a tap sends eco, and from an unknown state
  * a tap puts it in comfort.
@@ -153,6 +215,12 @@ function resolveByType(equipment: EquipmentWithDetails, t: TFunction): WidgetPre
       return resolveWaterValve(equipment, t);
     case "heater":
       return resolveHeater(equipment, t);
+    case "energy_meter":
+    case "main_energy_meter":
+    case "energy_production_meter":
+      return resolveEnergyMeter(equipment, t);
+    case "appliance":
+      return resolveAppliance(equipment, t);
     default:
       return null;
   }

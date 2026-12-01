@@ -184,6 +184,24 @@ impl Home {
         random: Random,
     ) -> Outcome<StoredEquipment> {
         let kind = EquipmentType::parse(&input.kind).ok_or_else(|| invalid_type(&input.kind))?;
+        // Sowel's `create`: one main meter and one production meter (checked before the zone, and
+        // not on update).
+        let single = match kind {
+            EquipmentType::MainEnergyMeter => Some("A main energy meter already exists"),
+            EquipmentType::EnergyProductionMeter => {
+                Some("A production energy meter already exists")
+            }
+            _ => None,
+        };
+        if let Some(message) = single
+            && self
+                .equipments
+                .list()
+                .iter()
+                .any(|e| e.equipment.kind == kind)
+        {
+            return Err(Failure::new(409, message));
+        }
         let zone = self
             .zones
             .find(&input.zone_id)

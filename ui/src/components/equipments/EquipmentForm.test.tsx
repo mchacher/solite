@@ -61,14 +61,18 @@ describe("EquipmentForm", () => {
     expect(next().disabled).toBe(true);
   });
 
-  it("offers the eleven types sorted by label, light_color among them", () => {
+  it("offers the fifteen types sorted by label, light_color among them", () => {
     setup();
     const labels = Array.from((screen.getByLabelText("Type") as HTMLSelectElement).options).map(
       (o) => o.textContent,
     );
     expect(labels).toEqual([
+      "Appliance",
       "Button or remote",
       "Electric Heater",
+      "Energy Meter (main)",
+      "Energy Meter (production)",
+      "Energy Meter (sub-meter)",
       "Light (Color)",
       "Light (Dimmable)",
       "Light (On/Off)",

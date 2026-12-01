@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixtures } from "../../test-utils";
+import { deviceWithData, fixtures } from "../../test-utils";
 import { en, fr } from "../../i18n/messages";
 import {
   isCompatible,
@@ -56,5 +56,42 @@ describe("the three types of spec 084", () => {
       expect(isCompatible(type, fixtures.zbminir2()), type).toBe(true);
       expect(isCompatible(type, fixtures.th01()), type).toBe(false);
     }
+  });
+});
+
+describe("the four types of spec 091 (block A)", () => {
+  const TYPES_A = [
+    "energy_meter",
+    "main_energy_meter",
+    "energy_production_meter",
+    "appliance",
+  ] as const;
+
+  it("are offered with an icon and an English and a French label", () => {
+    for (const type of TYPES_A) {
+      expect(SOLITE_EQUIPMENT_TYPES).toContain(type);
+      expect(TYPE_ICONS[type]).toBeTruthy();
+      expect(en[TYPE_LABELS[type]!], type).toBeTruthy();
+      expect(fr[TYPE_LABELS[type]!], type).toBeTruthy();
+    }
+    expect(en["equipments.type.main_energy_meter"]).toBe("Energy Meter (main)");
+    expect(fr["equipments.type.appliance"]).toBe("Électroménager");
+  });
+
+  it("leaves the other types to Sowel: weather is not offered", () => {
+    expect(SOLITE_EQUIPMENT_TYPES).not.toContain("weather");
+    expect(SOLITE_EQUIPMENT_TYPES).toHaveLength(15);
+  });
+
+  it("fits a device with an energy or a power data to a meter, any device to an appliance", () => {
+    const plug = deviceWithData("p", "Plug", [
+      ["state", "light_state", "boolean"],
+      ["power", "power"],
+      ["energy", "energy"],
+    ]);
+    expect(isCompatible("energy_meter", plug)).toBe(true);
+    expect(isCompatible("main_energy_meter", plug)).toBe(true);
+    expect(isCompatible("energy_meter", fixtures.th01())).toBe(false);
+    expect(isCompatible("appliance", plug)).toBe(true);
   });
 });

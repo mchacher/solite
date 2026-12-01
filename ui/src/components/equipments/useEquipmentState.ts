@@ -1,7 +1,7 @@
 // Subset of Sowel ui/src/components/equipments/useEquipmentState.ts (Sowel commit 5da84dc1, UI
 // 1.87.0): `computeElapsed`, `formatElapsed` and `formatValue`, copied unchanged, and the hook,
-// cut (specs 069 and 084) to the eleven types of the box (light, switch, shutter, sensor, button,
-// thermostat, water heater, heater, water valve). Cuts: the other types' flags, the door and awning, and the low-battery alerts
+// cut (specs 069, 084 and 091) to the fifteen types of the box (light, switch, shutter, sensor,
+// button, thermostat, water heater, heater, water valve, the three energy meters, appliance). Cuts: the other types' flags, the door and awning, and the low-battery alerts
 // store (the box keeps no alert feed: a sensor's battery shows from its own battery binding).
 import type { ReactNode } from "react";
 import type { BatteryAlert, DataBindingWithValue, EquipmentWithDetails } from "../../types";
@@ -29,6 +29,12 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
   const isWaterHeater = equipment.type === "water_heater";
   const isWaterValve = equipment.type === "water_valve";
   const isHeater = equipment.type === "heater";
+  // Spec 091: the three energy meters and the appliance, read only.
+  const isEnergyMeter =
+    equipment.type === "energy_meter" ||
+    equipment.type === "main_energy_meter" ||
+    equipment.type === "energy_production_meter";
+  const isAppliance = equipment.type === "appliance";
 
   // `light_state` is the canonical ON/OFF data category of every relay-style equipment.
   const stateBinding: DataBindingWithValue | null =
@@ -63,6 +69,8 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
     isWaterHeater,
     isWaterValve,
     isHeater,
+    isEnergyMeter,
+    isAppliance,
     isShutter,
     isSensor,
     isThermostat,

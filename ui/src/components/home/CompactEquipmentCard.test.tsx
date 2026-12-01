@@ -18,7 +18,13 @@ import {
 import { App } from "../../App";
 import { useEquipments } from "../../store/useEquipments";
 import { CompactEquipmentCard } from "./CompactEquipmentCard";
-import { heater, waterHeater, waterValve } from "../dashboard/tile-fixtures";
+import {
+  appliance,
+  energyMeter,
+  heater,
+  waterHeater,
+  waterValve,
+} from "../dashboard/tile-fixtures";
 import { dataBinding, equipment as equipmentOf, sensor } from "../../test-utils";
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../../types";
 
@@ -637,5 +643,56 @@ describe("the water heater, heater and water valve rows (spec 084)", () => {
       expect(screen.queryByRole("button")).toBeNull();
       unmount();
     }
+  });
+});
+
+describe("the energy meter and appliance rows (spec 091)", () => {
+  it("a meter's row shows its power and never an energy, with no control", () => {
+    const { container } = render(
+      <CompactEquipmentCard
+        equipment={energyMeter("m", "Meter", "z", 1257, { energy: 12000 })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(container.textContent).toMatch(/1[.,]3\s*kW/);
+    expect(container.textContent).not.toMatch(/Wh/);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("a meter with no power shows a dash; the production meter's figure is green", () => {
+    const none = render(
+      <CompactEquipmentCard
+        equipment={energyMeter("m", "Meter", "z", null)}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(none.container.textContent).toContain("–");
+    cleanup();
+    render(
+      <CompactEquipmentCard
+        equipment={energyMeter("p", "Solar", "z", 500, { type: "energy_production_meter" })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/500\s*W/).className).toContain("text-success");
+  });
+
+  it("an appliance's row says Off, or its state word and its power", () => {
+    render(
+      <CompactEquipmentCard
+        equipment={appliance("a", "Washer", "z", { power: 0 })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Off")).toBeTruthy();
+    cleanup();
+    render(
+      <CompactEquipmentCard
+        equipment={appliance("a", "Washer", "z", { power: 800, state: "running" })}
+        onExecuteOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Running")).toBeTruthy();
+    expect(screen.getByText(/800\s*W/)).toBeTruthy();
   });
 });

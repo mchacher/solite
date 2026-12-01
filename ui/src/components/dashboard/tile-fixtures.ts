@@ -161,3 +161,66 @@ export function zoneWidget(
 ): DashboardWidget {
   return dashboardWidget(id, { type: "zone", zoneId, family, ...extra });
 }
+
+/**
+ * An energy meter (spec 091): a `power` binding (none when `power` is null) (updated now unless `updatedAt` says otherwise) and
+ * an `energy` binding holding whatever the test wants, to show no surface reads it.
+ */
+export function energyMeter(
+  id = "em",
+  name = "Meter",
+  zoneId = "z",
+  power: number | boolean | null = 1257,
+  options: {
+    type?: "energy_meter" | "main_energy_meter" | "energy_production_meter";
+    energy?: number;
+    updatedAt?: string | null;
+    stale?: boolean;
+  } = {},
+): EquipmentWithDetails {
+  return equipmentOf(id, name, options.type ?? "energy_meter", zoneId, {
+    dataBindings: [
+      ...(power === null
+        ? []
+        : [
+            dataBinding("power", "power", power, {
+              equipmentId: id,
+              unit: "W",
+              lastUpdated:
+                options.updatedAt === undefined ? new Date().toISOString() : options.updatedAt,
+              ...(options.stale ? { stale: true } : {}),
+            }),
+          ]),
+      ...(options.energy !== undefined
+        ? [dataBinding("energy", "energy", options.energy, { equipmentId: id, unit: "kWh" })]
+        : []),
+    ],
+    orderBindings: [],
+  });
+}
+
+/** An appliance (spec 091): an optional power and an optional `state` word. */
+export function appliance(
+  id = "ap",
+  name = "Washer",
+  zoneId = "z",
+  readings: { power?: number | boolean; state?: string } = {},
+): EquipmentWithDetails {
+  return equipmentOf(id, name, "appliance", zoneId, {
+    dataBindings: [
+      ...(readings.power !== undefined
+        ? [
+            dataBinding("power", "power", readings.power, {
+              equipmentId: id,
+              unit: "W",
+              lastUpdated: new Date().toISOString(),
+            }),
+          ]
+        : []),
+      ...(readings.state !== undefined
+        ? [dataBinding("state", "generic", readings.state, { equipmentId: id })]
+        : []),
+    ],
+    orderBindings: [],
+  });
+}

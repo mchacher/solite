@@ -149,7 +149,7 @@ fn the_six_water_valve_aliases_are_sowels() {
 }
 
 #[test]
-fn only_the_eleven_types_have_rules() {
+fn only_the_fifteen_types_have_rules() {
     let mut with: Vec<&str> = EquipmentType::ALL
         .into_iter()
         .filter(|kind| has_rules(*kind))
@@ -167,9 +167,45 @@ fn only_the_eleven_types_have_rules() {
         "water_heater",
         "heater",
         "water_valve",
+        "energy_meter",
+        "main_energy_meter",
+        "energy_production_meter",
+        "appliance",
     ];
     with.sort_unstable();
     expected.sort_unstable();
     assert_eq!(with, expected);
-    assert_eq!(EquipmentType::ALL.len() - with.len(), 20);
+    assert_eq!(EquipmentType::ALL.len() - with.len(), 16);
+}
+
+#[test]
+fn the_three_meters_bind_power_and_energy_and_no_order() {
+    for kind in [
+        EquipmentType::EnergyMeter,
+        EquipmentType::MainEnergyMeter,
+        EquipmentType::EnergyProductionMeter,
+    ] {
+        for category in ["power", "energy"] {
+            assert!(relevant_data(kind, category), "{kind:?} {category}");
+        }
+        assert!(!relevant_data(kind, "humidity"), "{kind:?}");
+        assert!(!relevant_data(kind, "generic"), "{kind:?}");
+        for key in ["state", "on", "R1", "position", "command"] {
+            assert!(!relevant_order(kind, key), "{kind:?} {key}");
+        }
+        // Sowel has no alias for them: the key stays.
+        assert_eq!(data_alias(kind, "power", "power"), "power");
+        assert_eq!(data_alias(kind, "energy", "energy"), "energy");
+    }
+}
+
+#[test]
+fn an_appliance_binds_generic_and_energy_but_not_power_and_no_order() {
+    let kind = EquipmentType::Appliance;
+    assert!(relevant_data(kind, "generic"));
+    assert!(relevant_data(kind, "energy"));
+    assert!(!relevant_data(kind, "power"));
+    for key in ["state", "on", "R1", "position"] {
+        assert!(!relevant_order(kind, key), "{key}");
+    }
 }

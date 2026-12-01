@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { dataBinding, equipment as equipmentOf, resetStores } from "../../test-utils";
 import { EquipmentWidget } from "./EquipmentWidget";
 import {
+  appliance,
   button,
   dimmable,
+  energyMeter,
   equipmentWidget,
   heater,
   light,
@@ -25,6 +27,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The text a tile shows, without the drawing (the meter's icon writes "kWh" inside its SVG). */
+const shown = (container: Element) => {
+  const copy = container.cloneNode(true) as Element;
+  copy.querySelectorAll("svg").forEach((svg) => svg.remove());
+  return copy.textContent ?? "";
+};
 const flat = (text: string | null) => (text ?? "").replace(/[\u202f\u00a0]/g, " ");
 const rangeOf = (container: Element) =>
   container.querySelector("input[type='range']") as HTMLInputElement;
@@ -220,6 +228,74 @@ describe("the pinned tiles of spec 084", () => {
     expect(screen.getByText("Unknown")).toBeTruthy();
     fireEvent.click(screen.getByTitle("Turn on"));
     await vi.waitFor(() => expect(unknown.execute).toHaveBeenCalledWith("h", "state", "OFF"));
+  });
+});
+
+describe("the energy meter and appliance tiles of spec 091", () => {
+  it("an energy meter shows its power, and no energy figure whatever `energy` holds", () => {
+    const small = show(energyMeter("m", "Meter", "z", 1257, { energy: 12 }));
+    expect(flat(small.container.textContent)).toContain("1.3 kW");
+    const smallHtml = small.container.innerHTML;
+    cleanup();
+    const big = show(energyMeter("m", "Meter", "z", 1257, { energy: 12000 }));
+    expect(big.container.innerHTML).toBe(smallHtml);
+    expect(shown(big.container)).not.toMatch(/Wh/);
+  });
+
+  it("a main meter and a production meter show their power too; production in the success colour", () => {
+    show(energyMeter("m", "Main", "z", 850, { type: "main_energy_meter" }));
+    expect(screen.getByText("850 W").className).not.toContain("text-success");
+    cleanup();
+    show(energyMeter("p", "Solar", "z", 850, { type: "energy_production_meter" }));
+    expect(screen.getByText("850 W").className).toContain("text-success");
+  });
+
+  it("a meter with no power binding, a boolean power or no energy shows a dash", () => {
+    const none = show(energyMeter("m", "Meter", "z", null, { energy: 3 }));
+    expect(screen.getByText("–")).toBeTruthy();
+    none.unmount();
+    const bool = show(energyMeter("m", "Meter", "z", true));
+    expect(screen.getByText("–")).toBeTruthy();
+    expect(flat(bool.container.textContent)).not.toContain(" W");
+  });
+
+  it("a stale power shows a dash and its age", () => {
+    const old = new Date(Date.now() - 3 * 3600_000).toISOString();
+    const { container } = show(energyMeter("m", "Meter", "z", 1257, { updatedAt: old }));
+    expect(shown(container)).not.toContain("kW");
+    expect(screen.getByText("–")).toBeTruthy();
+    // The tests have no translator: the key of the age shows (hours here).
+    expect(shown(container)).toContain("reading.age.hours");
+  });
+
+  it("the API's stale flag withholds the figure too", () => {
+    const { container } = show(
+      energyMeter("m", "Meter", "z", 1257, { updatedAt: new Date().toISOString(), stale: true }),
+    );
+    expect(shown(container)).not.toContain("kW");
+    expect(screen.getByText("–")).toBeTruthy();
+  });
+
+  it("an appliance is on from a power of 1 W and up, off below, and a boolean power decides", () => {
+    show(appliance("a", "Washer", "z", { power: 1257 }));
+    expect(screen.getByText("On")).toBeTruthy();
+    expect(screen.getByText("1.3 kW")).toBeTruthy();
+    cleanup();
+    show(appliance("a", "Washer", "z", { power: 0.4 }));
+    expect(screen.getByText("Off")).toBeTruthy();
+    cleanup();
+    show(appliance("a", "Washer", "z", { power: true }));
+    expect(screen.getByText("On")).toBeTruthy();
+  });
+
+  it("an appliance with a string state shows its label", () => {
+    show(appliance("a", "Washer", "z", { power: 500, state: "running" }));
+    expect(screen.getByText("Running")).toBeTruthy();
+  });
+
+  it("neither tile has a control", () => {
+    show(energyMeter("m", "Meter", "z", 100));
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
 
