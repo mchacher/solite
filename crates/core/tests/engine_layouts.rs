@@ -1,10 +1,12 @@
-//! What one script engine costs (spec 057): QuickJS's own count after each part of the fixed cost,
-//! for three layouts of four recipes, and Sowel's eight recipes in one shared context. The figures
-//! are printed (`-- --nocapture`); the assertions are that the loads succeed or their reasons are
-//! recorded. The measuring code is shared with the QEMU image (`fixtures/engine_study.rs`).
+//! What one script engine costs (spec 057, spec 088): QuickJS's own count after each part of the
+//! fixed cost, two layouts of four recipes, and the shim's cost in a first context and in a next
+//! one, the Rust-side bytes included. The figures are printed (`-- --nocapture`); the assertions
+//! are that the loads succeed. The measuring code is shared with the QEMU image
+//! (`fixtures/engine_study.rs`); its context is the core's real registration and the shim.
 
-use std::collections::BTreeMap;
+use std::sync::Mutex;
 
+use peak_alloc::PeakAlloc;
 use rquickjs::Runtime;
 
 mod study {
@@ -12,8 +14,13 @@ mod study {
 }
 use study::{Fig, Made};
 
-const SHIM: &str = include_str!("../src/recipes/script/shim.js");
-const RECIPES: [(&str, &str); 8] = [
+#[global_allocator]
+static ALLOC: PeakAlloc = PeakAlloc;
+
+/// The figures are read from the whole process's allocator: one test at a time.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+const RECIPES: [(&str, &str); 4] = [
     (
         "motion-light",
         include_str!("../../../recipes/scripts/motion-light.js"),
@@ -30,113 +37,55 @@ const RECIPES: [(&str, &str); 8] = [
         "schedule-on-off",
         include_str!("../../../recipes/scripts/schedule-on-off.js"),
     ),
-    (
-        "motion-light-dimmable",
-        include_str!("../../../recipes/scripts/motion-light-dimmable.js"),
-    ),
-    (
-        "presence-thermostat",
-        include_str!("../../../recipes/scripts/presence-thermostat.js"),
-    ),
-    (
-        "switch-light",
-        include_str!("../../../recipes/scripts/switch-light.js"),
-    ),
-    (
-        "presence-heater",
-        include_str!("../../../recipes/scripts/presence-heater.js"),
-    ),
 ];
 
-/// The stack limit of the engine's runtimes (`SCRIPT_STACK_BYTES`).
-const ENGINE_STACK: usize = 16 * 1024;
-
-fn make_with(stack: usize) -> Result<Made, String> {
+/// The stack limit of the engine's runtimes (`SCRIPT_STACK_BYTES`), doubled: the Mac's frames are
+/// those of 64 bits.
+fn make() -> Result<Made, String> {
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
-    runtime.set_max_stack_size(stack);
+    runtime.set_max_stack_size(2 * 16 * 1024);
     Ok(Made {
         runtime,
         held: None,
     })
 }
 
-/// 32 KB: the engine's 16 KB is too little for the wrapped layout on the Mac (64-bit frames), see
-/// `the_shared_layout_at_the_engines_stack_limit`; the figures do not depend on the limit.
-fn make() -> Result<Made, String> {
-    make_with(2 * ENGINE_STACK)
-}
-
 fn print(name: &str, fig: &Fig) {
     println!("engine study: {name} {}", fig.text());
 }
 
-#[test]
-fn the_parts_of_the_fixed_cost() {
-    study::parts(&make, SHIM, RECIPES[0].1, &mut |n, f| print(n, f)).expect("the parts measure");
+fn lock() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[test]
-fn three_layouts_of_four_recipes() {
-    let four = &RECIPES[..4];
-    let notes = study::layout_runtimes(&make, SHIM, four, &mut |n, f| print(n, f))
-        .expect("one runtime each");
+fn the_parts_of_the_fixed_cost() {
+    let _one = lock();
+    study::parts(&make, RECIPES[0].1, &mut |n, f| print(n, f)).expect("the parts measure");
+}
+
+#[test]
+fn two_layouts_of_four_recipes() {
+    let _one = lock();
+    let notes =
+        study::layout_runtimes(&make, &RECIPES, &mut |n, f| print(n, f)).expect("one runtime each");
     println!("engine study: one runtime each, notes {notes:?}");
     assert!(notes.is_empty(), "{notes:?}");
     let notes =
-        study::layout_contexts(&make, SHIM, four, &mut |n, f| print(n, f)).expect("a context each");
+        study::layout_contexts(&make, &RECIPES, &mut |n, f| print(n, f)).expect("a context each");
     println!("engine study: a context each, notes {notes:?}");
     assert!(notes.is_empty(), "{notes:?}");
-    let shared = study::layout_shared(&make, SHIM, four, &mut |n, f| print(n, f))
-        .expect("one shared context");
-    for s in &shared {
-        println!("engine study: shared {}: {:?}", s.name, s.reason);
-        assert!(s.reason.is_none(), "{}: {:?}", s.name, s.reason);
-    }
 }
 
 #[test]
-fn the_eight_recipes_in_one_shared_context() {
-    let mut last = Fig::default();
-    let shared = study::layout_shared(&make, SHIM, &RECIPES, &mut |n, f| {
-        print(n, f);
-        last = f.clone();
-    })
-    .expect("the shared context is made");
-    println!("engine study: eight shared {}", last.text());
-    let mut table = BTreeMap::new();
-    for s in &shared {
-        let alone = study::alone_def(
-            &make,
-            SHIM,
-            RECIPES.iter().find(|r| r.0 == s.name).unwrap().1,
-        )
-        .expect("each recipe loads alone");
-        let verdict = match (&s.def, &s.reason) {
-            (Some(def), None) if *def == alone => "loads and starts, info unchanged".to_string(),
-            (Some(_), None) => "loads and starts, info DIFFERS".to_string(),
-            (_, Some(reason)) => reason.clone(),
-            (None, None) => "no result".to_string(),
-        };
-        println!("engine study: shared {}: {verdict}", s.name);
-        table.insert(s.name.clone(), verdict);
-    }
-    assert_eq!(table.len(), RECIPES.len());
-}
-
-/// Not an assertion: whether the shared layout loads at the engine's own 16 KB stack limit here.
-#[test]
-fn the_shared_layout_at_the_engines_stack_limit() {
-    let shared = study::layout_shared(
-        &|| make_with(ENGINE_STACK),
-        SHIM,
-        &RECIPES[..4],
-        &mut |_, _| {},
-    )
-    .expect("the shared context is made");
-    for s in &shared {
-        println!(
-            "engine study: shared at 16 KB of stack, {}: {:?}",
-            s.name, s.reason
-        );
-    }
+fn the_shim_in_a_first_context_and_in_a_next_one() {
+    let _one = lock();
+    let (first, next) =
+        study::shim_cost(&make, &|_| ALLOC.current_usage() as i64).expect("the shim measures");
+    println!("engine study: shim first context {}", first.text());
+    println!("engine study: shim next context {}", next.text());
+    assert!(first.quickjs > 0 && next.quickjs > 0);
+    assert!(next.quickjs <= first.quickjs, "{first:?} {next:?}");
 }

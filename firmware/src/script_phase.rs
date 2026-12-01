@@ -83,7 +83,6 @@ mod study {
     include!("../../crates/core/tests/fixtures/engine_study.rs");
 }
 
-const STUDY_SHIM: &str = include_str!("../../crates/core/src/recipes/script/shim.js");
 const STATE_WATCH_SOURCE: &str = include_str!("../../recipes/scripts/state-watch.js");
 const STATE_TRIGGER_SOURCE: &str = include_str!("../../recipes/scripts/state-trigger-light.js");
 
@@ -107,24 +106,34 @@ fn engine_study() {
         (SCHEDULE_SCRIPT, SCHEDULE_SCRIPT_SOURCE),
     ];
     let mut emit = |name: &str, fig: &study::Fig| log::info!("engine study: {name} {}", fig.text());
-    if let Err(e) = study::parts(&make, STUDY_SHIM, MOTION_SCRIPT_SOURCE, &mut emit) {
+    if let Err(e) = study::parts(&make, MOTION_SCRIPT_SOURCE, &mut emit) {
         log::warn!("engine study: parts failed: {e}");
     }
-    match study::layout_runtimes(&make, STUDY_SHIM, &four, &mut emit) {
+    match study::layout_runtimes(&make, &four, &mut emit) {
         Ok(notes) => log::info!("engine study: one runtime each, notes {notes:?}"),
         Err(e) => log::warn!("engine study: one runtime each failed: {e}"),
     }
-    match study::layout_contexts(&make, STUDY_SHIM, &four, &mut emit) {
+    match study::layout_contexts(&make, &four, &mut emit) {
         Ok(notes) => log::info!("engine study: a context each, notes {notes:?}"),
         Err(e) => log::warn!("engine study: a context each failed: {e}"),
     }
-    match study::layout_shared(&make, STUDY_SHIM, &four, &mut emit) {
-        Ok(shared) => {
-            for s in &shared {
-                log::info!("engine study: shared {}: {:?}", s.name, s.reason);
-            }
+    // The bytes the heap holds outside the runtime's own count: the heap's total less its free
+    // bytes (internal RAM and PSRAM) less what the runtime's allocator counted.
+    let rust_side = |made: &study::Made| -> i64 {
+        let now = memory::read();
+        let free = now.internal_free + now.psram.map_or(0, |p| p.free);
+        let held = made
+            .held
+            .as_ref()
+            .map_or(0, |h| h.load(std::sync::atomic::Ordering::Relaxed));
+        -(free as i64) - held as i64
+    };
+    match study::shim_cost(&make, &rust_side) {
+        Ok((first, next)) => {
+            log::info!("engine study: shim first context {}", first.text());
+            log::info!("engine study: shim next context {}", next.text());
         }
-        Err(e) => log::warn!("engine study: shared failed: {e}"),
+        Err(e) => log::warn!("engine study: shim cost failed: {e}"),
     }
 }
 
@@ -926,6 +935,15 @@ fn eight_scripts(
         "script phase: 8 scripts {} loaded, runtime {total} B of {limit} B, shares {}",
         stats.len(),
         shares.join(", ")
+    );
+    // The install rule's criterion (spec 088, R9): the last of the eight is admitted when the
+    // runtime without it held at most the limit less the admission room; the smallest share is the
+    // weakest test of it.
+    let smallest = stats.iter().map(|(_, s)| s.held).min().unwrap_or(0);
+    log::info!(
+        "script phase: admission runtime - smallest share {} B, limit - 160 KB {} B",
+        total.saturating_sub(smallest),
+        limit.saturating_sub(solite_core::recipes::SCRIPT_ADMISSION_ROOM)
     );
     log::info!(
         "script phase: 8 scripts internal RAM {} KB free at the lowest ({} KB dip)",
