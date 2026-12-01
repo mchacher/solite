@@ -3,7 +3,8 @@
 //! the restart. The decisions (cause, mode, boot-loop guard, retry) are the core's, tested on
 //! the Mac; this file gives them the hardware.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -24,9 +25,14 @@ use crate::radio_engine::{STOP, reset_reason};
 #[unsafe(link_section = ".rtc_noinit")]
 static RECORD: [AtomicU32; RECORD_WORDS] = [const { AtomicU32::new(0) }; RECORD_WORDS];
 
-/// True once the engine thread is subscribed to the task watchdog: a feed before that, or after
-/// the unsubscribe, is not made (the watchdog would log an error).
-static SUBSCRIBED: AtomicBool = AtomicBool::new(false);
+// True once the calling thread is subscribed to the task watchdog (each task has its own
+// subscription, spec 083: the engine thread and the `saver` thread): a feed before that, or after
+// the unsubscribe, is not made (the watchdog would log an error). The initializer is already
+// `const`: the Xtensa toolchain's clippy asks for it all the same.
+thread_local! {
+    #[allow(clippy::missing_const_for_thread_local)]
+    static SUBSCRIBED: Cell<bool> = const { Cell::new(false) };
+}
 
 /// The supervisor and the instant of its boot, set once by `boot`.
 static SUPERVISOR: OnceLock<Mutex<Supervisor>> = OnceLock::new();
@@ -206,38 +212,36 @@ pub fn last_rung_restart(
     );
 }
 
-/// Feeds the engine thread's watchdog, when it is subscribed.
+/// Feeds the calling thread's watchdog, when it is subscribed.
 #[allow(unsafe_code)]
 pub fn feed() {
-    if SUBSCRIBED.load(Ordering::Relaxed) {
+    if SUBSCRIBED.get() {
         // SAFETY: takes no argument; resets the timer of the calling task's subscription.
         unsafe { esp_task_wdt_reset() };
     }
 }
 
-/// Subscribes the calling task (the engine thread) to the task watchdog. An error is logged and
-/// the feeds stay off.
+/// Subscribes the calling task (the engine thread, the `saver` thread) to the task watchdog. An
+/// error is logged and the feeds stay off.
 #[allow(unsafe_code)]
 pub fn subscribe() {
     // SAFETY: a null handle means the calling task; the task is not subscribed yet.
     let code = unsafe { esp_task_wdt_add(std::ptr::null_mut()) };
     if code == 0 {
-        SUBSCRIBED.store(true, Ordering::SeqCst);
+        SUBSCRIBED.set(true);
     } else {
-        log::error!("supervisor: cannot subscribe the engine to the watchdog (error {code})");
+        log::error!("supervisor: cannot subscribe a thread to the watchdog (error {code})");
     }
 }
 
 /// Takes the calling task off the watchdog, before its thread ends.
 #[allow(unsafe_code)]
 pub fn unsubscribe() {
-    if SUBSCRIBED.swap(false, Ordering::SeqCst) {
+    if SUBSCRIBED.replace(false) {
         // SAFETY: a null handle means the calling task, which is subscribed.
         let code = unsafe { esp_task_wdt_delete(std::ptr::null_mut()) };
         if code != 0 {
-            log::error!(
-                "supervisor: cannot unsubscribe the engine from the watchdog (error {code})"
-            );
+            log::error!("supervisor: cannot unsubscribe a thread from the watchdog (error {code})");
         }
     }
 }

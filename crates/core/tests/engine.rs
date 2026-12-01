@@ -6,7 +6,7 @@ mod support;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -307,17 +307,13 @@ fn home_with_a_zone() -> Mutex<Home> {
 fn a_failed_write_is_shown_then_written_at_the_retry() {
     let home = home_with_a_zone();
     let storage = MemStorage::default();
-    let shown = Rc::new(RefCell::new(Vec::new()));
-    let sink = Rc::clone(&shown);
-    let mut saver = Saver::new(&storage, 0)
-        .with_sink(move |message| sink.borrow_mut().push(message.to_string()));
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&shown);
+    let mut saver =
+        Saver::new(&storage, 0).with_sink(move |message| lock(&sink).push(message.to_string()));
     storage.fail_writes.set(true);
     saver.tick(&home, 1000, false).unwrap();
-    assert!(
-        shown.borrow()[0].starts_with("zones: "),
-        "{:?}",
-        shown.borrow()
-    );
+    assert!(lock(&shown)[0].starts_with("zones: "), "{:?}", lock(&shown));
     assert!(lock(&home).changes().0, "due again");
     let attempts = storage.attempts.get();
     // Not before the retry delay, and then not in a loop.
@@ -953,8 +949,8 @@ fn a_wall_clock_that_jumps_forward_by_56_years_does_not_stop_the_engine() {
 type Gated = (
     Mutex<Home>,
     MemStorage,
-    Rc<Cell<bool>>,
-    Rc<RefCell<Vec<String>>>,
+    Arc<AtomicBool>,
+    Arc<Mutex<Vec<String>>>,
 );
 
 fn gated() -> Gated {
@@ -966,23 +962,23 @@ fn gated() -> Gated {
     (
         home,
         MemStorage::default(),
-        Rc::new(Cell::new(false)),
-        Rc::new(RefCell::new(Vec::new())),
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(Mutex::new(Vec::new())),
     )
 }
 
 #[test]
 fn a_closed_gate_writes_nothing_and_keeps_every_file_due() {
     let (home, storage, open, shown) = gated();
-    let (gate, sink) = (Rc::clone(&open), Rc::clone(&shown));
+    let (gate, sink) = (Arc::clone(&open), Arc::clone(&shown));
     let mut saver = Saver::new(&storage, 0)
-        .with_sink(move |message| sink.borrow_mut().push(message.to_string()))
-        .with_gate(move || gate.get());
+        .with_sink(move |message| lock(&sink).push(message.to_string()))
+        .with_gate(move || gate.load(Ordering::SeqCst));
     for now in [1_000, 61_000, 121_000] {
         saver.tick(&home, now, false).unwrap();
     }
     assert_eq!(storage.attempts.get(), 0, "nothing written");
-    assert!(shown.borrow().is_empty(), "{:?}", shown.borrow());
+    assert!(lock(&shown).is_empty(), "{:?}", lock(&shown));
     assert!(lock(&home).changes().0, "the zones still due");
     assert!(lock(&home).devices.changes().0, "the devices still due");
 }
@@ -990,20 +986,16 @@ fn a_closed_gate_writes_nothing_and_keeps_every_file_due() {
 #[test]
 fn the_tick_after_the_gate_opens_writes_the_files_due_at_once() {
     let (home, storage, open, shown) = gated();
-    let (gate, sink) = (Rc::clone(&open), Rc::clone(&shown));
+    let (gate, sink) = (Arc::clone(&open), Arc::clone(&shown));
     let mut saver = Saver::new(&storage, 0)
-        .with_sink(move |message| sink.borrow_mut().push(message.to_string()))
-        .with_gate(move || gate.get());
+        .with_sink(move |message| lock(&sink).push(message.to_string()))
+        .with_gate(move || gate.load(Ordering::SeqCst));
     saver.tick(&home, 1_000, false).unwrap();
-    open.set(true);
+    open.store(true, Ordering::SeqCst);
     saver.tick(&home, 31_000, false).unwrap();
     assert!(storage.text(ZONES_FILE).unwrap().contains("Attic"));
     assert!(storage.text(DEVICES_FILE).is_some());
-    assert!(
-        shown.borrow().is_empty(),
-        "no failure: {:?}",
-        shown.borrow()
-    );
+    assert!(lock(&shown).is_empty(), "no failure: {:?}", lock(&shown));
 }
 
 #[test]
@@ -1234,15 +1226,21 @@ fn the_saver_feeds_the_watchdog_once_before_each_file_it_writes() {
     rig.garage_instance(&garage, json!({}));
     let home = Mutex::new(rig.home);
     let storage = MemStorage::default();
-    let feeds = Rc::new(Cell::new(0usize));
-    let counter = Rc::clone(&feeds);
-    let mut saver = Saver::new(&storage, 0).with_feed(move || counter.set(counter.get() + 1));
+    let feeds = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&feeds);
+    let mut saver = Saver::new(&storage, 0).with_feed(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
     saver.tick(&home, 1, false).unwrap();
     assert!(storage.attempts.get() >= 4, "every file is dirty");
-    assert_eq!(feeds.get(), storage.attempts.get(), "one feed per file");
+    assert_eq!(
+        feeds.load(Ordering::SeqCst),
+        storage.attempts.get(),
+        "one feed per file"
+    );
     // Nothing due: nothing written, nothing fed.
     saver.tick(&home, 2, false).unwrap();
-    assert_eq!(feeds.get(), storage.attempts.get());
+    assert_eq!(feeds.load(Ordering::SeqCst), storage.attempts.get());
 }
 
 #[test]
@@ -1265,24 +1263,22 @@ fn the_loop_feeds_the_watchdog_at_each_turn() {
     });
     let home = Mutex::new(Home::new(T0));
     let storage = MemStorage::default();
-    let feeds = Rc::new(Cell::new(0usize));
-    let turns = Rc::new(Cell::new(0usize));
-    let (f, t) = (Rc::clone(&feeds), Rc::clone(&turns));
+    let feeds = Arc::new(AtomicUsize::new(0));
+    let turns = Arc::new(AtomicUsize::new(0));
+    let (f, t) = (Arc::clone(&feeds), Arc::clone(&turns));
     // The gate is asked once at the end of each turn.
     let mut saver = Saver::new(&storage, T0)
-        .with_feed(move || f.set(f.get() + 1))
+        .with_feed(move || {
+            f.fetch_add(1, Ordering::SeqCst);
+        })
         .with_gate(move || {
-            t.set(t.get() + 1);
+            t.fetch_add(1, Ordering::SeqCst);
             true
         });
     run_engine(&mut bench, &home, &mut saver, false, &mut Vec::new()).unwrap();
-    assert!(turns.get() >= 5, "the loop ran {} turns", turns.get());
-    assert!(
-        feeds.get() >= turns.get(),
-        "{} feeds for {} turns",
-        feeds.get(),
-        turns.get()
-    );
+    let (feeds, turns) = (feeds.load(Ordering::SeqCst), turns.load(Ordering::SeqCst));
+    assert!(turns >= 5, "the loop ran {turns} turns");
+    assert!(feeds >= turns, "{feeds} feeds for {turns} turns");
 }
 
 // ---- A quiet mains device is pinged before it is called offline (fix 2026-11-27) ----

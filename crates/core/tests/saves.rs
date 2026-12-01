@@ -5,9 +5,8 @@
 mod mem_storage;
 mod support;
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use mem_storage::MemStorage;
 use serde_json::json;
@@ -181,18 +180,18 @@ fn a_stop_during_the_wait_writes_at_once() {
 fn a_failed_write_after_the_delay_is_retried_after_retry_ms_not_sooner() {
     let mut bench = Bench::new();
     let storage = std::mem::take(&mut bench.storage);
-    let shown = Rc::new(RefCell::new(Vec::new()));
-    let sink = Rc::clone(&shown);
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&shown);
     let mut saver =
-        delayed(&storage).with_sink(move |message| sink.borrow_mut().push(message.to_string()));
+        delayed(&storage).with_sink(move |message| lock(&sink).push(message.to_string()));
     bench.rename_light(T, "Retried");
     saver.tick(&bench.home, T, false).unwrap();
     storage.fail_writes.set(true);
     saver.tick(&bench.home, T + 2_000, false).unwrap();
     assert!(
-        shown.borrow()[0].starts_with("equipments: "),
+        lock(&shown)[0].starts_with("equipments: "),
         "{:?}",
-        shown.borrow()
+        lock(&shown)
     );
     storage.fail_writes.set(false);
     for at in [T + 4_000, T + 30_000, T + 2_000 + RETRY_MS - 1] {
@@ -296,13 +295,13 @@ fn without_a_delay_or_with_0_a_change_is_written_at_the_next_tick() {
 fn the_wait_starts_when_the_clock_gate_opens() {
     let mut bench = Bench::new();
     let storage = std::mem::take(&mut bench.storage);
-    let open = Rc::new(Cell::new(false));
-    let gate = Rc::clone(&open);
-    let mut saver = delayed(&storage).with_gate(move || gate.get());
+    let open = Arc::new(AtomicBool::new(false));
+    let gate = Arc::clone(&open);
+    let mut saver = delayed(&storage).with_gate(move || gate.load(Ordering::SeqCst));
     bench.rename_light(T, "Gated");
     saver.tick(&bench.home, T, false).unwrap();
     saver.tick(&bench.home, T + 5_000, false).unwrap();
-    open.set(true);
+    open.store(true, Ordering::SeqCst);
     saver.tick(&bench.home, T + 5_000, false).unwrap();
     saver.tick(&bench.home, T + 6_000, false).unwrap();
     assert_eq!(
@@ -404,10 +403,10 @@ fn a_flush_asked_while_the_clock_gate_is_closed_waits_for_it() {
     let mut bench = Bench::new();
     let storage = std::mem::take(&mut bench.storage);
     let control = control();
-    let open = Rc::new(Cell::new(false));
-    let gate = Rc::clone(&open);
+    let open = Arc::new(AtomicBool::new(false));
+    let gate = Arc::clone(&open);
     let mut saver = delayed(&storage)
-        .with_gate(move || gate.get())
+        .with_gate(move || gate.load(Ordering::SeqCst))
         .with_control(control);
     control.hold();
     bench.rename_zone(T, "Gated zone");
@@ -415,7 +414,7 @@ fn a_flush_asked_while_the_clock_gate_is_closed_waits_for_it() {
     saver.tick(&bench.home, T, false).unwrap();
     assert_eq!(storage.attempts.get(), 0, "no 1970 date: the flush waits");
     assert!(control.is_held());
-    open.set(true);
+    open.store(true, Ordering::SeqCst);
     saver.tick(&bench.home, T + 100, false).unwrap();
     assert_eq!(storage.writes(ZONES_FILE), 1);
     assert!(!control.is_held());
@@ -438,21 +437,17 @@ fn a_flush_whose_zones_write_fails_writes_the_others_and_retries_the_zones_later
     let mut bench = Bench::new();
     let storage = std::mem::take(&mut bench.storage);
     let control = control();
-    let shown = Rc::new(RefCell::new(Vec::new()));
-    let sink = Rc::clone(&shown);
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&shown);
     let mut saver = delayed(&storage)
         .with_control(control)
-        .with_sink(move |message| sink.borrow_mut().push(message.to_string()));
+        .with_sink(move |message| lock(&sink).push(message.to_string()));
     control.hold();
     bench.change_everything(T);
     *storage.fail_file.borrow_mut() = Some(ZONES_FILE.to_string());
     control.ask_flush();
     saver.tick(&bench.home, T, false).unwrap();
-    assert!(
-        shown.borrow()[0].starts_with("zones: "),
-        "{:?}",
-        shown.borrow()
-    );
+    assert!(lock(&shown)[0].starts_with("zones: "), "{:?}", lock(&shown));
     let written: Vec<_> = [DEVICES_FILE, EQUIPMENTS_FILE, RECIPES_FILE]
         .into_iter()
         .filter(|name| storage.text(name).is_some())
@@ -509,11 +504,11 @@ fn the_values_interval_starts_again_when_the_clock_gate_opens() {
     // The box's saver starts in 1970: when the clock is set, the values are not due at once.
     let mut bench = Bench::new();
     let storage = std::mem::take(&mut bench.storage);
-    let open = Rc::new(Cell::new(false));
-    let gate = Rc::clone(&open);
-    let mut saver = Saver::new(&storage, 0).with_gate(move || gate.get());
+    let open = Arc::new(AtomicBool::new(false));
+    let gate = Arc::clone(&open);
+    let mut saver = Saver::new(&storage, 0).with_gate(move || gate.load(Ordering::SeqCst));
     saver.tick(&bench.home, 1_000, false).unwrap();
-    open.set(true);
+    open.store(true, Ordering::SeqCst);
     bench.with_rig(T, |rig| rig.measure(&temperature(1, 22.5)));
     assert_eq!(lock(&bench.home).devices.changes(), (false, true));
     saver.tick(&bench.home, T, false).unwrap();
@@ -625,18 +620,18 @@ fn nothing_unsaved_at_a_stop_writes_nothing() {
 fn a_failed_devices_json_write_is_retried_after_retry_ms_as_a_devices_write() {
     let mut bench = Bench::new();
     let storage = std::mem::take(&mut bench.storage);
-    let shown = Rc::new(RefCell::new(Vec::new()));
-    let sink = Rc::clone(&shown);
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&shown);
     let mut saver =
-        delayed(&storage).with_sink(move |message| sink.borrow_mut().push(message.to_string()));
+        delayed(&storage).with_sink(move |message| lock(&sink).push(message.to_string()));
     bench.rename_device(T, "Retried sensor");
     saver.tick(&bench.home, T, false).unwrap();
     *storage.fail_file.borrow_mut() = Some(DEVICES_FILE.to_string());
     saver.tick(&bench.home, T + 2_000, false).unwrap();
     assert!(
-        shown.borrow()[0].starts_with("devices: "),
+        lock(&shown)[0].starts_with("devices: "),
         "{:?}",
-        shown.borrow()
+        lock(&shown)
     );
     assert_eq!(
         lock(&bench.home).devices.changes(),
@@ -665,18 +660,18 @@ fn a_failed_devices_json_write_is_retried_after_retry_ms_as_a_devices_write() {
 fn a_failed_values_write_is_retried_after_retry_ms_as_a_values_write() {
     let mut bench = Bench::new();
     let storage = std::mem::take(&mut bench.storage);
-    let shown = Rc::new(RefCell::new(Vec::new()));
-    let sink = Rc::clone(&shown);
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&shown);
     let mut saver =
-        delayed(&storage).with_sink(move |message| sink.borrow_mut().push(message.to_string()));
+        delayed(&storage).with_sink(move |message| lock(&sink).push(message.to_string()));
     bench.read(T, 25.5);
     let due = T0 + VALUE_WRITE_INTERVAL_MS;
     *storage.fail_file.borrow_mut() = Some(DEVICE_VALUES_FILE.to_string());
     saver.tick(&bench.home, due, false).unwrap();
     assert!(
-        shown.borrow()[0].starts_with("device-values: "),
+        lock(&shown)[0].starts_with("device-values: "),
         "{:?}",
-        shown.borrow()
+        lock(&shown)
     );
     assert_eq!(lock(&bench.home).devices.changes(), (false, true));
     *storage.fail_file.borrow_mut() = None;

@@ -63,8 +63,20 @@ Each of the three programs starts and says which tool it is, with its version:
   with a power-on reset opens pairing for 180 seconds, and so does the serial console's `pair` line
   at any time (see "Pairs a device"). Every 240 seconds it
   logs `serial: <baud> baud, rx buffer 4096 B, highest <n> B, full <k> times` and `heap: internal
-  <n> KB free (min <m> KB), largest block <l> KB, psram <p> KB free (min <q> KB), largest block <r> KB, engine stack <s> KB unused of 32 KB, http stack <s> KB unused of <t> KB`, and `load: longest since boot: lock wait <a> ms, lock held <b> ms, away from the radio <c> ms, save <d> ms`: the engine's longest wait for the home lock, its longest hold of it, its longest stretch without reading the radio and its longest save, since the boot.
+  <n> KB free (min <m> KB), largest block <l> KB, psram <p> KB free (min <q> KB), largest block <r> KB, engine stack <s> KB unused of 32 KB, http stack <s> KB unused of <t> KB`, and `load: longest since boot: lock wait <a> ms, lock held <b> ms, away from the radio <c> ms, save <d> ms`: the engine's longest wait for the home lock, its longest hold of it, its longest stretch without reading the radio and its longest save, since the boot (`save` is the `saver` thread's longest tick, see below).
   The radio image is a development image: its API is open on the local network (decision D33).
+  The files are saved on a thread of their own, `saver` (spec 083: 12 KB of stack in internal RAM,
+  core 0, on the task watchdog), started with the engine's loop: every 200 ms it writes what is
+  due, so the engine's loop keeps reading the radio while a file is written (a save costs about a
+  second on the box, whatever its size) and `away from the radio` stays in tens of milliseconds
+  during one. The loop itself writes nothing, unless the thread could not start (`saver: cannot start its
+  thread: ...: the engine's loop saves instead`): the loop then saves inline, as before. The thread logs `saver: thread stack <n> of 12288
+  bytes never used` once an hour and when it ends. A stop (the console's restart, an update) ends
+  the thread first (at most the tick in progress: every file then due), then writes the files due, then lets the restart
+  go; the last rung of the restart ladder and the radio's restart wait at most 15 seconds for the
+  thread to give the saver back (feeding their own watchdog), and go on without the save when it
+  does not (`saver: busy,
+  going on without the save`). The Mac host and the QEMU image keep the saves in the loop.
   It writes a change of definitions (a device, a zone, an equipment, a binding, a recipe instance)
   2 seconds after it first sees it unsaved, so a burst of changes gives one write per file; a stop
   (the console's restart) writes at once. The devices' readings (each data's value and times, the
@@ -79,7 +91,7 @@ Each of the three programs starts and says which tool it is, with its version:
   engine"; the box check's fault), `saves hold` (logs `saves: held,
   nothing is written until saves flush or a restart`; from then on nothing is written, every change
   stays in RAM, and a restart, the serial port being opened included, forgets the hold) and `saves
-  flush` (logs `saves: flush asked`; at its next turn, once the clock is set, the engine writes each
+  flush` (logs `saves: flush asked`; at the saver's next tick, once the clock is set, it writes each
   file that has unsaved changes once, ends the hold and logs `saves: flushed, <k> files written`; a
   failed write is retried as any save). A stop still writes while held; a restart of the radio
   inside the engine does not. When the clock is set, the 10 minutes of the devices' readings start
@@ -88,7 +100,9 @@ Each of the three programs starts and says which tool it is, with its version:
   Every firmware image logs `flash: <n> writes since boot` after each write to `/data` (a save of a
   file, whatever its size, a removal, a rename, the boot marker's write and removal; counted once
   attempted, even when it fails; a 32-bit count that stops at its maximum); after a save of a file
-  the line names the file and the save's time: `flash: <n> writes since boot (<file>, <ms> ms)`.
+  the line names the file, the save's time and where it went: `flash: <n> writes since boot (<file>,
+  <ms> ms: write <a>, sync <b>, names <c>)`, the content written, the file's sync and the renames and
+  removals that give the complete file its name, in milliseconds.
 - **On the Mac, in an emulated ESP32**: `sh scripts/qemu.sh` boots the firmware in Espressif's
   QEMU, with 2 MB of PSRAM, and runs the engine in it with the simulated radio and a realistic
   home (50 devices, 10 zones, 50 equipments, 3 `motion-light` instances, the files of
@@ -2251,13 +2265,15 @@ the flash.
   the next boot counts nothing and ends a safe mode.
 - **Panics.** A panic aborts (the target's strategy); ESP-IDF prints the panic and restarts the
   chip, and the next boot reads the reset reason `panic` and counts it. Nothing catches a panic.
-- **The watchdog.** The engine thread is subscribed to the task watchdog, whose timeout is 20
-  seconds and which restarts the chip (the other threads are watched by counters, see "The other
-  threads"). The engine feeds it at every read of the radio's serial link
-  (every 50 ms at most, so every radio wait), at each turn of its loop, before each file the saver
-  writes and before each step of the radio's restart ladder. What blocks without reading the radio
-  is a flash write, the longest known being the 3.8 s save of a 98 KB `devices.json`. The two idle
-  tasks stay watched with the same timeout and restart the chip too.
+- **The watchdog.** The engine thread and the `saver` thread are each subscribed to the task
+  watchdog, whose timeout is 20 seconds and which restarts the chip (the other threads are watched
+  by counters, see "The other threads"). The engine feeds its own at every read of the radio's
+  serial link (every 50 ms at most, so every radio wait), at each turn of its loop and before each
+  step of the radio's restart ladder; the `saver` thread feeds its own at each tick and before each
+  file it writes, and leaves the watchdog before it ends. The longest known block of the engine's
+  loop is no longer a flash write (the saves are on their own thread, unless it could not start); a write that hangs on the
+  `saver` thread for more than 20 s restarts the chip (`watchdog`). The two idle tasks stay watched
+  with the same timeout and restart the chip too.
 - **The other threads** (spec 081). The `script` and `recipe` threads, the `live` thread and the
   four HTTP workers each keep a liveness counter (bumped when a job ends or a loop turns) and a
   count of the work waiting for them (the requests waiting for the script or recipe thread, the

@@ -2435,3 +2435,17 @@ restore removes it so the replaced home's readings never apply to the restored o
 marker written by this build (a `remove device-values.json` line, 11 steps for a full archive) is
 refused by an older release: only reachable when the restart that applies a restore boots an older
 image (an unconfirmed update rolled back at that very restart); the current home then stays.
+
+## D111: On the box the saves run on a `saver` thread, before the recipes leave the home lock (spec 083)
+
+2026-12-01. The periodic saves of the radio image run on a `saver` thread of their own (12 KB in
+internal RAM, the task watchdog's, ticking the shared `Saver` every 200 ms); the engine's loop no
+longer waits for them, and the stop, the last rung and the radio ladder save through the same
+saver behind its mutex (bounded to 5 s for the last two). Why, and why now: K2 to K4's measures on
+the box show that a save costs about 1 s whatever its size (spec 082: write 93 ms, sync 368 ms, the
+renames and removal 490 ms), twice every 10 minutes, during which the loop read nothing from the
+radio, while the recipes hold the home lock 12.8 ms at the most (spec 080). So step 2 of the task
+note (a storage task) comes before its step 1 (the recipes out of the home lock, K6). The host
+and the QEMU image keep the saves in their loop. The task watchdog's subscription becomes per task
+(it was one flag for the engine thread). A hung `saver` thread restarts the chip as `watchdog`
+rather than with a reason of spec 081 (D109): accepted.

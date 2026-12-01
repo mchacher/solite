@@ -108,10 +108,10 @@ pub struct Saver<S: Storage> {
     /// The same for the removal of the script files a factory reset asked (spec 042 R3.9).
     removal_retry_at: u64,
     /// Where a write failure is shown; the log until the caller gives its own.
-    sink: Box<dyn FnMut(&str)>,
+    sink: Box<dyn FnMut(&str) + Send>,
     /// While it answers `false`, nothing is written but on stop (the box's clock wait, spec 023
     /// R3.2); `None`: always open.
-    gate: Option<Box<dyn Fn() -> bool>>,
+    gate: Option<Box<dyn Fn() -> bool + Send>>,
     /// When `recipe-state.json` was last written (or the saver made), for its own interval.
     kept_at: u64,
     /// The hold and flush of the serial console; `None`: never held.
@@ -123,9 +123,9 @@ pub struct Saver<S: Storage> {
     /// The gate was closed at the last tick: at its opening the values' interval starts again,
     /// so a clock set from 1970 does not make the values due at once (one write saved per boot).
     gate_was_closed: bool,
-    /// Feeds the engine's watchdog; called before each file is written (spec 036 R8); `None`: no
+    /// Feeds the calling thread's watchdog; called before each file is written (spec 036 R8); `None`: no
     /// feed.
-    feed: Option<Box<dyn FnMut()>>,
+    feed: Option<Box<dyn FnMut() + Send>>,
 }
 
 impl<S: Storage> Saver<S> {
@@ -159,7 +159,7 @@ impl<S: Storage> Saver<S> {
 
     /// Shows write failures through `sink` instead of the log.
     #[must_use]
-    pub fn with_sink(mut self, sink: impl FnMut(&str) + 'static) -> Self {
+    pub fn with_sink(mut self, sink: impl FnMut(&str) + Send + 'static) -> Self {
         self.sink = Box::new(sink);
         self
     }
@@ -168,15 +168,15 @@ impl<S: Storage> Saver<S> {
     /// counted as failed and no retry delay starts; the first tick after it answers `true` writes
     /// what is due. A stop writes whatever it answers.
     #[must_use]
-    pub fn with_gate(mut self, gate: impl Fn() -> bool + 'static) -> Self {
+    pub fn with_gate(mut self, gate: impl Fn() -> bool + Send + 'static) -> Self {
         self.gate = Some(Box::new(gate));
         self
     }
 
-    /// Calls `feed` before each file is written, so the engine's watchdog never waits for more
+    /// Calls `feed` before each file is written, so the calling thread's watchdog never waits for more
     /// than one file's write (spec 036 R8).
     #[must_use]
-    pub fn with_feed(mut self, feed: impl FnMut() + 'static) -> Self {
+    pub fn with_feed(mut self, feed: impl FnMut() + Send + 'static) -> Self {
         self.feed = Some(Box::new(feed));
         self
     }
@@ -230,8 +230,8 @@ impl<S: Storage> Saver<S> {
         }
         let (written, failed, skipped) = self.write_due(home, now, forced, stopping)?;
         let removed = !self.devices_only && self.remove_files(home, now, forced);
-        // The storage figures are read here, on the engine thread, never by an API worker, and
-        // kept (spec 042 R5.2).
+        // The storage figures are read here, on the thread that saves (the engine's loop, or the
+        // box's `saver` thread, spec 083), never by an API worker, and kept (spec 042 R5.2).
         if (written > 0 || removed)
             && let Ok((used, total)) = self.store.usage()
         {

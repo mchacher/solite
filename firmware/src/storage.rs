@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use esp_idf_svc::sys::{
     WL_INVALID_HANDLE, esp_err_to_name, esp_ptr_external_ram, esp_vfs_fat_info,
@@ -152,14 +153,35 @@ fn put(
     path: &Path,
     temporary: &Path,
     next: &mut dyn FnMut() -> io::Result<Option<String>>,
+    steps: &mut SaveSteps,
 ) -> io::Result<()> {
+    let started = Instant::now();
     let mut file = File::create(temporary)?;
     while let Some(chunk) = next()? {
         file.write_all(chunk.as_bytes())?;
     }
+    steps.write_ms = elapsed_ms(started);
+    let synced = Instant::now();
     file.sync_all()?;
     drop(file);
-    finish_save(path, temporary)
+    steps.sync_ms = elapsed_ms(synced);
+    let finished = Instant::now();
+    let result = finish_save(path, temporary);
+    steps.names_ms = elapsed_ms(finished);
+    result
+}
+
+/// Where one save's time went (spec 083): the content written, its sync, the renames and removals
+/// that give the complete file its name.
+#[derive(Default)]
+struct SaveSteps {
+    write_ms: u128,
+    sync_ms: u128,
+    names_ms: u128,
+}
+
+fn elapsed_ms(since: Instant) -> u128 {
+    since.elapsed().as_millis()
 }
 
 /// The same save for a whole file of bytes (an installed script recipe, spec 042).
@@ -242,13 +264,17 @@ impl Storage for FatStorage {
         let path = self.dir.join(name);
         let temporary = self.dir.join(temporary_name(name));
         // The write's time beside the count (spec 082): what the radio waits for, file by file.
-        let started = std::time::Instant::now();
-        let result = put(&path, &temporary, next)
+        let started = Instant::now();
+        let mut steps = SaveSteps::default();
+        let result = put(&path, &temporary, next, &mut steps)
             .map_err(|e| format!("{}: {}: cannot write: {e}", what(name), path.display()));
         log::info!(
-            "{} ({name}, {} ms)",
+            "{} ({name}, {} ms: write {}, sync {}, names {})",
             flash_line(WRITES.record()),
-            started.elapsed().as_millis()
+            elapsed_ms(started),
+            steps.write_ms,
+            steps.sync_ms,
+            steps.names_ms
         );
         result
     }
