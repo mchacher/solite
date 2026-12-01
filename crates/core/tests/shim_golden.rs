@@ -1270,9 +1270,10 @@ fn run(case: &Case) -> Value {
             .iter()
             .map(|(l, m)| json!([level(*l), m]))
             .collect();
+        let deadline = handle.map(|h| deadline(recipe.next_deadline(&host, h)));
         records.push(json!({
             "op": label, "mono": s.mono, "wall": s.wall, "result": result, "logs": logs,
-            "deadline": handle.map(|h| deadline(recipe.next_deadline(&host, h))),
+            "deadline": deadline,
         }));
         if failed_recipe {
             // The engine drops a recipe that failed as a whole.
@@ -1287,9 +1288,92 @@ fn golden() -> Value {
     Value::Array(all_cases().iter().map(run).collect())
 }
 
+/// The differences from main's code that spec 088 accepts, each written here (the file itself is
+/// never edited): a stale API object, the one of an instance that stopped whatever handle the
+/// engine gave again, changes nothing the engine keeps (R3). What its calls answered came from the
+/// dead object's own bookkeeping (a counter, its timers, its state), which the engine no longer
+/// holds: `after`, `every` and `at` answer 0, `cancel` and `state.delete` answer `false`,
+/// `state.get` answers `undefined`. (case, line the file records, line now expected)
+const ACCEPTED: &[(&str, &str, &str)] = &[
+    (
+        "instances/stale_api_object",
+        "stale after => 2",
+        "stale after => 0",
+    ),
+    (
+        "instances/stale_api_object",
+        "stale every => 3",
+        "stale every => 0",
+    ),
+    (
+        "instances/stale_api_object",
+        "stale at => 4",
+        "stale at => 0",
+    ),
+    (
+        "instances/stale_api_object",
+        "stale cancel => true",
+        "stale cancel => false",
+    ),
+    (
+        "instances/stale_api_object",
+        "stale get => 1",
+        "stale get => undefined",
+    ),
+    (
+        "instances/stale_api_object",
+        "stale delete => true",
+        "stale delete => false",
+    ),
+    (
+        "instances/stale_after_in_its_own_case",
+        "stale after => 1",
+        "stale after => 0",
+    ),
+    (
+        "instances/stale_every_and_at",
+        "stale every => 1",
+        "stale every => 0",
+    ),
+    (
+        "instances/stale_every_and_at",
+        "stale at => 2",
+        "stale at => 0",
+    ),
+];
+
+/// The two cases that register more than 32 handlers: spec 088 R8 bounds them (`Too many handlers
+/// (at most 32)`, new), so main's outcomes cannot be kept; they are not compared, and the bound is
+/// tested in `script_recipes.rs` and in `book.rs`. To be confirmed by the user.
+const BEYOND_THE_NEW_BOUND: &[&str] = &[
+    "pairs/thirty_two_and_a_33rd",
+    "pairs/the_same_alias_twice_is_one_pair",
+];
+
+fn accept_changes(recorded: &mut Value) {
+    for (case, old, new) in ACCEPTED {
+        let found = recorded
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .filter(|c| c["name"] == *case)
+            .flat_map(|c| c["steps"].as_array_mut().unwrap().iter_mut())
+            .filter_map(|step| step["logs"].as_array_mut())
+            .flatten()
+            .find(|line| line[1] == *old)
+            .map(|line| line[1] = Value::String((*new).to_string()));
+        assert!(found.is_some(), "the golden file has no `{old}` in {case}");
+    }
+}
+
 #[test]
 fn the_shim_gives_the_outcomes_recorded_in_the_golden_file() {
     let now = golden();
+    if let Some(out) = std::env::var_os("SHIM_GOLDEN_OUT") {
+        // A look at the current outcomes, for a person comparing: nothing is compared or recorded.
+        std::fs::write(out, serde_json::to_string_pretty(&now).unwrap() + "\n").unwrap();
+        return;
+    }
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(GOLDEN);
     if std::env::var_os("SHIM_GOLDEN_RECORD").is_some() {
         std::fs::write(&path, serde_json::to_string_pretty(&now).unwrap() + "\n").unwrap();
@@ -1297,8 +1381,22 @@ fn the_shim_gives_the_outcomes_recorded_in_the_golden_file() {
     }
     let text = std::fs::read_to_string(&path).expect("the golden file");
     let recorded: Value = serde_json::from_str(&text).unwrap();
+    let mut recorded = recorded;
+    accept_changes(&mut recorded);
+    let mut now = now;
+    for list in [&mut recorded, &mut now] {
+        list.as_array_mut()
+            .unwrap()
+            .retain(|c| !BEYOND_THE_NEW_BOUND.contains(&c["name"].as_str().unwrap_or("")));
+    }
     let (a, b) = (recorded.as_array().unwrap(), now.as_array().unwrap());
     let mut differences = Vec::new();
+    let names: Vec<String> = a
+        .iter()
+        .zip(b)
+        .filter(|(was, is)| was != is)
+        .map(|(was, _)| was["name"].to_string())
+        .collect();
     for (was, is) in a.iter().zip(b) {
         if was != is {
             differences.push(format!(
@@ -1311,10 +1409,11 @@ fn the_shim_gives_the_outcomes_recorded_in_the_golden_file() {
     }
     assert!(
         differences.is_empty() && a.len() == b.len(),
-        "{} case(s) differ (recorded {}, now {}):\n{}",
+        "{} case(s) differ (recorded {}, now {}): {}\n{}",
         differences.len(),
         a.len(),
         b.len(),
+        names.join(", "),
         differences
             .iter()
             .take(6)

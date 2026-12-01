@@ -2210,7 +2210,7 @@ fn sizes_line(peak3: u64) -> String {
 }
 
 /// The lines of the eight scripts in one runtime (spec 058).
-const EIGHT: &str = "I (9700) solite_firmware::simulated::script_phase: script phase: 8 scripts 8 loaded, runtime 717824 B of 917504 B, shares a=1 B (0 instances)\nI (9710) solite_firmware::simulated::script_phase: script phase: 8 scripts internal RAM 102 KB free at the lowest (153 KB dip)\n";
+const EIGHT: &str = "I (9700) solite_firmware::simulated::script_phase: script phase: 8 scripts 8 loaded, runtime 620136 B of 798720 B, shares a=1 B (0 instances)\nI (9705) solite_firmware::simulated::script_phase: script phase: admission runtime - smallest share 563024 B, limit - 160 KB 634880 B\nI (9710) solite_firmware::simulated::script_phase: script phase: 8 scripts internal RAM 102 KB free at the lowest (153 KB dip)\n";
 
 #[test]
 fn the_script_phase_needs_its_line_the_internal_ram_and_both_stacks() {
@@ -2847,10 +2847,28 @@ fn the_script_phase_needs_the_eight_scripts_loaded_in_a_runtime_under_its_limit(
     assert!(reason.contains("eight scripts' line"), "{reason}");
     let fewer = fine.replace("8 scripts 8 loaded", "8 scripts 7 loaded");
     assert!(!script_phase_check(&fewer).0);
-    let over = fine.replace("runtime 717824 B", "runtime 917505 B");
+    let over = fine.replace("runtime 620136 B", "runtime 798721 B");
     let (ok, reason) = script_phase_check(&over);
     assert!(!ok);
-    assert!(reason.contains("above the 896 KB limit"), "{reason}");
+    assert!(reason.contains("above the 780 KB limit"), "{reason}");
     let low = fine.replace("internal RAM 102 KB", "internal RAM 63 KB");
     assert!(!script_phase_check(&low).0);
+    // The install rule's criterion: the runtime less the smallest share at the limit less 160 KB,
+    // then one byte over (the last of the eight would not have been admitted).
+    let at = fine.replace(
+        "smallest share 563024 B, limit - 160 KB 634880 B",
+        "smallest share 634880 B, limit - 160 KB 634880 B",
+    );
+    assert!(script_phase_check(&at).0, "{}", script_phase_check(&at).1);
+    let late = fine.replace("smallest share 563024 B", "smallest share 634881 B");
+    let (ok, reason) = script_phase_check(&late);
+    assert!(!ok);
+    assert!(reason.contains("would not have been admitted"), "{reason}");
+    let no_line = fine.replace(
+        "script phase: admission runtime - smallest share 563024 B, limit - 160 KB 634880 B",
+        "other",
+    );
+    let (ok, reason) = script_phase_check(&no_line);
+    assert!(!ok);
+    assert!(reason.contains("admission line"), "{reason}");
 }

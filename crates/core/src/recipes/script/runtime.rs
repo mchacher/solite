@@ -1,13 +1,16 @@
 //! `ScriptRecipe`: a script recipe as one more implementation of the SDK's `Recipe` trait (spec
-//! 041). It owns the recipe's QuickJS context (in the engine's one runtime, spec 058), calls the shim's entry points for each
-//! instance (start, event, tick, refresh, stop), and serves the functions the shim reaches the
-//! engine through (`get`, `order`, `zone`, `sun`, `dur`, `atNext`), by instance handle and slot
-//! name: the slots' ids are held here, in the instance table (the allow-list), never in the
-//! script.
+//! 041). It owns the recipe's QuickJS context (in the engine's one runtime, spec 058), calls the
+//! thin layer's entry points (`shim.js`: start, call, settle, stop) for each instance, and serves
+//! the one native function the layer reaches the engine through, `N(op, handle, generation, ...)`.
+//! What each instance keeps (handlers, timers, state) is its book (`book.rs`), in Rust, and the
+//! slots' ids are held in the instance table (the allow-list), never in the script. The engine
+//! chooses the handlers and the timers a call runs, and builds the end of the call itself.
 
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rquickjs::{Array, Context, Ctx, Exception, Function, IntoJs, Object, Value};
+use rquickjs::function::Rest;
+use rquickjs::{Array, Atom, Context, Ctx, Exception, FromJs, Function, IntoJs, Object, Value};
 use scoped_tls_hkt::scoped_thread_local;
 use serde::Deserialize;
 use serde_json::json;
@@ -18,6 +21,7 @@ use solite_recipe_sdk::{
     Recipe, RecipeError, RunStats, Update,
 };
 
+use super::book::{Book, NewTimer, Refusal, ZONE_ALIASES};
 use super::limits::{
     self, Gate, MAX_ALIAS_BYTES, MAX_END_LINE_BYTES, MAX_LOG_LINES_PER_CALL, MAX_TIMERS,
     SCRIPT_CALL_LIMIT_MS, ScriptRuntimes,
@@ -28,7 +32,8 @@ use crate::home::CLOCK_SET_AFTER_MS;
 use crate::recipes::ScriptClock;
 
 // What the host functions reach while a call runs: the host of the call, the instance table (the
-// allow-list), the gate. Set around each call into the context, on the calling thread.
+// allow-list, with each instance's book), the gate, the call's clock and its output. Set around
+// each call into the context, on the calling thread.
 struct CallCx<'a> {
     host: &'a dyn Host,
     instances: &'a [Instance],
@@ -36,6 +41,21 @@ struct CallCx<'a> {
     /// The equipments and zones `validate` may read the facts of: the ones the params it is given
     /// name, as the host resolved them. Empty outside `validate`.
     named: &'a [String],
+    /// The call's clocks: the monotonic one and the wall one, and whether the wall clock is set.
+    mono: u64,
+    wall: u64,
+    set: bool,
+    /// What the call outputs: it belongs to the call, not to an instance (`validate` has none).
+    out: RefCell<CallOut>,
+}
+
+/// The output of one call: the log lines (at most `MAX_LOG_LINES_PER_CALL`, each at most
+/// `MAX_END_LINE_BYTES`), whether more were dropped, and the failure of the recipe, if any.
+#[derive(Debug, Default)]
+struct CallOut {
+    logs: Vec<(u8, String)>,
+    dropped: bool,
+    fail: Option<String>,
 }
 
 scoped_thread_local!(static CALL: for<'a> &'a CallCx<'a>);
@@ -49,21 +69,23 @@ struct Sensor {
     equipment: String,
 }
 
-/// What the engine keeps of one instance of a script recipe, besides what lives in the context.
+/// What the engine keeps of one instance of a script recipe, besides what lives in the context:
+/// its book (handlers, timers, state) and what it resolved.
 #[derive(Debug)]
 struct Instance {
     handle: u32,
     /// The zone and equipment slots, with the ids the script may reach.
     slots: Vec<SlotIds>,
-    /// The state text the last call left (the engine's copy is served). The listen set is not
-    /// kept here: the engine holds it, and a call that leaves it as it was says nothing of it.
-    state: String,
     /// The motion sensors, resolved when the script listens to motion reports.
     sensors: Vec<Sensor>,
-    /// The timers, as the last call left them: the next monotonic due time, and the times of day
-    /// (hour, minute, the wall time they last fired; none while the clock was not set).
+    /// The timers as the last accepted end of a call left them: the next monotonic due time, and
+    /// the times of day (hour, minute, the wall time they last fired). The deadline the engine asks
+    /// for is this, never a half-finished call's book.
     next_mono: Option<u64>,
     at_timers: Vec<(u32, u32, Option<u64>)>,
+    /// The listen set is not kept here: the engine holds it, and a call that leaves it as it was
+    /// says nothing of it. The book is locked per operation, never across a call into JavaScript.
+    book: Mutex<Book>,
 }
 
 impl Instance {
@@ -76,9 +98,13 @@ impl Instance {
             .and_then(|s| s.ids.first())
             .map(String::as_str)
     }
+
+    fn book(&self) -> std::sync::MutexGuard<'_, Book> {
+        self.book.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
-/// The shim's answer at the end of a call.
+/// What a call leaves, built from the instance's book and the call's output.
 #[derive(Debug, Deserialize)]
 struct End {
     /// The log lines: level (0 info, 1 warn, 2 error) and text.
@@ -88,7 +114,7 @@ struct End {
     /// The listen set, when it changed.
     l: Option<ListenJson>,
     d: DeadlineJson,
-    /// A failure of the recipe the pending jobs ran into (a stack overflow, no memory).
+    /// A failure of the recipe (a stack overflow, no memory).
     f: Option<String>,
 }
 
@@ -173,7 +199,8 @@ fn validate_end(end: &End) -> Result<(), String> {
     Ok(())
 }
 
-/// An argument of a call into the shim.
+/// An argument of a call into the thin layer.
+#[derive(Clone)]
 enum Arg {
     Null,
     Bool(bool),
@@ -201,12 +228,12 @@ fn arg_of(value: &EventValue) -> Arg {
     }
 }
 
-/// What a call into the shim does.
+/// What a call into the context does.
 enum Op<'a> {
     Start {
         params: &'a str,
-        slots: &'a str,
         state: &'a str,
+        generation: u32,
     },
     Event {
         kind: u8,
@@ -215,11 +242,11 @@ enum Op<'a> {
         c: Arg,
     },
     Tick,
-    Refresh {
-        params: &'a str,
-        slots: &'a str,
-    },
 }
+
+mod native;
+use native::run_op;
+pub(super) use native::{OPS, register};
 
 /// The global the shim's entry points are kept under (see `shim.js`).
 pub(super) const SHIM_GLOBAL: &str = "__solite_shim";
@@ -246,6 +273,9 @@ pub struct ScriptRecipe {
     defs: Vec<SlotDef>,
     has_validate: bool,
     instances: Vec<Instance>,
+    /// The generation the next started instance gets: an API object of an instance that stopped
+    /// carries an older one, whatever handle the engine gave again.
+    next_gen: u32,
     /// Calls, time and memory counted for the box's `scripts:` line.
     counters: Mutex<Counters>,
 }
@@ -305,6 +335,7 @@ impl ScriptRecipe {
             defs: parts.defs,
             has_validate: parts.has_validate,
             instances: Vec::new(),
+            next_gen: 0,
         }
     }
 
@@ -355,6 +386,12 @@ impl ScriptRecipe {
         self.slot.shared().gate()
     }
 
+    /// The bytes the books of this recipe's instances hold on the heap (the memory measures').
+    #[doc(hidden)]
+    pub fn book_bytes(&self) -> usize {
+        self.instances.iter().map(|i| i.book().heap_bytes()).sum()
+    }
+
     /// Instances running in this recipe.
     pub fn instance_count(&self) -> usize {
         self.instances.len()
@@ -365,12 +402,7 @@ impl ScriptRecipe {
     #[doc(hidden)]
     pub fn call_host_with_handle(&self, host: &dyn Host, handle: u32) -> Result<(), RecipeError> {
         let entered = self.slot.begin(SCRIPT_CALL_LIMIT_MS);
-        let cx = CallCx {
-            host,
-            instances: &self.instances,
-            gate: self.gate(),
-            named: &[],
-        };
+        let cx = self.call_cx(host, &[], Clock { mono: 0, wall: 0 });
         let refused = CALL.set(&cx, || CALL.with(|cx| cx.instance(handle).is_err()));
         self.after_call_check(entered)?;
         if refused {
@@ -400,9 +432,23 @@ impl ScriptRecipe {
         Ok(())
     }
 
-    /// One call into an instance: the shim's entry point, the pending jobs, the end of the call.
-    /// The lines the script logged go to the host's log; an error of the script is the instance's
-    /// (`Script error: ...`), a failure of the recipe is the error's kind.
+    fn call_cx<'a>(&'a self, host: &'a dyn Host, named: &'a [String], clock: Clock) -> CallCx<'a> {
+        CallCx {
+            host,
+            instances: &self.instances,
+            gate: self.gate(),
+            named,
+            mono: clock.mono,
+            wall: clock.wall,
+            set: clock.wall >= CLOCK_SET_AFTER_MS,
+            out: RefCell::new(CallOut::default()),
+        }
+    }
+
+    /// One call into an instance: the thin layer's entry point, the callbacks the book chooses, the
+    /// pending jobs, `settle`, then the end of the call built from the book. The lines the script
+    /// logged go to the host's log; an error of the script is the instance's (`Script error: ...`),
+    /// a failure of the recipe is the error's kind.
     fn call(
         &self,
         host: &dyn Host,
@@ -410,54 +456,67 @@ impl ScriptRecipe {
         op: Op<'_>,
         clock: Clock,
     ) -> Result<End, RecipeError> {
+        // What runs while the script does is kept small, and what comes after is another function:
+        // a frame lives as long as its function, on the engine thread's stack, below which the
+        // script's own stack is counted.
         let entered = self.slot.begin(SCRIPT_CALL_LIMIT_MS);
         let began = std::time::Instant::now();
-        let (mono, wall) = (clock.mono as f64, clock.wall as f64);
-        let cx = CallCx {
-            host,
-            instances: &self.instances,
-            gate: self.gate(),
-            named: &[],
-        };
+        let cx = self.call_cx(host, &[], clock);
         let raw = CALL.set(&cx, || {
-            self.ctx.with(|ctx| {
-                let run = || -> rquickjs::Result<(String, String)> {
-                    let entry: Object = ctx.globals().get(SHIM_GLOBAL)?;
-                    let status: String = match op {
-                        Op::Start {
-                            params,
-                            slots,
-                            state,
-                        } => entry
-                            .get::<_, Function>("start")?
-                            .call((handle, params, slots, mono, wall, state))?,
-                        Op::Event { kind, a, b, c } => entry
-                            .get::<_, Function>("event")?
-                            .call((handle, kind, mono, wall, a, b, c))?,
-                        Op::Tick => entry
-                            .get::<_, Function>("tick")?
-                            .call((handle, mono, wall))?,
-                        Op::Refresh { params, slots } => entry
-                            .get::<_, Function>("refresh")?
-                            .call((handle, params, slots))?,
-                    };
-                    // The promises' jobs run after the call, within its limits.
-                    while ctx.execute_pending_job() {}
-                    if self.gate().is_killed() {
-                        return Ok((status, String::new()));
-                    }
-                    let end: String = entry.get::<_, Function>("end")?.call((handle,))?;
-                    Ok((status, end))
-                };
-                let result = run().map_err(|e| describe(&ctx, e));
-                // The runtime has one queue of promise jobs for every context: whatever this call
-                // left in it (a call the gate stopped, or one that threw, never reached its own
-                // drain) runs now, under this recipe's slot and deadline, never in another's call.
-                // A stopped call's deadline is past, so each job is stopped at its first check.
-                while ctx.execute_pending_job() {}
-                result
-            })
+            self.ctx.with(|ctx| self.enter(&ctx, &cx, handle, op))
         });
+        self.finish(host, handle, entered, began, cx, raw)
+    }
+
+    /// The script's part of a call: the thin layer's entry point, the pending jobs, `settle`.
+    #[inline(never)]
+    fn enter(
+        &self,
+        ctx: &Ctx<'_>,
+        cx: &CallCx<'_>,
+        handle: u32,
+        op: Op<'_>,
+    ) -> Result<String, String> {
+        let run = || -> rquickjs::Result<String> {
+            let entry: Object = ctx.globals().get(SHIM_GLOBAL)?;
+            let instance = cx
+                .instances
+                .iter()
+                .find(|i| i.handle == handle)
+                // An instance the engine dropped is called by no one; this is what a call on it
+                // has always said.
+                .ok_or_else(|| throw(ctx, "cannot read property 'timers' of undefined"))?;
+            instance.book().begin(cx.set, cx.wall);
+            let status = run_op(ctx, cx, &entry, instance, op)?;
+            // The promises' jobs run after the call, within its limits.
+            while ctx.execute_pending_job() {}
+            if self.gate().is_killed() {
+                return Ok(status);
+            }
+            entry.get::<_, Function>("settle")?.call::<_, ()>(())?;
+            Ok(status)
+        };
+        let result = run().map_err(|e| describe(ctx, e));
+        // The runtime has one queue of promise jobs for every context: whatever this call left in
+        // it (a call the gate stopped, or one that threw, never reached its own drain) runs now,
+        // under this recipe's slot and deadline, never in another's call. A stopped call's
+        // deadline is past, so each job is stopped at its first check.
+        while ctx.execute_pending_job() {}
+        result
+    }
+
+    /// What follows the script: the check of the runtime, the counters, the end of the call built
+    /// from the book and the lines logged to the host.
+    #[inline(never)]
+    fn finish(
+        &self,
+        host: &dyn Host,
+        handle: u32,
+        entered: Entered<'_>,
+        began: std::time::Instant,
+        cx: CallCx<'_>,
+        raw: Result<String, String>,
+    ) -> Result<End, RecipeError> {
         // The check after the call (the memory read, the collector) is part of the call's time:
         // the engine waits for it as for the script.
         let checked = self.after_call_check(entered);
@@ -469,11 +528,11 @@ impl ScriptRecipe {
             counters.max_us = counters.max_us.max(us);
         }
         checked?;
-        let (status, end) = raw.map_err(|m| classify(m, self.limit()))?;
-        // The end of the call is the shim's text, but the script runs in the same context: the
-        // engine checks it as input, and a recipe that corrupts it fails.
-        let end: End = serde_json::from_str(&end)
-            .map_err(|e| RecipeError::recipe(format!("bad end of call: {e}")))?;
+        let status = raw.map_err(|m| classify(m, self.limit()))?;
+        // The end of the call is built here, from the book: the engine still checks it, as an
+        // invariant, before it keeps any of it.
+        let out = cx.out.take();
+        let end = self.end_of(handle, out)?;
         validate_end(&end).map_err(RecipeError::recipe)?;
         for (level, text) in end.g.iter().flatten() {
             let level = match level {
@@ -496,6 +555,37 @@ impl ScriptRecipe {
         }
     }
 
+    /// The end of a call: the log lines, the failure, the state and the listen set when they
+    /// changed, the timers.
+    fn end_of(&self, handle: u32, out: CallOut) -> Result<End, RecipeError> {
+        let instance = self
+            .instances
+            .iter()
+            .find(|i| i.handle == handle)
+            .ok_or_else(|| RecipeError::instance("Script error: the instance is gone"))?;
+        let mut logs = out.logs;
+        if out.dropped {
+            logs.push((1, "Log lines dropped".to_string()));
+        }
+        let mut book = instance.book();
+        Ok(End {
+            g: (!logs.is_empty()).then_some(logs),
+            s: book.state_changed(),
+            l: book
+                .listen(&instance.slots)
+                .map(|(e, z, m)| ListenJson { e, z, m }),
+            d: DeadlineJson {
+                m: book.next_mono().map(|m| m as f64),
+                a: book
+                    .at_timers()
+                    .into_iter()
+                    .map(|(h, m, last)| (h, m, last.map(|l| l as f64)))
+                    .collect(),
+            },
+            f: out.fail,
+        })
+    }
+
     /// Keeps what a call left of an instance and says what the engine is to keep: `Some` when the
     /// state or the listen set changed (or `always`).
     fn apply(&mut self, host: &dyn Host, handle: u32, end: End, always: bool) -> Option<Update> {
@@ -508,8 +598,7 @@ impl ScriptRecipe {
             .map(|(h, m, last)| (*h, *m, last.map(|l| l as u64)))
             .collect();
         let mut changed = always;
-        if let Some(state) = end.s {
-            instance.state = state;
+        if end.s.is_some() {
             changed = true;
         }
         let mut listened = None;
@@ -558,7 +647,7 @@ impl ScriptRecipe {
             changed = true;
         }
         changed.then(|| Update {
-            state: instance.state.clone(),
+            state: instance.book().served(),
             listen: listened,
         })
     }
@@ -620,24 +709,17 @@ impl ScriptRecipe {
             .flat_map(|s| s.ids.iter().cloned())
             .collect();
         let entered = self.slot.begin(SCRIPT_CALL_LIMIT_MS);
-        let cx = CallCx {
-            host,
-            instances: &self.instances,
-            gate: self.gate(),
-            named: &named,
-        };
-        let text = parsed.to_string();
+        // `validate` has no clock of the home: the wall time reads 0 (not set).
         let mono = (self.slot.shared().clock())();
+        let cx = self.call_cx(host, &named, Clock { mono, wall: 0 });
+        let text = parsed.to_string();
         let raw = CALL.set(&cx, || {
             self.ctx.with(|ctx| {
                 let run = || -> rquickjs::Result<String> {
                     let entry: Object = ctx.globals().get(SHIM_GLOBAL)?;
-                    // `validate` has no clock of the home: the wall time reads 0 (not set).
-                    let status: String = entry.get::<_, Function>("validate")?.call((
-                        text.as_str(),
-                        mono as f64,
-                        0.0f64,
-                    ))?;
+                    let status: String = entry
+                        .get::<_, Function>("validate")?
+                        .call((text.as_str(),))?;
                     while ctx.execute_pending_job() {}
                     Ok(status)
                 };
@@ -684,6 +766,7 @@ impl Recipe for ScriptRecipe {
             max_us: counters.max_us,
             held: counters.held,
             peak: counters.peak,
+            book: self.book_bytes(),
         })
     }
 
@@ -720,22 +803,24 @@ impl Recipe for ScriptRecipe {
         self.check(host, params)?;
         let (parsed, slots) = slots::resolve(&self.defs, params);
         self.drop_instance(handle, true);
-        let (params_text, slots_text) = (parsed.to_string(), slots::slots_json(&slots));
+        let params_text = parsed.to_string();
+        self.next_gen = self.next_gen.wrapping_add(1);
+        let generation = self.next_gen;
         self.instances.push(Instance {
             handle,
             slots,
-            state: state.to_string(),
             sensors: Vec::new(),
             next_mono: None,
             at_timers: Vec::new(),
+            book: Mutex::new(Book::new(generation)),
         });
         let op = Op::Start {
             params: &params_text,
-            slots: &slots_text,
             state,
+            generation,
         };
         match self.call(host, handle, op, clock) {
-            // The shim always gives the listen set of a start: without it the instance would be
+            // The book always gives the listen set of a start: without it the instance would be
             // deaf, so the end of the call is refused as any other corrupt one.
             Ok(end) if end.l.is_none() => {
                 self.drop_instance(handle, false);
@@ -830,8 +915,8 @@ impl Recipe for ScriptRecipe {
         let Some(instance) = self.instances.iter().find(|i| i.handle == handle) else {
             return Deadline::Never;
         };
-        let wall = instance
-            .at_timers
+        let (next_mono, at_timers) = (instance.next_mono, &instance.at_timers);
+        let wall = at_timers
             .iter()
             .filter_map(|(h, m, last)| match last {
                 // The clock was not set: the timer waits for it.
@@ -839,11 +924,11 @@ impl Recipe for ScriptRecipe {
                 Some(last) => next_at(*h, *m, *last, &|utc_ms| host.utc_offset_seconds(utc_ms)),
             })
             .min();
-        if instance.next_mono.is_none() && wall.is_none() {
+        if next_mono.is_none() && wall.is_none() {
             return Deadline::Never;
         }
         Deadline::At {
-            mono: instance.next_mono,
+            mono: next_mono,
             wall,
         }
     }
@@ -854,20 +939,15 @@ impl Recipe for ScriptRecipe {
         handle: u32,
         params: &serde_json::Value,
     ) -> Result<Update, RecipeError> {
-        let (parsed, slots) = slots::resolve(&self.defs, params);
-        let (params_text, slots_text) = (parsed.to_string(), slots::slots_json(&slots));
+        let (_, slots) = slots::resolve(&self.defs, params);
+        // The script's own copy of its params (`api.params`) stays the object it was given at
+        // start: only the engine's table changes, and the book counts its pairs again.
         if let Some(instance) = self.instances.iter_mut().find(|i| i.handle == handle) {
+            instance.book().refreshed(&instance.slots, &slots);
             instance.slots = slots;
         }
-        let clock = Clock {
-            mono: (self.slot.shared().clock())(),
-            wall: 0,
-        };
-        let op = Op::Refresh {
-            params: &params_text,
-            slots: &slots_text,
-        };
-        let end = self.call(host, handle, op, clock)?;
+        let end = self.end_of(handle, CallOut::default())?;
+        validate_end(&end).map_err(RecipeError::recipe)?;
         self.apply(host, handle, end, true)
             .ok_or_else(|| RecipeError::instance("Script error: the instance is gone"))
     }
@@ -908,38 +988,10 @@ impl CallCx<'_> {
             }
         }
     }
-
-    fn equipments(&self, handle: u32, slot: &str) -> Result<&[String], String> {
-        let instance = self.instance(handle)?;
-        match instance.slot(slot) {
-            Some(s) if s.kind == SlotKind::Equipment => Ok(&s.ids),
-            _ => Err(format!("Unknown slot: {slot}")),
-        }
-    }
 }
 
 fn throw<'js>(ctx: &Ctx<'js>, message: &str) -> rquickjs::Error {
     Exception::throw_message(ctx, message)
-}
-
-/// Runs `f` with the call's context; an error is thrown into the script.
-fn with_call<'js, R>(
-    ctx: &Ctx<'js>,
-    f: impl FnOnce(&CallCx<'_>) -> Result<R, String>,
-) -> rquickjs::Result<R> {
-    if !CALL.is_set() {
-        return Err(throw(ctx, "the engine is not in a call"));
-    }
-    CALL.with(f).map_err(|message| throw(ctx, &message))
-}
-
-fn to_js<'js>(ctx: &Ctx<'js>, value: &EventValue) -> rquickjs::Result<Value<'js>> {
-    match value {
-        EventValue::Null => Ok(Value::new_null(ctx.clone())),
-        EventValue::Bool(b) => Ok(Value::new_bool(ctx.clone(), *b)),
-        EventValue::Number(n) => Ok(Value::new_float(ctx.clone(), *n)),
-        EventValue::Text(text) => text.as_str().into_js(ctx),
-    }
 }
 
 /// What `get` reads of an equipment: the value under the alias; for `state`, the data of the
@@ -1015,211 +1067,6 @@ fn resolve_sensors(host: &dyn Host, zone: &str) -> Vec<Sensor> {
         }
     }
     sensors
-}
-
-/// Puts the engine's functions in the context as the object `__host`; the shim takes it and
-/// deletes it from the globals.
-pub(super) fn register<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
-    let host = Object::new(ctx.clone())?;
-    host.set(
-        "get",
-        Function::new(
-            ctx.clone(),
-            |ctx: Ctx<'js>,
-             handle: u32,
-             slot: String,
-             alias: String|
-             -> rquickjs::Result<Array<'js>> {
-                let values = with_call(&ctx, |cx| {
-                    let ids = cx.equipments(handle, &slot)?;
-                    Ok(ids
-                        .iter()
-                        .map(|id| read(cx.host, id, &alias))
-                        .collect::<Vec<_>>())
-                })?;
-                let array = Array::new(ctx.clone())?;
-                for (i, value) in values.iter().enumerate() {
-                    array.set(i, to_js(&ctx, value)?)?;
-                }
-                Ok(array)
-            },
-        ),
-    )?;
-    host.set(
-        "zone",
-        Function::new(
-            ctx.clone(),
-            |ctx: Ctx<'js>,
-             handle: u32,
-             slot: String,
-             alias: String|
-             -> rquickjs::Result<Value<'js>> {
-                let data = with_call(&ctx, |cx| {
-                    let instance = cx.instance(handle)?;
-                    let zone = match instance.slot(&slot) {
-                        Some(s) if s.kind == SlotKind::Zone => s.ids.first().cloned(),
-                        _ => return Err(format!("Unknown slot: {slot}")),
-                    };
-                    Ok(zone.and_then(|zone| cx.host.zone_data(&zone)))
-                })?;
-                let Some(data) = data else {
-                    return Ok(Value::new_null(ctx.clone()));
-                };
-                match alias.as_str() {
-                    "motion" => Ok(Value::new_bool(ctx.clone(), data.motion)),
-                    "luminosity" => data
-                        .luminosity
-                        .map_or(Ok(Value::new_null(ctx.clone())), |l| {
-                            Ok(Value::new_float(ctx.clone(), l as f64))
-                        }),
-                    "motionSensors" => Ok(Value::new_float(
-                        ctx.clone(),
-                        f64::from(data.motion_sensors),
-                    )),
-                    other => Err(throw(&ctx, &format!("Unknown zone data: {other}"))),
-                }
-            },
-        ),
-    )?;
-    host.set(
-        "order",
-        Function::new(
-            ctx.clone(),
-            |ctx: Ctx<'js>,
-             handle: u32,
-             slot: String,
-             alias: String,
-             value: String|
-             -> rquickjs::Result<String> {
-                let value: serde_json::Value = serde_json::from_str(&value)
-                    .map_err(|_| throw(&ctx, "order: the value cannot be sent"))?;
-                let refused = with_call(&ctx, |cx| {
-                    let ids = cx.equipments(handle, &slot)?;
-                    let mut refused: Vec<(String, String)> = Vec::new();
-                    for id in ids {
-                        match order_one(cx.host, id, &alias, &value) {
-                            OrderStatus::Sent | OrderStatus::Disabled => {}
-                            OrderStatus::NoBinding => {
-                                refused.push((id.clone(), format!("no order {alias}")));
-                            }
-                            OrderStatus::QueueFull => {
-                                refused.push((id.clone(), "queue full".to_string()));
-                            }
-                            OrderStatus::Refused => {
-                                refused.push((id.clone(), "value refused".to_string()));
-                            }
-                        }
-                    }
-                    Ok(refused)
-                })?;
-                Ok(json!(refused).to_string())
-            },
-        ),
-    )?;
-    // What a script's `validate` may know of an equipment its own params name (the shim checks the
-    // id is one of them): its name, its `type` and `zoneId` (Sowel's fields) and the aliases of its
-    // order and data bindings.
-    host.set(
-        "facts",
-        Function::new(
-            ctx.clone(),
-            |ctx: Ctx<'js>, id: String| -> rquickjs::Result<Option<String>> {
-                with_call(&ctx, |cx| {
-                    // Only what the params under check name as an equipment: any other text (a
-                    // zone id, a time, an option) gives nothing, and the facts stay out of reach.
-                    if !cx.named.contains(&id) {
-                        return Ok(None);
-                    }
-                    Ok(cx.host.equipment(&id).map(|view| {
-                        json!({
-                            "name": view.name,
-                            "type": view.kind,
-                            "zoneId": view.zone_id,
-                            "orders": view.order_bindings.iter().map(|b| &b.alias).collect::<Vec<_>>(),
-                            "data": view.data_bindings.iter().map(|b| &b.alias).collect::<Vec<_>>(),
-                        })
-                        .to_string()
-                    }))
-                })
-            },
-        ),
-    )?;
-    // Whether a zone its own params name exists (Sowel's `Zone not found`): `null` for any other
-    // text.
-    host.set(
-        "zoneFacts",
-        Function::new(
-            ctx.clone(),
-            |ctx: Ctx<'js>, id: String| -> rquickjs::Result<Option<String>> {
-                with_call(&ctx, |cx| {
-                    if !cx.named.contains(&id) || cx.host.zone_data(&id).is_none() {
-                        return Ok(None);
-                    }
-                    Ok(Some(json!({ "id": id }).to_string()))
-                })
-            },
-        ),
-    )?;
-    host.set(
-        "sun",
-        Function::new(
-            ctx.clone(),
-            |ctx: Ctx<'js>| -> rquickjs::Result<Value<'js>> {
-                let sun = with_call(&ctx, |cx| {
-                    serde_json::to_string(&cx.host.sunlight()).map_err(|e| e.to_string())
-                })?;
-                ctx.json_parse(sun)
-            },
-        ),
-    )?;
-    host.set(
-        "dur",
-        Function::new(
-            ctx.clone(),
-            |ctx: Ctx<'js>, value: Value<'js>| -> rquickjs::Result<f64> {
-                let parsed = if let Some(n) = value.as_number() {
-                    json!(n)
-                } else if let Some(text) = value.as_string().and_then(|s| s.to_string().ok()) {
-                    json!(text)
-                } else {
-                    return Err(throw(
-                        &ctx,
-                        "a duration is a number of milliseconds or a text like \"10m\"",
-                    ));
-                };
-                parse_duration(&parsed)
-                    .map(|ms| ms as f64)
-                    .map_err(|message| throw(&ctx, &message))
-            },
-        ),
-    )?;
-    // The home's offset from UTC at an instant, in seconds east (`now().localTime`).
-    host.set(
-        "offset",
-        Function::new(
-            ctx.clone(),
-            |ctx: Ctx<'js>, utc_ms: f64| -> rquickjs::Result<f64> {
-                with_call(&ctx, |cx| {
-                    Ok(cx.host.utc_offset_seconds(utc_ms as u64) as f64)
-                })
-            },
-        ),
-    )?;
-    host.set(
-        "atNext",
-        Function::new(
-            ctx.clone(),
-            |ctx: Ctx<'js>, hour: u32, minute: u32, after: f64| -> rquickjs::Result<Option<f64>> {
-                with_call(&ctx, |cx| {
-                    Ok(next_at(hour, minute, after as u64, &|utc_ms| {
-                        cx.host.utc_offset_seconds(utc_ms)
-                    })
-                    .map(|ms| ms as f64))
-                })
-            },
-        ),
-    )?;
-    ctx.globals().set("__host", host)
 }
 
 /// The first instant after `after` (milliseconds since 1970) at which the home's clock reads

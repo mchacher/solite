@@ -78,13 +78,17 @@
 //! - `recipes/mod.rs::MAX_SCRIPT_RECIPES`, `recipes/mod.rs::MAX_INSTANCES_PER_SCRIPT`,
 //!   `recipes/script/limits.rs::MAX_SCRIPT_BYTES`, `recipes/script/limits.rs::MAX_INFO_BYTES` (a
 //!   recipe's definition, kept once in each of the 8 recipes: the worst case loads each at the bound),
-//!   `recipes/script/limits.rs::MAX_TIMERS`, `recipes/script/limits.rs::MAX_LOG_LINES_PER_CALL`,
+//!   `recipes/script/limits.rs::MAX_TIMERS`, `recipes/script/limits.rs::MAX_HANDLERS` (spec 088: the
+//!   book of an instance, kept in Rust beside the runtime, holds at most 16 timers, 32 handlers on 32
+//!   aliases of 64 bytes and a state of 512 bytes: 16 instances at every bound are measured at the
+//!   end of the test, `books_at_every_bound`, and counted on the scripts' line, not the engine's),
+//!   `recipes/script/limits.rs::MAX_LOG_LINES_PER_CALL`,
 //!   `recipes/script/limits.rs::MAX_ALIAS_BYTES`, `recipes/script/limits.rs::MAX_END_LINE_BYTES`
 //!   (the end of a script's call, checked by the engine: aliases of 64 bytes, log lines of 1600),
 //!   `recipes/script/slots.rs::MAX_SLOT_EQUIPMENTS`, `recipes/script/slots.rs::MAX_SLOTS`,
 //!   `recipes/script/slots.rs::MAX_TEXT_BYTES` (a `text` slot's value, 64 bytes, kept in the
 //!   instance's params, which `MAX_PARAMS_BYTES` already bounds; `motion-light` has no `text` slot)
-//!   (spec 041, script recipes): the script engine's one runtime (896 KB on the box, 8 recipes of
+//!   (spec 041, script recipes): the script engine's one runtime (780 KB on the box, and the books' 52 KB beside it, 8 recipes of
 //!   at most 224 KB each, spec 058) is QuickJS's own memory, which the counting allocator below
 //!   does not see (QuickJS allocates through the C library), on its own line of the budget. The
 //!   engine's worst case runs 16 instances of eight loaded `motion-light` scripts, 2 in each
@@ -93,7 +97,7 @@
 //!   (`scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances`), which loads
 //!   `MAX_SCRIPT_RECIPES` scripts in one runtime, each with a ballast that takes the runtime to
 //!   about 85 % of its limit with the 16 instances. The Mac's limit is twice the box's (64-bit
-//!   pointers): the line it prints is the Mac's; the box's 896 KB is checked in QEMU. The bounds are
+//!   pointers): the line it prints is the Mac's; the box's 780 KB is checked in QEMU. The bounds are
 //!   tested in `script_recipes.rs` and `script_engine.rs`.
 //! - `recipes/mod.rs::MAX_CARRIED_EVENTS`: events left for the next turn when scripts ran out of
 //!   time (at most 128, the home's own queue bound); empty while no script is slow, as in this
@@ -1151,6 +1155,12 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     let peak = measured + RADIO_ESTIMATE_BYTES.saturating_sub(radio.len()) + INSTALL_ESTIMATE_BYTES;
     std::hint::black_box(&ballast);
     let worst = peak + worst_log_bytes.saturating_sub(log_bytes);
+    // The scripts' books (handlers, timers, state), Rust heap kept for each instance, are counted
+    // on the scripts' line of the budget with the runtime (spec 088, R7, R8), not on the engine's:
+    // what the 16 instances above hold of them is taken off here, and the books at every bound
+    // are measured at the end of the test.
+    let books_here: usize = home.script_stats().iter().map(|(_, s)| s.book).sum();
+    let engine_worst = worst.saturating_sub(books_here);
 
     // One past each collection's bound: refused, and the peak does not grow.
     let before = ALLOCATOR.peak_usage();
@@ -1229,5 +1239,97 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         settings_json.len(),
     );
     assert!(settings_json.len() < 1024, "{settings_json}");
-    assert!(worst < CEILING_BYTES, "worst case {worst} bytes");
+    println!(
+        "memory worst case: books of the instances above {books_here} bytes, engine without them {engine_worst} bytes"
+    );
+    assert!(
+        engine_worst < CEILING_BYTES,
+        "worst case {engine_worst} bytes (with the books {worst})"
+    );
+    // The books at every bound, on their own line: the scripts' line counts them.
+    books_at_every_bound();
+}
+
+/// The books of 16 instances (8 scripts, 2 each) at every bound of the script API: 32 handlers
+/// on 32 aliases of 64 bytes, 16 timers, a state of 512 bytes (`book-bounds.js`). `B` is what the
+/// books hold (`Book::heap_bytes`, summed), rounded up to 4 KB, and at most 64 KB (spec 088, R7);
+/// a second run with the same instances and empty books says what the filled ones add to the
+/// engine's peak, which is at least `B`.
+fn books_at_every_bound() {
+    let run = |fill: bool| -> (usize, usize) {
+        let mut random = realistic::random();
+        let mut built = realistic::build(&mut random);
+        for id in built.instance_ids.drain(..) {
+            let path = format!("/api/v1/recipe-instances/{id}");
+            let gone = handle(
+                &mut built.home,
+                &request("DELETE", &path, b""),
+                T0,
+                &mut random,
+            );
+            assert_eq!(gone.status, 204);
+        }
+        // The 8 recipes of the worst case are these: the home's own script goes.
+        built.home.unload_script_recipe("motion-light");
+        let base = ALLOCATOR.current_usage();
+        ALLOCATOR.reset_peak_usage();
+        let source = include_str!("fixtures/scripts/book-bounds.js");
+        let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
+        let ids = [
+            "book-bounds",
+            "book-bounds-b",
+            "book-bounds-c",
+            "book-bounds-d",
+            "book-bounds-e",
+            "book-bounds-f",
+            "book-bounds-g",
+            "book-bounds-h",
+        ];
+        for id in ids {
+            built
+                .home
+                .load_installed_script_recipe(
+                    &source.replace("id: \"book-bounds\"", &format!("id: \"{id}\"")),
+                    solite_core::update::Version::new(1, 0, 0),
+                    std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
+                    clock.clone(),
+                )
+                .unwrap();
+        }
+        for id in ids {
+            for _ in 0..MAX_INSTANCES / ids.len() {
+                let body = json!({
+                    "recipeId": id,
+                    "params": {"zone": built.zone_ids[0], "light": built.lights[0], "fill": fill}
+                })
+                .to_string();
+                let created = handle(
+                    &mut built.home,
+                    &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
+                    T0,
+                    &mut random,
+                );
+                assert_eq!(created.status, 201, "{created:?}");
+            }
+        }
+        let growth = ALLOCATOR.peak_usage().saturating_sub(base);
+        let books = built.home.script_stats().iter().map(|(_, s)| s.book).sum();
+        std::hint::black_box(&built);
+        (growth, books)
+    };
+    let (filled_peak, books) = run(true);
+    let (empty_peak, empty_books) = run(false);
+    let b = books.div_ceil(4096) * 4096;
+    println!(
+        "memory worst case: books of 16 instances at every bound: B = {b} bytes (heap {books} bytes, empty {empty_books} bytes); the engine's peak with them {filled_peak} bytes, with empty books {empty_peak} bytes"
+    );
+    assert!(
+        filled_peak.saturating_sub(empty_peak) + 4096 >= books.saturating_sub(empty_books),
+        "the books hold {books} bytes but the peak grew by {}",
+        filled_peak.saturating_sub(empty_peak)
+    );
+    assert!(
+        b <= solite_core::recipes::BOOK_BYTES,
+        "the books at every bound hold {b} bytes, over BOOK_BYTES (52 KB) and the 64 KB cap"
+    );
 }

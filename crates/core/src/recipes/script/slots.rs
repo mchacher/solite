@@ -577,19 +577,3 @@ pub fn resolve(defs: &[SlotDef], params: &Value) -> (Value, Vec<SlotIds>) {
     }
     (Value::Object(parsed), slots)
 }
-
-/// The slots the shim is told of: `{"<slot>": {"t": "zone"|"equipment", "l": list, "ids": [..]}}`.
-pub fn slots_json(slots: &[SlotIds]) -> String {
-    let mut map = Map::new();
-    for slot in slots {
-        map.insert(
-            slot.name.clone(),
-            json!({
-                "t": if slot.kind == SlotKind::Zone { "zone" } else { "equipment" },
-                "l": slot.list,
-                "ids": slot.ids,
-            }),
-        );
-    }
-    Value::Object(map).to_string()
-}

@@ -10,17 +10,11 @@ use rquickjs::{Context, Object};
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
-use solite_recipe_sdk::bounds::MAX_LISTEN_EQUIPMENTS;
-use solite_recipe_sdk::bounds::MAX_STATE_BYTES;
 
-use super::limits::{
-    self, MAX_ALIAS_BYTES, MAX_INFO_BYTES, MAX_LOG_LINES_PER_CALL, MAX_SCRIPT_BYTES, MAX_TIMERS,
-    SCRIPT_LOAD_LIMIT_MS,
-};
-use super::runtime::{Parts, SHIM_GLOBAL, ScriptRecipe, describe, register};
+use super::limits::{self, MAX_INFO_BYTES, MAX_SCRIPT_BYTES, SCRIPT_LOAD_LIMIT_MS};
+use super::runtime::{OPS, Parts, SHIM_GLOBAL, ScriptRecipe, describe, register};
 use super::shared::SharedRuntime;
 use super::slots::{info_slots_text, parse_slots_raw};
-use crate::home::CLOCK_SET_AFTER_MS;
 
 const SHIM: &str = include_str!("shim.js");
 
@@ -61,14 +55,21 @@ fn shim() -> String {
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with("//"))
         .collect();
-    compact
-        .join("\n")
-        .replace("@MAX_TIMERS@", &MAX_TIMERS.to_string())
-        .replace("@MAX_LISTEN@", &MAX_LISTEN_EQUIPMENTS.to_string())
-        .replace("@MAX_STATE@", &MAX_STATE_BYTES.to_string())
-        .replace("@MAX_LINES@", &MAX_LOG_LINES_PER_CALL.to_string())
-        .replace("@MAX_ALIAS@", &MAX_ALIAS_BYTES.to_string())
-        .replace("@CLOCK_SET@", &CLOCK_SET_AFTER_MS.to_string())
+    let text = compact.join("\n");
+    OPS.iter().fold(text, |text, (name, n)| {
+        text.replace(&format!("@{name}@"), &n.to_string())
+    })
+}
+
+/// The engine study's context (spec 088, R7): the core's own registration and the shim, put in a
+/// context the way `load` does before the script. Not part of the engine.
+#[doc(hidden)]
+pub fn study_install(ctx: &Context) -> Result<(), String> {
+    ctx.with(|ctx| {
+        register(&ctx).map_err(|e| describe(&ctx, e))?;
+        ctx.eval::<(), _>(shim())
+            .map_err(|e| format!("the engine's shim failed: {}", describe(&ctx, e)))
+    })
 }
 
 /// The ids no script may have (spec 042 R1.4): `/recipes/store` and `/recipes/install` sit beside

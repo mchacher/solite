@@ -44,13 +44,16 @@ pub const SCRIPT_STACK_BYTES: usize = 16 * 1024;
 pub const MAX_INFO_BYTES: usize = 8 * 1024;
 /// Timers an instance holds, at most. Worst case: 16 entries of about 100 bytes per instance.
 pub const MAX_TIMERS: usize = 16;
+/// Handlers an instance holds, at most (`on`, `onZone` and `onMotionReport` together): the book of
+/// the instance is bounded like its timers. The catalogue's scripts use at most 5.
+pub const MAX_HANDLERS: usize = 32;
 /// Lines one call logs, at most; one more says `Log lines dropped`.
 pub const MAX_LOG_LINES_PER_CALL: usize = 20;
 /// An alias a script listens to is at most this many bytes (Sowel's aliases are a few words). The
-/// shim refuses a longer one; the engine checks the end of each call again.
+/// book refuses a longer one; the engine checks the end of each call again.
 pub const MAX_ALIAS_BYTES: usize = 64;
-/// A log line the shim hands the engine is at most this many bytes (400 characters of up to 4
-/// bytes): the engine checks it again at the end of each call.
+/// A log line the thin layer hands the engine is at most this many bytes (400 characters of up to
+/// 4 bytes): the engine checks it again at the end of each call.
 pub const MAX_END_LINE_BYTES: usize = 1600;
 /// The garbage collector runs by itself inside a call once the recipe has used three quarters of
 /// its room (`shared::Slot::begin`), and after a call that leaves the runtime or the recipe above

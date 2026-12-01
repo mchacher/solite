@@ -9,6 +9,7 @@
 //! host's default is `SystemRuntimes`, the firmware gives its own allocator), and the time limits
 //! read the monotonic clock the engine is given.
 
+mod book;
 mod files;
 mod limits;
 mod load;
@@ -27,6 +28,8 @@ pub use limits::{
     SCRIPT_LOAD_LIMIT_MS, SCRIPT_MEMORY_LIMIT, SCRIPT_STACK_BYTES, SHARED_MEMORY_LIMIT,
     SYSTEM_MEMORY_LIMIT, SYSTEM_SHARED_LIMIT, ScriptRuntimes, SystemRuntimes,
 };
+#[doc(hidden)]
+pub use load::study_install;
 pub use load::{MAX_INSTALLED_ID_CHARS, RESERVED_IDS, ScriptSummary};
 pub use runtime::ScriptRecipe;
 pub use shared::{OWNER_SLOTS, Owners, SharedRuntime};
