@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::input::{self, Fields};
 use super::{Request, Response, error, failure, json, method_not_allowed, no_content};
 use crate::devices::MAX_NAME_CHARS;
-use crate::equipments::propose;
+use crate::equipments::{Proposal, propose_all};
 use crate::home::Home;
 
 pub fn route(home: &mut Home, segments: &[&str], request: &Request, now: u64) -> Response {
@@ -37,28 +37,43 @@ fn proposal(home: &Home, id: &str) -> Response {
     let Some(device) = home.devices.get(id) else {
         return not_found();
     };
-    let Some(found) = propose(device) else {
+    let mut found = propose_all(device).into_iter();
+    let Some(first) = found.next() else {
         return error(404, "No equipment to propose");
     };
-    let data: Vec<Value> = found
-        .data
-        .iter()
-        .map(|(id, alias)| serde_json::json!({"deviceDataId": id.to_string(), "alias": &**alias}))
-        .collect();
-    let orders: Vec<Value> = found
-        .orders
-        .iter()
-        .map(|(id, alias)| serde_json::json!({"deviceOrderId": id.to_string(), "alias": &**alias}))
-        .collect();
-    json(
-        200,
-        &serde_json::json!({
+    let describe = |found: &Proposal| {
+        let data: Vec<Value> = found
+            .data
+            .iter()
+            .map(|(id, alias)| {
+                serde_json::json!({"deviceDataId": id.to_string(), "alias": &**alias})
+            })
+            .collect();
+        let orders: Vec<Value> = found
+            .orders
+            .iter()
+            .map(|(id, alias)| {
+                serde_json::json!({"deviceOrderId": id.to_string(), "alias": &**alias})
+            })
+            .collect();
+        let name = match &found.suffix {
+            Some(suffix) => format!("{} {suffix}", device.device.name),
+            None => device.device.name.to_string(),
+        };
+        serde_json::json!({
             "type": found.kind.as_str(),
-            "name": &*device.device.name,
+            "name": name,
             "dataBindings": data,
             "orderBindings": orders,
-        }),
-    )
+        })
+    };
+    let mut answer = describe(&first);
+    // One more equipment per other output of a multi-output relay (spec 093); absent otherwise.
+    let more: Vec<Value> = found.map(|p| describe(&p)).collect();
+    if !more.is_empty() {
+        answer["more"] = Value::Array(more);
+    }
+    json(200, &answer)
 }
 
 fn delete(home: &mut Home, id: &str, now: u64) -> Response {

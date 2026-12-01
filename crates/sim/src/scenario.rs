@@ -112,6 +112,8 @@ struct RawEvent {
     motion: Option<Value>,
     contact: Option<Value>,
     light_state: Option<Value>,
+    /// The output a `light_state` is for, `relay-duo` only (spec 093).
+    endpoint: Option<Value>,
     color_temp: Option<Value>,
     color: Option<Value>,
     #[serde(rename = "action")]
@@ -322,7 +324,7 @@ fn allows(kind: Kind, field: &str) -> bool {
         Kind::TemperatureHumidity => matches!(field, "temperature" | "humidity" | "battery"),
         Kind::Motion => matches!(field, "motion" | "battery"),
         Kind::Contact => matches!(field, "contact" | "battery"),
-        Kind::Relay | Kind::Dimmer => field == "light_state",
+        Kind::Relay | Kind::Dimmer | Kind::RelayDuo => field == "light_state",
         Kind::Plug => matches!(
             field,
             "light_state" | "power" | "current" | "energy" | "voltage" | "power_factor"
@@ -398,11 +400,27 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
             if let Some((name, _)) = fields.iter().find(|(_, v)| v.is_some()) {
                 return Err(format!("{prefix}{name}: not allowed with \"join\""));
             }
+            if spec.endpoint.is_some() {
+                return Err(format!("{prefix}endpoint: not allowed with \"join\""));
+            }
             Action::Join
         }
         "report" => {
             let mut report = DeviceReport::default();
             let mut any = false;
+            if let Some(value) = &spec.endpoint {
+                let path = format!("{prefix}endpoint");
+                if kind != Kind::RelayDuo {
+                    return Err(format!("{path}: not allowed for kind {}", kind.name()));
+                }
+                report.endpoint = Some(
+                    value
+                        .as_u64()
+                        .filter(|n| (1..=2).contains(n))
+                        .and_then(|n| u8::try_from(n).ok())
+                        .ok_or_else(|| format!("{path}: must be 1 or 2"))?,
+                );
+            }
             for (name, value) in fields {
                 let Some(value) = value else { continue };
                 let path = format!("{prefix}{name}");

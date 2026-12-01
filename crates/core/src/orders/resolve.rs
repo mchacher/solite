@@ -6,7 +6,7 @@
 use serde_json::Value;
 
 use super::{DeviceCommand, OrderRequest};
-use crate::devices::{DeviceOrder, Devices, ValueType};
+use crate::devices::{DeviceOrder, Devices, ValueType, catalog};
 use crate::equipments::{EquipmentType, OrderBinding};
 use crate::failure::{Failure, Outcome};
 use crate::home::Home;
@@ -220,7 +220,9 @@ pub fn commands_for(
         commands.push(DeviceCommand {
             eui64,
             nwk: route.nwk,
-            endpoint: route.endpoint.unwrap_or(DEFAULT_ENDPOINT),
+            // An output's order goes to its own endpoint (spec 093); any other to the route's.
+            endpoint: catalog::output_endpoint(&order.key)
+                .unwrap_or_else(|| route.endpoint.unwrap_or(DEFAULT_ENDPOINT)),
             command,
         });
     }

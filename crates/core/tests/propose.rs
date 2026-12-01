@@ -375,3 +375,132 @@ fn recognition_never_proposes_a_vmc_whatever_the_device() {
         assert_ne!(p.kind, EquipmentType::Vmc);
     }
 }
+
+// ---- Two-output relays (spec 093) ----
+
+use solite_core::equipments::{Alias, propose_all};
+
+const DUO_DATA: [(&str, &str, &str); 2] = [
+    ("state_l1", "light_state", "boolean"),
+    ("state_l2", "light_state", "boolean"),
+];
+const DUO_ORDERS: [(&str, Option<&str>, &str); 2] = [
+    ("state_l1", Some("light_toggle"), "boolean"),
+    ("state_l2", Some("light_toggle"), "boolean"),
+];
+
+fn id_of(device: &DeviceWithDetails, list: &str, key: &str) -> solite_core::devices::Id {
+    if list == "data" {
+        device.data.iter().find(|d| &*d.key == key).unwrap().id
+    } else {
+        device.orders.iter().find(|o| &*o.key == key).unwrap().id
+    }
+}
+
+#[test]
+fn a_duo_proposes_one_light_per_output_each_bound_under_state() {
+    let device = synthetic(40, &DUO_DATA, &DUO_ORDERS);
+    let all = propose_all(&device);
+    assert_eq!(all.len(), 2);
+    for (p, (key, suffix)) in all.iter().zip([("state_l1", "L1"), ("state_l2", "L2")]) {
+        assert_eq!(p.kind, EquipmentType::LightOnoff);
+        assert_eq!(p.suffix.as_deref(), Some(suffix));
+        assert_eq!(
+            p.data,
+            vec![(id_of(&device, "data", key), Alias::new("state"))]
+        );
+        assert_eq!(
+            p.orders,
+            vec![(id_of(&device, "orders", key), Alias::new("state"))]
+        );
+    }
+}
+
+#[test]
+fn a_device_with_one_on_off_order_gives_exactly_the_one_proposal_of_before() {
+    let devices = [
+        synthetic(41, &[ON_OFF_DATA], &[ON_OFF_ORDER]),
+        synthetic(
+            42,
+            &[ON_OFF_DATA, ("brightness", "light_brightness", "number")],
+            &[
+                ON_OFF_ORDER,
+                ("brightness", Some("set_brightness"), "number"),
+            ],
+        ),
+        synthetic(43, &[("temperature", "temperature", "number")], &[]),
+        synthetic(
+            44,
+            &[("position", "shutter_position", "number")],
+            &[("position", Some("set_shutter_position"), "number")],
+        ),
+        synthetic(45, &[("action", "action", "text")], &[]),
+        synthetic(46, &[("battery", "battery", "number")], &[]),
+        // A plug: state, power and the counters.
+        synthetic(
+            47,
+            &[ON_OFF_DATA, ("power", "power", "number")],
+            &[ON_OFF_ORDER],
+        ),
+    ];
+    for device in &devices {
+        let all = propose_all(device);
+        assert_eq!(
+            all,
+            propose(device).into_iter().collect::<Vec<_>>(),
+            "{}",
+            device.device.name
+        );
+        assert!(all.iter().all(|p| p.suffix.is_none()));
+    }
+}
+
+#[test]
+fn a_duo_with_a_brightness_is_proposed_once_as_the_forms_first_candidate() {
+    let mut data = DUO_DATA.to_vec();
+    data.push(("brightness", "light_brightness", "number"));
+    let mut orders = DUO_ORDERS.to_vec();
+    orders.push(("brightness", Some("set_brightness"), "number"));
+    let device = synthetic(48, &data, &orders);
+    let all = propose_all(&device);
+    assert_eq!(all.len(), 1);
+    let p = &all[0];
+    assert_eq!(p.kind, EquipmentType::LightDimmable);
+    assert!(p.suffix.is_none());
+    assert_eq!(aliases(&p.data), ["state", "brightness"]);
+    assert_eq!(aliases(&p.orders), ["state", "brightness"]);
+    assert_eq!(p.data[0].0, id_of(&device, "data", "state_l1"));
+    assert_eq!(p.orders[0].0, id_of(&device, "orders", "state_l1"));
+    assert!(
+        p.data
+            .iter()
+            .all(|(id, _)| *id != id_of(&device, "data", "state_l2")),
+        "not the second output"
+    );
+}
+
+#[test]
+fn a_duo_with_a_colour_is_proposed_once_with_the_colour_orders_and_no_colour_data() {
+    let mut data = DUO_DATA.to_vec();
+    data.extend([
+        ("brightness", "light_brightness", "number"),
+        ("color_temp", "light_color_temp", "number"),
+        ("color", "light_color", "json"),
+    ]);
+    let mut orders = DUO_ORDERS.to_vec();
+    orders.extend([
+        ("brightness", Some("set_brightness"), "number"),
+        ("color_temp", Some("set_color_temp"), "number"),
+        ("color", Some("set_color"), "json"),
+    ]);
+    let device = synthetic(49, &data, &orders);
+    let all = propose_all(&device);
+    assert_eq!(all.len(), 1);
+    let p = &all[0];
+    assert_eq!(p.kind, EquipmentType::LightColor);
+    assert_eq!(
+        aliases(&p.orders),
+        ["state", "brightness", "color_temp", "color"]
+    );
+    assert_eq!(aliases(&p.data), ["state", "brightness"]);
+}

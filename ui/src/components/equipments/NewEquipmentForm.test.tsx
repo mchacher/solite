@@ -2,7 +2,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEquipments } from "../../store/useEquipments";
 import { useZones } from "../../store/useZones";
-import { fixtures, light, mockApi, resetStores, zone, type Route } from "../../test-utils";
+import {
+  deviceWithData,
+  fixtures,
+  light,
+  mockApi,
+  resetStores,
+  zone,
+  type Route,
+} from "../../test-utils";
 import { NewEquipmentForm } from "./NewEquipmentForm";
 
 beforeEach(() => {
@@ -163,5 +171,46 @@ describe("NewEquipmentForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(window.location.hash).toBe("");
+  });
+
+  // Spec 093: a two-output relay offers two channels; the one picked is the one bound.
+  const duo = () =>
+    deviceWithData(
+      "duo",
+      "MINI DUO",
+      [
+        ["state_l1", "light_state", "boolean"],
+        ["state_l2", "light_state", "boolean"],
+      ],
+      {},
+      [
+        { key: "state_l1", category: "light_toggle" },
+        { key: "state_l2", category: "light_toggle" },
+      ],
+    );
+
+  it("binds the channel picked for a two-output relay, state_l2 only", async () => {
+    const { api } = setup([duo()]);
+    await fill("Lamp", "light_onoff", ["MINI DUO"]);
+    expect(screen.getByText("Pick the channel to bind")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/state_l2/));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(write(api).length).toBeGreaterThan(2));
+    expect(write(api).map((c) => [c.key, c.body])).toEqual([
+      [`POST ${EQ}`, { name: "Lamp", type: "light_onoff", zoneId: "garage" }],
+      [`POST ${EQ}/new/data-bindings`, { deviceDataId: "duo-state_l2", alias: "state" }],
+      [`POST ${EQ}/new/order-bindings`, { deviceOrderId: "duo-o-state_l2", alias: "state" }],
+    ]);
+  });
+
+  it("binds the first channel, state_l1, when none is picked", async () => {
+    const { api } = setup([duo()]);
+    await fill("Lamp", "light_onoff", ["MINI DUO"]);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(write(api).length).toBeGreaterThan(2));
+    expect(api.calls.find((c) => c.key === `POST ${EQ}/new/data-bindings`)?.body).toEqual({
+      deviceDataId: "duo-state_l1",
+      alias: "state",
+    });
   });
 });

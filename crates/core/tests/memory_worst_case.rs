@@ -17,6 +17,9 @@
 //! - `devices/registry.rs::MAX_DATA`: 8 data on each device, keys of 32 characters.
 //! - `devices/registry.rs::MAX_ORDERS`: 4 orders on each device.
 //! - `devices/registry.rs::MAX_NAME_CHARS`: device names of 64 characters.
+//! - `radio/coordinator.rs::MAX_OUTPUTS` (spec 093): the outputs of a relay, one order each, so
+//!   the registry's `MAX_ORDERS`; asserted equal below. The coordinator's endpoints (8 numbers
+//!   per device being paired, 32 devices) are not part of the engine's heap measured here.
 //! - `engine/storage.rs::MAX_VALUES_FILE_BYTES` (spec 082): `device-values.json` of the 64 devices
 //!   with their 8 data at their values (keys of 32 characters, 13-digit times, the lights' colour
 //!   object), written chunk by chunk from `ListCursor::saved_values` like `devices.json`, one chunk
@@ -322,6 +325,11 @@ fn voltage(device: usize, value: f64) -> MeasureEvent {
 
 #[test]
 fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
+    // An output is one order of the registry (spec 093): the two bounds are one.
+    assert_eq!(
+        solite_core::radio::MAX_OUTPUTS,
+        solite_core::devices::MAX_ORDERS
+    );
     let mut calls = 0u32;
     let mut random = move |buffer: &mut [u8]| -> Result<(), String> {
         calls += 1;

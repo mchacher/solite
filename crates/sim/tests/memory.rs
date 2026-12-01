@@ -162,3 +162,72 @@ fn a_truncated_temporary_file_with_no_memory_file_is_not_promoted() {
     assert!(started.formed, "no memory: a new network forms");
     assert!(!temporary.exists(), "the stray temporary file is deleted");
 }
+
+// ---- Two-output relays (spec 093) ----
+
+#[test]
+fn the_state_of_the_second_output_is_kept_and_a_file_without_it_reads_as_off() {
+    use solite_core::radio::CommandTarget;
+    use solite_core::radio::zcl::Command;
+    let text = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scenarios/relay-duo.json"
+    ))
+    .unwrap();
+    let dir = scratch();
+    let file = dir.join("sim-duo.json");
+    let mut first = sim(&text, Some(&file), 1);
+    first.start().unwrap();
+    // The scenario puts output 2 off, then the host switches it on.
+    first.pair(60);
+    let target = CommandTarget {
+        eui64: [0x00, 0x12, 0x4B, 0x00, 0xD0, 0x10, 0x20, 0x40],
+        nwk: None,
+        endpoint: 2,
+    };
+    first
+        .radio
+        .send_command(target, Command::On, 12_000)
+        .unwrap();
+    first.poll_for(1_000);
+    let saved = fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("extraEndpoints"), "{saved}");
+    drop(first);
+
+    // A second run: output 2 is on, so a toggle puts it off.
+    let toggled = |file: &std::path::Path| {
+        let mut run = sim(&text, Some(file), 1);
+        run.listen().unwrap();
+        let nwk = run.ncp.borrow().devices[0].nwk;
+        let target = CommandTarget {
+            eui64: [0x00, 0x12, 0x4B, 0x00, 0xD0, 0x10, 0x20, 0x40],
+            nwk: Some(nwk),
+            endpoint: 2,
+        };
+        run.radio
+            .send_command(target, Command::Toggle, 12_000)
+            .unwrap();
+        let mut lines = measure_lines(&run.poll_for(1_000));
+        lines.retain(|l| l.contains("light_state"));
+        lines
+    };
+    let lines = toggled(&file);
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some("0x00124B00D0102040 light_state off")
+    );
+
+    // A file written before this version has no extra endpoint: output 2 reads as off.
+    let mut json: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    for device in json["devices"].as_array_mut().unwrap() {
+        device.as_object_mut().unwrap().remove("extraEndpoints");
+    }
+    let old = dir.join("sim-old.json");
+    fs::write(&old, json.to_string()).unwrap();
+    let lines = toggled(&old);
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some("0x00124B00D0102040 light_state on")
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}

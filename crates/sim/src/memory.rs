@@ -83,6 +83,21 @@ pub struct DeviceMemory {
     /// The radio's address table does not know the device (a test switch).
     #[serde(default)]
     lookup_unknown: bool,
+    /// The state of the endpoints beyond the first (spec 093); absent in a file written before,
+    /// which reads them off and not configured.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extra_endpoints: Vec<ExtraEndpointMemory>,
+}
+
+/// One extra endpoint of a device as the file keeps it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ExtraEndpointMemory {
+    endpoint: u8,
+    #[serde(default)]
+    relay_on: bool,
+    #[serde(default)]
+    configured_attributes: Vec<(u16, u16)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -132,6 +147,16 @@ impl DeviceMemory {
         device.saturation = self.saturation;
         device.silent = self.silent;
         device.lookup_unknown = self.lookup_unknown;
+        for saved in &self.extra_endpoints {
+            if let Some(extra) = device
+                .extra_endpoints
+                .iter_mut()
+                .find(|x| x.endpoint == saved.endpoint)
+            {
+                extra.relay_on = saved.relay_on;
+                extra.configured_attributes = saved.configured_attributes.clone();
+            }
+        }
     }
 }
 
@@ -173,6 +198,15 @@ impl Memory {
                     saturation: d.saturation,
                     silent: d.silent,
                     lookup_unknown: d.lookup_unknown,
+                    extra_endpoints: d
+                        .extra_endpoints
+                        .iter()
+                        .map(|x| ExtraEndpointMemory {
+                            endpoint: x.endpoint,
+                            relay_on: x.relay_on,
+                            configured_attributes: x.configured_attributes.clone(),
+                        })
+                        .collect(),
                 })
                 .collect(),
         }

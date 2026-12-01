@@ -380,3 +380,84 @@ fn pair_on_the_button_scenario_shows_its_actions_in_order_the_same_one_twice() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---- Two-output relays (spec 093) ----
+
+const RELAY_DUO: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../scenarios/relay-duo.json"
+);
+
+#[test]
+fn pair_on_the_relay_duo_scenario_lists_both_outputs_and_keeps_the_first_endpoint() {
+    let dir = data_dir();
+    let output = run(
+        &[
+            "--sim",
+            RELAY_DUO,
+            "--pair",
+            "8",
+            "--speed",
+            "20",
+            "--data",
+            dir.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let out = lines(&output);
+    assert!(
+        out.contains(&"device: 0x00124B00D0102040 SONOFF MINI-ZB2GS".to_string()),
+        "{out:#?}"
+    );
+    assert!(
+        out.contains(&"reporting: 0x00124B00D0102040 on/off l1, on/off l2".to_string()),
+        "{out:#?}"
+    );
+    // The scenario's reports: output 1 on, output 2 off.
+    assert!(out.contains(&"0x00124B00D0102040 light_state on".to_string()));
+    assert!(out.contains(&"0x00124B00D0102040 light_state off".to_string()));
+    // The stored device: `state_l1` true, `state_l2` false, no `state`, and the route still on
+    // endpoint 1 although the second output reported from endpoint 2.
+    let stored: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("devices.json")).unwrap()).unwrap();
+    let device = &stored[0];
+    let keys: Vec<&str> = device["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, vec!["state_l1", "state_l2"]);
+    assert_eq!(device["endpoint"], 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pair_on_the_garage_scenario_gives_the_relay_its_single_output_line_as_before() {
+    let dir = data_dir();
+    let output = run(
+        &[
+            "--sim",
+            GARAGE,
+            "--pair",
+            "8",
+            "--speed",
+            "20",
+            "--data",
+            dir.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let out = lines(&output);
+    let reporting: Vec<&String> = out.iter().filter(|l| l.starts_with("reporting:")).collect();
+    assert_eq!(reporting.len(), 3, "{out:#?}");
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("reporting: 0x") && l.ends_with(" light_state")),
+        "{out:#?}"
+    );
+    assert!(!out.iter().any(|l| l.contains("on/off l")), "{out:#?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

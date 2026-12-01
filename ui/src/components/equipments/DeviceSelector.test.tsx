@@ -186,3 +186,74 @@ describe("DeviceSelector", () => {
     expect(screen.queryByText(/only 8 are bound/)).toBeNull();
   });
 });
+
+// Spec 093: Sowel's channel picker for a device that offers the type several channels.
+const DUO = deviceWithData(
+  "duo",
+  "MINI DUO",
+  [
+    ["state_l1", "light_state", "boolean"],
+    ["state_l2", "light_state", "boolean"],
+  ],
+  {},
+  [
+    { key: "state_l1", category: "light_toggle" },
+    { key: "state_l2", category: "light_toggle" },
+  ],
+);
+
+describe("DeviceSelector channel picker (spec 093)", () => {
+  async function ticked(type: EquipmentType, devices: unknown[], onCandidateChange = vi.fn()) {
+    mockApi({ "GET /api/v1/devices": { body: devices } });
+    render(
+      <DeviceSelector
+        equipmentType={type}
+        selectedDeviceIds={devices.length ? [(devices[0] as { id: string }).id] : []}
+        onSelectionChange={vi.fn()}
+        onCandidateChange={onCandidateChange}
+      />,
+    );
+    await loaded();
+    return onCandidateChange;
+  }
+
+  it("shows the list of channels for a ticked two-output relay, the first one picked", async () => {
+    const onCandidateChange = await ticked("light_onoff", [DUO]);
+    expect(screen.getByText("Pick the channel to bind")).toBeTruthy();
+    const radios = screen.getAllByRole("radio") as HTMLInputElement[];
+    expect(radios).toHaveLength(2);
+    expect(radios.map((r) => r.checked)).toEqual([true, false]);
+    expect(screen.getByText("state_l1")).toBeTruthy();
+    expect(screen.getByText("state_l2")).toBeTruthy();
+    expect(screen.getAllByText("(state_l1)")).toHaveLength(1);
+    expect(screen.getAllByText("(state_l2)")).toHaveLength(1);
+    fireEvent.click(radios[1]);
+    expect(onCandidateChange).toHaveBeenLastCalledWith({ duo: "state_l2" });
+    expect((screen.getAllByRole("radio") as HTMLInputElement[]).map((r) => r.checked)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it("shows the picker for a gate, with its two trigger candidates", async () => {
+    await ticked("gate", [DUO]);
+    expect(screen.getByText("Pick the channel to bind")).toBeTruthy();
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+  });
+
+  it("shows no picker for a device with one candidate, nor for a device that is not ticked", async () => {
+    await ticked("light_onoff", [fixtures.zbminir2()]);
+    expect(screen.queryByText("Pick the channel to bind")).toBeNull();
+    cleanup();
+    mockApi({ "GET /api/v1/devices": { body: [DUO] } });
+    render(
+      <DeviceSelector
+        equipmentType="light_onoff"
+        selectedDeviceIds={[]}
+        onSelectionChange={vi.fn()}
+      />,
+    );
+    await loaded();
+    expect(screen.queryByText("Pick the channel to bind")).toBeNull();
+  });
+});

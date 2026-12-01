@@ -15,7 +15,7 @@ pub mod transport;
 
 pub use clock::{Clock, FakeClock, RealClock, ScenarioClock};
 pub use devices::{
-    Attr, CieAnswer, ConfigureAnswer, DeviceReport, Kind, SimDevice, battery_report,
+    Attr, CieAnswer, ConfigureAnswer, DeviceReport, ExtraEndpoint, Kind, SimDevice, battery_report,
     color_temp_report, color_xy_report, electrical_report, electrical_report_with, humidity_report,
     level_report, metering_report, on_off_report, report_frame, report_frame_with_control,
     temperature_report, zone_notification, zone_status_notification,

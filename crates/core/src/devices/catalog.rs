@@ -159,6 +159,78 @@ const COLOR_ORDER: OrderSpec = OrderSpec {
     value_off: None,
 };
 
+/// The keys of the outputs of a relay with two outputs or more (spec 093, D119): the output on
+/// endpoint `n` is `state_l<n>`, as Sowel's Zigbee2MQTT plugin names a MINI DUO's two outputs.
+/// Constant text: no allocation.
+pub const OUTPUT_KEYS: [&str; 8] = [
+    "state_l1", "state_l2", "state_l3", "state_l4", "state_l5", "state_l6", "state_l7", "state_l8",
+];
+
+/// The key of the output on this endpoint (1 to 8).
+pub fn output_key(endpoint: u8) -> Option<&'static str> {
+    let at = usize::from(endpoint).checked_sub(1)?;
+    OUTPUT_KEYS.get(at).copied()
+}
+
+/// The endpoint (1 to 8) of an output key: exactly one of the eight keys, nothing else.
+pub fn output_endpoint(key: &str) -> Option<u8> {
+    let at = OUTPUT_KEYS.iter().position(|k| *k == key)?;
+    u8::try_from(at + 1).ok()
+}
+
+const fn output_data_spec(key: &'static str) -> DataSpec {
+    DataSpec {
+        key,
+        value_type: ValueType::Boolean,
+        category: "light_state",
+        unit: None,
+    }
+}
+
+const fn output_order_spec(key: &'static str) -> OrderSpec {
+    OrderSpec {
+        key,
+        value_type: ValueType::Boolean,
+        category: "light_toggle",
+        min: None,
+        max: None,
+        value_on: Some("ON"),
+        value_off: Some("OFF"),
+    }
+}
+
+static OUTPUT_DATA: [DataSpec; 8] = [
+    output_data_spec(OUTPUT_KEYS[0]),
+    output_data_spec(OUTPUT_KEYS[1]),
+    output_data_spec(OUTPUT_KEYS[2]),
+    output_data_spec(OUTPUT_KEYS[3]),
+    output_data_spec(OUTPUT_KEYS[4]),
+    output_data_spec(OUTPUT_KEYS[5]),
+    output_data_spec(OUTPUT_KEYS[6]),
+    output_data_spec(OUTPUT_KEYS[7]),
+];
+
+static OUTPUT_ORDERS: [OrderSpec; 8] = [
+    output_order_spec(OUTPUT_KEYS[0]),
+    output_order_spec(OUTPUT_KEYS[1]),
+    output_order_spec(OUTPUT_KEYS[2]),
+    output_order_spec(OUTPUT_KEYS[3]),
+    output_order_spec(OUTPUT_KEYS[4]),
+    output_order_spec(OUTPUT_KEYS[5]),
+    output_order_spec(OUTPUT_KEYS[6]),
+    output_order_spec(OUTPUT_KEYS[7]),
+];
+
+/// The data of the output on this endpoint (1 to 8).
+pub fn output_data(endpoint: u8) -> Option<&'static DataSpec> {
+    OUTPUT_DATA.get(usize::from(endpoint).checked_sub(1)?)
+}
+
+/// The order of the output on this endpoint (1 to 8).
+pub fn output_order(endpoint: u8) -> Option<&'static OrderSpec> {
+    OUTPUT_ORDERS.get(usize::from(endpoint).checked_sub(1)?)
+}
+
 /// The data of a cluster, in the order of the table; none for a cluster that gives none.
 pub fn data_for_cluster(cluster: u16) -> &'static [DataSpec] {
     match cluster {
@@ -230,7 +302,7 @@ fn reading_spec(kind: &str) -> Option<&'static DataSpec> {
     }
 }
 
-/// Every data spec of the catalog: the clusters' (every cluster number is tried, so one added to
+/// Every data spec of the catalog (the outputs' `state_l<n>`, spec 093, are apart: `output_data`): the clusters' (every cluster number is tried, so one added to
 /// `data_for_cluster` is found), the IAS zone types', the zone flags' and the first-reading ones.
 /// The contract check (spec 027) reads their categories.
 pub fn all_data() -> impl Iterator<Item = &'static DataSpec> {
@@ -292,6 +364,13 @@ pub fn key_for_measure(kind: &str) -> Option<&'static str> {
 
 /// Where a data key comes in the table of spec 008 (R2): the order data are listed in.
 pub fn data_rank(key: &str) -> usize {
+    // An output (spec 093) ranks where `state` is; the sort is stable, outputs are added in
+    // endpoint order.
+    let key = if output_endpoint(key).is_some() {
+        "state"
+    } else {
+        key
+    };
     const ORDER: [&str; 25] = [
         "temperature",
         "humidity",
@@ -326,6 +405,7 @@ pub fn data_rank(key: &str) -> usize {
 pub fn order_rank(key: &str) -> usize {
     match key {
         "state" => 0,
+        _ if output_endpoint(key).is_some() => 0,
         "brightness" => 1,
         "color_temp" => 2,
         "color" => 3,
@@ -352,6 +432,14 @@ static WORDS: &[&str] = &[
     "tamper",
     "battery_low",
     "state",
+    "state_l1",
+    "state_l2",
+    "state_l3",
+    "state_l4",
+    "state_l5",
+    "state_l6",
+    "state_l7",
+    "state_l8",
     "brightness",
     "color_temp",
     "color",
@@ -423,6 +511,17 @@ mod tests {
             texts.push(spec.category);
             texts.extend(spec.unit);
         }
+        // The outputs' (spec 093) are not a cluster's: listed apart.
+        for spec in OUTPUT_DATA.iter() {
+            texts.push(spec.key);
+            texts.push(spec.category);
+        }
+        for spec in OUTPUT_ORDERS.iter() {
+            texts.push(spec.key);
+            texts.push(spec.category);
+            texts.extend(spec.value_on);
+            texts.extend(spec.value_off);
+        }
         for spec in all_orders() {
             texts.push(spec.key);
             texts.push(spec.category);
@@ -431,6 +530,35 @@ mod tests {
         }
         for text in texts {
             assert!(WORDS.contains(&text), "{text} is missing from WORDS");
+        }
+    }
+
+    #[test]
+    fn an_output_key_comes_from_the_endpoint_number() {
+        assert_eq!(output_key(1), Some("state_l1"));
+        assert_eq!(output_key(8), Some("state_l8"));
+        assert_eq!(output_key(0), None);
+        assert_eq!(output_key(9), None);
+        assert_eq!(output_endpoint("state_l2"), Some(2));
+        assert_eq!(output_endpoint("state_l8"), Some(8));
+        for key in [
+            "state",
+            "state_l0",
+            "state_l9",
+            "state_l01",
+            "state_lx",
+            "state_left",
+        ] {
+            assert_eq!(output_endpoint(key), None, "{key}");
+        }
+    }
+
+    #[test]
+    fn the_output_keys_are_in_the_list_of_constant_text() {
+        for key in OUTPUT_KEYS {
+            assert!(WORDS.contains(&key), "{key}");
+            assert!(OUTPUT_DATA.iter().any(|d| d.key == key), "{key}");
+            assert!(OUTPUT_ORDERS.iter().any(|o| o.key == key), "{key}");
         }
     }
 

@@ -632,6 +632,14 @@ pub fn reporting_cluster(cluster: u16) -> Option<&'static ReportingCluster> {
     REPORTING.iter().find(|r| r.cluster == cluster)
 }
 
+/// Where a cluster comes in the reporting table; past the table for any other.
+pub fn cluster_rank(cluster: u16) -> usize {
+    REPORTING
+        .iter()
+        .position(|r| r.cluster == cluster)
+        .unwrap_or(REPORTING.len())
+}
+
 /// The name shown for a cluster in the `reporting:` line: what it measures, or its number.
 pub fn cluster_name(cluster: u16) -> String {
     if cluster == REMOTE_ACTION {

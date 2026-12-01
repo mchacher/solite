@@ -51,6 +51,11 @@ const ENROLL_WAIT_MS: u64 = 500;
 /// The zone state is read at most this many times after the Zone Enroll Response; the bound of
 /// the enrollment's work per device.
 const MAX_ZONE_POLLS: u8 = 20;
+/// The outputs of a relay that are set up (spec 093): each is one order of the registry, so this
+/// is the registry's `MAX_ORDERS`. A fifth On/Off endpoint is not an output.
+pub const MAX_OUTPUTS: usize = 4;
+/// The endpoints of a device that can be an output: `state_l1` to `state_l8` (spec 093).
+const OUTPUT_ENDPOINTS: std::ops::RangeInclusive<u8> = 1..=8;
 /// The host's endpoint, Home Automation profile.
 pub(super) const HOST_ENDPOINT: u8 = 1;
 /// The Zigbee channels.
@@ -190,12 +195,19 @@ pub enum PairingEvent {
     /// The reporting of a device's standard clusters was set up (or tried): the clusters set
     /// up, the clusters that failed, whether the device never gave its descriptor (nothing
     /// was tried then), and the enrollment of an IAS zone device (`None` for any other).
+    /// A device with two outputs or more (spec 093) has its On/Off outputs in `outputs` and
+    /// `failed_outputs` (their endpoints, at most `MAX_OUTPUTS`) instead of in `ok` and
+    /// `failed`; both are empty for any other device. `main_endpoint` is the device's first
+    /// endpoint.
     ReportingConfigured {
         eui64: [u8; 8],
         ok: Vec<u16>,
         failed: Vec<u16>,
         no_descriptor: bool,
         enrollment: Option<Enrollment>,
+        outputs: Vec<u8>,
+        failed_outputs: Vec<u8>,
+        main_endpoint: u8,
     },
     /// A device sent measures.
     Measures(MeasureEvent),
@@ -252,6 +264,22 @@ impl MeasureEvent {
     }
 }
 
+/// The names of clusters for the `reporting:` line; the outputs of a multi-output device
+/// (`on/off l1`, `on/off l2`) stand where On/Off stands in the table (spec 093).
+fn names_with_outputs(clusters: &[u16], outputs: &[u8]) -> String {
+    let on_off = measures::cluster_rank(zcl::CLUSTER_ON_OFF);
+    let mut names: Vec<String> = Vec::new();
+    let mut pending: Vec<String> = outputs.iter().map(|n| format!("on/off l{n}")).collect();
+    for cluster in clusters {
+        if measures::cluster_rank(*cluster) > on_off {
+            names.append(&mut pending);
+        }
+        names.push(measures::cluster_name(*cluster));
+    }
+    names.append(&mut pending);
+    names.join(", ")
+}
+
 impl PairingEvent {
     /// The line the host prints for this event (one line per measure for `Measures`, joined by
     /// newlines).
@@ -282,15 +310,13 @@ impl PairingEvent {
                 failed,
                 no_descriptor,
                 enrollment,
+                outputs,
+                failed_outputs,
+                ..
             } => {
-                let names = |clusters: &[u16]| {
-                    clusters
-                        .iter()
-                        .map(|c| measures::cluster_name(*c))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                };
                 let mut line = format!("reporting: 0x{}", hex(eui64));
+                let ok = names_with_outputs(ok, outputs);
+                let failed = names_with_outputs(failed, failed_outputs);
                 if *no_descriptor {
                     line.push_str(" failed: no descriptor");
                 } else if ok.is_empty() && failed.is_empty() {
@@ -298,11 +324,11 @@ impl PairingEvent {
                 } else {
                     if !ok.is_empty() {
                         line.push(' ');
-                        line.push_str(&names(ok));
+                        line.push_str(&ok);
                     }
                     if !failed.is_empty() {
                         line.push_str(" failed: ");
-                        line.push_str(&names(failed));
+                        line.push_str(&failed);
                     }
                 }
                 if let (false, Some(enrollment)) = (*no_descriptor, enrollment) {
@@ -339,6 +365,13 @@ enum Step {
 enum Stage {
     SendDescriptor,
     WaitDescriptor {
+        tsn: u8,
+        until: u64,
+    },
+    /// The descriptor of the next other endpoint of a relay (spec 093): its own stages, so that
+    /// its failure drops that endpoint instead of the setup.
+    SendOtherDescriptor,
+    WaitOtherDescriptor {
         tsn: u8,
         until: u64,
     },
@@ -398,11 +431,12 @@ impl Stage {
 struct Setup {
     stage: Stage,
     due: u64,
-    /// Clusters still to do, the one in progress first; at most the table's size.
-    todo: Vec<u16>,
-    /// At most the table's size, like `todo`.
-    ok: Vec<u16>,
-    failed: Vec<u16>,
+    /// (endpoint, cluster) still to do, the one in progress first; at most the table's size plus
+    /// `MAX_OUTPUTS`.
+    todo: Vec<(u8, u16)>,
+    /// At most the table's size plus `MAX_OUTPUTS`, like `todo`.
+    ok: Vec<(u8, u16)>,
+    failed: Vec<(u8, u16)>,
     /// Times the request in progress was sent.
     attempts: u8,
     /// Times the radio refused the request in progress.
@@ -422,6 +456,14 @@ struct Setup {
     /// How many of the last entries of `todo` are a remote's output clusters: bound only, never
     /// configured (spec 049). At most 3.
     remote_tail: usize,
+    /// The other endpoints of a relay still to ask for their descriptor (spec 093); at most 7.
+    others: Vec<u8>,
+    /// The main endpoint and the others whose descriptor lists On/Off in; at most `MAX_OUTPUTS`.
+    outputs: Vec<u8>,
+    /// The main endpoint's descriptor lists the IAS Zone cluster: the enrollment comes first.
+    ias: bool,
+    /// Two outputs or more: their On/Off is told apart from the device's other clusters.
+    multi_output: bool,
 }
 
 impl Setup {
@@ -441,11 +483,15 @@ impl Setup {
             request_zone: None,
             polls: 0,
             remote_tail: 0,
+            others: Vec::new(),
+            outputs: Vec::new(),
+            ias: false,
+            multi_output: false,
         }
     }
 
     /// A second try at what failed: the enrollment if `enroll`, then `clusters`.
-    fn retrying(clusters: Vec<u16>, enroll: bool, now: u64) -> Self {
+    fn retrying(clusters: Vec<(u8, u16)>, enroll: bool, multi_output: bool, now: u64) -> Self {
         Setup {
             stage: if enroll {
                 Stage::EnrollSendRead
@@ -454,8 +500,52 @@ impl Setup {
             },
             todo: clusters,
             retry: true,
+            multi_output,
             ..Setup::new(now)
         }
+    }
+
+    /// The descriptors are all in: a relay with two outputs or more has its On/Off bound and
+    /// configured on each output's endpoint (in the place On/Off has in the list, the remote's
+    /// tail stays last); then the enrollment, the binds, or the end.
+    fn descriptors_done(&mut self, now: u64) {
+        if self.outputs.len() >= 2 {
+            self.multi_output = true;
+            let head = self.todo.len() - self.remote_tail.min(self.todo.len());
+            if let Some(at) = self.todo[..head]
+                .iter()
+                .position(|(_, c)| *c == zcl::CLUSTER_ON_OFF)
+            {
+                self.todo.remove(at);
+                for (n, endpoint) in self.outputs.iter().enumerate() {
+                    self.todo.insert(at + n, (*endpoint, zcl::CLUSTER_ON_OFF));
+                }
+            }
+        }
+        self.attempts = 0;
+        self.busy = 0;
+        self.due = now;
+        self.stage = if self.ias {
+            Stage::EnrollSendRead
+        } else if self.todo.is_empty() {
+            Stage::Finish
+        } else {
+            Stage::SendBind
+        };
+    }
+
+    /// The other endpoint in progress is done, kept or dropped: on to the next one.
+    fn other_done(&mut self, now: u64) -> Option<u8> {
+        let endpoint = (!self.others.is_empty()).then(|| self.others.remove(0));
+        if self.others.is_empty() {
+            self.descriptors_done(now);
+        } else {
+            self.attempts = 0;
+            self.busy = 0;
+            self.due = now;
+            self.stage = Stage::SendOtherDescriptor;
+        }
+        endpoint
     }
 
     /// The enrollment is over: on to the binds, or to the end if no cluster is left.
@@ -479,18 +569,18 @@ impl Setup {
     fn cluster_done(&mut self, now: u64, succeeded: bool) {
         if !self.todo.is_empty() {
             let remote = self.binding_remote();
-            let cluster = self.todo.remove(0);
+            let (endpoint, cluster) = self.todo.remove(0);
             if remote {
                 // A remote's output cluster: the `action` data once one is bound; a failure is
                 // not retried (the remote's commands just do not arrive).
                 self.remote_tail -= 1;
-                if succeeded && !self.ok.contains(&measures::REMOTE_ACTION) {
-                    self.ok.push(measures::REMOTE_ACTION);
+                if succeeded && !self.ok.iter().any(|(_, c)| *c == measures::REMOTE_ACTION) {
+                    self.ok.push((endpoint, measures::REMOTE_ACTION));
                 }
             } else if succeeded {
-                self.ok.push(cluster);
+                self.ok.push((endpoint, cluster));
             } else {
-                self.failed.push(cluster);
+                self.failed.push((endpoint, cluster));
             }
         }
         self.attempts = 0;
@@ -535,13 +625,25 @@ struct Device {
     due: u64,
     busy: u8,
     reads: u8,
-    endpoint: u8,
+    /// The endpoints the device listed: the first is its main endpoint (the Basic read, the
+    /// identification and every cluster but a relay's outputs use it), the others are those in
+    /// 1 to 8 (spec 093). At most 8.
+    endpoints: Vec<u8>,
+    /// The last setup found two outputs or more (spec 093): a retry reports outputs.
+    multi_output: bool,
     setup: Option<Setup>,
-    /// Clusters that failed, to try once more at the device's next message; at most the table's
-    /// size.
-    retry: Vec<u16>,
+    /// (endpoint, cluster) that failed, to try once more at the device's next message; at most
+    /// the table's size plus `MAX_OUTPUTS`.
+    retry: Vec<(u8, u16)>,
     /// The enrollment failed or was unconfirmed: tried once more at the next message too.
     retry_enroll: bool,
+}
+
+impl Device {
+    /// The first endpoint the device listed, endpoint 1 when it gave none.
+    fn main_endpoint(&self) -> u8 {
+        self.endpoints.first().copied().unwrap_or(1)
+    }
 }
 
 /// What the coordinator follows while pairing, and what it remembers of the network.
@@ -1235,11 +1337,22 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
         if message.payload.first() != Some(&tsn) {
             return;
         }
-        // The first endpoint the device lists, or endpoint 1 if it gives none.
-        device.endpoint = zdo::parse_active_endpoints_response(&message.payload)
-            .ok()
-            .and_then(|r| r.endpoints.first().copied())
-            .unwrap_or(1);
+        // The first endpoint the device lists is its main endpoint (endpoint 1 if it gives none);
+        // its other endpoints 1 to 8 are kept for a relay's outputs.
+        let listed = zdo::parse_active_endpoints_response(&message.payload)
+            .map(|r| r.endpoints)
+            .unwrap_or_default();
+        let main = listed.first().copied().unwrap_or(1);
+        device.endpoints.clear();
+        device.endpoints.push(main);
+        for endpoint in listed.iter().skip(1) {
+            if OUTPUT_ENDPOINTS.contains(endpoint)
+                && !device.endpoints.contains(endpoint)
+                && device.endpoints.len() < 8
+            {
+                device.endpoints.push(*endpoint);
+            }
+        }
         device.step = Step::SendRead;
         device.due = now;
     }
@@ -1255,43 +1368,76 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
         {
             let clusters = std::mem::take(&mut device.retry);
             let enroll = std::mem::take(&mut device.retry_enroll);
-            device.setup = Some(Setup::retrying(clusters, enroll, now));
+            device.setup = Some(Setup::retrying(clusters, enroll, device.multi_output, now));
         }
     }
 
-    /// The `Simple_Desc_rsp` of the setup: the clusters to set up, or "no descriptor".
+    /// The `Simple_Desc_rsp` of the setup: the clusters to set up, or "no descriptor"; or, for a
+    /// relay, the answer of one of its other endpoints (spec 093).
     fn on_descriptor(&mut self, message: &IncomingMessage, now: u64) {
-        let Some(setup) = self
-            .device_at(message.sender)
-            .and_then(|d| d.setup.as_mut())
-        else {
+        let Some(device) = self.device_at(message.sender) else {
             return;
         };
-        let Stage::WaitDescriptor { tsn, .. } = setup.stage else {
+        let (eui64, endpoints) = (device.eui64, device.endpoints.clone());
+        let main = device.main_endpoint();
+        let Some(setup) = device.setup.as_mut() else {
             return;
         };
-        if message.payload.first() != Some(&tsn) {
-            return;
+        match setup.stage {
+            Stage::WaitDescriptor { tsn, .. } if message.payload.first() == Some(&tsn) => {}
+            Stage::WaitOtherDescriptor { tsn, .. } if message.payload.first() == Some(&tsn) => {
+                let endpoint = setup.others.first().copied().unwrap_or(0);
+                match zdo::parse_simple_descriptor_response(&message.payload) {
+                    Ok(descriptor) => {
+                        if descriptor.input_clusters.contains(&zcl::CLUSTER_ON_OFF) {
+                            if setup.outputs.len() < MAX_OUTPUTS {
+                                setup.outputs.push(endpoint);
+                            } else {
+                                log::warn!(
+                                    "pairing: 0x{} has more than {MAX_OUTPUTS} outputs, endpoint {endpoint} ignored",
+                                    hex(&eui64)
+                                );
+                            }
+                        }
+                    }
+                    Err(_) => log::debug!(
+                        "pairing: 0x{} endpoint {endpoint} gave no descriptor",
+                        hex(&eui64)
+                    ),
+                }
+                setup.other_done(now);
+                return;
+            }
+            _ => return,
         }
         match zdo::parse_simple_descriptor_response(&message.payload) {
             Ok(descriptor) => {
-                setup.todo = measures::clusters_to_set_up(&descriptor.input_clusters);
+                setup.todo = measures::clusters_to_set_up(&descriptor.input_clusters)
+                    .into_iter()
+                    .map(|c| (main, c))
+                    .collect();
                 let remote = measures::remote_clusters_to_bind(
                     &descriptor.input_clusters,
                     &descriptor.output_clusters,
                 );
                 setup.remote_tail = remote.len();
-                setup.todo.extend(remote);
-                setup.attempts = 0;
-                setup.busy = 0;
-                setup.due = now;
-                setup.stage = if descriptor.input_clusters.contains(&zcl::CLUSTER_IAS_ZONE) {
-                    Stage::EnrollSendRead
-                } else if setup.todo.is_empty() {
-                    Stage::Finish
+                setup.todo.extend(remote.into_iter().map(|c| (main, c)));
+                setup.ias = descriptor.input_clusters.contains(&zcl::CLUSTER_IAS_ZONE);
+                // The other endpoints are asked only of a relay: the main endpoint has On/Off and
+                // is one of the keys of an output. Any other device's traffic is unchanged.
+                if descriptor.input_clusters.contains(&zcl::CLUSTER_ON_OFF)
+                    && OUTPUT_ENDPOINTS.contains(&main)
+                    && endpoints.len() > 1
+                {
+                    setup.others = endpoints[1..].to_vec();
+                    setup.outputs = vec![main];
+                    setup.attempts = 0;
+                    setup.busy = 0;
+                    setup.due = now;
+                    setup.stage = Stage::SendOtherDescriptor;
                 } else {
-                    Stage::SendBind
-                };
+                    setup.descriptors_done(now);
+                }
             }
             Err(_) => {
                 setup.no_descriptor = true;
@@ -1436,14 +1582,16 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
         let Some(device) = self.device_at(message.sender) else {
             return;
         };
-        let endpoint = device.endpoint;
         let Some(setup) = device.setup.as_mut() else {
             return;
         };
         let Stage::WaitConfigure { tsn, .. } = setup.stage else {
             return;
         };
-        if setup.todo.first() != Some(&cluster) {
+        let Some(&(endpoint, todo_cluster)) = setup.todo.first() else {
+            return;
+        };
+        if todo_cluster != cluster {
             return;
         }
         let frame = &message.payload;
@@ -1790,7 +1938,8 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
             },
             busy: 0,
             reads: 0,
-            endpoint: 1,
+            endpoints: vec![1],
+            multi_output: false,
             setup: None,
             retry: Vec::new(),
             retry_enroll: false,
@@ -1832,7 +1981,7 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
             let now = (self.now)();
             let (step, due, nwk, eui64, endpoint) = {
                 let d = &self.pairing.devices[index];
-                (d.step, d.due, d.nwk, d.eui64, d.endpoint)
+                (d.step, d.due, d.nwk, d.eui64, d.main_endpoint())
             };
             match step {
                 Step::SendEndpoints | Step::SendRead if now >= due => {
@@ -1898,7 +2047,8 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                 Step::WaitEndpoints { until, .. } if now >= until => {
                     // No answer: endpoint 1.
                     let device = &mut self.pairing.devices[index];
-                    device.endpoint = 1;
+                    device.endpoints.clear();
+                    device.endpoints.push(1);
                     device.step = Step::SendRead;
                     device.due = now;
                 }
@@ -1939,6 +2089,9 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
         let Some(setup) = device.setup.take() else {
             return;
         };
+        if setup.multi_output {
+            device.multi_output = true;
+        }
         if !setup.retry && !setup.no_descriptor {
             device.retry = setup.failed.clone();
             device.retry_enroll = setup.enrollment.is_some_and(|e| {
@@ -1948,12 +2101,30 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                 )
             });
         }
+        // The On/Off of a multi-output device is told by output, not as a cluster.
+        let split = |pairs: &[(u8, u16)]| {
+            let mut clusters = Vec::new();
+            let mut outputs = Vec::new();
+            for (endpoint, cluster) in pairs {
+                if setup.multi_output && *cluster == zcl::CLUSTER_ON_OFF {
+                    outputs.push(*endpoint);
+                } else {
+                    clusters.push(*cluster);
+                }
+            }
+            (clusters, outputs)
+        };
+        let (ok, outputs) = split(&setup.ok);
+        let (failed, failed_outputs) = split(&setup.failed);
         events.push(PairingEvent::ReportingConfigured {
             eui64: device.eui64,
-            ok: setup.ok,
-            failed: setup.failed,
+            ok,
+            failed,
             no_descriptor: setup.no_descriptor,
             enrollment: setup.enrollment,
+            outputs,
+            failed_outputs,
+            main_endpoint: device.main_endpoint(),
         });
     }
 
@@ -1974,7 +2145,7 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
     fn drive_enrollment(&mut self, wide: bool, index: usize) -> Result<(), RadioError> {
         let now = (self.now)();
         let device = &mut self.pairing.devices[index];
-        let (nwk, endpoint) = (device.nwk, device.endpoint);
+        let (nwk, endpoint) = (device.nwk, device.main_endpoint());
         let Some(setup) = device.setup.as_mut() else {
             return Ok(());
         };
@@ -2087,16 +2258,29 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
     ) -> Result<(), RadioError> {
         let now = (self.now)();
         let device = &mut self.pairing.devices[index];
-        let (nwk, eui64, endpoint) = (device.nwk, device.eui64, device.endpoint);
+        let (nwk, eui64, main) = (device.nwk, device.eui64, device.main_endpoint());
         let Some(setup) = device.setup.as_mut() else {
             return Ok(());
         };
         if setup.stage.is_enrollment() {
             return self.drive_enrollment(wide, index);
         }
-        let cluster = setup.todo.first().copied();
+        let target = setup.todo.first().copied();
         match setup.stage {
             Stage::Finish => self.report_finished(index, events),
+            // Another endpoint of a relay that does not answer twice is dropped, never the setup.
+            Stage::WaitOtherDescriptor { until, .. } if now >= until => {
+                setup.attempts += 1;
+                if setup.attempts < MAX_ATTEMPTS {
+                    setup.due = now;
+                    setup.stage = Stage::SendOtherDescriptor;
+                } else if let Some(endpoint) = setup.other_done(now) {
+                    log::debug!(
+                        "pairing: 0x{} endpoint {endpoint} gave no descriptor",
+                        hex(&eui64)
+                    );
+                }
+            }
             Stage::WaitDescriptor { until, .. }
             | Stage::WaitBind { until, .. }
             | Stage::WaitConfigure { until, .. }
@@ -2116,9 +2300,13 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                     setup.give_up();
                 }
             }
-            stage @ (Stage::SendDescriptor | Stage::SendBind | Stage::SendConfigure)
+            stage @ (Stage::SendDescriptor
+            | Stage::SendOtherDescriptor
+            | Stage::SendBind
+            | Stage::SendConfigure)
                 if now >= setup.due =>
             {
+                let other = setup.others.first().copied();
                 let tsn = self.next_tsn();
                 let zdo_aps = |cluster: u16| ApsFrame {
                     profile: zdo::PROFILE,
@@ -2129,13 +2317,26 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                     group_id: 0,
                     sequence: 0,
                 };
-                let (aps, message, timeout) = match (stage, cluster) {
+                let (aps, message, timeout) = match (stage, target) {
                     (Stage::SendDescriptor, _) => (
                         zdo_aps(zdo::CLUSTER_SIMPLE_DESCRIPTOR_REQUEST),
-                        zdo::simple_descriptor_request(tsn, nwk, endpoint),
+                        zdo::simple_descriptor_request(tsn, nwk, main),
                         ZDO_ANSWER_TIMEOUT_MS,
                     ),
-                    (Stage::SendBind, Some(cluster)) => {
+                    (Stage::SendOtherDescriptor, _) => {
+                        let Some(other) = other else {
+                            if let Some(setup) = self.pairing.devices[index].setup.as_mut() {
+                                setup.other_done(now);
+                            }
+                            return Ok(());
+                        };
+                        (
+                            zdo_aps(zdo::CLUSTER_SIMPLE_DESCRIPTOR_REQUEST),
+                            zdo::simple_descriptor_request(tsn, nwk, other),
+                            ZDO_ANSWER_TIMEOUT_MS,
+                        )
+                    }
+                    (Stage::SendBind, Some((endpoint, cluster))) => {
                         let Ok(own) = self.own_eui64() else {
                             // No address to bind to: the cluster fails, the run goes on.
                             if let Some(setup) = self.pairing.devices[index].setup.as_mut() {
@@ -2149,7 +2350,7 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                             ZDO_ANSWER_TIMEOUT_MS,
                         )
                     }
-                    (Stage::SendConfigure, Some(cluster)) => {
+                    (Stage::SendConfigure, Some((endpoint, cluster))) => {
                         let attributes =
                             measures::reporting_cluster(cluster).map_or(&[][..], |c| c.attributes);
                         (
@@ -2183,12 +2384,21 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                     setup.busy = 0;
                     setup.stage = match stage {
                         Stage::SendDescriptor => Stage::WaitDescriptor { tsn, until },
+                        Stage::SendOtherDescriptor => Stage::WaitOtherDescriptor { tsn, until },
                         Stage::SendBind => Stage::WaitBind { tsn, until },
                         _ => Stage::WaitConfigure { tsn, until },
                     };
                 } else {
                     setup.busy += 1;
-                    if setup.busy >= MAX_BUSY {
+                    if setup.busy >= MAX_BUSY && stage == Stage::SendOtherDescriptor {
+                        // The radio stays busy for this endpoint: it is dropped, the setup goes on.
+                        if let Some(endpoint) = setup.other_done(now) {
+                            log::debug!(
+                                "pairing: 0x{} endpoint {endpoint} gave no descriptor",
+                                hex(&eui64)
+                            );
+                        }
+                    } else if setup.busy >= MAX_BUSY {
                         setup.no_descriptor = stage == Stage::SendDescriptor;
                         setup.give_up();
                     } else {

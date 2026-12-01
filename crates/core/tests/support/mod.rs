@@ -235,6 +235,37 @@ impl Rig {
         self.device(last)
     }
 
+    /// A two-output relay (a Sonoff MINI DUO): `state_l1` and `state_l2` as data and orders; mains
+    /// powered (spec 093).
+    pub fn duo(&mut self, last: u8) -> String {
+        use solite_core::radio::PairingEvent;
+        let e = eui(last);
+        self.home.devices.announced(e, 0x8C, self.now);
+        for event in [
+            PairingEvent::Identified {
+                eui64: e,
+                manufacturer: Some("SONOFF".into()),
+                model: Some("MINI-ZB2GS".into()),
+            },
+            PairingEvent::ReportingConfigured {
+                eui64: e,
+                ok: vec![],
+                failed: vec![],
+                no_descriptor: false,
+                enrollment: None,
+                outputs: vec![1, 2],
+                failed_outputs: vec![],
+                main_endpoint: 1,
+            },
+        ] {
+            self.home
+                .devices
+                .apply(&event, self.now, &mut *self.random)
+                .unwrap();
+        }
+        self.device(last)
+    }
+
     /// Applies a measure event now, then brings the aggregation up to date (the radio loop).
     pub fn measure(&mut self, event: &MeasureEvent) {
         self.home
