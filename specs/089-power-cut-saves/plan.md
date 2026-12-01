@@ -2,13 +2,13 @@
 
 ## Steps
 
-- [ ] 1. Living spec updated
-- [ ] 2. Core: `engine/slots.rs` and its tests
-- [ ] 3. Firmware: `slot_files.rs`, `FatStorage` routing, `max_files`, backup's remove
-- [ ] 4. Firmware: the probe (console line, start lines, feature)
-- [ ] 5. `qemu.sh --power-cut <n>`
-- [ ] 6. D116, architecture, commands, memory budget, roadmap; "No longer true" searched
-- [ ] 7. QEMU: the sim run and `--power-cut 10`
+- [x] 1. Living spec updated
+- [x] 2. Core: `engine/slots.rs` and its tests
+- [x] 3. Firmware: `slot_files.rs`, `FatStorage` routing, `max_files`, backup's remove
+- [x] 4. Firmware: the probe (console line, start lines, feature)
+- [x] 5. `qemu.sh --power-cut <n>`
+- [x] 6. D116, architecture, commands, memory budget, roadmap; "No longer true" searched
+- [x] 7. QEMU: the sim run and `--power-cut 10`
 - [ ] 8. Box session (the user): AC5
 
 ## Test plan
@@ -40,6 +40,8 @@
 | slots | Old file removal fails after a save | logged; retried (removed) at the next save |
 | slots | Two regions | a save of one leaves the other's content |
 | slots | State kept in RAM | the second save reads no header (medium read count) |
+| slots | Streamed save (R1.8) | same as a slice save; over the cap or a chunk error mid-stream leaves the previous content, the next save works |
+| slots | Load CRC (R1.8) | a payload changed after its state is cached: not returned |
 | slots | File size | `state.slots` is 528 KiB, the probe's 24 KiB |
 | slots | Old file present, slots valid | old file's text (R2.1) |
 | slots | Old file absent, slots valid | the slot's payload |
@@ -56,7 +58,7 @@
 
 ## Validation
 
-- [ ] Validate command green (`--pre-merge`)
+- [x] Validate command green (`--pre-merge`)
 - [ ] Agent review done (Opus, firmware and power-cut risks)
-- [ ] QEMU sim and power-cut runs
+- [x] QEMU sim and power-cut runs
 - [ ] Box session (AC5), the user present

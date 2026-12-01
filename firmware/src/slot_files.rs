@@ -9,20 +9,25 @@
 //! only, never the directory or the allocation table. The file is made once, whole, so it never
 //! grows: a handle that is dropped while a slot file is in use would write its directory entry.
 //!
+//! Lock order: `STATE` may be held while taking the home lock (a streamed save calls the saver's
+//! `next()`, which locks the home per chunk), never the reverse. The one path that runs under the
+//! home lock (the factory reset's `remove`) therefore never waits for `STATE`: when a save holds
+//! it, the removal is left as a pending invalidation that the holder honours once it is done.
+//!
 //! Every flash call of this file is reached through `storage.rs`, which starts each with
 //! `flash_allowed()` (the probe's functions start with it themselves).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Instant;
 
 use solite_core::engine::slots::OldFiles;
 use solite_core::engine::{
     PROBE_REGIONS, PROBE_SLOTS_FILE, Region, SLOT_SECTOR, STATE_REGIONS, STATE_SLOTS_FILE,
-    SlotMedium, Slots, complete_name, file_bytes, read_slotted, remove_slotted, save_slotted_from,
-    temporary_name,
+    SlotMedium, Slots, complete_name, file_bytes, read_slotted, remove_slotted, temporary_name,
 };
 
 use crate::storage::{BASE, FatStorage, counted, flash_allowed};
@@ -42,17 +47,38 @@ fn feed_watchdog() {
 /// in use (see the module's comment); the core hands it whole sectors at sector-aligned offsets.
 struct FatMedium {
     file: File,
+    /// Set when a read or a write of the file failed: FatFS then refuses every later operation on
+    /// this handle, which must be reopened. Other errors (a cap refusal, a failed removal of an
+    /// old file) leave the handle good.
+    failed: bool,
+}
+
+impl FatMedium {
+    fn new(file: File) -> Self {
+        FatMedium {
+            file,
+            failed: false,
+        }
+    }
 }
 
 impl SlotMedium for FatMedium {
     fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
-        self.file.seek(SeekFrom::Start(offset))?;
-        self.file.read_exact(buf)
+        let result = self
+            .file
+            .seek(SeekFrom::Start(offset))
+            .and_then(|_| self.file.read_exact(buf));
+        self.failed |= result.is_err();
+        result
     }
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> io::Result<()> {
-        self.file.seek(SeekFrom::Start(offset))?;
-        self.file.write_all(bytes)
+        let result = self
+            .file
+            .seek(SeekFrom::Start(offset))
+            .and_then(|_| self.file.write_all(bytes));
+        self.failed |= result.is_err();
+        result
     }
 }
 
@@ -114,6 +140,9 @@ struct Kept {
     regions: &'static [Region],
     /// Whether the first access of a region logs `slots: <describe>` (R3.6).
     announce: bool,
+    /// Per region (in the order of `regions`): a removal asked while the lock was held, to honour
+    /// when it is released. Written by `remove`, which never waits for the lock (see the top).
+    pending: [AtomicBool; 2],
     inner: Mutex<Inner>,
 }
 
@@ -132,6 +161,7 @@ impl Kept {
             file,
             regions,
             announce,
+            pending: [AtomicBool::new(false), AtomicBool::new(false)],
             inner: Mutex::new(Inner {
                 state: State::Unopened,
                 announced: Vec::new(),
@@ -213,22 +243,35 @@ impl Kept {
             .write(true)
             .open(&path)
             .map_err(|e| format!("{}: cannot open it: {e}", self.file))?;
-        Ok(Some(Slots::new(FatMedium { file }, self.regions)))
+        Ok(Some(Slots::new(FatMedium::new(file), self.regions)))
     }
 
     /// Runs `job` on the slots of this file, opening them first when needed (`create`: making the
     /// file when it is missing; without it `job` gets `None` for a file that is not there). `None`
     /// when the slots cannot be made: the caller saves as files (R3.3). The region's first access
-    /// is logged once (R3.6). After an `Err` of the job the handle is dropped (closed: one
-    /// directory write, acceptable after an error) and the file is opened again at the next
-    /// access: FatFS refuses every later operation on a handle that hit a disk error.
+    /// is logged once (R3.6). When the medium failed during the job the handle is dropped (closed:
+    /// one directory write, acceptable after an error) and the file is opened again at the next
+    /// access: FatFS refuses every later operation on a handle that hit a disk error. Removals
+    /// asked meanwhile (see `remove`) are honoured before and after the job.
     fn run<T>(
         &self,
         name: &str,
         create: bool,
         job: impl FnOnce(Option<&mut Slots<FatMedium>>) -> Result<T, String>,
     ) -> Option<Result<T, String>> {
-        let mut guard = self.lock();
+        let result = self.run_locked(self.lock(), name, create, job);
+        self.settle();
+        result
+    }
+
+    fn run_locked<T>(
+        &self,
+        mut guard: MutexGuard<'_, Inner>,
+        name: &str,
+        create: bool,
+        job: impl FnOnce(Option<&mut Slots<FatMedium>>) -> Result<T, String>,
+    ) -> Option<Result<T, String>> {
+        self.honour_pending(&mut guard);
         let Inner { state, announced } = &mut *guard;
         if matches!(state, State::Unopened) {
             match self.open(create) {
@@ -240,7 +283,7 @@ impl Kept {
                 }
             }
         }
-        match state {
+        let result = match state {
             State::Open(slots) => {
                 if self.announce
                     && let Some(region) = self.regions.iter().find(|r| r.name == name)
@@ -250,13 +293,86 @@ impl Kept {
                     log::info!("slots: {}", slots.describe(name));
                 }
                 let result = job(Some(slots));
-                if result.is_err() {
+                if slots.medium().failed {
                     *state = State::Unopened;
                 }
                 Some(result)
             }
             State::Files | State::Unopened => None,
+        };
+        // A removal asked during the job wins over what the job saved.
+        self.honour_pending(&mut guard);
+        result
+    }
+
+    /// Empties the regions whose removal was asked while the lock was held, then clears the flag
+    /// (put back when the removal fails, so the next access retries it).
+    fn honour_pending(&self, guard: &mut MutexGuard<'_, Inner>) {
+        for (index, region) in self.regions.iter().enumerate() {
+            if !self.pending[index].swap(false, Ordering::SeqCst) {
+                continue;
+            }
+            let name = region.name;
+            let Inner { state, .. } = &mut **guard;
+            if matches!(state, State::Unopened) {
+                match self.open(false) {
+                    Ok(Some(slots)) => *state = State::Open(slots),
+                    Ok(None) => {}
+                    Err(reason) => log::warn!("slots: {reason}"),
+                }
+            }
+            let result = match state {
+                State::Open(slots) => {
+                    let result = counted(remove_slotted(slots, &mut DataFiles, name));
+                    if slots.medium().failed {
+                        *state = State::Unopened;
+                    }
+                    result
+                }
+                State::Files | State::Unopened => DataFiles.remove_old(name),
+            };
+            if let Err(e) = result {
+                log::warn!("slots: {name}: pending removal failed: {e}");
+                self.pending[index].store(true, Ordering::SeqCst);
+            }
         }
+    }
+
+    /// After the lock was released: honours a removal asked in the meantime when nobody else holds
+    /// the lock (whoever holds it honours it at the start of its access).
+    fn settle(&self) {
+        if self.pending.iter().any(|flag| flag.load(Ordering::SeqCst))
+            && let Ok(mut guard) = self.inner.try_lock()
+        {
+            self.honour_pending(&mut guard);
+        }
+    }
+
+    /// R2.3 without ever waiting: it runs under the home lock (the factory reset), while a save
+    /// can hold this lock and wait for the home's. Lock free: the removal is done now. Lock held
+    /// (a save, the make): the removal is flagged and the holder does it when it is done.
+    fn remove_now_or_later(&self, name: &str) -> Option<Result<(), String>> {
+        let job = |slots: Option<&mut Slots<FatMedium>>| match slots {
+            Some(slots) => counted(remove_slotted(slots, &mut DataFiles, name)),
+            None => DataFiles.remove_old(name),
+        };
+        let guard = match self.inner.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                if let Some(index) = self.regions.iter().position(|r| r.name == name) {
+                    // Flag first, then look again: a holder that is about to release sees the flag
+                    // in its `settle`, one that released already is caught by this second try.
+                    self.pending[index].store(true, Ordering::SeqCst);
+                    log::info!("slots: {name}: emptied after the save in progress");
+                    self.settle();
+                }
+                return Some(Ok(()));
+            }
+        };
+        let result = self.run_locked(guard, name, false, job);
+        self.settle();
+        result
     }
 
     /// Closes the handle (the probe's, at its end: one directory write for its file only).
@@ -291,18 +407,28 @@ pub fn write(
     next: &mut dyn FnMut() -> io::Result<Option<String>>,
 ) -> Option<Result<(), String>> {
     STATE.run(name, true, |slots| match slots {
-        Some(slots) => save_slotted_from(slots, &mut DataFiles, name, next),
+        Some(slots) => {
+            slots.save_from(name, next)?;
+            // R2.2: the old file goes after every successful save. The slot is saved: a failed
+            // removal is logged and retried by the next save, it does not fail this one.
+            let mut old = DataFiles;
+            let removed = old
+                .old_exists(name)
+                .and_then(|there| if there { old.remove_old(name) } else { Ok(()) });
+            if let Err(e) = removed {
+                log::warn!("slots: {name}: saved, old file not removed (retried): {e}");
+            }
+            Ok(())
+        }
         None => Err(format!("{name}: its slots are not there")),
     })
 }
 
 /// R2.3: invalidates the region and removes the old file. Without a `state.slots` (never made)
-/// only the old file goes. `None`: the slots cannot be made, the caller removes the file.
+/// only the old file goes. `None`: the slots cannot be made, the caller removes the file. Never
+/// waits for a save in progress (see the top): the removal is then done when the save ends.
 pub fn remove(name: &str) -> Option<Result<(), String>> {
-    STATE.run(name, false, |slots| match slots {
-        Some(slots) => counted(remove_slotted(slots, &mut DataFiles, name)),
-        None => DataFiles.remove_old(name),
-    })
+    STATE.remove_now_or_later(name)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -347,7 +473,7 @@ pub fn probe_report() {
     if meta.len() == file_bytes(&PROBE_REGIONS) {
         match File::open(&path) {
             Ok(file) => {
-                let mut slots = Slots::new(FatMedium { file }, &PROBE_REGIONS);
+                let mut slots = Slots::new(FatMedium::new(file), &PROBE_REGIONS);
                 let line = slots.describe(PROBE_REGIONS[0].name);
                 // The core's `describe` says `seq <n> in slot A`; the probe's line says `valid`.
                 log::info!("{}", line.replacen(" in slot", " valid in slot", 1));

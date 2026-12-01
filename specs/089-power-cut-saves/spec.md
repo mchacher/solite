@@ -125,6 +125,11 @@ the merge.
    or `slots: <name>: empty`.
 7. A restore's `remove` at start (`DataFiles::remove`, `backup_files.rs`) calls the slot helper
    of R2.3 for a slotted name, through the same static handle.
+9. A save streams the saver's chunks, which take the home lock, while it holds the slots' lock;
+   so a removal (the factory reset holds the home lock) never waits for the slots' lock: when a
+   save holds it, the removal is recorded and done right after that save (`slots: <name>: emptied
+   after the save in progress`), so the replaced readings never outlive it. Only a medium error
+   closes and reopens the kept handle; a failed removal of an old file is logged and retried.
 8. The build refuses `CONFIG_FATFS_IMMEDIATE_FSYNC` (a `compile_error!` on its cfg): it would sync,
    so rewrite the directory, at every write.
 
@@ -210,17 +215,18 @@ the merge.
 
 ## Acceptance criteria
 
-- [ ] AC1: core tests: a save then a load gives the payload back; saves alternate A/B with growing
+- [x] AC1: core tests: a save then a load gives the payload back; saves alternate A/B with growing
   sequences; a load after a cut at **every** sector write of a save (sector not written, written
   blank, written half) gives the previous or the new payload, never another, never none when one
   existed (R1.5).
-- [ ] AC2: core tests: the old-file rule (R2.1 to R2.3), the cap refusal (R1.6), the invalidation
+- [x] AC2: core tests: the old-file rule (R2.1 to R2.3), the cap refusal (R1.6), the invalidation
   (R1.7), a corrupt header or payload (CRC), a header of another region, a stale valid-looking slot
   zeroed by the creation (R3.3).
-- [ ] AC3: the box's image builds; `qemu.sh` (sim) still passes, internal RAM minimum ≥ 64 KB.
-- [ ] AC4: `qemu.sh --power-cut 10`: all intact (the order of the writes, R5.3).
+- [x] AC3: the box's image builds; `qemu.sh` (sim) still passes, internal RAM minimum ≥ 64 KB.
+- [x] AC4: `qemu.sh --power-cut 10`: all intact (the order of the writes, R5.3).
 - [ ] AC6: the firmware refuses `CONFIG_FATFS_IMMEDIATE_FSYNC` at build; `release.sh` refuses a
-  `power-cut-probe` image.
+  `power-cut-probe` image. Checked: the power-cut image's ELF holds the line `release.sh` greps for; the
+  `compile_error!` is not exercised (it needs ESP-IDF rebuilt with the option).
 - [ ] AC5 (box, the user present, gate before the merge): the radio image flashed
   `--keep-storage`; the making of `state.slots` logs its time (`slots: state.slots made in <ms> ms`,
   the saver feeding the watchdog meanwhile); the first save logs `sync 0, names 0` and the old file removed; `saves probe`,
@@ -277,7 +283,12 @@ Nothing exposed changes: the file names, their JSON and the API are as they are.
 
 ## How the user will check it
 
-1. QEMU (done in the build): `sh scripts/qemu.sh --power-cut 10`, all intact; the result here.
+1. QEMU (done in the build, 2026-12-01): `sh scripts/qemu.sh --power-cut 10`: `qemu: power cut
+   10 runs: all intact`, each next boot read the last sequence written before the kill (a probe
+   write takes about 1.5 s in QEMU's slow flash). `sh scripts/qemu.sh` (sim): passes, internal RAM
+   275 KB free at the engine line (minimum 165 KB; 94 KB at the lowest in the 8-script phase);
+   `flash: 1 writes since boot (device-values.json, 1534 ms: write 1534, sync 0, names 0)` and
+   `recipe-state.json, 511 ms: ... sync 0, names 0` (QEMU's flash, not the box's figures).
 2. On the box, one session (needs the user's yes to flash, D6): back up, flash the radio image
    `--keep-storage`, read the first `device-values.json` save (`sync 0, names 0`), type
    `saves probe`, unplug the box during the writes, replug, read the `probe:` lines and check the
