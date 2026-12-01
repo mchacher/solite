@@ -149,6 +149,9 @@ fn main() {
         ("JS_ARENA_LARGE_BLOCKS_ONLY".into(), Some("1")),
         // Solite patch: a function keeps no copy of its source text (`toString` reads it).
         ("JS_NO_FUNCTION_SOURCE".into(), Some("1")),
+        // Solite patch (spec 088): a function keeps no line table (about 2 KB per context on the
+        // Mac); an error carries no line number, only its message, which is all the engine reads.
+        ("JS_NO_PC2LINE".into(), Some("1")),
     ];
 
     #[cfg(feature = "disable-assertions")]
