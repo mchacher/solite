@@ -2,13 +2,13 @@
 
 ## Steps
 
-- [ ] 1. Living spec updated
-- [ ] 2. Core: `storage_mount` (trait, decision, lines)
-- [ ] 3. Firmware: the access, `mount_storage` on a kept partition
-- [ ] 4. box.sh and qemu.sh: the failure line; qemu.sh's blank and damaged partitions
-- [ ] 5. Tests
-- [ ] 6. D114, commands.md, roadmap
-- [ ] 7. Demo in QEMU (blank, good, damaged)
+- [x] 1. Living spec updated
+- [x] 2. Core: `storage_mount` (trait, decision, lines)
+- [x] 3. Firmware: the access, `mount_storage` on a kept partition
+- [x] 4. box.sh and qemu.sh: the failure line; qemu.sh's blank and damaged partitions
+- [x] 5. Tests
+- [x] 6. D114, commands.md, roadmap
+- [x] 7. Demo in QEMU (blank, good, damaged)
 
 ## Test plan
 
@@ -31,6 +31,6 @@
 
 ## Validation
 
-- [ ] Validate command green
-- [ ] Agent review done
-- [ ] Demo in QEMU
+- [x] Validate command green
+- [x] Agent review done
+- [x] Demo in QEMU

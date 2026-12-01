@@ -106,11 +106,11 @@ A 4 KB buffer, freed after the read; the raw read only after 3 failed mounts (8 
 
 ## Acceptance criteria
 
-- [ ] QEMU, blank partition: `storage: formatted (blank partition)`, then the usual start.
-- [ ] QEMU, good FAT: mounted, unchanged.
-- [ ] QEMU, damaged FAT: the kept line, the way-out line at 60 s, no `network:`.
-- [ ] QEMU, wl-damaged: mounted with its files (the wear-levelling's state rebuilt by ESP-IDF).
-- [ ] The Mac tests of the plan pass.
+- [x] QEMU, blank partition: `storage: formatted (blank partition)`, then the usual start.
+- [x] QEMU, good FAT: mounted, unchanged.
+- [x] QEMU, damaged FAT: the kept line, the way-out line at 60 s, no `network:`.
+- [x] QEMU, wl-damaged: mounted with its files (the wear-levelling's state rebuilt by ESP-IDF).
+- [x] The Mac tests of the plan pass.
 
 ## Edge cases
 
@@ -144,4 +144,9 @@ None.
 ## How the user will check it
 
 `sh scripts/qemu.sh --box --storage <blank|good|damaged|wl-damaged>`: formatted, mounted, kept
-with the lines, mounted. Result: (filled in at the demo).
+with the lines, mounted. Result, 2026-12-01, QEMU (the box image of this branch): `blank` → `storage: formatted
+(blank partition)`, `storage: /data, 0 KB used of 7964 KB`; `good` → `storage: /data, 4 KB used of
+7964 KB` and `network: wifi (setting auto), no link started`; `damaged` → `storage: cannot mount
+/data (ESP_FAIL), the partition holds data (at 0x0): kept, not formatted`, the way-out line at
++60 s (5.5 s and 65.5 s), no `network:`; `wl-damaged` → `storage: /data, 4 KB used`, mounted (the
+wear-levelling's state rebuilt by ESP-IDF on this fresh image). Not run on the box (inbox line).
