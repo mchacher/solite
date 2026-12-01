@@ -2492,4 +2492,6 @@ trailer at the first mount attempt, so only the data region tells. Before, any f
 the devices, the Zigbee keys (the only copy once the network is formed), the recipes and the Wi-Fi
 setting. Accepted: a first flash over Sonoff's firmware without an erase is kept (the way-out line
 says `erase_flash`); an OTA image just installed then a kept start may roll back to a slot older
-than 087, which formats. Source: `inputs/note-sauvegardes.md`, step 2 of the save plan.
+than 087, which formats; with both wear-levelling state copies torn, ESP-IDF's mount rewrites a
+fresh state before the decision, so on a used box the partition is kept but its old position is
+lost (the backup does not hold it). Source: `inputs/note-sauvegardes.md`, step 2 of the save plan.

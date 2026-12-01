@@ -93,8 +93,8 @@ A 4 KB buffer, freed after the read; the raw read only after 3 failed mounts (8 
 
 - Changed (:36-37): formatted only when its data region is blank; a partition that does not mount
   and holds data is kept, the two lines, nothing else started.
-- Changed (box.sh log, ~:2576): fails on `storage: cannot mount`, printing the way out; qemu.sh's
-  `--storage`.
+- Changed (box.sh log, ~:2576): fails on `storage: cannot mount`, printing the way out (qemu.sh's
+  `--storage` in `docs/commands.md`).
 
 ### No longer true
 

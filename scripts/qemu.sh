@@ -11,7 +11,9 @@
 #                               16 KB overwritten: kept, not formatted, nothing else started; the
 #                               two `storage:` lines are expected, no `network:`) and wl-damaged
 #                               (the two copies of the wear-levelling's state overwritten: ESP-IDF
-#                               writes a fresh state and the FAT mounts with its files: mounted)
+#                               writes a fresh state and the FAT of this fresh image mounts with its files: mounted;
+#                               on a used box the fresh state is off by the moved spare sector:
+#                               kept, the old position lost)
 #
 # Builds the firmware (release), assembles a 16 MB flash image (bootloader, partition table,
 # application, and for the sim image a data partition already holding the realistic home, made on

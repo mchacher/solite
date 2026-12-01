@@ -19,7 +19,7 @@ No stored data. A core type for the outcome; a trait for the two hardware calls.
 
 | File | Change |
 | ---- | ------ |
-| `crates/core/src/storage_mount.rs` (new) | `trait PartitionAccess { mount(format: bool), first_used(chunk) }`, `decide(access, sleep) -> MountOutcome { Mounted, Formatted(reason), Kept { reason, offset } }`, the log lines |
+| `crates/core/src/storage_mount.rs` (new) | `trait PartitionAccess { mount(format: bool), read(offset, buf), size() }`, `decide(access, sleep) -> MountOutcome { Mounted, Formatted(reason), Kept { reason, offset } }`, the log lines |
 | `crates/core/tests/storage_mount.rs` (new) | the plan's scenarios with a fake access |
 | `firmware/src/storage.rs` | the access on ESP-IDF: `try_mount` (with `wl_unmount` on failure), `esp_partition_find_first` + `esp_partition_read`; `mount` uses `decide` |
 | `firmware/src/main.rs` | `mount_storage` on `Kept`: the lines, a 60 s loop, nothing started |

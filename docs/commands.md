@@ -31,7 +31,7 @@ cargo test -p solite-core --test banner; cd ui && npx vitest run src/App.test.ts
 sh scripts/validate.sh --changed | --pre-merge   # while developing: the touched groups' quick tests | before the merge: scaled to the change (QEMU when it can move the engine's memory, slow tests at critical: D102)
 sh scripts/validate.sh [--fast] [--skip-slow] [--only rust|ui|firmware|qemu|e2e|audit]  # the verdict; --fast: pre-commit hook; --only: one group (CI jobs), e2e opt-in, audit: the dependencies, online, cargo-deny needed (D107); --skip-slow: no slow test, no QEMU (main; nightly: full)
 sh scripts/qemu.sh                               # the engine run in the firmware, in Espressif's QEMU
-sh scripts/qemu.sh --box --storage blank|good|damaged|wl-damaged  # a demo, not in validate (about 75 s a run): the box's image over a blank / good / damaged FAT / damaged wear-levelling partition: formatted / mounted / kept (the two `storage:` lines, no `network:`) / mounted (ESP-IDF rebuilds the wear-levelling's state, the files are kept)
+sh scripts/qemu.sh --box --storage blank|good|damaged|wl-damaged  # a demo, not in validate (about 75 s a run): the box's image over a blank / good / damaged FAT / damaged wear-levelling partition: formatted / mounted / kept (the two `storage:` lines, no `network:`) / mounted (ESP-IDF rebuilds the wear-levelling's state; the files are kept on a fresh image only: on a used box the rebuilt state reads the sectors shifted, the mount fails and the partition is kept, its old wear-levelling position lost)
 ```
 
 `sh scripts/validate.sh` is the verdict: docs, format, lint, types, the Sowel contract, tests, UI
