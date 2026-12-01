@@ -112,7 +112,10 @@ fn undefined<'js>(ctx: &Ctx<'js>) -> Value<'js> {
 }
 
 fn int<'js>(ctx: &Ctx<'js>, n: i64) -> Value<'js> {
-    Value::new_int(ctx.clone(), n as i32)
+    match i32::try_from(n) {
+        Ok(n) => Value::new_int(ctx.clone(), n),
+        Err(_) => Value::new_float(ctx.clone(), n as f64),
+    }
 }
 
 fn refuse(ctx: &Ctx<'_>, refusal: Refusal) -> rquickjs::Error {

@@ -14,12 +14,15 @@ recipe({
   },
   start: function (api) {
     if (!api.params.fill) return;
+    // The first alias is 63 bytes and the others 64, and the state grows from 300 bytes to 512: a
+    // text that grew by doubling would hold far more than its bound.
     for (var i = 0; i < 32; i++) {
       var alias = "a" + i;
-      while (alias.length < 64) alias += "x";
+      while (alias.length < (i === 0 ? 63 : 64)) alias += "x";
       api.on("light", alias, function () {});
     }
     for (var j = 0; j < 16; j++) api.after("1h", function () {});
+    api.state.set("k", "x".repeat(300 - 8));
     api.state.set("k", "x".repeat(512 - 8));
   },
 });

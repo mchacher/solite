@@ -1296,6 +1296,11 @@ fn golden() -> Value {
 /// `state.get` answers `undefined`. (case, line the file records, line now expected)
 const ACCEPTED: &[(&str, &str, &str)] = &[
     (
+        "pairs/thirty_two_and_a_33rd",
+        "repeat of an alias: ok",
+        "repeat Too many handlers (at most 32)",
+    ),
+    (
         "instances/stale_api_object",
         "stale after => 2",
         "stale after => 0",
@@ -1342,13 +1347,10 @@ const ACCEPTED: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// The two cases that register more than 32 handlers: spec 088 R8 bounds them (`Too many handlers
-/// (at most 32)`, new), so main's outcomes cannot be kept; they are not compared, and the bound is
-/// tested in `script_recipes.rs` and in `book.rs`. To be confirmed by the user.
-const BEYOND_THE_NEW_BOUND: &[&str] = &[
-    "pairs/thirty_two_and_a_33rd",
-    "pairs/the_same_alias_twice_is_one_pair",
-];
+/// The case that registers 40 handlers: spec 088 R8 bounds them (`Too many handlers (at most 32)`,
+/// new, approved by the user on 2026-12-01), so main's outcome cannot be kept; it is not compared,
+/// and the bound is tested in `script_recipes.rs` and in `book.rs`.
+const BEYOND_THE_NEW_BOUND: &[&str] = &["pairs/the_same_alias_twice_is_one_pair"];
 
 fn accept_changes(recorded: &mut Value) {
     for (case, old, new) in ACCEPTED {

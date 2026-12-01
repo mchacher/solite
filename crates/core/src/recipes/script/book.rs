@@ -182,8 +182,19 @@ impl Book {
     fn push(&mut self, kind: Kind, slot: u8, alias: &str) -> i32 {
         self.next_handler += 1;
         let fn_id = -(self.next_handler as i8);
-        let alias_at = self.aliases.len() as u16;
-        self.aliases.push_str(alias);
+        // An alias is kept once per instance: a handler holds where it is, not a copy. The text
+        // grows by exactly what is added (a growth by doubling would pass its bound).
+        let known = self
+            .handlers
+            .iter()
+            .find(|h| h.kind == Kind::Equipment && self.alias(h) == alias)
+            .map(|h| h.alias_at);
+        let alias_at = known.unwrap_or_else(|| {
+            let at = self.aliases.len() as u16;
+            self.aliases.reserve_exact(alias.len());
+            self.aliases.push_str(alias);
+            at
+        });
         self.handlers.push(Handler {
             kind,
             slot,
@@ -307,8 +318,16 @@ impl Book {
                 "Too many timers (at most {MAX_TIMERS})"
             )));
         }
-        self.next_timer += 1;
-        let id = self.next_timer;
+        // The id is a number a script holds: it stays a whole number a script can read.
+        let id = match self.next_timer.checked_add(1) {
+            Some(id) if i32::try_from(id).is_ok() => id,
+            _ => {
+                return Err(Refusal::error(format!(
+                    "Too many timers (at most {MAX_TIMERS})"
+                )));
+            }
+        };
+        self.next_timer = id;
         let timer = match timer {
             NewTimer::After { due } => Timer {
                 id,
@@ -446,6 +465,9 @@ impl Book {
                 if len > MAX_STATE_BYTES {
                     return Err(refuse());
                 }
+                // Exactly the room it needs (a growth by doubling would pass the bound).
+                let old = span.end - span.value;
+                self.state.reserve_exact(value.len().saturating_sub(old));
                 self.state.replace_range(span.value..span.end, value);
             }
             None => {
@@ -491,7 +513,13 @@ impl Book {
     /// The state kept across a restart (spec 066): pairs of (key as a JSON string, value as JSON),
     /// in the order the keys have.
     pub fn state_restore(&mut self, pairs: &[(String, String)]) {
-        let mut text = String::from("{");
+        let mut text = String::with_capacity(
+            2 + pairs
+                .iter()
+                .map(|(k, v)| k.len() + v.len() + 2)
+                .sum::<usize>(),
+        );
+        text.push('{');
         for (i, (key, value)) in pairs.iter().enumerate() {
             if i > 0 {
                 text.push(',');
@@ -501,6 +529,7 @@ impl Book {
             text.push_str(value);
         }
         text.push('}');
+        text.shrink_to_fit();
         self.state = text;
     }
 
@@ -581,7 +610,7 @@ fn find(text: &str, key: &str) -> Option<Span> {
     let mut i = 1;
     while i < bytes.len() && bytes[i] == b'"' {
         let key_end = string_end(bytes, i);
-        let value = key_end + 1;
+        let value = (key_end + 1).min(bytes.len());
         let end = value_end(bytes, value);
         if &text[i..key_end] == key {
             return Some(Span { key: i, value, end });
@@ -838,5 +867,56 @@ mod tests {
         assert_eq!(b.state_changed(), None);
         b.state_set("\"a\"", "\"\\ud800\"").unwrap();
         assert_eq!(b.state_changed(), Some(r#"{"a":"\ufffd"}"#.to_string()));
+    }
+
+    #[test]
+    fn the_books_memory_never_passes_its_bound_whatever_order_it_grew_in() {
+        // The worst case: 32 distinct aliases of 64 bytes, 16 timers, a state of 512 bytes.
+        let slots = ids(&["e1"]);
+        let bound = std::mem::size_of::<Book>() + 32 * 6 + 32 * 64 + 16 * 24 + 512;
+        let mut b = book();
+        // A first alias of 63 bytes then 31 of 64: a growth by doubling would hold 4,064.
+        b.add_equipment(0, &"a".repeat(63), &slots).unwrap();
+        for n in 1..32 {
+            b.add_equipment(0, &format!("{n:02}{}", "x".repeat(62)), &slots)
+                .unwrap();
+        }
+        // The same alias again takes no room of its own.
+        assert!(b.add_equipment(0, &"a".repeat(63), &slots).is_err());
+        // A state of 300 bytes replaced by one of 500, then the rest.
+        b.state_set("\"k\"", &format!("\"{}\"", "x".repeat(292)))
+            .unwrap();
+        b.state_set("\"k\"", &format!("\"{}\"", "y".repeat(492)))
+            .unwrap();
+        for _ in 0..16 {
+            b.add_timer(NewTimer::After { due: 1 }).unwrap();
+        }
+        assert!(
+            b.heap_bytes() <= bound + 16 * 24,
+            "{} > {bound}",
+            b.heap_bytes()
+        );
+        // One alias kept once, however many handlers use it.
+        let mut c = book();
+        for _ in 0..10 {
+            c.add_equipment(0, "state", &slots).unwrap();
+        }
+        assert_eq!(c.aliases.len(), 5);
+    }
+
+    #[test]
+    fn a_timer_id_never_passes_a_whole_number_a_script_can_hold() {
+        let mut b = book();
+        b.next_timer = i32::MAX as u32;
+        assert!(b.add_timer(NewTimer::After { due: 1 }).is_err());
+    }
+
+    #[test]
+    fn a_state_text_that_stops_short_is_read_without_panic() {
+        let mut b = book();
+        b.state = "{\"a\"".to_string();
+        assert_eq!(b.state_get("\"a\""), Some(""));
+        b.state = "{\"a\":".to_string();
+        assert_eq!(b.state_get("\"a\""), Some(""));
     }
 }

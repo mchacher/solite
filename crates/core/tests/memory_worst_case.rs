@@ -88,7 +88,7 @@
 //!   `recipes/script/slots.rs::MAX_SLOT_EQUIPMENTS`, `recipes/script/slots.rs::MAX_SLOTS`,
 //!   `recipes/script/slots.rs::MAX_TEXT_BYTES` (a `text` slot's value, 64 bytes, kept in the
 //!   instance's params, which `MAX_PARAMS_BYTES` already bounds; `motion-light` has no `text` slot)
-//!   (spec 041, script recipes): the script engine's one runtime (780 KB on the box, and the books' 52 KB beside it, 8 recipes of
+//!   (spec 041, script recipes): the script engine's one runtime (896 KB on the box, 8 recipes of
 //!   at most 224 KB each, spec 058) is QuickJS's own memory, which the counting allocator below
 //!   does not see (QuickJS allocates through the C library), on its own line of the budget. The
 //!   engine's worst case runs 16 instances of eight loaded `motion-light` scripts, 2 in each
@@ -97,7 +97,7 @@
 //!   (`scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances`), which loads
 //!   `MAX_SCRIPT_RECIPES` scripts in one runtime, each with a ballast that takes the runtime to
 //!   about 85 % of its limit with the 16 instances. The Mac's limit is twice the box's (64-bit
-//!   pointers): the line it prints is the Mac's; the box's 780 KB is checked in QEMU. The bounds are
+//!   pointers): the line it prints is the Mac's; the box's 896 KB is checked in QEMU. The bounds are
 //!   tested in `script_recipes.rs` and `script_engine.rs`.
 //! - `recipes/mod.rs::MAX_CARRIED_EVENTS`: events left for the next turn when scripts ran out of
 //!   time (at most 128, the home's own queue bound); empty while no script is slow, as in this
@@ -1319,9 +1319,12 @@ fn books_at_every_bound() {
     };
     let (filled_peak, books) = run(true);
     let (empty_peak, empty_books) = run(false);
-    let b = books.div_ceil(4096) * 4096;
+    // `B` as R7 defines it: the engine's peak with the 16 filled instances less the same instances
+    // with empty books (so the engine's own copies of what they keep count too), rounded up to
+    // 4 KB. The sum of `heap_bytes` is the unit check below, always the smaller.
+    let b = filled_peak.saturating_sub(empty_peak).div_ceil(4096) * 4096;
     println!(
-        "memory worst case: books of 16 instances at every bound: B = {b} bytes (heap {books} bytes, empty {empty_books} bytes); the engine's peak with them {filled_peak} bytes, with empty books {empty_peak} bytes"
+        "memory worst case: books of 16 instances at every bound: B = {b} bytes (the engine's peak with them {filled_peak} bytes, with empty books {empty_peak} bytes; heap_bytes sum {books} bytes, empty {empty_books} bytes)"
     );
     assert!(
         filled_peak.saturating_sub(empty_peak) + 4096 >= books.saturating_sub(empty_books),
@@ -1330,6 +1333,6 @@ fn books_at_every_bound() {
     );
     assert!(
         b <= solite_core::recipes::BOOK_BYTES,
-        "the books at every bound hold {b} bytes, over BOOK_BYTES (52 KB) and the 64 KB cap"
+        "the books at every bound cost {b} bytes, over BOOK_BYTES (64 KB, the cap)"
     );
 }
