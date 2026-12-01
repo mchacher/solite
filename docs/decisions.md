@@ -1954,7 +1954,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   progress line and no supervisor card error beyond its generic text. The firmware needs no change; the
   CI builds the same images.
 
-## D93: The recipes' state and log are kept across a restart, in a file of their own, every 10 minutes (spec 066)
+## D93: The recipes' state and log are kept across a restart, in a file of their own, every 10 minutes (spec 066; cadence superseded by D113)
 
 - **Date**: 2026-11-29. The user was asleep: the session decided, each point with its reason.
 - **Context**: the roadmap's "recipe logs and state kept across a restart". Sowel keeps both in
@@ -2418,7 +2418,7 @@ QEMU image has neither these threads, nor the supervisor, nor a network); the fe
 in release builds by `crates/host/tests/release_workflow.rs`. The `ota` thread, which hosts the
 tick, stays unwatched (roadmap inbox).
 
-## D110: The devices' readings in a file of their own, `devices.json` only at a definition change (spec 082, replaces the write cadence of D13 and D40)
+## D110: The devices' readings in a file of their own, `devices.json` only at a definition change (spec 082, replaces the write cadence of D13 and D40; cadence superseded by D113)
 
 2026-12-01. The devices' readings (status, last seen, `updatedAt`, each data's value and times) are
 written to `device-values.json` every 10 minutes and at a stop or a flush; `devices.json` is
@@ -2450,7 +2450,6 @@ and the QEMU image keep the saves in their loop. The task watchdog's subscriptio
 (it was one flag for the engine thread). A hung `saver` thread restarts the chip as `watchdog`
 rather than with a reason of spec 081 (D109): accepted.
 
-<<<<<<< HEAD
 ## D112: Eleven equipment types with behaviour: water heater, heater (relay wiring), water valve (spec 084, supersedes D43's "eight types" and "water valve counts stay 0")
 
 2026-12-01. `water_heater`, `heater` and `water_valve` get Sowel's binding rules and aliases
@@ -2462,7 +2461,6 @@ proposes them: they are picked by hand. A named deviation: the heater's pilot wi
 (`pilot_wire_mode`, `set_pilot_wire_mode`, its category aliases) is not ported, no device of
 Solite produces it yet; `vmc`, the valve's irrigation and flow, and the other 20 types wait for a
 real device.
->>>>>>> origin/main
 
 ## D113: Save by kind of data: states 10 minutes, measures and recipe state 60 minutes (spec 085)
 
@@ -2479,4 +2477,3 @@ what a sensor reports again by itself (a temperature, a battery level) comes bac
 and no recipe reads its state back at start. A power cut now loses at most 10 minutes of state
 changes, 60 minutes of measures and last-seen times, 60 minutes of recipe state and logs. Source:
 `inputs/note-sauvegardes.md`, step 1 of the save plan.
-=======
