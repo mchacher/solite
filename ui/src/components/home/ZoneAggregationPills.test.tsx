@@ -86,3 +86,17 @@ describe("ZoneAggregationPills, the water-valve pill (spec 084)", () => {
     expect(text(none.container)).not.toContain("/");
   });
 });
+
+describe("ZoneAggregationPills, the doors pill (spec 091)", () => {
+  it("shows the open doors of the total, and nothing with no door", () => {
+    const { container } = render(
+      <ZoneAggregationPills zoneId="z" data={aggregate({ doorsTotal: 2, doorsOpen: 1 })} />,
+    );
+    expect(text(container)).toContain("1/2");
+    cleanup();
+    const none = render(
+      <ZoneAggregationPills zoneId="z" data={aggregate({ doorsTotal: 0, doorsOpen: 0 })} />,
+    );
+    expect(text(none.container)).not.toMatch(/\d\/\d/);
+  });
+});

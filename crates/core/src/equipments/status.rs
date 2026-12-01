@@ -119,7 +119,16 @@ pub struct Reading<'a> {
     pub last_updated: Option<u64>,
 }
 
-/// Sowel's `deriveEquipmentStatus`: no data binding is `offline`; a `button` is `online`
+/// Whether the equipment has a virtual data binding (spec 091 R2: the gate's `state`, the pool
+/// cover's `cover_state`), which counts as a binding in Sowel's status rule: such an equipment
+/// is not `offline` for lack of bindings. The virtual binding has no device, so it adds none.
+/// The one rule `view::details`, the zone aggregation and the status tracker all go through.
+pub fn counts_virtual(kind: EquipmentType) -> bool {
+    matches!(kind, EquipmentType::Gate | EquipmentType::PoolCover)
+}
+
+/// Sowel's `deriveEquipmentStatus`: no data binding is `offline` (a virtual binding counts, see
+/// `counts_virtual`); a `button` is `online`
 /// (silence is its normal state); all the bound devices offline is `offline`; one offline or one
 /// binding stale is `degraded`; a device whose status is `unknown` counts as online. The reason
 /// comes with every status but `online`.
@@ -128,6 +137,9 @@ pub fn derive(
     kind: EquipmentType,
     now: u64,
 ) -> (EquipmentStatus, Option<StatusReason>) {
+    if readings.is_empty() && counts_virtual(kind) {
+        return (EquipmentStatus::Online, None);
+    }
     if readings.is_empty() {
         return (
             EquipmentStatus::Offline,

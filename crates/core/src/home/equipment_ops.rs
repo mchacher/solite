@@ -175,7 +175,7 @@ impl Home {
     }
 
     /// Creates an equipment; with `device_ids`, binds every data and every order of each device
-    /// with the key as alias (`createWithAutoBindings`). A device that does not exist is
+    /// with the key as alias (`createWithAutoBindings`; a gate's first order under `command`). A device that does not exist is
     /// skipped (logged); so is a binding whose alias is taken or past `MAX_BINDINGS`.
     pub fn create_equipment(
         &mut self,
@@ -254,7 +254,12 @@ impl Home {
                 });
             }
             for order in &device.orders {
-                if item.order_bindings.iter().any(|b| b.alias == *order.key) {
+                // A gate's orders are bound under `command` (spec 091), the first of them; the
+                // next fall back to their key, and are skipped when that is taken too.
+                let command = kind == EquipmentType::Gate
+                    && !item.order_bindings.iter().any(|b| b.alias == "command");
+                let alias: &str = if command { "command" } else { &order.key };
+                if item.order_bindings.iter().any(|b| b.alias == *alias) {
                     continue;
                 }
                 if item.order_bindings.len() >= MAX_BINDINGS {
@@ -267,7 +272,7 @@ impl Home {
                 item.order_bindings.push(OrderBinding {
                     id: new_id(random)?,
                     device_order_id: order.id,
-                    alias: Alias::new(&order.key),
+                    alias: Alias::new(alias),
                 });
             }
         }
@@ -379,6 +384,7 @@ impl Home {
         let removed = list.remove(index).equipment;
         self.equipments_changed = true;
         self.tracker.forget(&removed.id);
+        self.gate_pending.retain(|id| *id != removed.id);
         self.drop_widgets(|w| w.equipment_id == Some(removed.id));
         self.live
             .emit(Topic::Equipments, || EngineEvent::EquipmentRemoved {

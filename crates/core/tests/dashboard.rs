@@ -122,8 +122,8 @@ fn a_create_for_something_that_does_not_exist_or_is_not_served_is_400() {
         (status, &body["error"]),
         (400, &json!("Recipe instance not found"))
     );
-    let gate = rig.equipment("Gate", "door", &g.zone, &[]);
-    let (status, body) = equipment_widget(&mut rig, &gate);
+    let screen = rig.equipment("Screen", "display", &g.zone, &[]);
+    let (status, body) = equipment_widget(&mut rig, &screen);
     assert_eq!(
         (status, &body["error"]),
         (400, &json!("Equipment type not supported on the dashboard"))
@@ -140,6 +140,24 @@ fn a_water_heater_a_heater_and_a_water_valve_can_be_pinned() {
         ("Boiler", "water_heater"),
         ("Radiator", "heater"),
         ("Tap", "water_valve"),
+    ] {
+        let id = rig.equipment(name, kind, &g.zone, &[]);
+        let (status, body) = equipment_widget(&mut rig, &id);
+        assert_eq!(status, 201, "{kind}: {body}");
+    }
+}
+
+#[test]
+fn an_awning_a_door_a_gate_a_pool_pump_and_a_pool_cover_can_be_pinned() {
+    // Spec 091 (blocks B and D): the five types have rules, so the dashboard accepts them.
+    let (mut rig, _) = rig();
+    let g = rig.garage();
+    for (name, kind) in [
+        ("Awning", "awning"),
+        ("Door", "door"),
+        ("Gate", "gate"),
+        ("Pump", "pool_pump"),
+        ("Cover", "pool_cover"),
     ] {
         let id = rig.equipment(name, kind, &g.zone, &[]);
         let (status, body) = equipment_widget(&mut rig, &id);

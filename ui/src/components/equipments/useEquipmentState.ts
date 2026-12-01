@@ -1,7 +1,8 @@
 // Subset of Sowel ui/src/components/equipments/useEquipmentState.ts (Sowel commit 5da84dc1, UI
 // 1.87.0): `computeElapsed`, `formatElapsed` and `formatValue`, copied unchanged, and the hook,
-// cut (specs 069, 084 and 091) to the fifteen types of the box (light, switch, shutter, sensor,
-// button, thermostat, water heater, heater, water valve, the three energy meters, appliance). Cuts: the other types' flags, the door and awning, and the low-battery alerts
+// cut (specs 069, 084 and 091) to the twenty types of the box (light, switch, shutter, sensor,
+// button, thermostat, water heater, heater, water valve, the three energy meters, appliance,
+// awning, door, gate, pool pump, pool cover). Cuts: the other types' flags, and the low-battery alerts
 // store (the box keeps no alert feed: a sensor's battery shows from its own battery binding).
 import type { ReactNode } from "react";
 import type { BatteryAlert, DataBindingWithValue, EquipmentWithDetails } from "../../types";
@@ -11,6 +12,11 @@ import { getSensorIcon, getSensorBindings, getAllBatteryBindings } from "./senso
 import { formatDataValue, formatDuration } from "../../lib/format";
 import { isRunning } from "./equipment-running";
 import { familyOf, tileClasses } from "../../lib/equipment-family";
+import { AwningIcon } from "../icons/AwningIcon";
+import { doorState, isDoorOpenForCount, type DoorState } from "../../lib/door-state";
+import { createElement } from "react";
+import { DoorClosed, DoorOpen } from "lucide-react";
+import { gateStateOf } from "../dashboard/gate-state";
 
 export function useEquipmentState(equipment: EquipmentWithDetails) {
   const isLight =
@@ -18,6 +24,15 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
     equipment.type === "light_dimmable" ||
     equipment.type === "light_color";
   const isShutter = equipment.type === "shutter";
+  // Spec 091: the awning and the door share the shutter's tile, control and row (Sowel's
+  // `isShutterFamily`); the pool cover has a tile of its own; the gate and the pool pump are
+  // flags of their own.
+  const isAwning = equipment.type === "awning";
+  const isDoor = equipment.type === "door";
+  const isShutterFamily = isShutter || isAwning || isDoor;
+  const isGate = equipment.type === "gate";
+  const isPoolPump = equipment.type === "pool_pump";
+  const isPoolCover = equipment.type === "pool_cover";
   // A button is shown by its readings too (its last action), as Sowel.
   const isSensor = equipment.type === "sensor" || equipment.type === "button";
   const isThermostat = equipment.type === "thermostat";
@@ -41,13 +56,19 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
     equipment.dataBindings.find((b) => b.category === "light_state" || b.alias === "state") ?? null;
   const isOn = stateBinding ? stateBinding.value === true || stateBinding.value === "ON" : false;
 
-  const shutterPositionBinding = isShutter
+  const shutterPositionBinding = isShutterFamily
     ? equipment.dataBindings.find((db) => db.category === "shutter_position")
     : null;
   const shutterPosition =
     shutterPositionBinding && typeof shutterPositionBinding.value === "number"
       ? shutterPositionBinding.value
       : null;
+  // A door is open by its word, else its position (Sowel's spec 190).
+  const resolvedDoorState: DoorState | null = isDoor ? doorState(equipment.dataBindings) : null;
+  const shutterIsOpen =
+    resolvedDoorState !== null
+      ? isDoorOpenForCount(resolvedDoorState)
+      : shutterPosition !== null && shutterPosition > 0;
 
   const sensorBindings = isSensor ? getSensorBindings(equipment.dataBindings) : [];
   const batteryBindings = isSensor ? getAllBatteryBindings(equipment.dataBindings) : [];
@@ -56,7 +77,16 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
     ? getSensorIcon(equipment.dataBindings)
     : isShutter
       ? ShutterIcon({ size: 18, strokeWidth: 1.5, position: shutterPosition })
-      : TYPE_ICONS[equipment.type];
+      : isAwning
+        ? AwningIcon({ size: 22, state: shutterIsOpen ? "open" : "closed" })
+        : isDoor
+          ? createElement(shutterIsOpen ? DoorOpen : DoorClosed, { size: 18, strokeWidth: 1.5 })
+          : isGate
+            ? createElement(gateStateOf(equipment) === "open" ? DoorOpen : DoorClosed, {
+                size: 18,
+                strokeWidth: 1.5,
+              })
+            : TYPE_ICONS[equipment.type];
 
   // Sowel reads the active low-battery alert of the equipment's devices from its alerts store;
   // the box keeps no alert feed, so the alert is always absent and the tile shows the battery
@@ -72,6 +102,13 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
     isEnergyMeter,
     isAppliance,
     isShutter,
+    isAwning,
+    isDoor,
+    isShutterFamily,
+    isGate,
+    isPoolPump,
+    isPoolCover,
+    shutterIsOpen,
     isSensor,
     isThermostat,
     stateBinding,

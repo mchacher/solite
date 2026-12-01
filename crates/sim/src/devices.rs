@@ -8,6 +8,9 @@ pub enum Kind {
     TemperatureHumidity,
     /// A sleepy motion sensor with an IAS zone (Sonoff SNZB-03).
     Motion,
+    /// A sleepy contact sensor with an IAS zone of type 0x0015 (Sonoff SNZB-04): `contact` is true
+    /// when closed (the alarm bit clear). It never clears itself (spec 091).
+    Contact,
     /// A mains-powered relay answering On, Off and Toggle (Sonoff ZBMINIR2).
     Relay,
     /// A mains-powered dimmable light: the relay's commands and Move to Level with On/Off. Only
@@ -37,6 +40,7 @@ impl Kind {
         match self {
             Kind::TemperatureHumidity => "temperature-humidity",
             Kind::Motion => "motion",
+            Kind::Contact => "contact",
             Kind::Relay => "relay",
             Kind::Dimmer => "dimmer",
             Kind::ColorLight => "color-light",
@@ -52,6 +56,7 @@ impl Kind {
         [
             Kind::TemperatureHumidity,
             Kind::Motion,
+            Kind::Contact,
             Kind::Relay,
             Kind::Dimmer,
             Kind::ColorLight,
@@ -69,6 +74,7 @@ impl Kind {
         match self {
             Kind::TemperatureHumidity => 0x0302,
             Kind::Motion => 0x0402,
+            Kind::Contact => 0x0402,
             Kind::Relay => 0x0100,
             Kind::Dimmer => 0x0101,
             Kind::ColorLight => 0x010D,
@@ -88,6 +94,8 @@ pub struct DeviceReport {
     /// 0 to 100.
     pub battery: Option<u8>,
     pub motion: Option<bool>,
+    /// True when closed, `contact` only: the zone's alarm bit is set when it opens.
+    pub contact: Option<bool>,
     pub light_state: Option<bool>,
     /// A colour temperature in mireds (150 to 500), `color-light` only.
     pub color_temp: Option<u16>,
@@ -512,6 +520,12 @@ impl SimDevice {
                 vec![0x0000, 0x0001, 0x0003, 0x0500],
                 true,
             ),
+            Kind::Contact => (
+                "eWeLink",
+                "CS01",
+                vec![0x0000, 0x0001, 0x0003, 0x0500],
+                true,
+            ),
             Kind::Relay => (
                 "SONOFF",
                 "ZBMINIR2",
@@ -559,6 +573,9 @@ impl SimDevice {
         }
         if kind == Kind::Motion {
             device.zone_type = Some(0x000D);
+        }
+        if kind == Kind::Contact {
+            device.zone_type = Some(0x0015);
         }
         device.sleepy_ms = sleepy.then_some(AWAKE_MS);
         if matches!(

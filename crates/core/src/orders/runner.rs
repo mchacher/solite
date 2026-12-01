@@ -135,6 +135,10 @@ impl OrderRunner {
                     &active.source,
                     &result,
                 );
+                // The home marks a gate that was pressed: only a success, on the alias `command`.
+                if result.is_ok() && active.alias == "command" {
+                    queue.note_command_done(active.equipment);
+                }
                 if let Some(reply) = active.reply.take() {
                     reply.send(result);
                 }

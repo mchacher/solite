@@ -5,22 +5,22 @@
 One pull request, three blocks built in this order, each green on its own: A (energy), B (awning,
 door, gate), D (pool, which reuses B's shutter-family code). Ventilation (C) is out.
 
-- [ ] 0. Living spec updated (the delta of `spec.md`, all blocks; the line-871 sentence rewritten whole); D118 written at the end
-- [ ] 1. Read first: Sowel's `deriveEquipmentStatus` with a virtual binding, `ZoneAggregationPills` doors pill,
+- [x] 0. Living spec updated (the delta of `spec.md`, all blocks; the line-871 sentence rewritten whole); D118 written at the end
+- [x] 1. Read first: Sowel's `deriveEquipmentStatus` with a virtual binding, `ZoneAggregationPills` doors pill,
       `EquipmentDetailPage` panels per type, `WidgetDetailSheet`, `mobile-click-action` (the nine's
       branches), the snapshot's coverage; measure today's first load (`npm run check:bundle`) and write it
 - **Block A: energy**
-- [ ] 2. Core: rules for the four types, `has_rules`, the 409s on create (none on update)
-- [ ] 3. UI: the four types in the form, candidates, tiles (power only), appliance panel, icon; size measured
+- [x] 2. Core: rules for the four types, `has_rules`, the 409s on create (none on update)
+- [x] 3. UI: the four types in the form, candidates, tiles (power only), appliance panel, icon; size measured
 - **Block B: awnings, doors, gates**
-- [ ] 4. Core: awning/door/gate rules and aliases; `door.rs`; zone doors; the gate's `createWithAutoBindings` alias
-- [ ] 5. Core: the gate's virtual binding (own serialised struct), `status::counts_virtual` read by `details`, `status_with` and the tracker, the finished-orders list from `OrderRunner` to the home, the pending marks, the derived `state` events
-- [ ] 7. UI: awning, door, gate (candidates, bindingUtils mirror, tiles, `GateControl`, pills, icons);  size measured
+- [x] 4. Core: awning/door/gate rules and aliases; `door.rs`; zone doors; the gate's `createWithAutoBindings` alias
+- [x] 5. Core: the gate's virtual binding (own serialised struct), `status::counts_virtual` read by `details`, `status_with` and the tracker, the finished-orders list from `OrderRunner` to the home, the pending marks, the derived `state` events
+- [x] 7. UI: awning, door, gate (candidates, bindingUtils mirror, tiles, `GateControl`, pills, icons);  size measured
 - **Block D: pool**
-- [ ] 8. Core: pool pump and pool cover rules; the cover's virtual binding
-- [ ] 9. UI: candidates, tiles (pump through the descriptor, cover tile), icons; size measured
-- [ ] 10. Contract: subset table and sections, snapshot, `sowel_json.rs`, D118; the roadmap rows and the inbox line (on main alone)
-- [ ] 11. Demo: Mac (scenario, screenshots in Hybrid and Dark), box once (user's yes)
+- [x] 8. Core: pool pump and pool cover rules; the cover's virtual binding
+- [x] 9. UI: candidates, tiles (pump through the descriptor, cover tile), icons; size measured
+- [x] 10. Contract: subset table and sections, D118 (the snapshot and `sowel_json.rs` did not need a change); the roadmap rows (Energy meters, Awnings, doors and gates, Pool: done, 091; Ventilation stays Planned) and the inbox line are one commit on main alone at the merge (D101), not in this branch
+- [ ] 11. Demo: Mac (scenario `scenarios/annex-types.json`, screenshots in Hybrid and Dark: done), box once (user's yes: not done)
 
 ## Test plan
 

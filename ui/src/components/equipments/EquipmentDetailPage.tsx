@@ -11,7 +11,11 @@
 // Spec 084: the water heater and the water valve take the light's on/off control, the heater its
 // eco / comfort one (`HeaterControl`); the valve's irrigation settings and the water heater's day
 // energy are left out. Spec 091: the appliance has its panel (`AppliancePanel`: state and power);
-// the energy meters show their readings in the bindings list as stored.
+// the energy meters show their readings in the bindings list as stored; the pool pump takes the
+// light's on/off control, the gate its `GateControl` (state and one button), the awning, the door
+// and the pool cover the shutter's control; the bindings list shows the gate's and the cover's
+// virtual binding as served (without a remove button, and left out of the devices and of the
+// bindings the "Change devices" dialog rewrites).
 // The Edit button and the Configuration card (enabled, bindings, delete) are the administrator's,
 // as Sowel's `isAdmin` (spec 077).
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -57,6 +61,8 @@ import { EquipmentStatusBadge } from "./EquipmentStatusBadge";
 import { LightControl } from "./LightControl";
 import { HeaterControl } from "./HeaterControl";
 import { AppliancePanel } from "./AppliancePanel";
+import { GateControl } from "./GateControl";
+import { ShutterControl } from "./ShutterControl";
 import { MissingBindingsModal } from "./MissingBindingsModal";
 import { Sparkline } from "../history/Sparkline";
 import { SensorValues } from "./SensorValues";
@@ -64,8 +70,10 @@ import {
   applyBindingPlan,
   computeBindingPlan,
   computeMissingBindings,
+  deviceDataBindings,
   fetchDevices,
   findMainOnOffOrder,
+  isVirtualBinding,
   relayStateOn,
   removeAllBindings,
 } from "./bindingUtils";
@@ -88,7 +96,12 @@ const SWITCHABLE: readonly string[] = [
   // control (eco / comfort) below.
   "water_heater",
   "water_valve",
+  // Spec 091: a pool pump is a plain on/off relay.
+  "pool_pump",
 ];
+
+/** The types that take the shutter's control (spec 091): an awning, a door and a pool cover move as one. */
+const SHUTTER_LIKE: readonly string[] = ["awning", "door", "pool_cover"];
 
 /** A text shown for 5 s, then gone. */
 function useFlash(): [string | null, (text: string) => void] {
@@ -166,7 +179,12 @@ export function EquipmentDetailPage({
   const bindingSignature = equipment
     ? JSON.stringify({
         type: equipment.type,
-        data: equipment.dataBindings.map((b) => [b.id, b.deviceId, b.deviceDataId, b.alias]),
+        data: deviceDataBindings(equipment.dataBindings).map((b) => [
+          b.id,
+          b.deviceId,
+          b.deviceDataId,
+          b.alias,
+        ]),
         orders: equipment.orderBindings.map((b) => [b.id, b.deviceId, b.deviceOrderId, b.alias]),
       })
     : "";
@@ -174,7 +192,9 @@ export function EquipmentDetailPage({
   useEffect(() => {
     if (!showBindings || !equipment) return;
     let cancelled = false;
-    const { type, dataBindings, orderBindings } = equipment;
+    const { type, orderBindings } = equipment;
+    // The virtual binding of a gate or a pool cover (spec 091) has no device.
+    const dataBindings = deviceDataBindings(equipment.dataBindings);
     const deviceIds = [
       ...new Set([...dataBindings.map((b) => b.deviceId), ...orderBindings.map((b) => b.deviceId)]),
     ];
@@ -361,6 +381,34 @@ export function EquipmentDetailPage({
         </div>
       )}
 
+      {/* Gate (spec 091): its state and its one button; only while enabled. */}
+      {equipment.type === "gate" && (
+        <div className="card p-4 mb-6">
+          <h3 className="text-body font-semibold text-text mb-3">{t("equipments.controls")}</h3>
+          <GateControl equipment={equipment} onExecuteOrder={execute} />
+          {controlError && (
+            <p role="alert" className="text-caption text-error mt-2">
+              {controlError}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Awning, door, pool cover (spec 091): the shutter's control; only while enabled. */}
+      {SHUTTER_LIKE.includes(equipment.type) && equipment.enabled && (
+        <div className="card p-4 mb-6">
+          <h3 className="text-body font-semibold text-text mb-3">{t("equipments.controls")}</h3>
+          <div className="flex flex-wrap items-center gap-3">
+            <ShutterControl equipment={equipment} onExecuteOrder={execute} />
+          </div>
+          {controlError && (
+            <p role="alert" className="text-caption text-error mt-2">
+              {controlError}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Appliance (spec 091): its state and power, read only. */}
       {equipment.type === "appliance" && <AppliancePanel equipment={equipment} />}
 
@@ -480,10 +528,12 @@ export function EquipmentDetailPage({
                               <span className="text-text-tertiary ml-0.5">{binding.unit}</span>
                             )}
                           </span>
-                          <RemoveButton
-                            onClick={() => void removeBinding("data", binding.id)}
-                            disabled={removing.has(binding.id)}
-                          />
+                          {!isVirtualBinding(binding) && (
+                            <RemoveButton
+                              onClick={() => void removeBinding("data", binding.id)}
+                              disabled={removing.has(binding.id)}
+                            />
+                          )}
                         </div>
                       ))}
                     </div>
@@ -580,7 +630,7 @@ export function EquipmentDetailPage({
         <MissingBindingsModal
           equipmentId={equipment.id}
           equipmentType={equipment.type}
-          dataBindings={equipment.dataBindings}
+          dataBindings={deviceDataBindings(equipment.dataBindings)}
           orderBindings={equipment.orderBindings}
           onClose={() => setShowMissingBindings(false)}
           onAdded={() => {
@@ -717,7 +767,9 @@ export function DevicesSection({
     }
     return entry;
   };
-  for (const db of equipment.dataBindings) entryOf(db.deviceId, db.deviceName).data++;
+  for (const db of deviceDataBindings(equipment.dataBindings)) {
+    entryOf(db.deviceId, db.deviceName).data++;
+  }
   for (const ob of equipment.orderBindings) entryOf(ob.deviceId, ob.deviceName).orders++;
   const devices = [...deviceMap.values()];
 
@@ -839,7 +891,11 @@ export function ChangeDeviceModal({
     setSaving(true);
     setError(null);
     try {
-      await removeAllBindings(equipment.id, equipment.dataBindings, equipment.orderBindings);
+      await removeAllBindings(
+        equipment.id,
+        deviceDataBindings(equipment.dataBindings),
+        equipment.orderBindings,
+      );
       await applyBindingPlan(equipment.id, plan);
       await useEquipments.getState().fetchEquipments();
       onDone();

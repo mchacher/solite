@@ -9,12 +9,15 @@ use serde::{Serialize, Serializer};
 
 use super::Zones;
 use crate::devices::{Devices, Id, iso_option, json_number};
+use crate::equipments::door::door_state;
 use crate::equipments::{
     EquipmentStatus, EquipmentType, Equipments, Index, StoredEquipment, status_with,
 };
 
-/// Sowel's `ZoneAggregatedData`. The fields of what Solite has no equipment for (doors,
-/// valve flow, power, displays, sunlight) are present with their empty value.
+/// Sowel's `ZoneAggregatedData`. The fields of what Solite has no equipment for (valve flow,
+/// power, displays, sunlight) are present with their empty value. A door counts in `doorsTotal`
+/// and `doorsOpen` (spec 091); awnings, pool covers and pool pumps are in no shutter or light
+/// count.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZoneAggregatedData {
@@ -86,6 +89,8 @@ struct Sum {
     shutter_positions: u32,
     shutters_open: u32,
     shutters_total: u32,
+    doors_open: u32,
+    doors_total: u32,
     water_valves_open: u32,
     water_valves_total: u32,
     unavailable: BTreeMap<String, Vec<String>>,
@@ -111,6 +116,8 @@ impl Sum {
         self.shutter_positions += other.shutter_positions;
         self.shutters_open += other.shutters_open;
         self.shutters_total += other.shutters_total;
+        self.doors_open += other.doors_open;
+        self.doors_total += other.doors_total;
         self.water_valves_open += other.water_valves_open;
         self.water_valves_total += other.water_valves_total;
         for (category, names) in &other.unavailable {
@@ -153,8 +160,8 @@ impl Sum {
             shutters_total: self.shutters_total,
             average_shutter_position: mean(self.shutter_position, self.shutter_positions)
                 .map(|m| js_round(m) as i64),
-            doors_open: 0,
-            doors_total: 0,
+            doors_open: self.doors_open,
+            doors_total: self.doors_total,
             water_valves_open: self.water_valves_open,
             water_valves_total: self.water_valves_total,
             water_flow_total: None,
@@ -280,6 +287,18 @@ fn accumulate_water_valve(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipme
     sum.water_valves_open += u32::from(is_open);
 }
 
+/// What one door adds (`accumulateDoor`): 1 to the total, and 1 to the open count unless its
+/// state is `closed` or `unknown` (a moving or faulty door counts open). Its `shutter_position`
+/// is not a shutter's: `accumulate` reads shutters only.
+fn accumulate_door(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipment) {
+    let state = door_state(item.data_bindings.iter().filter_map(|binding| {
+        let (_, data) = index.resolve(binding)?;
+        Some((&*binding.alias, &*data.category, &data.value))
+    }));
+    sum.doors_total += 1;
+    sum.doors_open += u32::from(state.counts_open());
+}
+
 /// The aggregated data of every zone, with `motion_since` empty (the home fills it in).
 pub fn compute(
     zones: &Zones,
@@ -317,6 +336,9 @@ pub fn compute(
         // to the room's.
         if item.equipment.kind == EquipmentType::WaterValve {
             accumulate_water_valve(sum, &index, item);
+        } else if item.equipment.kind == EquipmentType::Door {
+            accumulate(sum, &index, item);
+            accumulate_door(sum, &index, item);
         } else {
             accumulate(sum, &index, item);
         }

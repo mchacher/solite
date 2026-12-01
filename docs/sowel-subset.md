@@ -44,6 +44,8 @@ The categories the device catalog gives a device's data (Sowel's `DataCategory`)
 | `shutter_position` | Window Covering cluster (0x0102) CurrentPositionLiftPercentage, as `100 - lift` (100 open), in % |
 | `setpoint` | Thermostat cluster (0x0201) OccupiedHeatingSetpoint, in °C |
 | `generic` | IAS zone flags (`tamper`, `battery_low`) |
+| `gate_state` | Virtual: a gate's `state` binding, derived on read (see "Virtual data bindings") |
+| `cover_state` | Virtual: a pool cover's `cover_state` binding, derived on read (see "Virtual data bindings") |
 
 ## Order categories
 
@@ -213,9 +215,9 @@ interface's files).
 
 ## Equipment types with behaviour
 
-The types with Sowel's binding rules (`equipments::rules`); the other 16 are accepted, stored and
-served, without rules. Recognition proposes the first eight; the last seven are picked by hand (D112,
-spec 091).
+The types with Sowel's binding rules (`equipments::rules`); the other eleven are accepted, stored
+and served, without rules. Recognition proposes the first eight; the other twelve are picked by hand
+(D112, D118).
 
 | Type | Why |
 | ---- | --- |
@@ -233,7 +235,41 @@ spec 091).
 | `energy_meter` | A plug or a clamp on a circuit: it binds `power` and `energy`, no order; its tile shows the live power and never an energy (spec 091) |
 | `main_energy_meter` | The whole home's meter, same rules; one only: a second is refused 409 on create, not on update, as Sowel (spec 091) |
 | `energy_production_meter` | Solar production, same rules; one only, as above; its figure in the success colour (spec 091) |
+| `awning` | An awning on a shutter device: a position and the shutter's three orders; its tile says deployed and retracted (OPEN retracts, CLOSE extends); out of the shutter counts (spec 091) |
+| `door` | A garage door or a motorised door: a position or a word and the shutter's orders; the zone counts it (`doorsTotal`, `doorsOpen`, from the word `OPEN`, `CLOSED`, `OPENING`, `CLOSING`, `FAULT`, else the position); its position is not a shutter's (spec 091) |
+| `gate` | A gate on a relay and a contact: its trigger is bound as `command`, the contact as `contact_door`; its first data binding is the virtual `state` (spec 091) |
+| `pool_pump` | A pool pump on a relay: on/off, its relay's `R1` to `R4` keep their key as alias; out of the light counts (spec 091) |
+| `pool_cover` | A pool cover on a shutter device: a position, the shutter's orders; its first data binding is the virtual `cover_state`; out of the shutter counts (spec 091) |
 | `appliance` | A washing machine or a dryer on a plug: it binds `generic` and `energy`, no order; its tile shows its power and its state, on or off from the power; the job phase, progress and remaining time are not ported (spec 091) |
+
+### Virtual data bindings
+
+A gate and a pool cover have, first in `dataBindings`, a binding that no device holds (Sowel's
+`buildGateStateBinding`, `buildCoverStateBinding`, `src/equipments/equipment-manager.ts`): it is
+built on read, never stored, saved, historised or counted in the bound of 8 data bindings. Its JSON
+is Sowel's: `id` `virtual:gate_state:<equipmentId>` or `virtual:cover_state:<equipmentId>`,
+`deviceDataId`, `deviceId` and `deviceName` empty strings, `alias` `state` (gate) or `cover_state`,
+`key` and `category` `gate_state` or `cover_state`, `type` `enum`, `value`, no `unit`, `lastUpdated`
+and `lastChanged` the read's time, `stale` `false`. A data binding's `type` may be `enum` and its
+`deviceId` and `deviceDataId` empty for these two categories only; the contract test checks it.
+
+- **Gate** (`deriveGateState`): `closed` when the first boolean `contact_door` binding is `true`,
+  `open` when `false`, else `unknown`. After a successful order on the alias `command` the state is
+  `unknown` until any data binding of the gate updates (Sowel's `trackGatePending`; the mark is kept
+  in RAM, not saved). The engine sends `equipment.data.changed` with alias `state` after each
+  update of a data binding of a gate (no `previous`) and when the press is marked (value `unknown`).
+- **Pool cover** (`deriveCoverState`): from the `shutter_position` binding, `CLOSED` at 5 or less,
+  `OPEN` at 95 or more, `PARTIAL` between, `null` with no numeric position.
+- **Status**: the virtual binding counts as a binding for the status (as in Sowel's
+  `deriveEquipmentStatus`): such an equipment is not `offline` for lack of data bindings, and it
+  adds no device.
+
+Not ported for these types, and named: the LoRa `RS*` reed-switch rule of the gate,
+`inferBindingCategory` (the per-binding category override), the multi-action gate (an enum order with
+`OPEN`, `CLOSE` and `STOP` buttons), the gate's confirmation and `invertDirection`, the appliance's
+job phase and derived run state, the pool pump's runtime, `powerTotal`, the electrical staleness
+windows of the metering types, the energy computed data (day, hour, month); the `awnings` zone tile
+(Sowel's route refuses the family).
 
 Not ported from Sowel's heater contract (`src/shared/heater-contract.ts`, spec 217), D112: the
 pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,

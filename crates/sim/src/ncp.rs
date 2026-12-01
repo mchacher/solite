@@ -510,6 +510,13 @@ impl Ncp {
                 frames.push((0x0500, zone_notification(tsn, alarm)));
                 clear_alarm = alarm;
             }
+            if let Some(closed) = report.contact
+                && device.enrolled
+            {
+                // The alarm bit is set when the contact opens; it stays as it is until the next report.
+                let tsn = device.next_tsn();
+                frames.push((0x0500, zone_notification(tsn, !closed)));
+            }
             if !frames.is_empty() && device.sleepy_ms.is_some() {
                 device.awake_until = now + AWAKE_MS;
             }
@@ -1088,7 +1095,7 @@ impl Ncp {
             }
         } else if sent.profile == 0x0104
             && sent.cluster == 0x0500
-            && device.kind == Kind::Motion
+            && matches!(device.kind, Kind::Motion | Kind::Contact)
             && device.input_clusters.contains(&0x0500)
         {
             // IAS zone: it tells its state, type and CIE address; writing the CIE address, then

@@ -35,7 +35,10 @@ use serde::{Serialize, Serializer};
 use crate::auth::{Account, Attempts, PairingCode, Sessions, SowelLink};
 use crate::backup::BackupState;
 use crate::devices::{Device, Devices, Id, Random, ValueType, format_iso};
-use crate::equipments::{Alias, Equipments, MAX_BINDINGS, StatusTracker, StoredEquipment};
+use crate::equipments::{
+    Alias, EquipmentType, Equipments, MAX_BINDINGS, MAX_EQUIPMENTS, StatusTracker, StoredEquipment,
+    gate_state,
+};
 use crate::failure::{Failure, Outcome};
 use crate::history::History;
 use crate::live::{EngineEvent, LiveHandle, LiveHub, Topic};
@@ -145,6 +148,9 @@ pub struct Home {
     started: std::time::Instant,
     /// The last status of each equipment, for `equipment.status.changed`.
     tracker: StatusTracker,
+    /// The gates a successful press left with an `unknown` state until one of their data bindings
+    /// updates (spec 091): one id per equipment, at most `MAX_EQUIPMENTS`; in RAM only.
+    gate_pending: Vec<Id>,
     /// When the zones and statuses were last recomputed, for the periodic check (`tick`).
     recomputed_at: u64,
     /// The pairing window (spec 017): what the API asked, what the radio loop did.
@@ -316,6 +322,7 @@ impl Home {
             started: std::time::Instant::now(),
             live,
             tracker: StatusTracker::new(),
+            gate_pending: Vec::new(),
             recomputed_at: now,
             pairing: PairingWindow::new(),
             settings: Settings::default(),
@@ -532,9 +539,41 @@ impl Home {
         self.recomputed_at = now;
     }
 
+    /// The gates with a press not followed by a reading yet (their virtual `state` is `unknown`).
+    pub fn gate_pending(&self) -> &[Id] {
+        &self.gate_pending
+    }
+
+    /// Reads the orders on `command` the runner finished with success (`OrderQueue`), marks the
+    /// equipments that are gates and tells the clients their state is `unknown`: Sowel's
+    /// `trackGatePending`, which runs after the dispatch.
+    fn mark_pressed_gates(&mut self) {
+        for id in self.orders.take_finished_commands() {
+            let is_gate = self
+                .equipments
+                .get_by_id(&id)
+                .is_some_and(|item| item.equipment.kind == EquipmentType::Gate);
+            if !is_gate {
+                continue;
+            }
+            if !self.gate_pending.contains(&id) && self.gate_pending.len() < MAX_EQUIPMENTS {
+                self.gate_pending.push(id);
+            }
+            log::debug!("gate {id}: pressed, state unknown until a reading");
+            self.live
+                .emit(Topic::Equipments, || EngineEvent::EquipmentDataChanged {
+                    equipment_id: id,
+                    alias: "state".to_string(),
+                    value: serde_json::Value::String("unknown".to_string()),
+                    previous: serde_json::Value::Null,
+                });
+        }
+    }
+
     /// The periodic check: recomputes when `STATUS_CHECK_MS` passed since the last recompute, so
     /// that what goes stale with time alone is seen. The radio loop calls it on each turn.
     pub fn tick(&mut self, now: u64) {
+        self.mark_pressed_gates();
         if now.saturating_sub(self.recomputed_at) >= STATUS_CHECK_MS {
             self.recompute(now);
         }
@@ -592,9 +631,14 @@ impl Home {
             events,
             history,
             live,
+            gate_pending,
             ..
         } = self;
-        devices.measures_with(event, now, random, &mut |device, data, previous| {
+        // The gates one of whose data bindings got a value in this message, one entry per binding
+        // (at most `MAX_EQUIPMENTS`): each gets its derived `state` event once the whole message
+        // is applied.
+        let mut gates: Vec<Id> = Vec::new();
+        let result = devices.measures_with(event, now, random, &mut |device, data, previous| {
             // The history (spec 067): a number of a recorded category, once a clock is set.
             if now >= CLOCK_SET_AFTER_MS
                 && data.value_type == ValueType::Number
@@ -617,6 +661,27 @@ impl Home {
                                 },
                             );
                         }
+                    }
+                }
+            }
+            // A gate: an update of any of its data bindings ends a press's `unknown` (Sowel's
+            // propagation clears the mark on every binding update, then emits).
+            for item in equipments.list() {
+                if item.equipment.kind == EquipmentType::Gate
+                    && item
+                        .data_bindings
+                        .iter()
+                        .any(|b| b.device_data_id == data.id)
+                {
+                    if gate_pending.contains(&item.equipment.id) {
+                        gate_pending.retain(|id| *id != item.equipment.id);
+                        log::debug!(
+                            "gate {}: reading received, press mark cleared",
+                            item.equipment.id
+                        );
+                    }
+                    if gates.len() < MAX_EQUIPMENTS {
+                        gates.push(item.equipment.id);
                     }
                 }
             }
@@ -669,7 +734,25 @@ impl Home {
                     }
                 }
             }
-        })
+        });
+        // The derived `state` of each gate that got a reading: after the raw events, with the
+        // value the message left (no `previous`, as Sowel's).
+        if live.wants(Topic::Equipments) {
+            for id in gates {
+                let Some(item) = self.equipments.get_by_id(&id) else {
+                    continue;
+                };
+                let state = gate_state(&self.devices, item, self.gate_pending.contains(&id));
+                self.live
+                    .emit(Topic::Equipments, || EngineEvent::EquipmentDataChanged {
+                        equipment_id: id,
+                        alias: "state".to_string(),
+                        value: serde_json::Value::String(state.to_string()),
+                        previous: serde_json::Value::Null,
+                    });
+            }
+        }
+        result
     }
 
     // ---- Zones ----

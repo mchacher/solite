@@ -1,5 +1,6 @@
 // Ported from Sowel ui/src/components/dashboard/presentation/resolveWidgetPresentation.tsx (commit
-// e706a146). Cuts: the media player and the pool pump (the box serves neither). Spec 084 adds the
+// e706a146). Cuts: the media player (the box serves none). Spec 091 adds the pool pump (its relay's
+// toggle and on / off; the daily runtime line is left out: nothing computes it). Spec 084 adds the
 // water heater, the heater and the water valve, which Sowel draws in their own sub-widgets of
 // `EquipmentWidget`: here the descriptor shows them as the row does (the water heater's water
 // temperature and power, the heater's eco / comfort, the valve's open / closed) with the toggle
@@ -16,6 +17,7 @@ import {
   EnergyMeterIcon,
   HeaterWidgetIcon,
   PlugWidgetIcon,
+  PoolPumpIcon,
   WaterHeaterIcon,
   WaterValveWidgetIcon,
 } from "../WidgetIcons";
@@ -70,6 +72,18 @@ function resolveSwitch(equipment: EquipmentWithDetails, t: TFunction): WidgetPre
     isActive: on,
     state: { primary: on ? t("controls.on") : t("controls.off") },
     controls: toggleControlOf(equipment, on, ["light_toggle", "toggle_power"]),
+  };
+}
+
+function resolvePoolPump(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
+  const on = isOnFromStateBinding(equipment);
+  return {
+    icon: () => <PoolPumpIcon on={on} />,
+    isActive: on,
+    state: { primary: on ? t("controls.on") : t("controls.off") },
+    // Category-first, including `pool_pump_toggle`, so an unrelated boolean order on a multi-relay
+    // pump cannot win over the real toggle.
+    controls: toggleControlOf(equipment, on, ["pool_pump_toggle", "light_toggle", "toggle_power"]),
   };
 }
 
@@ -209,6 +223,8 @@ function resolveByType(equipment: EquipmentWithDetails, t: TFunction): WidgetPre
   switch (equipment.type) {
     case "switch":
       return resolveSwitch(equipment, t);
+    case "pool_pump":
+      return resolvePoolPump(equipment, t);
     case "water_heater":
       return resolveWaterHeater(equipment, t);
     case "water_valve":

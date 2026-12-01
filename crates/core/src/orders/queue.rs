@@ -151,6 +151,10 @@ struct Inner {
     active_http: bool,
     /// Where `equipment.order.executed|failed` go (spec 013), when the host listens.
     live: Option<LiveHandle>,
+    /// The equipments whose order on the alias `command` succeeded, for the home to read at its
+    /// next turn (spec 091: a gate's press mark). At most `MAX_ORDERS`; past it the oldest is
+    /// dropped, which only loses an `unknown` display.
+    finished_commands: VecDeque<Id>,
 }
 
 /// The queue: a handle that is cloned to wherever orders are given or taken.
@@ -191,6 +195,22 @@ impl OrderQueue {
     ) {
         let live = self.inner().live.clone();
         report(&live, equipment, alias, value, source, result);
+    }
+
+    /// Notes that an order on the alias `command` of `equipment` succeeded (the runner, after
+    /// `report`). Bounded by `MAX_ORDERS`: the oldest goes when it is full.
+    pub fn note_command_done(&self, equipment: Id) {
+        let mut inner = self.inner();
+        if inner.finished_commands.len() >= MAX_ORDERS {
+            inner.finished_commands.pop_front();
+        }
+        inner.finished_commands.push_back(equipment);
+    }
+
+    /// The equipments whose `command` order succeeded since the last call, oldest first; the list
+    /// is emptied (the home, at its next turn).
+    pub fn take_finished_commands(&self) -> Vec<Id> {
+        self.inner().finished_commands.drain(..).collect()
     }
 
     /// Gives the queue the monotonic clock (milliseconds) its deadlines are counted on: the

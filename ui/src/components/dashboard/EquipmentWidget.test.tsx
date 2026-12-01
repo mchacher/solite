@@ -6,13 +6,18 @@ import { dataBinding, equipment as equipmentOf, resetStores } from "../../test-u
 import { EquipmentWidget } from "./EquipmentWidget";
 import {
   appliance,
+  awning,
   button,
   dimmable,
+  door,
   energyMeter,
   equipmentWidget,
+  gate,
   heater,
   light,
   plug,
+  poolCover,
+  poolPump,
   sensor,
   shutter,
   thermostat,
@@ -296,6 +301,201 @@ describe("the energy meter and appliance tiles of spec 091", () => {
   it("neither tile has a control", () => {
     show(energyMeter("m", "Meter", "z", 100));
     expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("the awning tile (spec 091)", () => {
+  it("says retracted, a percentage, deployed or a dash by its position", () => {
+    for (const [position, words] of [
+      [0, "Retracted"],
+      [50, "50"],
+      [100, "Deployed"],
+      [null, "\u2013"],
+    ] as const) {
+      const { container } = show(awning("aw", "Awning", "z", position));
+      expect(shown(container)).toContain(words);
+      cleanup();
+    }
+  });
+
+  it("sends OPEN on the retract button, CLOSE on the extend button and STOP on the stop", async () => {
+    for (const [title, value] of [
+      ["Retract", "OPEN"],
+      ["Extend", "CLOSE"],
+      ["Stop", "STOP"],
+    ]) {
+      const { execute } = show(awning());
+      fireEvent.click(screen.getByTitle(title));
+      await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("aw", "state", value));
+      cleanup();
+    }
+  });
+
+  it("has no stop button when the order's enum has none, and no button with no order", () => {
+    show(awning("aw", "Awning", "z", 50, ["OPEN", "CLOSE"]));
+    expect(screen.queryByTitle("Stop")).toBeNull();
+    expect(screen.getByTitle("Retract")).toBeTruthy();
+    cleanup();
+    show(awning("aw", "Awning", "z", 50, undefined, false));
+    expect(screen.queryByTitle("Retract")).toBeNull();
+    expect(screen.queryByTitle("Extend")).toBeNull();
+  });
+
+  it("draws its own awning drawing, not the shutter's", () => {
+    const { container: awningTile } = show(awning("aw", "Awning", "z", 100));
+    const awningSvg = awningTile.querySelector("svg")!.outerHTML.replace(/id="[^"]*"/g, "");
+    cleanup();
+    const { container: shutterTile } = show(shutter("sh", "Shutter", "z", 100));
+    const shutterSvg = shutterTile.querySelector("svg")!.outerHTML.replace(/id="[^"]*"/g, "");
+    expect(awningSvg).not.toEqual(shutterSvg);
+  });
+});
+
+describe("the door tile (spec 091)", () => {
+  it("shows the pill of a word: moving, fault, open, closed", () => {
+    for (const [word, label] of [
+      ["CLOSING", "Moving"],
+      ["FAULT", "Fault"],
+      ["OPEN", "Open"],
+      ["closed", "Closed"],
+    ] as const) {
+      const { container } = show(door("do", "Garage door", "z", { word }));
+      expect(shown(container)).toContain(label);
+      cleanup();
+    }
+  });
+
+  it("shows open for a position of 100 with no word, and a dash with neither", () => {
+    const { container } = show(door("do", "Garage door", "z", { position: 100 }));
+    expect(shown(container)).toContain("Open");
+    cleanup();
+    const { container: empty } = show(door("do", "Garage door", "z", {}));
+    expect(shown(empty)).toContain("\u2013");
+  });
+
+  it("has the shutter's three buttons titled open and close", async () => {
+    for (const [title, value] of [
+      ["Open", "OPEN"],
+      ["Close", "CLOSE"],
+    ]) {
+      const { execute } = show(door("do", "Garage door", "z", { position: 0 }));
+      expect(screen.getByTitle("Stop")).toBeTruthy();
+      fireEvent.click(screen.getByTitle(title));
+      await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("do", "state", value));
+      cleanup();
+    }
+  });
+});
+
+describe("the gate tile (spec 091)", () => {
+  it("says open, closed or unknown, and its button names the press", () => {
+    for (const [state, pill, button] of [
+      ["closed", "Closed", "Open"],
+      ["open", "Open", "Close"],
+      ["unknown", "Unknown state", "Operate"],
+    ] as const) {
+      const { container } = show(gate("ga", "Gate", "z", state));
+      expect(shown(container)).toContain(pill);
+      expect(screen.getByRole("button", { name: button })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("sends the command with no value, from the button and from the tile", async () => {
+    const { execute } = show(gate());
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("ga", "command", null));
+    expect(execute).toHaveBeenCalledTimes(1);
+    cleanup();
+    const tile = show(gate());
+    fireEvent.click(screen.getByText("Gate").closest(".card")!);
+    await vi.waitFor(() => expect(tile.execute).toHaveBeenCalledWith("ga", "command", null));
+  });
+
+  it("has no button and no tap for a disabled gate, an enum command or no order", () => {
+    for (const eq of [
+      gate("ga", "Gate", "z", "closed", { enabled: false }),
+      gate("ga", "Gate", "z", "closed", { orderType: "enum" }),
+      gate("ga", "Gate", "z", "closed", { orderType: null }),
+    ]) {
+      const { execute, container } = show(eq);
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(shown(container)).toContain("Closed");
+      fireEvent.click(screen.getByText("Gate").closest(".card")!);
+      expect(execute).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+});
+
+describe("the pool pump tile (spec 091)", () => {
+  it("says on or off and toggles its relay with the order's on and off values", async () => {
+    const { container, execute } = show(poolPump("pp", "Pump", "z", false));
+    expect(shown(container)).toContain("Off");
+    fireEvent.click(screen.getByTitle("Turn on"));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("pp", "state", "ON"));
+    cleanup();
+    const on = show(poolPump("pp", "Pump", "z", true));
+    expect(shown(on.container)).toContain("On");
+    fireEvent.click(screen.getByTitle("Turn off"));
+    await vi.waitFor(() => expect(on.execute).toHaveBeenCalledWith("pp", "state", "OFF"));
+  });
+
+  it("has no toggle without an order", () => {
+    show(poolPump("pp", "Pump", "z", true, false));
+    expect(screen.queryByTitle("Turn off")).toBeNull();
+  });
+});
+
+describe("the pool cover tile (spec 091)", () => {
+  it("says closed, a percentage, open or a dash by its position", () => {
+    for (const [position, words] of [
+      [0, "Closed"],
+      [40, "40"],
+      [100, "Open"],
+      [null, "\u2013"],
+    ] as const) {
+      const { container } = show(poolCover("pc", "Cover", "z", position));
+      expect(shown(container)).toContain(words);
+      cleanup();
+    }
+  });
+
+  it("sends OPEN, STOP and CLOSE with its three buttons", async () => {
+    for (const [title, value] of [
+      ["Open", "OPEN"],
+      ["Stop", "STOP"],
+      ["Close", "CLOSE"],
+    ]) {
+      const { execute } = show(poolCover());
+      fireEvent.click(screen.getByTitle(title));
+      await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("pc", "state", value));
+      cleanup();
+    }
+  });
+
+  it("hides stop when the order's enum has none", () => {
+    show(poolCover("pc", "Cover", "z", 40, ["OPEN", "CLOSE"]));
+    expect(screen.queryByTitle("Stop")).toBeNull();
+  });
+});
+
+describe("a pinned tile of each type of spec 091 is the type's own, not the generic one", () => {
+  it("shows a tile that is not the 'no data' generic", () => {
+    for (const eq of [
+      awning(),
+      door("do", "Door", "z", { position: 0 }),
+      gate(),
+      poolPump(),
+      poolCover(),
+      energyMeter(),
+      appliance("ap", "Washer", "z", { power: 10 }),
+    ]) {
+      const { container } = show(eq);
+      expect(shown(container), eq.type).not.toContain("No data");
+      expect(container.querySelector("svg"), eq.type).not.toBeNull();
+      cleanup();
+    }
   });
 });
 

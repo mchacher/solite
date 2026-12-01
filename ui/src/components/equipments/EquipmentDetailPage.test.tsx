@@ -20,8 +20,11 @@ import {
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../../types";
 import {
   appliance,
+  awning,
   energyMeter,
+  gate,
   heater,
+  poolCover,
   waterHeater,
   waterValve,
 } from "../dashboard/tile-fixtures";
@@ -146,6 +149,27 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     openRow(/Bindings/);
     expect(screen.getByText("energy")).toBeTruthy();
     expect(screen.getByText("power")).toBeTruthy();
+  });
+
+  it("a gate shows its state and one button, and lists its virtual binding as served (spec 091)", () => {
+    setup([gate("ga", "Gate", "garage", "closed")]);
+    expect(screen.getByText(/Gate, Garage/)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: "Controls" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
+    openRow(/Bindings/);
+    expect(screen.getByText("(gate_state)")).toBeTruthy();
+    // The virtual binding cannot be removed: one remove button for the one real binding at most.
+    expect(screen.getAllByTestId("data-binding")[0].querySelector("button")).toBeNull();
+  });
+
+  it("an awning and a pool cover show the shutter's control (spec 091)", () => {
+    setup([awning("aw", "Awning", "garage", 100)]);
+    expect(screen.getByTitle("Retract")).toBeTruthy();
+    cleanup();
+    setup([poolCover("pc", "Cover", "garage", 40)]);
+    expect(screen.getByTitle("Open")).toBeTruthy();
+    openRow(/Bindings/);
+    expect(screen.getByText("(cover_state)")).toBeTruthy();
   });
 
   it("shows a sensor's values, also when disabled", () => {
@@ -561,7 +585,7 @@ describe("ChangeDeviceModal", () => {
   });
 
   it("disables Save for a type without binding rules, and says it is completed binding by binding", async () => {
-    mount({}, equipment("l", "Front door", "door", "garage"));
+    mount({}, equipment("l", "Front screen", "display", "garage"));
     await screen.findByLabelText("ZBMINIR2");
     expect(screen.getByText("This type is completed binding by binding")).toBeTruthy();
     await tick("ZBMINIR2");

@@ -1,9 +1,9 @@
 // Ported from Sowel ui/src/components/dashboard/WidgetIcons.tsx (commit e706a146), the drawings
-// unchanged. Cuts: every drawing of a family the box does not serve (awning, gate, water leak,
-// smoke, CO2, pressure, pool, air compressor, 3D printer, sliding gate, garage door); kept: the
-// light bulb, the shutter, the thermometer, the multi-sensor and its humidity, luminosity, motion
-// and contact variants, the plug, (spec 084) the water heater, the heater and the water valve, and
-// (spec 091) the energy meter.
+// unchanged. Cuts: every drawing of a family the box does not serve (water leak, smoke, CO2,
+// pressure, air compressor, 3D printer); kept: the light bulb, the shutter, the thermometer, the
+// multi-sensor and its humidity, luminosity, motion and contact variants, the plug, (spec 084) the
+// water heater, the heater and the water valve, (spec 091) the energy meter, the awning, the gate,
+// the sliding gate, the garage door, the pool pump and the pool cover.
 /**
  * Shared SVG icons for dashboard widgets (4-zone layout).
  * All icons: 96x96 rendered, viewBox 0 0 56 56, className="text-illu", currentColor.
@@ -898,6 +898,930 @@ export function EnergyMeterIcon() {
         fill="currentColor"
         opacity="0.35"
       />
+    </svg>
+  );
+}
+
+export function AwningWidgetIcon({ deployed }: { deployed: boolean }) {
+  const id = useId();
+  const darkGradId = `awning-dark-${id}`;
+  const lightGradId = `awning-light-${id}`;
+  const cassetteGradId = `awning-cass-${id}`;
+  const glassId = `awning-glass-${id}`;
+
+  const winX = 4,
+    winY = 10,
+    winW = 48,
+    winH = 42;
+
+  return (
+    <svg width="120" height="120" viewBox="0 0 56 56" fill="none">
+      <defs>
+        <linearGradient id={darkGradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--illu-ink)" stopOpacity="1" />
+          <stop offset="100%" stopColor="var(--illu-ink)" stopOpacity="0.82" />
+        </linearGradient>
+        <linearGradient id={lightGradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--illu-fill)" stopOpacity="1" />
+          <stop offset="100%" stopColor="var(--illu-fill-2)" stopOpacity="1" />
+        </linearGradient>
+        <linearGradient id={cassetteGradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--illu-ink)" stopOpacity="1" />
+          <stop offset="100%" stopColor="var(--illu-ink-2)" stopOpacity="1" />
+        </linearGradient>
+        <linearGradient id={glassId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--illu-ink)" stopOpacity="0.04" />
+          <stop offset="100%" stopColor="var(--illu-ink)" stopOpacity="0.1" />
+        </linearGradient>
+      </defs>
+
+      {/* Window — backdrop, drawn first so cassette + canopy overlay it */}
+      <rect
+        x={winX}
+        y={winY}
+        width={winW}
+        height={winH}
+        rx="2"
+        stroke="var(--illu-ink)"
+        strokeWidth="1.2"
+        fill={`url(#${glassId})`}
+      />
+
+      {deployed ? (
+        <>
+          {/*
+            10 trapezoidal stripes — perspective: top edge x=4..52 (narrower),
+            bottom edge x=1..55 (wider). Scalloped bottom (arc r=2.7).
+            Alternating dark blue / primary-light fills.
+          */}
+          <g stroke="none">
+            <path
+              d="M 4    9 L 8.8  9 L 6.4  22 A 2.7 2.7 0 0 1 1    22 Z"
+              fill={`url(#${darkGradId})`}
+            />
+            <path
+              d="M 8.8  9 L 13.6 9 L 11.8 22 A 2.7 2.7 0 0 1 6.4  22 Z"
+              fill={`url(#${lightGradId})`}
+            />
+            <path
+              d="M 13.6 9 L 18.4 9 L 17.2 22 A 2.7 2.7 0 0 1 11.8 22 Z"
+              fill={`url(#${darkGradId})`}
+            />
+            <path
+              d="M 18.4 9 L 23.2 9 L 22.6 22 A 2.7 2.7 0 0 1 17.2 22 Z"
+              fill={`url(#${lightGradId})`}
+            />
+            <path
+              d="M 23.2 9 L 28   9 L 28   22 A 2.7 2.7 0 0 1 22.6 22 Z"
+              fill={`url(#${darkGradId})`}
+            />
+            <path
+              d="M 28   9 L 32.8 9 L 33.4 22 A 2.7 2.7 0 0 1 28   22 Z"
+              fill={`url(#${lightGradId})`}
+            />
+            <path
+              d="M 32.8 9 L 37.6 9 L 38.8 22 A 2.7 2.7 0 0 1 33.4 22 Z"
+              fill={`url(#${darkGradId})`}
+            />
+            <path
+              d="M 37.6 9 L 42.4 9 L 44.2 22 A 2.7 2.7 0 0 1 38.8 22 Z"
+              fill={`url(#${lightGradId})`}
+            />
+            <path
+              d="M 42.4 9 L 47.2 9 L 49.6 22 A 2.7 2.7 0 0 1 44.2 22 Z"
+              fill={`url(#${darkGradId})`}
+            />
+            <path
+              d="M 47.2 9 L 52   9 L 55   22 A 2.7 2.7 0 0 1 49.6 22 Z"
+              fill={`url(#${lightGradId})`}
+            />
+          </g>
+
+          {/* Cassette — mounting bar above the canopy */}
+          <rect x="3" y="4" width="50" height="5" rx="1.2" fill={`url(#${cassetteGradId})`} />
+        </>
+      ) : (
+        <>
+          {/* Small retracted fringe — 8 alternating scallops just below the cassette */}
+          <g stroke="none">
+            <path
+              d="M 4  13 L 10 13 L 10 13.5 A 3 3 0 0 1 4  13.5 Z"
+              fill={`url(#${darkGradId})`}
+            />
+            <path
+              d="M 10 13 L 16 13 L 16 13.5 A 3 3 0 0 1 10 13.5 Z"
+              fill={`url(#${lightGradId})`}
+            />
+            <path
+              d="M 16 13 L 22 13 L 22 13.5 A 3 3 0 0 1 16 13.5 Z"
+              fill={`url(#${darkGradId})`}
+            />
+            <path
+              d="M 22 13 L 28 13 L 28 13.5 A 3 3 0 0 1 22 13.5 Z"
+              fill={`url(#${lightGradId})`}
+            />
+            <path
+              d="M 28 13 L 34 13 L 34 13.5 A 3 3 0 0 1 28 13.5 Z"
+              fill={`url(#${darkGradId})`}
+            />
+            <path
+              d="M 34 13 L 40 13 L 40 13.5 A 3 3 0 0 1 34 13.5 Z"
+              fill={`url(#${lightGradId})`}
+            />
+            <path
+              d="M 40 13 L 46 13 L 46 13.5 A 3 3 0 0 1 40 13.5 Z"
+              fill={`url(#${darkGradId})`}
+            />
+            <path
+              d="M 46 13 L 52 13 L 52 13.5 A 3 3 0 0 1 46 13.5 Z"
+              fill={`url(#${lightGradId})`}
+            />
+          </g>
+
+          {/* Cassette — rolled-up box covering the top of the window */}
+          <rect x="3" y="7" width="50" height="6" rx="1.5" fill={`url(#${cassetteGradId})`} />
+        </>
+      )}
+    </svg>
+  );
+}
+
+export function GateWidgetIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="120" height="120" viewBox="0 0 56 56" fill="none" className="text-illu">
+      {/* Left pillar */}
+      <rect
+        x="4"
+        y="10"
+        width="6"
+        height="36"
+        rx="3"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        fill="currentColor"
+        fillOpacity="0.06"
+      />
+      <circle
+        cx="7"
+        cy="10"
+        r="3.5"
+        fill="currentColor"
+        fillOpacity="0.12"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      {/* Right pillar */}
+      <rect
+        x="46"
+        y="10"
+        width="6"
+        height="36"
+        rx="3"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        fill="currentColor"
+        fillOpacity="0.06"
+      />
+      <circle
+        cx="49"
+        cy="10"
+        r="3.5"
+        fill="currentColor"
+        fillOpacity="0.12"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+
+      {open ? (
+        <>
+          {/* Left door (open — perspective) */}
+          <path
+            d="M10 16 L16 20 L16 40 L10 44"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="currentColor"
+            fillOpacity="0.06"
+          />
+          <line
+            x1="13"
+            y1="18"
+            x2="13"
+            y2="42"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          {/* Right door (open — perspective) */}
+          <path
+            d="M46 16 L40 20 L40 40 L46 44"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="currentColor"
+            fillOpacity="0.06"
+          />
+          <line
+            x1="43"
+            y1="18"
+            x2="43"
+            y2="42"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+        </>
+      ) : (
+        <>
+          {/* Left door */}
+          <path
+            d="M10 16 L27 16 L27 44 L10 44"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="currentColor"
+            fillOpacity="0.04"
+          />
+          <line
+            x1="15"
+            y1="16"
+            x2="15"
+            y2="44"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.2"
+            strokeLinecap="round"
+          />
+          <line
+            x1="21"
+            y1="16"
+            x2="21"
+            y2="44"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.2"
+            strokeLinecap="round"
+          />
+          <line
+            x1="10"
+            y1="30"
+            x2="27"
+            y2="30"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          {/* Right door */}
+          <path
+            d="M29 16 L46 16 L46 44 L29 44"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="currentColor"
+            fillOpacity="0.04"
+          />
+          <line
+            x1="35"
+            y1="16"
+            x2="35"
+            y2="44"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.2"
+            strokeLinecap="round"
+          />
+          <line
+            x1="41"
+            y1="16"
+            x2="41"
+            y2="44"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.2"
+            strokeLinecap="round"
+          />
+          <line
+            x1="29"
+            y1="30"
+            x2="46"
+            y2="30"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+        </>
+      )}
+
+      {/* Ground */}
+      <line
+        x1="2"
+        y1="48"
+        x2="54"
+        y2="48"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeOpacity="0.1"
+      />
+    </svg>
+  );
+}
+
+export function SlidingGateIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="120" height="120" viewBox="0 0 56 56" fill="none" className="text-illu">
+      {/* Left pillar */}
+      <rect
+        x="3"
+        y="10"
+        width="5"
+        height="34"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        fill="currentColor"
+        fillOpacity="0.08"
+      />
+      {/* Right pillar */}
+      <rect
+        x="48"
+        y="10"
+        width="5"
+        height="34"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        fill="currentColor"
+        fillOpacity="0.08"
+      />
+      {/* Rail */}
+      <line
+        x1="8"
+        y1="44"
+        x2="48"
+        y2="44"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeOpacity="0.2"
+      />
+
+      {open ? (
+        <>
+          {/* Panel slid left */}
+          <rect
+            x="8"
+            y="14"
+            width="16"
+            height="29"
+            rx="2"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="currentColor"
+            fillOpacity="0.06"
+          />
+          <line
+            x1="13"
+            y1="16"
+            x2="13"
+            y2="41"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeOpacity="0.15"
+            strokeLinecap="round"
+          />
+          <line
+            x1="18"
+            y1="16"
+            x2="18"
+            y2="41"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeOpacity="0.15"
+            strokeLinecap="round"
+          />
+          {/* Arrow hint */}
+          <path
+            d="M32 28 L27 28 M29 25 L27 28 L29 31"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeOpacity="0.25"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : (
+        <>
+          {/* Full panel closed */}
+          <rect
+            x="8"
+            y="14"
+            width="40"
+            height="29"
+            rx="2"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="currentColor"
+            fillOpacity="0.04"
+          />
+          {/* Vertical bars */}
+          <line
+            x1="14"
+            y1="16"
+            x2="14"
+            y2="41"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          <line
+            x1="20"
+            y1="16"
+            x2="20"
+            y2="41"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          <line
+            x1="26"
+            y1="16"
+            x2="26"
+            y2="41"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          <line
+            x1="32"
+            y1="16"
+            x2="32"
+            y2="41"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          <line
+            x1="38"
+            y1="16"
+            x2="38"
+            y2="41"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          <line
+            x1="44"
+            y1="16"
+            x2="44"
+            y2="41"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          {/* Horizontal bar */}
+          <line
+            x1="8"
+            y1="28"
+            x2="48"
+            y2="28"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.15"
+            strokeLinecap="round"
+          />
+        </>
+      )}
+
+      {/* Ground */}
+      <line
+        x1="2"
+        y1="48"
+        x2="54"
+        y2="48"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeOpacity="0.1"
+      />
+    </svg>
+  );
+}
+
+export function GarageDoorIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="120" height="120" viewBox="0 0 56 56" fill="none" className="text-illu">
+      {/* Roof */}
+      <path
+        d="M6 16 L28 6 L50 16"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      {/* Walls */}
+      <path
+        d="M8 16 L8 48 L48 48 L48 16"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="currentColor"
+        fillOpacity="0.03"
+      />
+
+      {open ? (
+        <>
+          {/* Door rolled up */}
+          <rect
+            x="13"
+            y="19"
+            width="30"
+            height="7"
+            rx="2"
+            fill="currentColor"
+            fillOpacity="0.1"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <line
+            x1="13"
+            y1="22.5"
+            x2="43"
+            y2="22.5"
+            stroke="currentColor"
+            strokeWidth="0.8"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+        </>
+      ) : (
+        <>
+          {/* Door closed */}
+          <rect
+            x="13"
+            y="20"
+            width="30"
+            height="26"
+            rx="2"
+            fill="currentColor"
+            fillOpacity="0.08"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Sections */}
+          <line
+            x1="13"
+            y1="26.5"
+            x2="43"
+            y2="26.5"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          <line
+            x1="13"
+            y1="33"
+            x2="43"
+            y2="33"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          <line
+            x1="13"
+            y1="39.5"
+            x2="43"
+            y2="39.5"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeOpacity="0.18"
+            strokeLinecap="round"
+          />
+          {/* Handle */}
+          <line
+            x1="26"
+            y1="42"
+            x2="30"
+            y2="42"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeOpacity="0.3"
+          />
+        </>
+      )}
+
+      {/* Ground */}
+      <line
+        x1="4"
+        y1="48"
+        x2="52"
+        y2="48"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeOpacity="0.12"
+      />
+    </svg>
+  );
+}
+
+export function PoolPumpIcon({ on }: { on: boolean }) {
+  // Single static SVG — same geometry in both states. Stroke reflects state
+  // (blue ON, muted grey OFF). All filled shapes use transparent + low-alpha
+  // currentColor tints so the icon reads cleanly on both light and dark
+  // cards (no jarring white fills). Water inside the pipes and the tank is
+  // rendered only when ON, via the same currentColor, so it stays on-theme.
+  const pipeWaterOpacity = on ? 0.35 : 0;
+  const tankWaterExtra = on ? 0.08 : 0;
+  return (
+    <svg
+      width="120"
+      height="120"
+      viewBox="0 0 56 56"
+      fill="none"
+      className={on ? "text-illu" : "text-text-tertiary"}
+    >
+      {/* PIPES — single continuous outline with smoothed joints. Inner
+       * "water" core uses the same currentColor at higher opacity when ON,
+       * invisible when OFF (hollow-pipe look). */}
+      {(() => {
+        const d = "M14 16 L14 11 L42 11 L42 20 " + "M42 36 L42 49 L3 49 " + "M14 45 L14 49";
+        return (
+          <>
+            <path
+              d={d}
+              stroke="currentColor"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+            <path
+              d={d}
+              stroke="currentColor"
+              strokeOpacity={pipeWaterOpacity}
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          </>
+        );
+      })()}
+
+      {/* MANOMETER — needle kept at one static angle */}
+      <circle
+        cx="28"
+        cy="10"
+        r="5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        fill="currentColor"
+        fillOpacity="0.04"
+      />
+      <line
+        x1="28"
+        y1="10"
+        x2="30.5"
+        y2="7.5"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+      <circle cx="28" cy="10" r="0.9" fill="currentColor" />
+
+      {/* TANK (3-stages) — subtle currentColor tints throughout; the lower
+       * body gets extra opacity when ON to hint at a filled reservoir. */}
+      <path
+        d="M8 16 Q8 14 10 14 L18 14 Q20 14 20 16 L20 18 L8 18 Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        fill="currentColor"
+        fillOpacity="0.04"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8 18 Q5 21 5 25 L5 28 L23 28 L23 25 Q23 21 20 18 Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        fill="currentColor"
+        fillOpacity="0.04"
+        strokeLinejoin="round"
+      />
+      <rect
+        x="4"
+        y="28"
+        width="20"
+        height="3"
+        rx="0.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        fill="currentColor"
+        fillOpacity="0.06"
+      />
+      <path
+        d="M5 31 L5 41 Q5 45 10 45 L18 45 Q23 45 23 41 L23 31 Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        fill="currentColor"
+        fillOpacity={0.04 + tankWaterExtra}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M9 21 L9 25"
+        stroke="currentColor"
+        strokeWidth="0.6"
+        strokeLinecap="round"
+        opacity="0.5"
+      />
+
+      {/* JUNCTION BOX — transparent body + 4 screws */}
+      <rect
+        x="34"
+        y="20"
+        width="16"
+        height="16"
+        rx="1"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        fill="currentColor"
+        fillOpacity="0.04"
+      />
+      <circle cx="37" cy="23" r="0.9" fill="currentColor" />
+      <circle cx="47" cy="23" r="0.9" fill="currentColor" />
+      <circle cx="37" cy="33" r="0.9" fill="currentColor" />
+      <circle cx="47" cy="33" r="0.9" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function PoolCoverIcon({ position }: { position: number | null }) {
+  // position 0..100 (% open). null = unknown.
+  // Bucketing mirrors the shutter widget: 0/25/50/75/100.
+  const bucket =
+    position === null
+      ? 50
+      : position <= 12
+        ? 0
+        : position <= 37
+          ? 25
+          : position <= 62
+            ? 50
+            : position <= 87
+              ? 75
+              : 100;
+
+  // Layout — pool basin spans almost the whole 56×56 viewBox (immersed cover,
+  // no visible roller). Landscape ratio ~1.6:1. Shifted up a few units so
+  // the picto sits visually centered (the dashboard layout was reading too
+  // low otherwise).
+  const POOL_X = 3;
+  const POOL_W = 50;
+  const POOL_Y = 12;
+  const POOL_H = 32;
+  const SLAT_Y = POOL_Y + 2;
+  const SLAT_H = POOL_H - 4;
+  const SLAT_X_START = POOL_X + 0.5;
+  const SLAT_X_END = POOL_X + POOL_W - 0.5;
+  const SLAT_PITCH = 3.5;
+  const SLAT_W = 3;
+  const MAX_SLATS = Math.floor((SLAT_X_END - SLAT_X_START - SLAT_W) / SLAT_PITCH) + 1;
+  // OPEN (100%) → no slat ; CLOSED (0%) → enough slats to cover the basin edge
+  // to edge (so no water peeks out past the last slat).
+  const slatCount =
+    bucket === 100
+      ? 0
+      : bucket === 75
+        ? Math.max(1, Math.round(MAX_SLATS * 0.25))
+        : bucket === 50
+          ? Math.round(MAX_SLATS * 0.5)
+          : bucket === 25
+            ? Math.round(MAX_SLATS * 0.75)
+            : MAX_SLATS;
+
+  const id = useId();
+  const waterGrad = `pool-water-${id}`;
+  const slatGrad = `pool-slat-${id}`;
+
+  // Water waves only on the uncovered area (right of the last slat)
+  const lastSlatRight = SLAT_X_START + (slatCount > 0 ? slatCount * SLAT_PITCH : 0);
+  const waveStartX = Math.max(POOL_X + 2, lastSlatRight + 1);
+
+  return (
+    <svg width="138" height="138" viewBox="0 0 56 56" fill="none" className="text-illu">
+      <defs>
+        <linearGradient id={waterGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.04" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.08" />
+        </linearGradient>
+        <linearGradient id={slatGrad} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.45" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.65" />
+        </linearGradient>
+      </defs>
+
+      {/* Pool basin */}
+      <rect
+        x={POOL_X}
+        y={POOL_Y}
+        width={POOL_W}
+        height={POOL_H}
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        fill={`url(#${waterGrad})`}
+      />
+      <line
+        x1={POOL_X}
+        y1={POOL_Y + POOL_H / 2}
+        x2={POOL_X + POOL_W}
+        y2={POOL_Y + POOL_H / 2}
+        stroke="currentColor"
+        strokeWidth="0.6"
+        opacity="0.1"
+      />
+
+      {/* Water waves on the uncovered area — extend across the full width
+       * and height of the pool when slats don't cover. */}
+      {slatCount < MAX_SLATS &&
+        (() => {
+          const waveEndX = POOL_X + POOL_W - 1.5;
+          const waveAvail = waveEndX - waveStartX;
+          if (waveAvail < 4) return null;
+          const WAVE_PITCH_X = 4; // crest period
+          const WAVE_ROW_PITCH = 5; // vertical spacing
+          const wavesTopY = POOL_Y + 4;
+          // Push the bottom row closer to the basin floor so a wave sits at the
+          // very bottom of the water area.
+          const wavesBottomY = POOL_Y + POOL_H - 2;
+          const rows: number[] = [];
+          for (let y = wavesTopY; y <= wavesBottomY; y += WAVE_ROW_PITCH) rows.push(y);
+          const crestCount = Math.floor(waveAvail / WAVE_PITCH_X);
+          return rows.map((y, rowIdx) => {
+            // Phase shift per row for a more natural look
+            const phase = rowIdx * 2;
+            let d = `M${waveStartX} ${y}`;
+            for (let i = 1; i <= crestCount; i++) {
+              const cx = waveStartX + (i - 0.5) * WAVE_PITCH_X;
+              const ex = waveStartX + i * WAVE_PITCH_X;
+              const cy = y + (i % 2 === 0 ? -1 : 1) * (1 - (phase % 2));
+              d += ` Q${cx} ${cy} ${ex} ${y}`;
+            }
+            return (
+              <path
+                key={rowIdx}
+                d={d}
+                stroke="currentColor"
+                strokeWidth="0.7"
+                strokeOpacity="0.35"
+                fill="none"
+                strokeLinecap="round"
+              />
+            );
+          });
+        })()}
+
+      {/* Cover slats — vertical, rolling out from the roller. */}
+      {Array.from({ length: slatCount }).map((_, i) => (
+        <rect
+          key={i}
+          x={SLAT_X_START + i * SLAT_PITCH}
+          y={SLAT_Y}
+          width={SLAT_W}
+          height={SLAT_H}
+          rx="0.8"
+          fill={`url(#${slatGrad})`}
+        />
+      ))}
     </svg>
   );
 }

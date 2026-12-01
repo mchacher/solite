@@ -6,7 +6,10 @@
 // every type but `light_onoff`, `light_dimmable`, `light_color`, `switch` and `shutter`; the
 // metering attach of a single-channel switch; the
 // `shutter_*` key convention (no Solite device has it: only Sowel's category fallback stays); the
-// door, VMC and solar rules. Structural input types, as in Sowel.
+// VMC and solar rules, and the LoRa `RS*` reed rows and `contact_window` rows of the gate (spec 091 adds
+// the awning, the door, the gate, the pool pump and the pool cover: the pump as `light_onoff`; the
+// awning, the door and the pool cover as `shutter`, the door with its end-state word). Structural
+// input types, as in Sowel.
 import type { DataCategory, DataType, EquipmentType, OrderCategory } from "../types";
 
 /** Structural subset of a device data this module needs. */
@@ -33,13 +36,36 @@ export interface BindingCandidate {
   orderKeys: string[];
 }
 
-/** The types whose compatibility and binding follow the candidates (Sowel's list, cut to the eight). */
+/** Words only a door's end-state reading speaks; never commands (Sowel's spec 190). */
+const DOOR_END_STATE_WORDS = new Set(["CLOSED", "OPENING", "CLOSING", "FAULT"]);
+
+/**
+ * Sowel's spec 190: whether a reading is a door's end state (OPEN / CLOSED / OPENING / CLOSING /
+ * FAULT). Its enum speaks one of the words a command never uses; or, when it declares no enum, it
+ * carries the move order's own key.
+ */
+export function isDoorEndStateData(data: CandidateData, moveOrderKeys: readonly string[]): boolean {
+  if (data.category === "shutter_position") return false;
+  if (data.enumValues && data.enumValues.length > 0) {
+    return data.enumValues.some(
+      (v) => typeof v === "string" && DOOR_END_STATE_WORDS.has(v.toUpperCase()),
+    );
+  }
+  return moveOrderKeys.includes(data.key);
+}
+
+/** The types whose compatibility and binding follow the candidates (Sowel's list, cut to the thirteen). */
 export const CANDIDATE_BASED_TYPES: ReadonlySet<EquipmentType> = new Set<EquipmentType>([
   "light_onoff",
   "light_dimmable",
   "light_color",
   "switch",
   "shutter",
+  "pool_pump",
+  "awning",
+  "door",
+  "pool_cover",
+  "gate",
 ]);
 
 const ONOFF_TOKENS = new Set(["ON", "OFF", "TOGGLE"]);
@@ -63,6 +89,14 @@ export function isOnOffOrder(order: CandidateOrder): boolean {
   );
 }
 
+/** An order that can trigger a gate (Sowel's `isGateTriggerOrder`): an on/off channel, `R1`..`R4`, `command`, `gate_trigger`. */
+function isGateTriggerOrder(order: CandidateOrder): boolean {
+  if (isOnOffOrder(order)) return true;
+  if (/^R[1-4]$/.test(order.key)) return true;
+  if (order.key === "command" || order.key === "gate_trigger") return true;
+  return order.category === "gate_trigger";
+}
+
 /** The candidates of a device for an equipment type (empty for a type that is not candidate-based). */
 export function computeBindingCandidates(
   equipmentType: EquipmentType,
@@ -71,6 +105,7 @@ export function computeBindingCandidates(
 ): BindingCandidate[] {
   switch (equipmentType) {
     case "switch":
+    case "pool_pump":
     case "light_onoff": {
       // One candidate per on/off command channel, with the data of the same key.
       const candidates: BindingCandidate[] = [];
@@ -117,6 +152,9 @@ export function computeBindingCandidates(
       }
       return candidates;
     }
+    case "pool_cover":
+    case "awning":
+    case "door":
     case "shutter": {
       // Sowel's category fallback: one channel, whatever the keys are called.
       const dataKeys = deviceData
@@ -126,7 +164,35 @@ export function computeBindingCandidates(
         .filter((o) => o.category === "set_shutter_position" || o.category === "shutter_move")
         .map((o) => o.key);
       if (orderKeys.length === 0) return [];
+      // Sowel's spec 190: a door also binds its end-state word, which no key convention names (one
+      // channel here, so the word belongs to it).
+      if (equipmentType === "door") {
+        for (const d of deviceData) {
+          if (!dataKeys.includes(d.key) && isDoorEndStateData(d, orderKeys)) dataKeys.push(d.key);
+        }
+      }
       return [{ id: "shutter1", label: "Shutter", dataKeys, orderKeys }];
+    }
+    case "gate": {
+      // Sowel's spec 150: one candidate per trigger-like order (on/off channel, `R1`..`R4`,
+      // `command`, `gate_trigger`), with the device's contact data; the relay's own state is not
+      // bound (the gate's state is a virtual binding, and a `light_state` would count as a light).
+      // A contact-only device gets a contact candidate.
+      const feedback = deviceData.filter((d) => d.category === "contact_door").map((d) => d.key);
+      const candidates: BindingCandidate[] = [];
+      for (const o of deviceOrders) {
+        if (!isGateTriggerOrder(o)) continue;
+        candidates.push({ id: o.key, label: o.key, dataKeys: [...feedback], orderKeys: [o.key] });
+      }
+      if (candidates.length === 0 && feedback.length > 0) {
+        candidates.push({
+          id: "contact",
+          label: "Contact sensor",
+          dataKeys: feedback,
+          orderKeys: [],
+        });
+      }
+      return candidates;
     }
     case "energy_meter":
     case "main_energy_meter":

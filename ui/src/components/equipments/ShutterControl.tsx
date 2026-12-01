@@ -1,15 +1,16 @@
 // Ported from Sowel ui/src/components/equipments/ShutterControl.tsx (Sowel commit 5da84dc1, UI
-// 1.87.0). Cuts (spec 069): the awning, the pool cover and the door (the box has the shutter
-// only: no door pill, vertical arrows) and the full-size layout (the box shows the compact one,
-// in the zone's rows). Type changes for Preact: `React.MouseEvent` is `MouseEvent`,
+// 1.87.0). Cut (spec 069): the full-size layout (the box shows the compact one, in the zone's
+// rows). Spec 091 brings back the awning's words (deployed, retracted, extend, retract), the door's
+// pill and the pool cover's horizontal arrows. Type changes for Preact: `React.MouseEvent` is `MouseEvent`,
 // `e.target.value` is `e.currentTarget.value`.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronUp, ChevronDown, Square } from "lucide-react";
+import { ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Square } from "lucide-react";
 import type { EquipmentWithDetails } from "../../types";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
 import { formatPercent } from "../../lib/format";
 import { allSupportStop } from "./bindingUtils";
+import { doorWordPill } from "./door-pill";
 
 interface ShutterControlProps {
   equipment: EquipmentWithDetails;
@@ -22,8 +23,8 @@ interface ShutterControlProps {
 }
 
 /**
- * The compact state pill: Ouvert / Fermé at the ends of the travel, the percentage in between.
- * Nothing when the position is unknown. `position` overrides the reported one while the slider
+ * The compact state pill: the door word, or Ouvert / Fermé at the ends of the travel (Déployé /
+ * Rétracté for an awning), the percentage in between. Nothing when the position is unknown. `position` overrides the reported one while the slider
  * is being dragged.
  */
 export function ShutterStatePill({
@@ -43,19 +44,41 @@ export function ShutterStatePill({
       : binding && typeof binding.value === "number"
         ? binding.value
         : null;
+  const isAwning = equipment.type === "awning";
+  const isDoor = equipment.type === "door";
+  const doorPill = doorWordPill(equipment);
+  const pillAtZeroKey = isAwning
+    ? "controls.retracted"
+    : isDoor
+      ? "controls.doorClosed"
+      : "controls.closed";
+  const pillAtHundredKey = isAwning
+    ? "controls.deployed"
+    : isDoor
+      ? "controls.doorOpen"
+      : "controls.opened";
 
+  if (doorPill) {
+    return (
+      <span
+        className={`text-micro font-semibold px-[7px] py-[1px] rounded-full ${doorPill.className}`}
+      >
+        {t(doorPill.key)}
+      </span>
+    );
+  }
   if (position === null) return null;
   if (position === 100) {
     return (
       <span className="text-micro font-semibold text-text-secondary px-[7px] py-[1px] rounded-full bg-border-light">
-        {t("controls.opened")}
+        {t(pillAtHundredKey)}
       </span>
     );
   }
   if (position === 0) {
     return (
       <span className="text-micro font-semibold text-shutter-500 px-[7px] py-[1px] rounded-full bg-shutter-50">
-        {t("controls.closed")}
+        {t(pillAtZeroKey)}
       </span>
     );
   }
@@ -120,6 +143,13 @@ export function ShutterControl({
     slider.onCommit((v) => onExecuteOrder(positionOrderBinding.alias, v));
   };
 
+  // Pool covers slide sideways, so their arrows point left and right; shutters, awnings and doors
+  // keep up and down. An awning relabels: OPEN retracts, CLOSE extends (the wiring is a shutter's).
+  const OpenIcon = equipment.type === "pool_cover" ? ChevronLeft : ChevronUp;
+  const CloseIcon = equipment.type === "pool_cover" ? ChevronRight : ChevronDown;
+  const openKey = equipment.type === "awning" ? "controls.retract" : "controls.open";
+  const closeKey = equipment.type === "awning" ? "controls.extend" : "controls.close";
+
   // Layout: slider (80px), state pill, 3 bordered 24x24 buttons.
   const sttClass =
     "w-[24px] h-[24px] inline-flex items-center justify-center border border-border-light bg-surface text-text-tertiary rounded-sm transition-colors duration-150 cursor-pointer hover:bg-shutter-50 hover:text-shutter-500 hover:border-shutter-500 disabled:opacity-50 disabled:cursor-not-allowed";
@@ -162,10 +192,10 @@ export function ShutterControl({
               onClick={(e) => handleCommand("OPEN", e)}
               disabled={executing}
               className={sttClass}
-              title={t("controls.open")}
-              aria-label={t("controls.open")}
+              title={t(openKey)}
+              aria-label={t(openKey)}
             >
-              <ChevronUp size={10} strokeWidth={2} />
+              <OpenIcon size={10} strokeWidth={2} />
             </button>
             {hasStop && (
               <button
@@ -182,10 +212,10 @@ export function ShutterControl({
               onClick={(e) => handleCommand("CLOSE", e)}
               disabled={executing}
               className={sttClass}
-              title={t("controls.close")}
-              aria-label={t("controls.close")}
+              title={t(closeKey)}
+              aria-label={t(closeKey)}
             >
-              <ChevronDown size={10} strokeWidth={2} />
+              <CloseIcon size={10} strokeWidth={2} />
             </button>
           </div>
         </>

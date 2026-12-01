@@ -1,7 +1,9 @@
 // Ported from Sowel ui/src/components/home/CompactEquipmentCard.tsx (Sowel commit 5da84dc1, UI
-// 1.87.0), cut to the fifteen types of the box (specs 069, 084 and 091, decision D96): lights,
+// 1.87.0), cut to the twenty types of the box (specs 069, 084 and 091, decision D96): lights,
 // switch, sensor, shutter, thermostat, button, water heater, heater, water valve, the three energy
-// meters, the appliance and the generic row. Spec 091: a meter's row shows its live power (never an
+// meters, the appliance, the awning, the door, the gate, the pool pump, the pool cover and the
+// generic row. Spec 091: the gate's row has its state pill and one button (no confirmation, no
+// multi-action buttons). Spec 091: a meter's row shows its live power (never an
 // energy), the appliance's its state; the appliance's progress and remaining time are cut. Cut:
 // the other types' readings and controls, the camera, the weather summaries, the timed command, the
 // solar channel, Sowel's router state, the water heater's day energy (the box keeps no day
@@ -21,6 +23,7 @@ import { LightControl } from "../equipments/LightControl";
 import { findMainOnOffOrder } from "../equipments/bindingUtils";
 import { HeaterControl, HeaterModeBadge } from "../equipments/HeaterControl";
 import { ShutterControl, ShutterStatePill } from "../equipments/ShutterControl";
+import { GateControl, GateStateBadge } from "../equipments/GateControl";
 import { ThermostatCard, ThermostatInsideTemp } from "../equipments/ThermostatCard";
 import { EquipmentStatusBadge } from "../equipments/EquipmentStatusBadge";
 import { familyOf, tileClasses } from "../../lib/equipment-family";
@@ -61,6 +64,10 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
     isHeater,
     isEnergyMeter,
     isAppliance,
+    isShutterFamily,
+    isGate,
+    isPoolPump,
+    isPoolCover,
     isSensor,
     isThermostat,
     stateBinding,
@@ -70,7 +77,8 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
     iconElement,
     running,
   } = useEquipmentState(equipment);
-  const isShutter = equipment.type === "shutter";
+  // The shutter, the awning, the door and the pool cover share the shutter's row control.
+  const isShutter = isShutterFamily || isPoolCover;
   const isKnownType =
     isLight ||
     isSwitch ||
@@ -81,9 +89,10 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
     isAppliance ||
     isSensor ||
     isShutter ||
+    isGate ||
     isThermostat;
-  // The equipments the row draws with the on/off control of a light.
-  const isRelay = isLight || isSwitch || isWaterHeater || isWaterValve;
+  // The equipments the row draws with the on/off control of a light (the pool pump is a relay).
+  const isRelay = isLight || isSwitch || isWaterHeater || isWaterValve || isPoolPump;
   const primaryBinding = !isKnownType ? (equipment.dataBindings[0] ?? null) : null;
 
   // A switch that meters its power shows it live next to the toggle; a bare relay has no power
@@ -297,7 +306,24 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
           </RowControls>
         )}
 
-        {/* Shutter: the state pill gives way, the buttons (and the slider, from sm) stay. */}
+        {/* Gate: the state pill gives way, the command stays. */}
+        {isGate && controls && (
+          <RowReadings fromSm={!rowState?.keepPill}>
+            <GateStateBadge equipment={equipment} />
+          </RowReadings>
+        )}
+        {isGate && controls && (
+          <RowControls>
+            <GateControl
+              equipment={equipment}
+              onExecuteOrder={execFor}
+              compact
+              withReadings={false}
+            />
+          </RowControls>
+        )}
+
+        {/* Shutter (and awning, door, pool cover): the state pill gives way, the buttons (and the slider, from sm) stay. */}
         {isShutter && controls && (
           <RowReadings fromSm={!rowState?.keepPill}>
             <ShutterStatePill equipment={equipment} />

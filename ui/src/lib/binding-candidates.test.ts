@@ -122,3 +122,137 @@ describe("the energy meters and the appliance (spec 091)", () => {
     expect(computeBindingCandidates("energy_meter", [], [])).toEqual([]);
   });
 });
+
+describe("the awning, the door, the pool cover, the pool pump and the gate (spec 091)", () => {
+  const mover = () =>
+    deviceWithData("m", "Mover", [["position", "shutter_position"]], {}, [
+      {
+        key: "state",
+        type: "enum",
+        category: "shutter_move",
+        enumValues: ["OPEN", "CLOSE", "STOP"],
+      },
+      { key: "position", type: "number", category: "set_shutter_position" },
+    ]);
+  const relay2 = () =>
+    deviceWithData(
+      "r",
+      "Two relays",
+      [
+        ["l1", "light_state", "boolean"],
+        ["l2", "light_state", "boolean"],
+      ],
+      {},
+      [
+        { key: "l1", type: "boolean", category: "light_toggle" },
+        { key: "l2", type: "boolean", category: "light_toggle" },
+      ],
+    );
+
+  it("gives a pool pump one candidate per on/off channel, with the data of the same key", () => {
+    const [data, orders] = of(relay2());
+    expect(computeBindingCandidates("pool_pump", data, orders)).toEqual([
+      { id: "l1", label: "l1", dataKeys: ["l1"], orderKeys: ["l1"] },
+      { id: "l2", label: "l2", dataKeys: ["l2"], orderKeys: ["l2"] },
+    ]);
+    const [plugData, plugOrders] = of(fixtures.zbminir2());
+    expect(computeBindingCandidates("pool_pump", plugData, plugOrders)).toHaveLength(1);
+  });
+
+  it.each(["awning", "door", "pool_cover"] as const)(
+    "gives %s one candidate with the shutter's orders and its position",
+    (type) => {
+      const [data, orders] = of(mover());
+      expect(computeBindingCandidates(type, data, orders)).toEqual([
+        {
+          id: "shutter1",
+          label: "Shutter",
+          dataKeys: ["position"],
+          orderKeys: ["state", "position"],
+        },
+      ]);
+    },
+  );
+
+  const withWord = (values: string[] | null, extraChannel = false) => {
+    const device = deviceWithData(
+      "d",
+      "Door",
+      [
+        ["position", "shutter_position"],
+        ["door", "generic", "enum"],
+      ],
+      {},
+      [
+        {
+          key: "state",
+          type: "enum",
+          category: "shutter_move",
+          enumValues: ["OPEN", "CLOSE", "STOP"],
+        },
+        ...(extraChannel
+          ? [{ key: "shutter_move", type: "enum" as const, category: "shutter_move" as const }]
+          : []),
+      ],
+    );
+    if (values) device.data[1].enumValues = values;
+    return device;
+  };
+
+  it("attaches a door's end-state word to its candidate", () => {
+    const [data, orders] = of(withWord(["OPEN", "CLOSED", "FAULT"]));
+    const [candidate] = computeBindingCandidates("door", data, orders);
+    expect(candidate.dataKeys).toEqual(["position", "door"]);
+  });
+
+  it("does not attach a word an ON/OFF enum speaks, nor to an awning", () => {
+    const [on, onOrders] = of(withWord(["ON", "OFF"]));
+    expect(computeBindingCandidates("door", on, onOrders)[0].dataKeys).toEqual(["position"]);
+    const [data, orders] = of(withWord(["OPEN", "CLOSED", "FAULT"]));
+    expect(computeBindingCandidates("awning", data, orders)[0].dataKeys).toEqual(["position"]);
+  });
+
+  const gateRelay = () => {
+    const device = fixtures.zbminir2();
+    device.data = [
+      ...device.data,
+      {
+        id: "zb-contact",
+        deviceId: "zb",
+        key: "contact",
+        type: "boolean",
+        category: "contact_door",
+        value: true,
+        lastUpdated: null,
+      },
+    ];
+    return device;
+  };
+
+  it("gives a gate on a relay the order and the contact, not the relay's own state", () => {
+    const [data, orders] = of(gateRelay());
+    expect(computeBindingCandidates("gate", data, orders)).toEqual([
+      { id: "state", label: "state", dataKeys: ["contact"], orderKeys: ["state"] },
+    ]);
+  });
+
+  it("gives a gate one candidate per trigger: R1 and R2", () => {
+    const device = deviceWithData("g", "Board", [], {}, [
+      { key: "R1", type: "boolean" },
+      { key: "R2", type: "boolean" },
+      { key: "turbo_mode", type: "boolean" },
+    ]);
+    const [data, orders] = of(device);
+    expect(computeBindingCandidates("gate", data, orders).map((c) => c.id)).toEqual(["R1", "R2"]);
+  });
+
+  it("gives a contact-only device a contact candidate, a temperature sensor none", () => {
+    const contact = deviceWithData("c", "Contact", [["contact", "contact_door", "boolean"]]);
+    const [data, orders] = of(contact);
+    expect(computeBindingCandidates("gate", data, orders)).toEqual([
+      { id: "contact", label: "Contact sensor", dataKeys: ["contact"], orderKeys: [] },
+    ]);
+    const [tData, tOrders] = of(fixtures.th01());
+    expect(computeBindingCandidates("gate", tData, tOrders)).toEqual([]);
+  });
+});

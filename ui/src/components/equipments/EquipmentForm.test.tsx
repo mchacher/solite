@@ -61,22 +61,27 @@ describe("EquipmentForm", () => {
     expect(next().disabled).toBe(true);
   });
 
-  it("offers the fifteen types sorted by label, light_color among them", () => {
+  it("offers the twenty types sorted by label, light_color among them", () => {
     setup();
     const labels = Array.from((screen.getByLabelText("Type") as HTMLSelectElement).options).map(
       (o) => o.textContent,
     );
     expect(labels).toEqual([
       "Appliance",
+      "Awning",
       "Button or remote",
+      "Door",
       "Electric Heater",
       "Energy Meter (main)",
       "Energy Meter (production)",
       "Energy Meter (sub-meter)",
+      "Gate",
       "Light (Color)",
       "Light (Dimmable)",
       "Light (On/Off)",
       "Plug or relay",
+      "Pool cover",
+      "Pool pump",
       "Sensor",
       "Shutter",
       "Thermostat",
@@ -89,14 +94,14 @@ describe("EquipmentForm", () => {
   it("keeps the type of an equipment of a type it does not offer, shown as written", async () => {
     const { onSubmit, onClose } = setup({
       title: "Edit equipment",
-      initial: { name: "Portail", type: "door", zoneId: "garage" },
+      initial: { name: "Meteo", type: "weather", zoneId: "garage" },
     });
     const select = screen.getByLabelText("Type") as HTMLSelectElement;
-    expect(select.value).toBe("door");
-    expect(Array.from(select.options).map((o) => o.textContent)).toContain("door");
+    expect(select.value).toBe("weather");
+    expect(Array.from(select.options).map((o) => o.textContent)).toContain("weather");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ type: "door" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ type: "weather" }));
   });
 
   it("gives the devices ticked and read to onSubmit, and closes", async () => {

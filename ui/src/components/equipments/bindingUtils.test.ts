@@ -7,6 +7,7 @@ import {
   computeBindingPlan,
   computeMissingBindings,
   countPlanned,
+  deviceDataBindings,
   fetchDevices,
   isRelevantData,
   isRelevantOrder,
@@ -468,5 +469,107 @@ describe("the energy meters and the appliance (spec 091)", () => {
       "data:energy>energy",
     ]);
     expect(isRelevantOrder("state", "appliance")).toBe(false);
+  });
+});
+
+describe("the awning, door, gate, pool pump and pool cover (spec 091)", () => {
+  it("binds a gate's relay order under command and its contact under its key", () => {
+    const device = fixtures.zbminir2();
+    device.data = [
+      ...device.data,
+      {
+        id: "zb-contact",
+        deviceId: "zb",
+        key: "contact",
+        type: "boolean",
+        category: "contact_door",
+        value: true,
+        lastUpdated: null,
+      },
+    ];
+    expect(summary(computeBindingPlan([device], "gate"))).toEqual([
+      "data:contact>contact",
+      "order:state>command",
+    ]);
+  });
+
+  it("aliases a gate's R1 and gate_trigger as command", () => {
+    const board = deviceWithData("g", "Board", [], {}, [{ key: "R1", type: "boolean" }]);
+    expect(summary(computeBindingPlan([board], "gate"))).toEqual(["order:R1>command"]);
+    const rts = deviceWithData("s", "RTS", [], {}, [
+      { key: "gate_trigger", type: "boolean", category: "gate_trigger" },
+    ]);
+    expect(summary(computeBindingPlan([rts], "gate"))).toEqual(["order:gate_trigger>command"]);
+  });
+
+  it("binds a door's end-state word under state, whatever the device calls it", () => {
+    const device = deviceWithData(
+      "d",
+      "Door",
+      [
+        ["position", "shutter_position"],
+        ["door", "generic", "enum"],
+      ],
+      {},
+      [
+        {
+          key: "state",
+          type: "enum",
+          category: "shutter_move",
+          enumValues: ["OPEN", "CLOSE", "STOP"],
+        },
+      ],
+    );
+    device.data[1].enumValues = ["OPEN", "CLOSED", "FAULT"];
+    expect(summary(computeBindingPlan([device], "door"))).toEqual([
+      "data:position>position",
+      "data:door>state",
+      "order:state>state",
+    ]);
+  });
+
+  it("binds a pool cover's orders under state and position", () => {
+    const device = deviceWithData("m", "Cover", [["pos", "shutter_position"]], {}, [
+      { key: "move", type: "enum", category: "shutter_move" },
+      { key: "go", type: "number", category: "set_shutter_position" },
+    ]);
+    expect(summary(computeBindingPlan([device], "pool_cover"))).toEqual([
+      "data:pos>position",
+      "order:move>state",
+      "order:go>position",
+    ]);
+  });
+
+  it("keeps a pool pump's R1 as its alias", () => {
+    const board = deviceWithData("p", "Board", [], {}, [
+      { key: "R1", type: "enum", enumValues: ["ON", "OFF"] },
+    ]);
+    expect(summary(computeBindingPlan([board], "pool_pump"))).toEqual(["order:R1>R1"]);
+  });
+
+  it("lists the rules of the five types", () => {
+    expect(isRelevantData("contact_door", "gate")).toBe(true);
+    expect(isRelevantData("light_state", "gate")).toBe(false);
+    expect(isRelevantData("shutter_position", "awning")).toBe(true);
+    expect(isRelevantData("generic", "door")).toBe(true);
+    expect(isRelevantData("light_state", "pool_pump")).toBe(true);
+    expect(isRelevantData("position", "pool_cover")).toBe(true);
+    expect(isRelevantOrder("gate_trigger", "gate")).toBe(true);
+    expect(isRelevantOrder("state", "gate")).toBe(false);
+    expect(isRelevantOrder("power3", "pool_pump")).toBe(true);
+    expect(isRelevantOrder("shutter2_position", "pool_cover")).toBe(true);
+    expect(isRelevantOrder("target_position", "door")).toBe(true);
+  });
+});
+
+describe("the virtual binding of a gate or a pool cover (spec 091)", () => {
+  it("is left out of the bindings a device holds, so a change of devices never removes it", () => {
+    const virtual = dataBinding("state", "gate_state", "open", {
+      id: "virtual:gate_state:g",
+      deviceDataId: "",
+      deviceId: "",
+    });
+    const real = dataBinding("contact", "contact_door", true);
+    expect(deviceDataBindings([virtual, real])).toEqual([real]);
   });
 });

@@ -8,9 +8,18 @@
 // branches, and the battery alerts store (the hook's `batteryAlert` is always empty).
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Power, Loader2, ChevronUp, ChevronDown, Square } from "lucide-react";
+import {
+  Power,
+  Loader2,
+  ChevronUp,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Square,
+} from "lucide-react";
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
 import { useEquipmentState, formatValue } from "../equipments/useEquipmentState";
+import { doorState, isDoorOpenForCount } from "../../lib/door-state";
 import { findOrderByCategory } from "../equipments/bindingUtils";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
 import { useSetpointCommitDelay } from "../../hooks/useSetpointCommit";
@@ -20,7 +29,19 @@ import { SensorValues } from "../equipments/SensorValues";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { formatTemperature } from "../../lib/format";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
-import { LightBulbIcon, ShutterWidgetIcon, ThermometerIcon, MultiSensorIcon } from "./WidgetIcons";
+import {
+  LightBulbIcon,
+  ShutterWidgetIcon,
+  AwningWidgetIcon,
+  GarageDoorIcon,
+  GateWidgetIcon,
+  SlidingGateIcon,
+  PoolCoverIcon,
+  ThermometerIcon,
+  MultiSensorIcon,
+} from "./WidgetIcons";
+import { doorWordPill } from "../equipments/door-pill";
+import { gateActionOf, gateCommandOf, gateStateOf } from "./gate-state";
 import { WidgetCard } from "./WidgetCard";
 import { TileEquipmentContext } from "./tile-equipment-context";
 import { renderWidgetStateIcon, shutterLevel } from "./widget-icons";
@@ -58,7 +79,8 @@ function EquipmentWidgetBody({
 }: EquipmentWidgetProps) {
   const { t } = useTranslation();
   // The hook counts the button as a sensor, as Sowel's: it gets the sensor tile.
-  const { isLight, isShutter, isThermostat, isSensor } = useEquipmentState(equipment);
+  const { isLight, isShutterFamily, isGate, isPoolCover, isThermostat, isSensor } =
+    useEquipmentState(equipment);
 
   // A hand-picked label replaces the whole thing, zone line included: the user
   // named this card themselves, so we have nothing left to disambiguate.
@@ -92,7 +114,29 @@ function EquipmentWidgetBody({
         editMode={editMode}
       />
     );
-  if (isShutter)
+  if (isGate)
+    return (
+      <GateEquipmentWidget
+        label={label}
+        sublabel={sublabel}
+        equipment={equipment}
+        onExecuteOrder={execOrder}
+        iconKey={widget.icon}
+        editMode={editMode}
+      />
+    );
+  if (isPoolCover)
+    return (
+      <PoolCoverEquipmentWidget
+        label={label}
+        sublabel={sublabel}
+        equipment={equipment}
+        onExecuteOrder={execOrder}
+        iconKey={widget.icon}
+      />
+    );
+  // The awning and the door share the shutter's tile: its drawing and words change.
+  if (isShutterFamily)
     return (
       <ShutterEquipmentWidget
         label={label}
@@ -291,6 +335,12 @@ function ShutterEquipmentWidget({
   const [executing, setExecuting] = useState(false);
   const slider = useSliderOverride();
 
+  const isAwning = equipment.type === "awning";
+  // Sowel's spec 190: a door draws the garage-door picto and its own state pill.
+  const isDoor = equipment.type === "door";
+  const doorPill = doorWordPill(equipment);
+  const doorOpen = isDoor && isDoorOpenForCount(doorState(equipment.dataBindings));
+
   const positionBinding = equipment.dataBindings.find((db) => db.category === "shutter_position");
   const devicePosition =
     positionBinding && typeof positionBinding.value === "number" ? positionBinding.value : null;
@@ -312,6 +362,21 @@ function ShutterEquipmentWidget({
     !moveBinding?.enumValues || moveBinding.enumValues.some((v) => v.toUpperCase() === "STOP");
   const level = position !== null ? shutterLevel(position) : null;
 
+  // Awning vocabulary (mirrors ShutterControl): OPEN retracts and CLOSE extends (deploys); position
+  // 0 is retracted and 100 deployed. A door says open and closed in its own words.
+  const pillAtHundred = isAwning
+    ? t("controls.deployed")
+    : isDoor
+      ? t("controls.doorOpen")
+      : t("controls.opened");
+  const pillAtZero = isAwning
+    ? t("controls.retracted")
+    : isDoor
+      ? t("controls.doorClosed")
+      : t("controls.closed");
+  const openTitle = isAwning ? t("controls.retract") : t("controls.open");
+  const closeTitle = isAwning ? t("controls.extend") : t("controls.close");
+
   const handleCommand = async (command: "OPEN" | "STOP" | "CLOSE") => {
     if (executing || !moveBinding) return;
     setExecuting(true);
@@ -328,7 +393,244 @@ function ShutterEquipmentWidget({
       {/* Zone 2: Picto + Etat horizontal */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center h-[104px] my-auto">
         <div />
-        {renderWidgetStateIcon(iconKey, <ShutterWidgetIcon level={level} />)}
+        {renderWidgetStateIcon(
+          iconKey,
+          isAwning ? (
+            <AwningWidgetIcon deployed={position !== null && position > 0} />
+          ) : isDoor ? (
+            <GarageDoorIcon open={doorOpen} />
+          ) : (
+            <ShutterWidgetIcon level={level} />
+          ),
+        )}
+        <div className="pl-2">
+          {doorPill ? (
+            <span className={`text-small font-medium px-2 py-0.5 rounded-sm ${doorPill.className}`}>
+              {t(doorPill.key)}
+            </span>
+          ) : position === null ? (
+            <span className="text-lead text-text-tertiary">{"\u2013"}</span>
+          ) : position === 100 ? (
+            <span className="text-small font-medium text-text-secondary px-2 py-0.5 rounded-sm bg-border-light">
+              {pillAtHundred}
+            </span>
+          ) : position === 0 ? (
+            <span className="text-small font-medium text-text-secondary px-2 py-0.5 rounded-sm bg-border-light">
+              {pillAtZero}
+            </span>
+          ) : (
+            <div className="flex items-baseline gap-0.5">
+              <span className="text-lead font-semibold text-text tabular-nums leading-none">
+                {position}
+              </span>
+              <span className="text-caption font-medium text-text-tertiary">%</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Zone 3: Bouton, up/stop/down */}
+      {hasState && equipment.enabled && (
+        <div className="flex justify-center gap-3 mt-auto pt-1">
+          <button
+            onClick={() => handleCommand("OPEN")}
+            disabled={executing}
+            className="w-10 h-10 flex items-center justify-center rounded-sm transition-all duration-150 cursor-pointer border border-border bg-surface text-text-secondary hover:border-primary/40 hover:text-primary hover:bg-primary/5 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed"
+            title={openTitle}
+          >
+            {executing ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <ChevronUp size={16} strokeWidth={2} />
+            )}
+          </button>
+          {hasStop && (
+            <button
+              onClick={() => handleCommand("STOP")}
+              disabled={executing}
+              className="w-10 h-10 flex items-center justify-center rounded-sm transition-all duration-150 cursor-pointer border border-border bg-surface text-text-secondary hover:border-text-tertiary hover:text-text hover:bg-border-light active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed"
+              title={t("controls.stop")}
+            >
+              <Square size={11} strokeWidth={2.5} />
+            </button>
+          )}
+          <button
+            onClick={() => handleCommand("CLOSE")}
+            disabled={executing}
+            className="w-10 h-10 flex items-center justify-center rounded-sm transition-all duration-150 cursor-pointer border border-border bg-surface text-text-secondary hover:border-primary/40 hover:text-primary hover:bg-primary/5 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed"
+            title={closeTitle}
+          >
+            <ChevronDown size={16} strokeWidth={2} />
+          </button>
+        </div>
+      )}
+    </WidgetCard>
+  );
+}
+
+// ============================================================
+// Gate equipment widget
+// ============================================================
+
+const GATE_ICON_MAP: Record<string, typeof GateWidgetIcon> = {
+  gate: GateWidgetIcon,
+  sliding_gate: SlidingGateIcon,
+  garage_door: GarageDoorIcon,
+};
+
+function GateEquipmentWidget({
+  label,
+  sublabel,
+  equipment,
+  onExecuteOrder,
+  iconKey,
+  editMode,
+}: {
+  label: string;
+  sublabel?: string;
+  equipment: EquipmentWithDetails;
+  onExecuteOrder: (alias: string, value: unknown) => Promise<void>;
+  iconKey?: string;
+  /** Edit mode disables the tap-to-act so the tile can be dragged and renamed. */
+  editMode?: boolean;
+}) {
+  const { t } = useTranslation();
+  const [executing, setExecuting] = useState(false);
+
+  const gateState = gateStateOf(equipment);
+  const isOpen = gateState === "open";
+  // One boolean command and an enabled gate: a press sends it with no value (an impulse). An order
+  // of another type (the multi-action gate) and a disabled gate have no button.
+  const commandBinding = gateCommandOf(equipment);
+
+  const press = async () => {
+    if (executing || !commandBinding) return;
+    setExecuting(true);
+    try {
+      await onExecuteOrder(commandBinding.alias, null);
+    } finally {
+      setExecuting(false);
+    }
+  };
+
+  const IconComp = (iconKey && GATE_ICON_MAP[iconKey]) || GateWidgetIcon;
+
+  return (
+    <WidgetCard
+      label={label}
+      sublabel={sublabel}
+      onClick={commandBinding && !editMode ? () => void press() : undefined}
+    >
+      {/* Icon centered */}
+      <div className="flex-1 flex items-center justify-center">
+        {executing ? (
+          <Loader2 size={32} className="animate-spin text-text-tertiary" />
+        ) : (
+          <IconComp open={isOpen} />
+        )}
+      </div>
+
+      {/* State text: open and closed are neutral, the word says it. */}
+      <div className="flex justify-center mt-auto pt-1">
+        <span
+          className={`text-caption font-medium px-2.5 py-0.5 rounded-full ${
+            isOpen || gateState === "closed"
+              ? "bg-border-light text-text-secondary"
+              : "bg-text-tertiary/10 text-text-tertiary"
+          }`}
+        >
+          {t(`controls.gate.${gateState}`)}
+        </span>
+      </div>
+
+      {/* The card acts on a click, but a visible button says what it does and gives the keyboard a
+          way in. */}
+      {commandBinding && !editMode && (
+        <div className="flex justify-center mt-1 pt-1">
+          <button
+            onClick={() => void press()}
+            disabled={executing}
+            className="h-8 px-3 flex items-center justify-center rounded-sm text-caption font-medium transition-all duration-150 cursor-pointer border border-border bg-surface text-text-secondary hover:border-primary/40 hover:text-primary hover:bg-primary/5 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {t(`controls.gate.action.${gateActionOf(gateState)}`)}
+          </button>
+        </div>
+      )}
+    </WidgetCard>
+  );
+}
+
+// ============================================================
+// Pool cover equipment widget
+// ============================================================
+
+function PoolCoverEquipmentWidget({
+  label,
+  sublabel,
+  equipment,
+  onExecuteOrder,
+  iconKey,
+}: {
+  label: string;
+  sublabel?: string;
+  equipment: EquipmentWithDetails;
+  onExecuteOrder: (alias: string, value: unknown) => Promise<void>;
+  iconKey?: string;
+}) {
+  const { t } = useTranslation();
+  const [executing, setExecuting] = useState(false);
+  const slider = useSliderOverride();
+
+  // By binding category, not by alias, so it works whether the alias was rewritten to
+  // `state` / `position` or kept as the device key.
+  const positionBinding = equipment.dataBindings.find(
+    (db) =>
+      db.category === "shutter_position" ||
+      db.category === ("position" as never) ||
+      db.alias === "position",
+  );
+  const devicePosition =
+    positionBinding && typeof positionBinding.value === "number" ? positionBinding.value : null;
+  const position = slider.displayValue(devicePosition);
+
+  // The move order: by category, then by alias, then by an enum that looks like OPEN / CLOSE.
+  const moveBinding =
+    equipment.orderBindings.find(
+      (ob) => ob.category === "pool_cover_move" || ob.category === "shutter_move",
+    ) ??
+    equipment.orderBindings.find(
+      (ob) => ob.alias === "state" || /shutter\d*_state/.test(ob.alias),
+    ) ??
+    equipment.orderBindings.find((ob) => {
+      if (ob.type !== "enum" || !ob.enumValues) return false;
+      const upper = ob.enumValues.map((v) => (typeof v === "string" ? v.toUpperCase() : ""));
+      return upper.includes("OPEN") && upper.includes("CLOSE");
+    });
+
+  const handleCommand = async (command: "OPEN" | "STOP" | "CLOSE") => {
+    if (executing || !moveBinding) return;
+    setExecuting(true);
+    try {
+      const enumMatch = moveBinding.enumValues?.find((v) => v.toUpperCase() === command);
+      await onExecuteOrder(moveBinding.alias, enumMatch ?? command);
+    } finally {
+      setExecuting(false);
+    }
+  };
+
+  const hasState = !!moveBinding;
+  // A bridge that cannot stop the cover mid-travel omits "STOP" from the move order's enum.
+  const hasStop =
+    !moveBinding?.enumValues || moveBinding.enumValues.some((v) => v.toUpperCase() === "STOP");
+
+  return (
+    <WidgetCard label={label} sublabel={sublabel}>
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center h-[104px] my-auto">
+        <div />
+        {/* Nudged up: the icon is centred in its viewBox and the slot reads it slightly low. */}
+        <div className="-mt-3">
+          {renderWidgetStateIcon(iconKey, <PoolCoverIcon position={position} />)}
+        </div>
         <div className="pl-2">
           {position === null ? (
             <span className="text-lead text-text-tertiary">{"\u2013"}</span>
@@ -351,7 +653,6 @@ function ShutterEquipmentWidget({
         </div>
       </div>
 
-      {/* Zone 3: Bouton, up/stop/down */}
       {hasState && equipment.enabled && (
         <div className="flex justify-center gap-3 mt-auto pt-1">
           <button
@@ -363,7 +664,7 @@ function ShutterEquipmentWidget({
             {executing ? (
               <Loader2 size={16} className="animate-spin" />
             ) : (
-              <ChevronUp size={16} strokeWidth={2} />
+              <ChevronLeft size={16} strokeWidth={2} />
             )}
           </button>
           {hasStop && (
@@ -382,7 +683,7 @@ function ShutterEquipmentWidget({
             className="w-10 h-10 flex items-center justify-center rounded-sm transition-all duration-150 cursor-pointer border border-border bg-surface text-text-secondary hover:border-primary/40 hover:text-primary hover:bg-primary/5 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed"
             title={t("controls.close")}
           >
-            <ChevronDown size={16} strokeWidth={2} />
+            <ChevronRight size={16} strokeWidth={2} />
           </button>
         </div>
       )}

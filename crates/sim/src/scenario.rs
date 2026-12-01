@@ -110,6 +110,7 @@ struct RawEvent {
     humidity: Option<Value>,
     battery: Option<Value>,
     motion: Option<Value>,
+    contact: Option<Value>,
     light_state: Option<Value>,
     color_temp: Option<Value>,
     color: Option<Value>,
@@ -291,7 +292,7 @@ fn devices_of(values: Vec<Value>) -> Result<Vec<DeviceSpec>, String> {
         let kind_text = required_text(spec.kind, &format!("{prefix}kind"))?;
         let kind = Kind::from_name(&kind_text).ok_or_else(|| {
             format!(
-                "{prefix}kind: unknown kind \"{kind_text}\" (temperature-humidity, motion, relay, dimmer, color-light, button, plug, shutter or thermostat)"
+                "{prefix}kind: unknown kind \"{kind_text}\" (temperature-humidity, motion, contact, relay, dimmer, color-light, button, plug, shutter or thermostat)"
             )
         })?;
         let eui_path = format!("{prefix}eui64");
@@ -318,6 +319,7 @@ fn allows(kind: Kind, field: &str) -> bool {
     match kind {
         Kind::TemperatureHumidity => matches!(field, "temperature" | "humidity" | "battery"),
         Kind::Motion => matches!(field, "motion" | "battery"),
+        Kind::Contact => matches!(field, "contact" | "battery"),
         Kind::Relay | Kind::Dimmer => field == "light_state",
         Kind::Plug => matches!(field, "light_state" | "power" | "current" | "energy"),
         Kind::ColorLight => matches!(field, "light_state" | "color_temp" | "color"),
@@ -373,6 +375,7 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
         ("humidity", spec.humidity),
         ("battery", spec.battery),
         ("motion", spec.motion),
+        ("contact", spec.contact),
         ("light_state", spec.light_state),
         ("color_temp", spec.color_temp),
         ("color", spec.color),
@@ -419,6 +422,13 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
                     }
                     "motion" => {
                         report.motion = Some(
+                            value
+                                .as_bool()
+                                .ok_or_else(|| format!("{path}: must be true or false"))?,
+                        );
+                    }
+                    "contact" => {
+                        report.contact = Some(
                             value
                                 .as_bool()
                                 .ok_or_else(|| format!("{path}: must be true or false"))?,

@@ -1,7 +1,9 @@
 // Ported from Sowel ui/src/components/dashboard/MobileWidgetCard.tsx (commit e706a146), the classes
 // and the layout unchanged. Cuts (spec 075): every type but the light, the shutter, the
 // thermostat, the sensor and the switch (through the presentation descriptor); the order outcome
-// line (spec 188), the forecast footer. The button is a sensor, as in Sowel.
+// line (spec 188), the forecast footer. The button is a sensor, as in Sowel. Spec 091 adds the
+// awning, the door, the gate and the pool cover (the pool pump, the meters and the appliance go
+// through the descriptor).
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
@@ -12,7 +14,19 @@ import {
   formatBooleanSensor,
   isBooleanSensorCategory,
 } from "../equipments/sensorUtils";
-import { LightBulbIcon, ShutterWidgetIcon, ThermometerIcon, MultiSensorIcon } from "./WidgetIcons";
+import {
+  LightBulbIcon,
+  ShutterWidgetIcon,
+  AwningWidgetIcon,
+  GarageDoorIcon,
+  GateWidgetIcon,
+  SlidingGateIcon,
+  PoolCoverIcon,
+  ThermometerIcon,
+  MultiSensorIcon,
+} from "./WidgetIcons";
+import { doorWordPill } from "../equipments/door-pill";
+import { gateStateOf } from "./gate-state";
 import { resolveWidgetPresentation } from "./presentation/resolveWidgetPresentation";
 import { renderWidgetStateIcon, shutterLevel } from "./widget-icons";
 import { EMPTY, formatPercent } from "../../lib/format";
@@ -123,7 +137,17 @@ function useMobileState(
   equipment: EquipmentWithDetails,
   t: TFunction,
 ): { icon: React.ReactNode; stateLines: string[] } {
-  const { isLight, isShutter, isThermostat, isOn } = useEquipmentState(equipment);
+  const {
+    isLight,
+    isShutter,
+    isAwning,
+    isDoor,
+    isGate,
+    isPoolCover,
+    shutterIsOpen,
+    isThermostat,
+    isOn,
+  } = useEquipmentState(equipment);
 
   // Spec 149: migrated types (the switch) read the presentation descriptor; a null
   // descriptor falls through to the per-type branches below.
@@ -174,6 +198,80 @@ function useMobileState(
             : null;
     return {
       icon: renderWidgetStateIcon(widget.icon, <ShutterWidgetIcon level={level} />),
+      stateLines: text ? [text] : [],
+    };
+  }
+
+  if (isAwning) {
+    const pos = equipment.dataBindings.find((b) => b.category === "shutter_position");
+    const position = pos && typeof pos.value === "number" ? pos.value : null;
+    const text =
+      position === 100
+        ? t("controls.deployed")
+        : position === 0
+          ? t("controls.retracted")
+          : position !== null
+            ? formatPercent(position)
+            : null;
+    return {
+      icon: renderWidgetStateIcon(
+        widget.icon,
+        <AwningWidgetIcon deployed={position !== null && position > 0} />,
+      ),
+      stateLines: text ? [text] : [],
+    };
+  }
+
+  // The door's own word first, then its position (Sowel's spec 190).
+  if (isDoor) {
+    const pill = doorWordPill(equipment);
+    const pos = equipment.dataBindings.find((b) => b.category === "shutter_position");
+    const position = pos && typeof pos.value === "number" ? pos.value : null;
+    const text = pill
+      ? t(pill.key)
+      : position === 100
+        ? t("controls.doorOpen")
+        : position === 0
+          ? t("controls.doorClosed")
+          : position !== null
+            ? formatPercent(position)
+            : null;
+    return {
+      icon: renderWidgetStateIcon(widget.icon, <GarageDoorIcon open={shutterIsOpen} />),
+      stateLines: text ? [text] : [],
+    };
+  }
+
+  if (isGate) {
+    // By category, as the tile: a gate bound under another alias reads `unknown`.
+    const gateState = gateStateOf(equipment);
+    const GateIcon =
+      widget.icon === "sliding_gate"
+        ? SlidingGateIcon
+        : widget.icon === "garage_door"
+          ? GarageDoorIcon
+          : GateWidgetIcon;
+    return {
+      icon: <GateIcon open={gateState === "open"} />,
+      stateLines: [t(`controls.gate.${gateState}`)],
+    };
+  }
+
+  if (isPoolCover) {
+    const pos = equipment.dataBindings.find(
+      (b) => b.category === "shutter_position" || b.alias === "position",
+    );
+    const position = pos && typeof pos.value === "number" ? pos.value : null;
+    const text =
+      position === 100
+        ? t("controls.opened")
+        : position === 0
+          ? t("controls.closed")
+          : position !== null
+            ? formatPercent(position)
+            : null;
+    return {
+      icon: renderWidgetStateIcon(widget.icon, <PoolCoverIcon position={position} />),
       stateLines: text ? [text] : [],
     };
   }

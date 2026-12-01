@@ -293,9 +293,10 @@ impl ListCursor {
                 None => return Ok(()),
             },
             Kind::Equipments => match home.equipments().get(&id.to_string()) {
-                Some(item) => {
-                    serde_json::to_writer(&mut *w, &details(&home.devices, item, self.now))
-                }
+                Some(item) => serde_json::to_writer(
+                    &mut *w,
+                    &details(&home.devices, item, self.now, home.gate_pending()),
+                ),
                 None => return Ok(()),
             },
             Kind::SavedEquipments => match home.equipments().get(&id.to_string()) {

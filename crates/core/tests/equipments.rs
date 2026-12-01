@@ -2202,3 +2202,55 @@ fn a_metering_plug_bound_to_an_energy_meter_gives_power_and_energy() {
     // the rules narrow it on the interface side.
     assert_eq!(body["type"], "energy_meter");
 }
+
+// ---- A gate created from devices (spec 091 R1) ----
+
+/// A relay with an order of this key and category, as JSON.
+fn order_device(n: u8, key: &str) -> Value {
+    let mut device = device_json(n, &format!("Relay {n}"), false, &[]);
+    device["orders"] = json!([{
+        "id": format!("ee{n:02x}0000-0000-4000-8000-000000000000"),
+        "deviceId": device["id"],
+        "key": key,
+        "type": "boolean",
+        "category": "light_toggle"
+    }]);
+    device
+}
+
+fn order_aliases(body: &Value) -> Vec<String> {
+    body["orderBindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["alias"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_gate_created_from_devices_binds_its_order_as_command_and_the_next_fall_back_to_their_key() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Yard");
+    let (a, b, c) = (
+        order_device(1, "R1"),
+        order_device(2, "R1"),
+        order_device(3, "R2"),
+    );
+    let ids: Vec<String> = [&a, &b, &c].iter().map(|d| device_json_id(d)).collect();
+    rig.add_devices(vec![a, b, c]);
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let (status, body) = rig.post(
+        "/api/v1/equipments",
+        json!({"name": "Gate", "type": "gate", "zoneId": zone, "deviceIds": refs}),
+    );
+    assert_eq!(status, 201, "{body}");
+    // The first under `command`; the second falls back to its key `R1`; the third has `R2`.
+    assert_eq!(order_aliases(&body), ["command", "R1", "R2"]);
+    // The same devices on a switch keep their keys (the second `R1` is skipped).
+    let (status, body) = rig.post(
+        "/api/v1/equipments",
+        json!({"name": "Plug", "type": "switch", "zoneId": zone, "deviceIds": refs}),
+    );
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(order_aliases(&body), ["R1", "R2"]);
+}
