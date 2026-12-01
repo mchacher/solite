@@ -1781,7 +1781,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Rejected**: the full verdict before every commit (D9's first form): its cost grew with the
   firmware images and QEMU until it set the pace of the work.
 
-## D88: One runtime, a context per recipe, a share per recipe, no installed source kept (replaces D74's runtime per recipe and D85's 4 recipes, spec 058)
+## D88: One runtime, a context per recipe, a share per recipe, no installed source kept (replaces D74's runtime per recipe and D85's 4 recipes, spec 058; 896 KB: replaced by D115)
 
 - **Date**: 2026-11-28
 - **Context**: spec 057 measured, in QEMU, a QuickJS runtime at about 19 KB, a context with the
@@ -2495,3 +2495,77 @@ says `erase_flash`); an OTA image just installed then a kept start may roll back
 than 087, which formats; with both wear-levelling state copies torn, ESP-IDF's mount rewrites a
 fresh state before the decision, so on a used box the partition is kept but its old position is
 lost (the backup does not hold it). Source: `inputs/note-sauvegardes.md`, step 2 of the save plan.
+
+## D115: The shim's bookkeeping in Rust, the scripts' line lowered by the net saving (spec 088; replaces D88's 896 KB)
+
+- **Date**: 2026-12-01 (the user's decision; the figures are those of the build's last measure).
+- **Context**: the shim cost about 31 KB in each context after the first in QEMU (Rust-side bytes
+  included; 42 KB in the first), with 54 functions. The worst-case PSRAM budget was -54 KB because of
+  the scripts' 896 KB ceiling.
+- **Choice**:
+  - Each instance's handlers, timers and state, `now()`'s fields and time, the argument checks and
+    the end of each call are kept in Rust (`book.rs`, `runtime/native.rs`), behind one native
+    function per context, `N(handle, generation, callbacks, operation, ...)`. The engine chooses the
+    handlers and the timers a call runs, and builds the end of the call itself (no JSON text back
+    and forth).
+  - A thin JavaScript layer stays in each context: the API objects (methods bound to the instance's
+    native function), `Date`, `console`, `recipe()`, the coercions that run the script's own code
+    (`String(x)`, `JSON.stringify`, `Number()`: from native code, deeper in the stack, they overflow
+    the 16 KB limit in a debug build), `at`'s split, the callbacks by id (never held by Rust), the
+    handling of a callback's error and of the rejected promises. 23 functions, against 54.
+  - The book is bounded and counted on the scripts' line. New bounds, approved by the user on
+    2026-12-01: 32 handlers per instance (`Too many handlers (at most 32)`) and 512 bytes in all for
+    an instance's distinct aliases (`Too many alias bytes (at most 512)`; each alias is kept once,
+    the text and the state grow by exactly what is added). The aliases were 33 KB of the 52 KB the
+    book held at 32 aliases of 64 bytes.
+  - Also approved on 2026-12-01: functions keep no line table (`JS_NO_PC2LINE`, vendored
+    `rquickjs-sys`); a native call deeper than the script's stack less 1.5 KB fails as a stack
+    overflow (the box's 32-bit build; `depth-host` looks over 90 levels for the deepest that fits);
+    above 85 % the runtime is collected after a call only when it grew by 8 KB, and always above 90 %.
+  - The scripts' line `C = 896 KB - L`, with `L = floor16(min(8 x S, D) - B)` and
+    `SHARED_MEMORY_LIMIT = C - B`. Measured (QEMU for S and D, the Mac for B): S = 16,040 B (31,244
+    before, 15,204 after), D = 183,392 B (the 8 scripts' runtime: the step-2 baseline 779,064 B
+    before, 595,672 B after), G = 128,320 B. B = 36,864 B, measured as spec 088's R7 defines it: the
+    engine's peak with the 16 instances at every bound (95,012 B) less the same instances with
+    empty books (61,272 B), rounded up to 4 KB. It counts what the engine keeps for them too (their
+    state, their listen entries): the conservative reading; the sum of the books' own capacities
+    (`Book::heap_bytes`, 27,632 B, 1,728 B an instance) is the unit check. L = floor16(91,456 B =
+    89.3 KB) = 80 KB, C = 816 KB, `SHARED_MEMORY_LIMIT` = 780 KB, `BOOK_BYTES` 36 KB. The worst-case
+    margin is `L - 54` = +26 KB. The room above the 8 scripts goes from 138,440 B to 203,048 B.
+    Before the alias bound, B was 65,536 B and L = 48 KB: the stop rule of the spec fired, and the
+    ceiling stayed 896 KB until the alias bound brought B down.
+  - Kept in JavaScript, with their measure: `String(x)` and `isWellFormed` of `on`'s alias, `onZone`'s
+    alias, `get`'s and `order`'s alias, `stringify` of `order` and `state.set`, `at`'s split and
+    `Number()`, `home.equipment(id)`'s coercion, the 400-unit cut of a log line, `toWellFormed`: each
+    runs the script's own code (a `toString`, a `toJSON`) and must not run from native code, whose
+    frames are deeper (a debug build's 16 KB stack overflowed on them). `toISOString` went to Rust
+    (`now().time`, one function less in every context). Two further trims (the slot lookup inlined,
+    `stop` merged into `call`) saved 592 B per context in QEMU and were reverted: the engine thread's
+    stack fell to 1,872 B, under the gate.
+  - A stale API object (its instance stopped, its handle given again; approved by the user,
+    2026-12-01): `after`, `every` and `at` answer 0, `cancel` and `state.delete` answer `false`,
+    `state.get` answers `undefined`, and nothing the engine keeps changes. Before, the dead object
+    answered from its own bookkeeping (a counter, its timers, its state), which the engine no longer
+    holds.
+  - The engine thread's stack with `depth-host` calling `state.set`, `log` and `now()` at its
+    deepest: 1,984 bytes unused at main (under the gate of 2,048), 2,880 after (the frames live
+    during a script, `call` and `run_op`, were cut into functions of one job each, and the native
+    stack check keeps the native frames off the last 1.5 KB); the `script` thread 7,372 then 8,268.
+  - Unchanged: the 224 KB share, 8 recipes, 4 instances, the 160 KB admission room, 200 ms per call,
+    300 ms per turn. A call averages 6.9 ms in QEMU (8.2 ms before), the Mac's burst of 16
+    instances 911 us (1,514 us before).
+- **Why**: the compiled shim cannot be shared between contexts without breaking D88's isolation,
+  while native code is in flash once. Each function costs its header, its object and its blocks in
+  every context: fewer functions, bound natives instead of closures for what needs no coercion. The
+  ceiling had to come down for the saving to show in the budget, and only by the net saving, so the
+  room for recipes does not shrink. B is the engine's peak difference, not the books' own bytes, so
+  the line is not flattered by what the engine keeps beside them.
+- **Alternatives**:
+  - **Precompiling the shim or the recipes to bytecode.** QuickJS-ng 0.16.2 copies the headers and the
+    bytecode it reads into each context, so nothing is shared. Reading in place
+    (`JS_READ_OBJ_ROM_DATA`) is obsolete. The bytecode loader needs `unsafe` in the core (against
+    D11) and is not safe against hostile bytecode.
+  - The shim compiled once in a shared context (D88 turned that layout down).
+  - Callbacks held in Rust as `Persistent` (GC rooting, cycles never freed).
+  - One native per operation (one function object and one box per operation per context).
+  - Keeping 896 KB (the budget stays negative).

@@ -1,5 +1,6 @@
 // QEMU's stack check (spec 041 R6.2): recurses as deep as the stack limit allows, then recurses
-// again, calling the engine (`get` and `order`) at the deepest level the limit leaves room for.
+// again, calling the engine (`get`, `order`, `state.set` with a nested value, `log` and `now`) at the
+// deepest level the limit leaves room for.
 // Logs what it reached. Its instance's `start` runs the recursion, on whichever thread creates it.
 recipe({
   api: 1,
@@ -24,6 +25,9 @@ recipe({
       if (target !== 0 && depth === target) {
         api.get("lights", "state");
         api.order("lights", "state", "OFF");
+        api.state.set("deep", { a: [1, { b: "x" }] });
+        api.log("deep");
+        api.now();
         reached = depth;
         return;
       }
@@ -40,7 +44,7 @@ recipe({
     }
     run(0);
     var max = depth;
-    for (var at = max - 1; at > max - 9 && reached === 0; at--) {
+    for (var at = max - 1; at > max - 90 && reached === 0; at--) {
       run(at);
     }
     api.log("depth " + max + ", engine called at " + reached);

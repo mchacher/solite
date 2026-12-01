@@ -2913,9 +2913,11 @@ fn counting_world() -> (World, usize) {
 #[test]
 fn an_update_counts_the_old_contexts_memory_as_freed() {
     // An engine whose runtime holds two recipes and not the room for a third: the update of `a`
-    // is admitted only if the rule is asked after the old context is dropped.
+    // is admitted only if the rule is asked after the old context is dropped. (Two of these
+    // recipes hold about 190 KB on the Mac since the shim's bookkeeping is in Rust: the limit is
+    // set under that and the room of 160 KB.)
     let mut world = World::new();
-    world.runtimes = Arc::new(Tight(360 * 1024));
+    world.runtimes = Arc::new(Tight(340 * 1024));
     for id in ["a", "b"] {
         assert_eq!(
             world.upload(&signed(&world.signing.clone(), id, "1.0.0")).0,
@@ -2924,7 +2926,7 @@ fn an_update_counts_the_old_contexts_memory_as_freed() {
     }
     let (_, resources) = world.get("/api/v1/system/resources");
     let held = resources["runtime"]["held"].as_u64().unwrap() as usize;
-    assert!(held + SCRIPT_ADMISSION_ROOM > 360 * 1024, "{held}");
+    assert!(held + SCRIPT_ADMISSION_ROOM > 340 * 1024, "{held}");
     let newer = signed(&world.signing.clone(), "a", "1.0.1");
     world.publish(&[("a", "1.0.1", &newer)]);
     let answer = world.update("a");

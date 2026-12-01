@@ -169,6 +169,7 @@ fn the_scripts_line_shows_calls_time_and_heap_per_script() {
         max_us: 700,
         held: 90 * 1024 + 5,
         peak: 100 * 1024,
+        book: 0,
     };
     let idle = solite_recipe_sdk::RunStats::default();
     assert_eq!(

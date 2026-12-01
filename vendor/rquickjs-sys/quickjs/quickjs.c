@@ -8082,6 +8082,11 @@ static int find_line_num(JSContext *ctx, JSFunctionBytecode *b,
 
     *col = 1;
     p = b->pc2line_buf;
+#ifdef JS_NO_PC2LINE
+    /* Solite: no line tables are kept, so no line is known: -1 prints none (spec 088). */
+    if (!p)
+        return -1;
+#endif
     if (!p)
         goto fail;
     p_end = p + b->pc2line_len;
@@ -35531,6 +35536,10 @@ static void add_pc2line_info(JSFunctionDef *s, uint32_t pc,
 
 static void compute_pc2line_info(JSFunctionDef *s)
 {
+#ifdef JS_NO_PC2LINE
+    /* Solite: no line table; find_line_num answers without one. */
+    return;
+#endif
     if (s->source_loc_slots) {
         int last_line_num = s->line_num;
         int last_col_num = s->col_num;

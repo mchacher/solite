@@ -153,6 +153,9 @@ pub struct RunStats {
     pub max_us: u64,
     pub held: usize,
     pub peak: usize,
+    /// The bytes the books of its instances (handlers, timers, state) hold on the Rust heap, outside
+    /// the runtime: counted on the scripts' line of the memory budget (spec 088).
+    pub book: usize,
 }
 
 /// When an instance next needs a `tick`, so that the engine calls a recipe for its timers only

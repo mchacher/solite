@@ -160,3 +160,7 @@ required-features = ["script-recipes"]
 [[test]]
 name = "watch_hooks"
 required-features = ["watch-hooks"]
+
+[[test]]
+name = "shim_golden"
+required-features = ["script-recipes"]

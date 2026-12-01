@@ -332,6 +332,18 @@ fw_check_script_phase() {
   [ -n "$shared" ] || { echo "cannot read SHARED_MEMORY_LIMIT from the core."; return 1; }
   runtime_total=$(echo "$eight" | sed -n 's/.*runtime \([0-9]*\) B of.*/\1/p')
   [ -n "$runtime_total" ] && [ "$runtime_total" -le $((shared * 1024)) ] || { echo "the eight scripts' runtime holds ${runtime_total:-?} bytes, above the $shared KB limit: $eight"; return 1; }
+  # The install rule's criterion (spec 088, R9): the runtime less the smallest share is at most the
+  # limit less the admission room (160 KB), or the last of the eight would not have been admitted.
+  admission=$(grep -a 'script phase: admission ' "$1" | tail -n 1)
+  [ -n "$admission" ] || { echo "the admission line (script phase: admission ...) is missing."; return 1; }
+  adm_before=$(echo "$admission" | sed -n 's/.*smallest share \([0-9]*\) B, limit.*/\1/p')
+  adm_room=$(echo "$admission" | sed -n 's/.*limit - 160 KB \([0-9]*\) B.*/\1/p')
+  [ -n "$adm_before" ] && [ -n "$adm_room" ] || { echo "cannot read the admission line: $admission"; return 1; }
+  [ "$adm_before" -le "$adm_room" ] || { echo "the last of the eight scripts would not have been admitted: the runtime less the smallest share holds $adm_before bytes, above the $adm_room of the limit less 160 KB."; return 1; }
+  # The books of 16 instances at every bound (spec 088): the internal RAM keeps its floor with them.
+  books_min=$(grep -a 'script phase: books of 16 instances at every bound internal RAM' "$1" | tail -n 1 | sed -n 's/.*RAM \([0-9]*\) KB free at the lowest.*/\1/p')
+  [ -n "$books_min" ] || { echo "the books' line (script phase: books of 16 instances at every bound internal RAM ...) is missing."; return 1; }
+  [ "$books_min" -ge "$INTERNAL_MIN_KB" ] || { echo "the internal RAM falls to $books_min KB with the books of 16 instances at every bound, below the $INTERNAL_MIN_KB KB kept for the network."; return 1; }
   eight_min=$(grep -a 'script phase: 8 scripts internal RAM' "$1" | tail -n 1 | sed -n 's/.*RAM \([0-9]*\) KB free at the lowest.*/\1/p')
   [ -n "$eight_min" ] && [ "$eight_min" -ge "$INTERNAL_MIN_KB" ] || { echo "the internal RAM falls to ${eight_min:-?} KB with eight scripts, below the $INTERNAL_MIN_KB KB kept for the network."; return 1; }
   [ $((peak3 * 100)) -le $((limit * 1024 * 75)) ] || { echo "three motion-light instances peak at $peak3 bytes, above 75 % of the $limit KB script memory limit."; return 1; }

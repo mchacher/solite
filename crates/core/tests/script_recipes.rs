@@ -968,6 +968,79 @@ fn a_33rd_listened_pair_throws() {
     ));
 }
 
+#[test]
+fn a_33rd_handler_throws_whatever_its_kind_and_adds_nothing() {
+    let mut recipe = direct(
+        "recipe({api: 1, id: 'handlers', name: 'H', slots: {}, start: function (api) { \
+         var refused = []; \
+         for (var i = 0; i < 34; i++) { \
+           try { if (i % 2) api.onZone('motion', function () {}); else api.onMotionReport(function () {}); } \
+           catch (e) { refused.push(e.name + ': ' + e.message); } \
+         } \
+         api.log(refused.length + ' ' + refused[0]); }});",
+    );
+    let logs = std::cell::RefCell::new(Vec::new());
+    struct Logging<'a>(&'a std::cell::RefCell<Vec<String>>);
+    impl Host for Logging<'_> {
+        fn equipment(&self, id: &str) -> Option<solite_recipe_sdk::EquipmentView> {
+            NoHome.equipment(id)
+        }
+        fn zone_equipment_ids(&self, zone: &str) -> Vec<String> {
+            NoHome.zone_equipment_ids(zone)
+        }
+        fn zone_data(&self, id: &str) -> Option<solite_recipe_sdk::ZoneData> {
+            NoHome.zone_data(id)
+        }
+        fn sunlight(&self) -> solite_recipe_sdk::Sunlight {
+            solite_recipe_sdk::Sunlight::default()
+        }
+        fn order(&self, _: &str, _: &str, _: &Value) -> solite_recipe_sdk::OrderStatus {
+            solite_recipe_sdk::OrderStatus::NoBinding
+        }
+        fn log(&self, _: solite_recipe_sdk::Level, message: &str) {
+            self.0.borrow_mut().push(message.to_string());
+        }
+    }
+    recipe
+        .start(&Logging(&logs), 1, &json!({"zone": ZONE}), clock_at(0))
+        .unwrap();
+    assert_eq!(
+        logs.borrow().as_slice(),
+        ["2 Error: Too many handlers (at most 32)"]
+    );
+}
+
+/// The eight scripts of the catalogue, one recipe each.
+const CATALOGUE: [&str; 8] = [
+    include_str!("../../../recipes/scripts/motion-light.js"),
+    include_str!("../../../recipes/scripts/state-watch.js"),
+    include_str!("../../../recipes/scripts/state-trigger-light.js"),
+    include_str!("../../../recipes/scripts/schedule-on-off.js"),
+    include_str!("../../../recipes/scripts/motion-light-dimmable.js"),
+    include_str!("../../../recipes/scripts/presence-thermostat.js"),
+    include_str!("../../../recipes/scripts/switch-light.js"),
+    include_str!("../../../recipes/scripts/presence-heater.js"),
+];
+
+#[test]
+fn the_eight_scripts_of_the_catalogue_load_one_after_another_under_the_limit_less_the_room() {
+    let mut rig = Rig::new();
+    for source in CATALOGUE {
+        // Admitted by the install rule: the runtime holds at most its limit less the room a
+        // recipe needs (160 KB) before the load.
+        if let Some((held, limit)) = rig.home.recipes().script_runtime_figures() {
+            assert!(
+                held + solite_core::recipes::SCRIPT_ADMISSION_ROOM <= limit,
+                "{held} of {limit} B before a recipe of the catalogue"
+            );
+        }
+        load(&mut rig, source).unwrap();
+    }
+    let (held, limit) = rig.home.recipes().script_runtime_figures().unwrap();
+    assert!(held <= limit, "{held} of {limit} B");
+    assert_eq!(rig.home.script_stats().len(), 8);
+}
+
 // ---- sandbox ----
 
 #[test]
@@ -1115,19 +1188,23 @@ fn an_event_of_two_calls_keeps_the_listen_set_the_first_one_changed() {
 }
 
 #[test]
-fn a_start_that_ends_without_its_listen_set_does_not_run_deaf() {
-    // The script ends its own call early through the shim it can reach by name: the real end of
-    // the call then has no listen set, and the start is refused.
+fn a_start_always_gives_its_listen_set_whatever_the_script_does_to_the_entry_points() {
+    // The engine builds the end of the call from its own book (spec 088, R10): a script that calls
+    // an entry point by name to end its call early ends nothing (the entry has no such function),
+    // and its start still gives the listen set it asked for.
     let mut recipe = direct(
         "recipe({api: 1, id: 'early', name: 'E', slots: {}, start: function (api) { \
          api.onZone('motion', function () {}); \
          Promise.resolve().then(function () { globalThis.__solite_shim.end(1); }); }});",
     );
-    let error = recipe
+    let update = recipe
         .start(&NoHome, 1, &json!({"zone": ZONE}), clock_at(0))
-        .unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Recipe);
-    assert_eq!(error.message, "bad end of call: no listen set");
+        .unwrap();
+    let listen = update.listen.expect("a start always gives its listen set");
+    assert!(
+        listen.contains(&solite_recipe_sdk::ListenEntry::Zone { zone: ZONE.into() }),
+        "{listen:?}"
+    );
 }
 
 #[test]
@@ -2228,9 +2305,10 @@ fn the_stack_limit_is_the_same_depth_on_another_thread_than_the_runtimes() {
 
 // ---- review: the end of a call, the engine's own functions, the bounds ----
 
-/// What a script does to the shim's end of call: `Object.prototype.toJSON` rewrites the text the
-/// shim hands the engine (`kind` says to what); `harmless` rewrites `JSON.stringify` and the
-/// entry points, which the engine does not depend on.
+/// What a script does to what the engine reads: `Object.prototype.toJSON` rewrites the text the
+/// shim handed the engine before spec 088 (`kind` says to what); `harmless` rewrites
+/// `JSON.stringify` and the entry points. The engine builds the end of a call itself since then
+/// and depends on neither.
 const TAMPER: &str = r#"
 var FORGED = {
   "bad-state": function () { return { s: '{"broken":', d: { m: null, a: [] } }; },
@@ -2294,31 +2372,25 @@ fn instances_listed(rig: &mut Rig) -> usize {
 }
 
 #[test]
-fn a_script_that_rewrites_the_end_of_its_call_fails_the_recipe_and_nothing_else() {
-    let cases = [
-        (
-            "bad-state",
-            "bad end of call: the state is not a JSON object",
-        ),
-        ("big-state", "bad end of call: the state is over 512 bytes"),
-        ("timers", "bad end of call: too many timers"),
-        ("overflow", "bad end of call: a time of day is out of range"),
-        ("alias", "bad end of call: an alias is too long"),
-        ("lines", "bad end of call: too many log lines"),
-    ];
-    for (kind, text) in cases {
+fn a_script_that_rewrites_to_json_cannot_forge_the_end_of_its_call_the_recipe_runs_on() {
+    for kind in [
+        "bad-state",
+        "big-state",
+        "timers",
+        "overflow",
+        "alias",
+        "lines",
+    ] {
         let (mut rig, g) = loaded(TAMPER);
         let builtin = rig.garage_instance(&g, json!({}));
         let id = tamper(&mut rig, &g, kind);
         let mut on = false;
         toggle_motion(&mut rig, &mut on);
-        assert_eq!(
-            failed_text(&mut rig, &id),
-            Some(format!("Script recipe failed: {text}")),
-            "{kind}"
-        );
-        assert!(!running(&rig, &id), "{kind}");
-        // Every instance is still served, the built-in one first, and it still runs.
+        toggle_motion(&mut rig, &mut on);
+        // The end of the call is the engine's own: what the script rewrote reaches nothing.
+        assert_eq!(failed_text(&mut rig, &id), None, "{kind}");
+        assert!(running(&rig, &id), "{kind}");
+        assert_eq!(state_text(&mut rig, &id), "{}", "{kind}");
         assert_eq!(instances_listed(&mut rig), 2, "{kind}");
         assert!(running(&rig, &builtin), "{kind}");
     }
