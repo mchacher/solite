@@ -52,6 +52,10 @@ pub const MAX_LOG_LINES_PER_CALL: usize = 20;
 /// An alias a script listens to is at most this many bytes (Sowel's aliases are a few words). The
 /// book refuses a longer one; the engine checks the end of each call again.
 pub const MAX_ALIAS_BYTES: usize = 64;
+/// The distinct aliases an instance listens to hold at most this many bytes in all (spec 088, R8:
+/// each is kept once in the instance's book, and the 33 KB the book would hold at 32 aliases of 64
+/// bytes was most of it). A handler on an alias already listened to adds none.
+pub const MAX_ALIAS_TOTAL_BYTES: usize = 512;
 /// A log line the thin layer hands the engine is at most this many bytes (400 characters of up to
 /// 4 bytes): the engine checks it again at the end of each call.
 pub const MAX_END_LINE_BYTES: usize = 1600;
@@ -62,6 +66,48 @@ pub const MAX_END_LINE_BYTES: usize = 1600;
 /// its instances is not collected after every call). A recipe that, after that, still holds nine
 /// tenths of its share has failed in all but name.
 pub const GC_GROWTH_BYTES: usize = 32 * 1024;
+/// Above 85 % of its limit the runtime is collected after a call only when it grew this much since
+/// the last collection (not after every call: a runtime that sits at 85 % would be collected each
+/// time), and always above 90 %.
+pub const GC_NEAR_LIMIT_GROWTH_BYTES: usize = 8 * 1024;
+
+/// Whether the runtime is collected after a call (spec 088): the recipe or the runtime above 85 %
+/// of its limit and grown by `GC_NEAR_LIMIT_GROWTH_BYTES` since the last collection, either above
+/// 90 % (it would fail otherwise), or the runtime grown by `GC_GROWTH_BYTES`.
+pub fn should_collect(
+    share: usize,
+    share_limit: usize,
+    total: usize,
+    limit: usize,
+    after_gc: usize,
+) -> bool {
+    let grown = total.saturating_sub(after_gc);
+    let near = share > share_limit / 100 * 85 || total > limit / 100 * 85;
+    let at = share >= share_limit / 10 * 9 || total >= limit / 10 * 9;
+    (near && grown >= GC_NEAR_LIMIT_GROWTH_BYTES) || at || grown > GC_GROWTH_BYTES
+}
+
+thread_local! {
+    /// The address of a local of the frame that began the call on this thread (stack grows down).
+    static STACK_BASE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Notes where the stack stands as a call begins.
+pub fn mark_stack() {
+    let here = 0u8;
+    STACK_BASE.with(|b| b.set(std::ptr::from_ref(&here) as usize));
+}
+
+/// The bytes of stack used since `mark_stack` on this thread (0 when none was marked).
+pub fn stack_used() -> usize {
+    let here = 0u8;
+    let base = STACK_BASE.with(std::cell::Cell::get);
+    if base == 0 {
+        0
+    } else {
+        base.saturating_sub(std::ptr::from_ref(&here) as usize)
+    }
+}
 
 /// Set by a runtime's allocator when it refuses an allocation (one flag per runtime).
 pub type RefusedFlag = Arc<AtomicBool>;
@@ -237,5 +283,64 @@ pub fn held(runtime: &Runtime, counter: &Option<HeldCounter>) -> usize {
     match counter {
         Some(counter) => counter.load(Ordering::Relaxed),
         None => usize::try_from(runtime.memory_usage().malloc_size).unwrap_or(0),
+    }
+}
+
+#[cfg(test)]
+mod collector_tests {
+    use super::*;
+
+    const LIMIT: usize = 1000 * 1024;
+    const SHARE: usize = 224 * 1024;
+
+    #[test]
+    fn near_the_limit_the_runtime_is_collected_when_it_grew_by_8_kb_not_after_every_call() {
+        let near = LIMIT / 100 * 86;
+        // Above 85 % but grown by less than 8 KB since the last collection: not collected.
+        assert!(!should_collect(1, SHARE, near, LIMIT, near - 8 * 1024 + 1));
+        // Grown by 8 KB: collected.
+        assert!(should_collect(1, SHARE, near, LIMIT, near - 8 * 1024));
+        // The recipe's own share above 85 % counts as the runtime's limit does.
+        let share = SHARE / 100 * 86;
+        assert!(!should_collect(share, SHARE, 1000, LIMIT, 1000));
+        assert!(should_collect(share, SHARE, 1000 + 8 * 1024, LIMIT, 1000));
+        // Under 85 % only a growth of 32 KB collects.
+        assert!(!should_collect(
+            1,
+            SHARE,
+            100_000,
+            LIMIT,
+            100_000 - 32 * 1024
+        ));
+        assert!(should_collect(
+            1,
+            SHARE,
+            100_001,
+            LIMIT,
+            100_000 - 32 * 1024
+        ));
+        // At 90 % it always collects.
+        assert!(should_collect(SHARE / 10 * 9, SHARE, 1, LIMIT, 1));
+        assert!(should_collect(
+            1,
+            SHARE,
+            LIMIT / 10 * 9,
+            LIMIT,
+            LIMIT / 10 * 9
+        ));
+    }
+
+    #[test]
+    fn the_stack_used_is_counted_from_the_mark() {
+        mark_stack();
+        fn deeper(n: u32) -> usize {
+            let pad = [n as u8; 256];
+            if n == 0 {
+                stack_used() + usize::from(pad[0])
+            } else {
+                deeper(n - 1) + usize::from(pad[1] == 255)
+            }
+        }
+        assert!(deeper(8) >= 2048, "{}", deeper(8));
     }
 }

@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rquickjs::Runtime;
 
-use super::limits::{self, GC_GROWTH_BYTES, Gate, HeldCounter, RefusedFlag, ScriptRuntimes};
+use super::limits::{self, Gate, HeldCounter, RefusedFlag, ScriptRuntimes};
 use crate::recipes::{MAX_SCRIPT_RECIPES, ScriptClock};
 
 /// The recipes a runtime counts at once: one per script recipe, and one more, for a recipe being
@@ -336,6 +336,7 @@ impl Slot {
     /// current owner. On the Mac QuickJS's own limit is held to the share's room for the call.
     pub fn begin(&self, ms: u64) -> Entered<'_> {
         let shared = &self.shared;
+        limits::mark_stack();
         shared.gate.arm((shared.clock)().saturating_add(ms));
         let before = shared.total_held();
         let room = shared
@@ -360,8 +361,8 @@ impl Slot {
     }
 
     /// The load or call ended: counts what it gained (the Mac), and when `collect`, runs the
-    /// collector under the engine's rule (the runtime above 85 % of its limit, the recipe above
-    /// 85 % of its share, or the runtime grown by `GC_GROWTH_BYTES` since the last collection).
+    /// collector under the engine's rule (`limits::should_collect`: above 85 % and grown by 8 KB since the last
+    /// collection, above 90 %, or grown by `GC_GROWTH_BYTES`).
     pub fn end(&self, entered: Entered<'_>, collect: bool) -> AfterCall {
         let shared = &self.shared;
         let (before, room) = (entered.before, entered.room);
@@ -380,9 +381,13 @@ impl Slot {
                 .after_gc
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let over = at_end > shared.share_limit / 100 * 85
-                || at_end_total > shared.limit / 100 * 85
-                || at_end_total > after_gc.saturating_add(GC_GROWTH_BYTES);
+            let over = limits::should_collect(
+                at_end,
+                shared.share_limit,
+                at_end_total,
+                shared.limit,
+                *after_gc,
+            );
             if over {
                 shared.rt.run_gc();
                 let total = shared.total_held();

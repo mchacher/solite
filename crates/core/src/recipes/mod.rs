@@ -58,21 +58,20 @@ pub const MAX_PARAMS_BYTES: usize = 2048;
 // (2 MB); a home of a few instances holds a few KB.
 
 /// Script recipes loaded at once (spec 041, R3.3, spec 058). Worst case: 8 contexts in one runtime
-/// of at most `SHARED_MEMORY_LIMIT` (896 KB), each held to `SCRIPT_MEMORY_LIMIT` (224 KB) by the
-/// allocator's count of its share: the scripts' line of the memory budget. The instances' books
-/// (`BOOK_BYTES`) are Rust heap beside it.
+/// of at most `SHARED_MEMORY_LIMIT` (780 KB), each held to `SCRIPT_MEMORY_LIMIT` (224 KB) by the
+/// allocator's count of its share; with the instances' books (`BOOK_BYTES`, Rust heap beside it)
+/// they are the scripts' line of the memory budget, 816 KB (spec 088, D115).
 pub const MAX_SCRIPT_RECIPES: usize = 8;
 /// What the books of 16 instances cost at every bound of the script API (`book.rs`: 16 timers, 32
-/// handlers on 32 aliases of 64 bytes, a state of 512 bytes): the engine's peak with them less the
+/// handlers on aliases of 512 bytes in all, a state of 512 bytes): the engine's peak with them less the
 /// same instances with empty books, measured on the Mac by `memory_worst_case.rs`, rounded up to
-/// 4 KB (spec 088, R7, R8). It is capped at 64 KB.
-pub const BOOK_BYTES: usize = 64 * 1024;
+/// 4 KB (spec 088, R7, R8).
+pub const BOOK_BYTES: usize = 36 * 1024;
 /// The memory limit of the engine's one runtime on the box (spec 058, D88): the allocator's
 /// (`PsramAllocator` counts the size of each block and refuses past it; QuickJS itself is given no
-/// limit there). On the Mac QuickJS's own limit holds, `SYSTEM_SHARED_LIMIT` below. Worst case:
-/// 896 KB, the scripts' line of the memory budget. Spec 088 lowers it by the net saving only when
-/// that saving is at least 64 KB, and it was not (D115).
-pub const SHARED_MEMORY_LIMIT: usize = 896 * 1024;
+/// limit there). On the Mac QuickJS's own limit holds, `SYSTEM_SHARED_LIMIT` below. It is the
+/// scripts' line, 816 KB, less the books' `BOOK_BYTES` (spec 088, D115; 896 KB before).
+pub const SHARED_MEMORY_LIMIT: usize = 780 * 1024;
 /// The room a new recipe needs in the runtime to be installed: a script of 32 KB and its
 /// instances (spec 053's figures). A recipe is installed when the runtime holds at most its limit
 /// less this.

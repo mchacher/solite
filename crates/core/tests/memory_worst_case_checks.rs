@@ -155,7 +155,8 @@ fn scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances() {
     }
     let (bare_total, limit) = bare.script_runtime_figures().unwrap();
     drop(bare);
-    // The ballast takes the runtime to about 70 % of its limit; the instances come on top (about 85 % in all).
+    // The ballast takes the runtime to about 70 % of its limit; the 16 instances come on top (about
+    // 85 % in all).
     let ballast = (limit / 100 * 70 - bare_total) / MAX_SCRIPT_RECIPES;
     for k in 0..MAX_SCRIPT_RECIPES {
         home.load_script_recipe(
@@ -185,7 +186,7 @@ fn scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances() {
     let held: Vec<usize> = stats.iter().map(|(_, s)| s.held).collect();
     let (total, _) = home.recipes().script_runtime_figures().unwrap();
     println!(
-        "script memory: {MAX_SCRIPT_RECIPES} scripts in one runtime, {instances} instances: {held:?}, {total} B of {limit} B (the Mac's limit is twice the box's 896 KB; a recipe's share {SYSTEM_MEMORY_LIMIT} B, the box's 224 KB)"
+        "script memory: {MAX_SCRIPT_RECIPES} scripts in one runtime, {instances} instances: {held:?}, {total} B of {limit} B (the Mac's limit is twice the box's 780 KB; a recipe's share {SYSTEM_MEMORY_LIMIT} B, the box's 224 KB)"
     );
     for bytes in &held {
         assert!(*bytes < SYSTEM_MEMORY_LIMIT / 100 * 90, "{held:?}");

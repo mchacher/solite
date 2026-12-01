@@ -44,7 +44,7 @@ recipe({
     }
     run(0);
     var max = depth;
-    for (var at = max - 1; at > max - 9 && reached === 0; at--) {
+    for (var at = max - 1; at > max - 90 && reached === 0; at--) {
       run(at);
     }
     api.log("depth " + max + ", engine called at " + reached);

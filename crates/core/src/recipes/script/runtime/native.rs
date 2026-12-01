@@ -67,6 +67,9 @@ struct Args<'a, 'js> {
     v: &'a [Value<'js>],
 }
 
+/// The room a native call keeps below the script's stack limit.
+const NATIVE_STACK_ROOM: usize = 1536;
+
 /// The index of the script's first own argument of a bound operation.
 const USER: usize = 4;
 
@@ -148,6 +151,19 @@ pub(in crate::recipes::script) fn register<'js>(ctx: &Ctx<'js>) -> rquickjs::Res
 fn native<'js>(ctx: &Ctx<'js>, v: &[Value<'js>]) -> rquickjs::Result<Value<'js>> {
     let a = Args { ctx, v };
     let op = a.number(3) as u32;
+    // The script's stack is `SCRIPT_STACK_BYTES`, counted by QuickJS at each JavaScript call; the
+    // frames of native code are not. A native call this deep, with room left for its own frames
+    // and what it calls, is refused as QuickJS refuses a call: the recipe fails as a stack overflow.
+    // (The Mac's frames, 64 bits, and a debug build's are several times larger: only the box's
+    // 32-bit build checks.)
+    if cfg!(target_pointer_width = "32")
+        && limits::stack_used() > limits::SCRIPT_STACK_BYTES - NATIVE_STACK_ROOM
+    {
+        return Err(Exception::throw_range(
+            ctx,
+            "Maximum call stack size exceeded",
+        ));
+    }
     if !CALL.is_set() {
         // Outside a call (the script's top level): the clock reads 0 and no line is kept.
         return match op {

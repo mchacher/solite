@@ -73,6 +73,9 @@ const MOTION_SCRIPT_SOURCE: &str = include_str!("../../recipes/scripts/motion-li
 /// at the source bound, with `MAX_INSTANCES_PER_SCRIPT` instances (the `script sizes: big-recipe` line).
 const BIG_SCRIPT: &str = include_str!("../../crates/core/tests/fixtures/scripts/big-recipe.js");
 const DEPTH_SCRIPT: &str = include_str!("../fixtures/depth-host.js");
+/// A recipe that fills its instance's book to every bound (spec 088), eight copies of it under other ids.
+const BOOK_BOUNDS_SOURCE: &str =
+    include_str!("../../crates/core/tests/fixtures/scripts/book-bounds.js");
 /// The realistic home's zone and first light (`fixtures/recipes.json`): the depth script's slots.
 const ZONE: &str = "00000191-5a5a-4a5a-9a5a-5a5a5a5a5a5a";
 const LIGHT: &str = "000002ab-5a5a-4a5a-9a5a-5a5a5a5a5a5a";
@@ -954,10 +957,54 @@ fn eight_scripts(
         "script phase: runtime anchor (the empty context kept first) {} B",
         guard.recipes().script_anchor_bytes().unwrap_or(0)
     );
+    let ids: Vec<String> = stats.iter().map(|(id, _)| id.clone()).collect();
+    drop(guard);
+    books_at_every_bound(home, runtimes, clock, &ids)?;
     log::info!(
         "script phase: owner of a block: {blocks} blocks, a header of 4 bytes {} B, a side table of 8 bytes an entry at least {} B",
         blocks * 4,
         blocks * 8
+    );
+    Ok(())
+}
+
+/// The books of 16 instances at every bound of the script API (spec 088): the 8 scripts go, 8 copies
+/// of `book-bounds.js` take their places with 2 instances each, and the internal RAM's lowest is
+/// read with the books full (their blocks of 512 bytes or less are internal RAM).
+fn books_at_every_bound(
+    home: &Mutex<Home>,
+    runtimes: &Arc<dyn solite_core::recipes::script::ScriptRuntimes>,
+    clock: &ScriptClock,
+    ids: &[String],
+) -> Result<(), String> {
+    for id in ids {
+        delete_all(home, id);
+        lock(home).unload_script_recipe(id);
+    }
+    measure::stop_local_minimum();
+    measure::start_local_minimum();
+    let internal_before = memory::read().internal_free;
+    let params = format!(r#"{{"zone":"{ZONE}","light":"{LIGHT}","fill":true}}"#);
+    for k in 0..8 {
+        let id = format!("book-bounds-{k}");
+        let source = BOOK_BOUNDS_SOURCE.replace("id: \"book-bounds\"", &format!("id: \"{id}\""));
+        scripts::load_one(
+            &mut lock(home),
+            &format!("{id}.js"),
+            &source,
+            runtimes,
+            clock,
+        )
+        .ok_or_else(|| format!("script phase: {id} did not load"))?;
+        for _ in 0..2 {
+            create(home, &id, &params)?;
+        }
+    }
+    let (lowest, _) = measure::local_minimums();
+    log::info!(
+        "script phase: books of 16 instances at every bound internal RAM {} KB free at the lowest ({} KB dip)",
+        lowest / 1024,
+        internal_before.saturating_sub(lowest) / 1024
     );
     Ok(())
 }
