@@ -565,7 +565,7 @@ impl Home {
                     equipment_id: id,
                     alias: "state".to_string(),
                     value: serde_json::Value::String("unknown".to_string()),
-                    previous: serde_json::Value::Null,
+                    previous: None,
                 });
         }
     }
@@ -703,7 +703,7 @@ impl Home {
                                 equipment_id: item.equipment.id,
                                 alias: binding.alias.to_string(),
                                 value: data.value.clone(),
-                                previous: previous.clone(),
+                                previous: Some(previous.clone()),
                             });
                         }
                     }
@@ -748,7 +748,7 @@ impl Home {
                         equipment_id: id,
                         alias: "state".to_string(),
                         value: serde_json::Value::String(state.to_string()),
-                        previous: serde_json::Value::Null,
+                        previous: None,
                     });
             }
         }

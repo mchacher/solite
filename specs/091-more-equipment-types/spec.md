@@ -126,7 +126,7 @@ Sowel's sources (origin/main of `../sowel`; `src/shared/types.ts` wins over the 
   events. No lock is held across the two.
 - **Pool cover** (`deriveCoverState`): `value` from the binding of category `shutter_position`:
   `CLOSED` at 5 or less, `OPEN` at 95 or more, `PARTIAL` between, `null` with no numeric
-  position (Sowel's `Number(value)`: a numeric string counts, `NaN` is `null`).
+  position (Sowel's `Number(value)`: a numeric string counts, a boolean or an empty string is 0 so `CLOSED`, `NaN` is `null`).
 - **Status**: the virtual binding counts as a binding for the status, as in Sowel where it is in
   the list `deriveEquipmentStatus` reads: a gate with only a relay and no contact, or a pool cover
   with no position, is not `offline` for lack of bindings; with no device behind it, it adds no
@@ -311,7 +311,7 @@ gate); the snapshot is rewritten if Sowel's files changed. A new decision (D118)
 
 ## Sowel contract
 
-Each requirement names its file. A subset; named deviations: the LoRa `RS*` gate rule, the gate's confirmation, `invertDirection` and
+Each requirement names its file. A subset; named deviations: the order of the derived gate events among the raw ones, a recipe's view of the virtual state, the gate detail button's wording, the LoRa `RS*` gate rule, the gate's confirmation, `invertDirection` and
 multi-action buttons, `inferBindingCategory`, the energy computed data, the appliance's derived state
 and cycle fields, the pool pump's runtime, `powerTotal`, the electrical staleness windows. The
 virtual bindings' empty `deviceId`/`deviceDataId` and `type` `enum` are Sowel's own and named in the
@@ -342,8 +342,10 @@ subset doc. Nothing is asked of Sowel's side; the `awnings` zone tile waits for 
 Mac, host with a scenario, interface in the Hybrid and the Dark themes, a screenshot of each:
 
 1. `scenarios/plug.json` (a metering plug): an `energy_meter`, then a `main_energy_meter` (a second
-   one refused), a `pool_pump` and an `appliance` on plugs; the tiles show the power; the detail page
-   lists `power` and `energy` as stored.
+   one refused), a `pool_pump` and an `appliance` on plugs; the meters' tiles show the power; the
+   appliance is bound to `energy` only (as Sowel's: its relevant data has no `power`), so its tile
+   reads "Off" with no watts until `power` is bound by hand on its detail page, which then lists
+   `power` and `energy` as stored.
 2. A new scenario `scenarios/annex-types.json`: two relays, a contact sensor, a shutter, a plug. A
    `gate` on relay + contact (the contact's report closes it, a press shows `unknown`, the next
    report gives its state), an `awning`, a `door` and a `pool_cover` on the shutter (buttons, pills,

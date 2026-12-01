@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   advance,
   asStandardUser,
+  dataBinding,
   equipment,
   light,
   mockApi,
@@ -50,6 +51,21 @@ const rowOf = (name: string) => screen.getByText(name).closest("[data-testid]") 
 const garageLight = () => light("l", "Lumière garage", "garage", false);
 
 describe("EquipmentsPage", () => {
+  it("does not count a gate's virtual binding as a device (spec 091)", () => {
+    const virtual = dataBinding("state", "gate_state", "open", {
+      id: "virtual:gate_state:g",
+      deviceDataId: "",
+      deviceId: "",
+    });
+    const contact = dataBinding("contact", "contact_door", true, { deviceId: "d-contact" });
+    setup([
+      equipment("g", "Main entrance", "gate", "garage", { dataBindings: [virtual, contact] }),
+      equipment("g2", "Side entrance", "gate", "garage", { dataBindings: [virtual] }),
+    ]);
+    expect(within(rowOf("Main entrance")).getByText("1 device")).toBeTruthy();
+    expect(within(rowOf("Side entrance")).getByText("0 devices")).toBeTruthy();
+  });
+
   it("groups the equipments by room with the path, each row with type, status and devices", () => {
     setup([
       garageLight(),

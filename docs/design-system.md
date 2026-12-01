@@ -113,7 +113,7 @@ system's `prefers-color-scheme` and its changes when it is System or missing); `
 | React Router | The page in the address's hash (`#/dashboard`, `#/zone/<id>`, the administration pages); an address with no page opens the dashboard | About 28 KB |
 | `useWebSocket`, eleven stores | `useLive`: zones, equipments and modes, Sowel's reconnection | The tool has no energy or activity |
 | The Modes page (a card per mode, groups as headers) | A group as one segmented choice (a tap on the active mode clears it), ungrouped modes as switches, editing in a modal (spec 061) | One tap per change; the user found Sowel's page heavy |
-| Zone pills with sparklines | Without them (the shutter and water valve pills are kept: open of total, spec 084) | No zone history (the box serves an equipment's 24 h only, spec 067) |
+| Zone pills with sparklines | Without them (the shutter, water valve and door pills are kept: open of total, specs 084 and 091) | No zone history (the box serves an equipment's 24 h only, spec 067) |
 | `CompactEquipmentCard` and its 35 controls | The same card with the controls of the twenty types the box serves (lights, switch, sensor, shutter, thermostat, button, water heater, heater with Sowel's eco and comfort buttons for the relay wiring, water valve as a plain toggle; the energy meters' power and the appliance's state, read only; the awning, door and pool cover with the shutter's control and their words, the gate with its state pill and one button, the pool pump as a plain toggle); the text of a refused order under the row | The equipments the tool serves; the box answers with a reason Sowel's engine has not |
 
 Everything else (colours, roles, scales, radii, shadows, motion, components) is Sowel's, unchanged.

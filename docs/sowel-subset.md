@@ -259,10 +259,17 @@ and `lastChanged` the read's time, `stale` `false`. A data binding's `type` may 
   in RAM, not saved). The engine sends `equipment.data.changed` with alias `state` after each
   update of a data binding of a gate (no `previous`) and when the press is marked (value `unknown`).
 - **Pool cover** (`deriveCoverState`): from the `shutter_position` binding, `CLOSED` at 5 or less,
-  `OPEN` at 95 or more, `PARTIAL` between, `null` with no numeric position.
+  `OPEN` at 95 or more, `PARTIAL` between, `null` with no numeric position (a boolean or an empty
+  string is 0, so `CLOSED`, as Sowel's `Number(value)`).
 - **Status**: the virtual binding counts as a binding for the status (as in Sowel's
   `deriveEquipmentStatus`): such an equipment is not `offline` for lack of data bindings, and it
   adds no device.
+
+Deviations, named: the derived gate `state` events are sent after all the raw events of one
+message (Sowel interleaves raw and derived, binding by binding; the last value is the same); a
+recipe reads the stored bindings, so it does not see a gate's virtual `state` as Sowel's recipes do;
+the gate's detail page button says open, close or operate by the gate's state where Sowel's full
+view says "Command" (`controls.gate.command`).
 
 Not ported for these types, and named: the LoRa `RS*` reed-switch rule of the gate,
 `inferBindingCategory` (the per-binding category override), the multi-action gate (an enum order with

@@ -196,7 +196,10 @@ fn a_successful_press_makes_the_state_unknown_until_the_next_reading_then_the_co
     let derived = state_events(&told);
     assert_eq!(derived.len(), 1, "and the derived one");
     assert_eq!(derived[0]["value"], "open");
-    assert_eq!(derived[0]["previous"], Json::Null);
+    assert!(
+        derived[0].get("previous").is_none(),
+        "no `previous` field, as Sowel's undefined"
+    );
 }
 
 #[test]
@@ -368,6 +371,9 @@ fn the_cover_state_follows_the_position_bands() {
         (json!(-3), "CLOSED"),
         (json!(120), "OPEN"),
         (json!("50"), "PARTIAL"),
+        (json!(true), "CLOSED"),
+        (json!(false), "CLOSED"),
+        (json!(""), "CLOSED"),
     ]
     .into_iter()
     .enumerate()

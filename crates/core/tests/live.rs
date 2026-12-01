@@ -125,7 +125,7 @@ fn simple_events() -> Vec<(EngineEvent, Value)> {
                 equipment_id: id(4),
                 alias: "state".into(),
                 value: json!(true),
-                previous: json!(false),
+                previous: Some(json!(false)),
             },
             json!({"type": "equipment.data.changed", "equipmentId": id(4).to_string(),
                    "alias": "state", "value": true, "previous": false}),
@@ -960,7 +960,7 @@ fn the_five_dedup_keys_each_keep_only_the_last_event_of_a_key() {
         equipment_id: id(2),
         alias: "state".into(),
         value: json!(v),
-        previous: json!(0),
+        previous: Some(json!(0)),
     };
     let equipment_status = |s| EngineEvent::EquipmentStatusChanged {
         equipment_id: id(2),

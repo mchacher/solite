@@ -150,7 +150,8 @@ pub fn gate_state(devices: &Devices, item: &StoredEquipment, pending: bool) -> &
 
 /// The pool cover's state (Sowel's `deriveCoverState`), from the first `shutter_position`
 /// binding: `CLOSED` at 5 or less, `OPEN` at 95 or more, `PARTIAL` between, `None` with no
-/// numeric position (a numeric string counts, as Sowel's `Number(value)`).
+/// numeric position (as Sowel's `Number(value)`: a numeric string counts, a boolean is 0 or 1 and
+/// an empty string is 0, so `CLOSED`).
 pub fn cover_state(devices: &Devices, item: &StoredEquipment) -> Option<&'static str> {
     let (_, data) = item
         .data_bindings
@@ -159,7 +160,9 @@ pub fn cover_state(devices: &Devices, item: &StoredEquipment) -> Option<&'static
         .find(|(_, data)| data.category == "shutter_position")?;
     let position = match &data.value {
         serde_json::Value::Number(n) => n.as_f64(),
+        serde_json::Value::String(text) if text.trim().is_empty() => Some(0.0),
         serde_json::Value::String(text) => text.trim().parse::<f64>().ok(),
+        serde_json::Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
         _ => None,
     }
     .filter(|p| p.is_finite())?;

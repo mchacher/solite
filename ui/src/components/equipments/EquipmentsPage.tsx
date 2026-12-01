@@ -25,6 +25,7 @@ import { EquipmentForm } from "./EquipmentForm";
 import { NewEquipmentForm } from "./NewEquipmentForm";
 import { TYPE_LABELS } from "./equipment-type-meta";
 import { useEquipmentState } from "./useEquipmentState";
+import { deviceDataBindings } from "./bindingUtils";
 
 /** How long a refusal stays under the row. */
 const ERROR_MS = 5000;
@@ -127,7 +128,9 @@ function EquipmentListRow({
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deviceCount = new Set(
-    [...equipment.dataBindings, ...equipment.orderBindings].map((b) => b.deviceId),
+    [...deviceDataBindings(equipment.dataBindings), ...equipment.orderBindings].map(
+      (b) => b.deviceId,
+    ),
   ).size;
   const label = TYPE_LABELS[equipment.type];
   const { iconElement, iconColor } = useEquipmentState(equipment);
