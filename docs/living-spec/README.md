@@ -297,6 +297,14 @@ box (`radio-stopped`). A radio that answers at no speed in a restart restarts th
   `reporting: <address> none` when the device has none of them); a failed setup is tried once more when the device
   next speaks, except when the device gave no description of its clusters (`reporting: <address>
   failed: no descriptor`: pair it again); then the measures it sends are shown;
+- a relay whose first endpoint has the on/off cluster also has its other endpoints 1 to 8 asked for
+  their clusters; when two or more of them carry on/off (a two-output relay such as the Sonoff
+  MINI DUO) each is an **output**, at most 4 (a fifth is ignored, `pairing: <address> has more than
+  4 outputs, endpoint <n> ignored`): the host binds and configures the on/off cluster on each
+  output's endpoint (`reporting: <address> on/off l1, on/off l2`, `failed: on/off l2` for one that
+  failed, tried once more when the device next speaks); its other clusters are those of its first
+  endpoint, as for any device; an endpoint that does not answer, or answers an error, adds nothing.
+  Any other device's other endpoints are not asked;
 - pairing closes at the end of the time (identifications, enrollments and reporting setups in
   progress finish first, at most 70 s; a setup still running then shows `reporting: <address> cut
   short`), or on Ctrl-C (exit 130).
@@ -415,7 +423,18 @@ the previous report, never negative), `energy_total` (kWh, the Metering `0x0702`
 CurrentSummationDelivered counter), `current` (A, Electrical Measurement RMSCurrent), and, when the
 device reports them, `voltage` (V, RMSVoltage `0x0505`) and `power_factor` (PowerFactor `0x0510`, no
 unit); each with its last `value` and `lastUpdated`. Sowel's names (its Zigbee2MQTT plugin):
-`energy` has the category `energy`, `energy_total` and `power_factor` `generic`. The
+`energy` has the category `energy`, `energy_total` and `power_factor` `generic`.
+
+A relay with two outputs or more (see "Pairs a device") has, for the output on endpoint
+`n`, the data `state_l<n>` (light_state) and the order `state_l<n>` (light_toggle, `ON` / `OFF`)
+instead of `state`, as Sowel's Zigbee2MQTT plugin names a Sonoff MINI DUO's two outputs
+(`state_l1`, `state_l2`); they come before its other data under the bound of 8; each output's
+reports set its own data and each order goes to its own endpoint, and the device's kept endpoint
+stays its first one whatever output reports. A two-output relay paired before this version keeps
+`state` (its first output only): delete it, then pair it again, to get both outputs (paired again
+without deleting it, it keeps a `state` that no longer changes). An older release run after a
+rollback keeps these data and orders but sets none of them and sends their orders to the first
+endpoint. The
 multiplier and divisor of these clusters are read once the reporting is set up (and again at the
 next report when they are not known, for instance after a restart): a value received before is not
 published, the next report carries it; a divisor of 0 or absent counts as 1, a multiplier absent as 1.
@@ -998,7 +1017,11 @@ enabled and disabled (see "Shows the home in the browser").
   ZBMINIR2), a colour bulb (cluster `0x0300`) being `light_color` with `state`, `brightness`,
   `color_temp` and `color` bound both ways, `shutter`, `thermostat`, `button`, `sensor` (a measure of Sowel's sensor
   categories), or none (battery only); bindings under Sowel's aliases, `state_2` for a second
-  `state`, at most 8 of each kind. Served by `GET /api/v1/devices/:id/equipment-proposal`
+  `state`, at most 8 of each kind. A relay with two outputs or more is proposed as one `light_onoff`
+  per output, each bound to its output's `state_l<n>` data and order under `state` and named
+  `<device name> L<n>`: the answer is the first one, with a field `more` listing the others (absent
+  for any other device); one with a brightness or a colour is proposed once, bound to its first
+  output with its brightness (and colour), as the form's first candidate. Served by `GET /api/v1/devices/:id/equipment-proposal`
   (`{type, name, dataBindings, orderBindings}`, creating nothing; 404 for a device that is none),
   Solite's own route (D90); nothing computes it per measure.
 - **Recipe proposals** (spec 063, D90): `GET /api/v1/zones/:id/recipe-proposals` lists the
@@ -1011,7 +1034,7 @@ enabled and disabled (see "Shows the home in the browser").
   room (the zone slot is the room, an equipment slot takes the room's equipments of the types its
   constraint names, all for a list slot, a required slot takes its default), and a recipe whose
   required slot the room cannot fill is left out; `null` for one not installed. In Discovery, a
-  "Set up" button on each device found opens a dialog: the proposed equipment (name editable), the
+  "Set up" button on each device found opens a dialog: the proposed equipment, or one per output of a multi-output relay (each name editable), the
   room (an existing zone, or a new one), then the recipes that fit it, each added with one click
   (installed from the catalogue first when the box does not hold it).
 - **Orders**: `POST /api/v1/equipments/:id/orders/:alias {"value": ...}` sends the order bound
@@ -1032,7 +1055,8 @@ enabled and disabled (see "Shows the home in the browser").
   second one. The new state is
   read back from the device, then shows in its data, its equipment and the zone aggregation.
   Each device's last network address and endpoint are kept, so a relay is reachable after a
-  restart before it speaks. `POST .../orders/speed` on a `vmc` (`off`, `v1`, `v2`, or
+  restart before it speaks. An order bound
+  to an output's `state_l<n>` goes to endpoint `n`. `POST .../orders/speed` on a `vmc` (`off`, `v1`, `v2`, or
   `true`/`false`, `0`/`1`/`2`, `on`, `low`, `high`) is not bound to a device: it switches the
   relays **one at a time**, the one to switch off before the one to switch on (so the two relays are
   never commanded on together), and answers success only when every step was acknowledged; the
@@ -2025,7 +2049,10 @@ copy embedded in the radio image at build time.
   none ticked, "Create" makes the equipment without bindings and its page opens, the hint under the
   list saying devices can be added later from that page; devices ticked that give nothing the type
   uses still block "Create". Only what the type uses is bound, under Sowel's names
-  (`state`, `brightness`, `position`, `battery`; `battery_2` for a second one), one request per
+  (`state`, `brightness`, `position`, `battery`; `battery_2` for a second one), a selected device
+  that offers the type several channels (a two-output relay for a light, a switch, a pool pump or a
+  gate) shows Sowel's list "Pick the channel to bind", one radio button per channel with its keys,
+  the first picked, and only the picked one is bound; one request per
   binding after the equipment's; if one is refused the equipment is deleted again and the form
   shows the text; edit the name and room; delete (confirmed). An equipment of a type the form does not
   offer (made through the API, `door`...) keeps its type when edited, shown as written; the room is chosen there. A refusal keeps the form open with its
@@ -2223,12 +2250,13 @@ pairing is open) and `report` (measures by Sowel category, allowed per kind), at
 | `button` | TEST BTN01 (synthetic remote, battery, output clusters On/Off and Level) | once bound, the command a report's `action` names (`on`, `off`, `toggle`, `brightness_move_up`, `brightness_move_down`), the same one twice if the scenario says so |
 | `shutter` | TEST SHT01 (synthetic shutter, mains) | answers Up, Down, Stop and Go To Lift Percentage by moving 10 points a second towards its target (1 s of scenario time, shortened by `--speed`), reporting each step; starts closed; a report takes `position` (0 to 100, 100 open) and puts it there at once |
 | `thermostat` | TEST THM01 (synthetic thermostat, mains) | answers the read of its temperature and setpoint and the Write Attributes of the setpoint (the write is answered, then reported); a report takes `temperature` (the measured one) and `setpoint` (5 to 30 °C) |
+| `relay-duo` | SONOFF MINI-ZB2GS (Sonoff MINI DUO, two outputs on endpoints 1 and 2) | light_state on / off of the output an On, Off or Toggle was sent to, from its endpoint; a report takes light_state and endpoint (1 or 2, 1 by default) |
 | `plug` | TEST PLG01 (synthetic metering plug, mains) | `light_state` after its commands; answers the reads of the scale (power and voltage divisor 10, current and energy divisor 1000, multipliers 1); a report takes `light_state`, `power` (W), `current` (A), `voltage` (V, 0 to 500), `power_factor` (−1 to 1) and `energy` (kWh, the counter) |
 
 The simulated radio keeps its network and its devices in `solite-data/sim/` (or `--data`),
 apart from the real dongle's backup, so a second run resumes. Shipped scenarios:
 `scenarios/snzb02.json` (one sensor), `scenarios/garage.json` (a sensor, a motion sensor, a
-relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug), `scenarios/plug-restart.json` (the same plug, its counter above `plug.json`'s last, for the restart's credit, spec 090), `scenarios/energy-meter.json` (the same plug, a counter report every 5 simulated minutes for 2 hours, 10 Wh each, for the energy meter's counters, spec 096), `scenarios/energy-meter-restart.json` (its counter above that file's, for the restart's and the power cut's credit), `scenarios/shutter.json` (one shutter) and `scenarios/thermostat.json` (one thermostat).
+relay), `scenarios/relay-duo.json` (one two-output relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug), `scenarios/plug-restart.json` (the same plug, its counter above `plug.json`'s last, for the restart's credit, spec 090), `scenarios/energy-meter.json` (the same plug, a counter report every 5 simulated minutes for 2 hours, 10 Wh each, for the energy meter's counters, spec 096), `scenarios/energy-meter-restart.json` (its counter above that file's, for the restart's and the power cut's credit), `scenarios/shutter.json` (one shutter) and `scenarios/thermostat.json` (one thermostat).
 
 `SOLITE_PASSWORD=<password> sh scripts/demo-garage.sh [<port> | <address>[:<port>]]` sets the garage up through the API (the two scripts read the password from `SOLITE_PASSWORD`, never from an argument, and the user name from `SOLITE_USER`, `admin` when unset: they ask `/auth/status`, set the account up when it is required (display name = user name), else log in, and send the token on every request; without `SOLITE_PASSWORD`: `<script>: set SOLITE_PASSWORD (the password of the box)`, exit 2; a refused login or setup prints the host's text, exit 1; the password is never printed): a
 number alone is a port on `127.0.0.1`, anything else an address (port 80 by default); nothing

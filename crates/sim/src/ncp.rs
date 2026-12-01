@@ -406,6 +406,8 @@ impl Ncp {
         }
         let nwk = device.nwk;
         let mut frames: Vec<(u16, Vec<u8>)> = Vec::new();
+        // Frames from an endpoint beyond the first: (endpoint, cluster, frame).
+        let mut extra_frames: Vec<(u8, u16, Vec<u8>)> = Vec::new();
         let mut clear_alarm = false;
         if let Some(device) = self.devices.get_mut(index) {
             if let Some(value) = report.temperature
@@ -451,10 +453,31 @@ impl Ncp {
                 frames.push((0x0001, battery_report(tsn, percent.min(100) * 2)));
             }
             if let Some(on) = report.light_state {
-                device.relay_on = on;
-                if device.reports_attribute(0x0006, 0x0000) {
-                    let tsn = device.next_tsn();
-                    frames.push((0x0006, on_off_report(tsn, on)));
+                let extra = report
+                    .endpoint
+                    .filter(|e| device.extra_endpoints.iter().any(|x| x.endpoint == *e));
+                if let Some(endpoint) = extra {
+                    // The output of an extra endpoint (spec 093): its own state, its own frame.
+                    let at = device
+                        .extra_endpoints
+                        .iter()
+                        .position(|x| x.endpoint == endpoint);
+                    if let Some(at) = at {
+                        device.extra_endpoints[at].relay_on = on;
+                        if device.extra_endpoints[at]
+                            .configured_attributes
+                            .contains(&(0x0006, 0x0000))
+                        {
+                            let tsn = device.next_tsn();
+                            extra_frames.push((endpoint, 0x0006, on_off_report(tsn, on)));
+                        }
+                    }
+                } else {
+                    device.relay_on = on;
+                    if device.reports_attribute(0x0006, 0x0000) {
+                        let tsn = device.next_tsn();
+                        frames.push((0x0006, on_off_report(tsn, on)));
+                    }
                 }
             }
             if let Some(mireds) = report.color_temp {
@@ -530,13 +553,17 @@ impl Ncp {
                 let tsn = device.next_tsn();
                 frames.push((0x0500, zone_notification(tsn, !closed)));
             }
-            if !frames.is_empty() && device.sleepy_ms.is_some() {
+            if !(frames.is_empty() && extra_frames.is_empty()) && device.sleepy_ms.is_some() {
                 device.awake_until = now + AWAKE_MS;
             }
         }
-        let sent = !frames.is_empty();
+        let sent = !(frames.is_empty() && extra_frames.is_empty());
         for (cluster, frame) in frames {
             let message = self.incoming(nwk, 0x0104, cluster, 1, &frame);
+            self.scheduled.push((now, message));
+        }
+        for (endpoint, cluster, frame) in extra_frames {
+            let message = self.incoming(nwk, 0x0104, cluster, endpoint, &frame);
             self.scheduled.push((now, message));
         }
         if clear_alarm && let Some(device) = self.devices.get_mut(index) {
@@ -938,6 +965,17 @@ impl Ncp {
         let message = &sent.message;
         let control = message.first().copied().unwrap_or(0);
         let mut answers = Vec::new();
+        // The extra endpoint (spec 093) a message is addressed to, and the endpoint its answers
+        // come from: any other device answers from endpoint 1, whatever it was sent to.
+        let slot = device
+            .extra_endpoints
+            .iter()
+            .position(|x| x.endpoint == sent.destination_endpoint);
+        let from: u8 = if slot.is_some() {
+            sent.destination_endpoint
+        } else {
+            1
+        };
         if sent.profile == 0x0000 && sent.cluster == 0x0005 {
             let Some(endpoints) = device.endpoints.clone() else {
                 reply.after.push(message_sent);
@@ -1061,27 +1099,49 @@ impl Ncp {
                 reply.after.push(message_sent);
                 return;
             };
-            let mut descriptor = vec![endpoint];
-            descriptor.extend_from_slice(&0x0104u16.to_le_bytes());
-            descriptor.extend_from_slice(&device.kind.device_id().to_le_bytes());
-            descriptor.push(0); // device version
-            descriptor.push(device.input_clusters.len() as u8);
-            for cluster in &device.input_clusters {
-                descriptor.extend_from_slice(&cluster.to_le_bytes());
-            }
-            if device.output_clusters.is_empty() {
-                descriptor.push(1);
-                descriptor.extend_from_slice(&0x0019u16.to_le_bytes());
+            // A device with extra endpoints (spec 093) answers each endpoint with its own
+            // clusters, and an endpoint it does not have with status 0x82; any other answers
+            // every request with its clusters.
+            let lists = if device.extra_endpoints.is_empty() || endpoint == 1 {
+                Some((&device.input_clusters, &device.output_clusters))
+            } else if let Some(extra) = device
+                .extra_endpoints
+                .iter()
+                .find(|x| x.endpoint == endpoint)
+            {
+                if extra.silent {
+                    reply.after.push(message_sent);
+                    return;
+                }
+                Some((&extra.input_clusters, &extra.output_clusters))
             } else {
-                descriptor.push(device.output_clusters.len() as u8);
-                for cluster in &device.output_clusters {
+                None
+            };
+            let mut payload = vec![tsn, if lists.is_some() { 0x00 } else { 0x82 }];
+            payload.extend_from_slice(&device.nwk.to_le_bytes());
+            if let Some((input_clusters, output_clusters)) = lists {
+                let mut descriptor = vec![endpoint];
+                descriptor.extend_from_slice(&0x0104u16.to_le_bytes());
+                descriptor.extend_from_slice(&device.kind.device_id().to_le_bytes());
+                descriptor.push(0); // device version
+                descriptor.push(input_clusters.len() as u8);
+                for cluster in input_clusters {
                     descriptor.extend_from_slice(&cluster.to_le_bytes());
                 }
+                if output_clusters.is_empty() {
+                    descriptor.push(1);
+                    descriptor.extend_from_slice(&0x0019u16.to_le_bytes());
+                } else {
+                    descriptor.push(output_clusters.len() as u8);
+                    for cluster in output_clusters {
+                        descriptor.extend_from_slice(&cluster.to_le_bytes());
+                    }
+                }
+                payload.push(descriptor.len() as u8);
+                payload.extend(descriptor);
+            } else {
+                payload.push(0);
             }
-            let mut payload = vec![tsn, 0x00];
-            payload.extend_from_slice(&device.nwk.to_le_bytes());
-            payload.push(descriptor.len() as u8);
-            payload.extend(descriptor);
             answers.push(self.incoming(device.nwk, 0, 0x8004, 0, &payload));
         } else if sent.profile == 0x0000 && sent.cluster == 0x0021 {
             // Bind_req: [tsn][source EUI64][source endpoint][cluster][mode][destination...]
@@ -1089,7 +1149,17 @@ impl Ncp {
                 reply.after.push(message_sent);
                 return;
             };
-            let status = if device.bind_refused.contains(&cluster) {
+            // The Bind_req names the source endpoint (byte 9): an extra endpoint has its own
+            // refusals (spec 093).
+            let refused = match device
+                .extra_endpoints
+                .iter()
+                .find(|x| Some(&x.endpoint) == message.get(9))
+            {
+                Some(extra) => &extra.bind_refused,
+                None => &device.bind_refused,
+            };
+            let status = if refused.contains(&cluster) {
                 0x84
             } else {
                 0x00
@@ -1321,9 +1391,13 @@ impl Ncp {
         } else if sent.profile == 0x0104
             && matches!(
                 device.kind,
-                Kind::Relay | Kind::Dimmer | Kind::ColorLight | Kind::Plug
+                Kind::Relay | Kind::Dimmer | Kind::ColorLight | Kind::Plug | Kind::RelayDuo
             )
-            && device.input_clusters.contains(&sent.cluster)
+            && slot
+                .map_or(&device.input_clusters, |i| {
+                    &device.extra_endpoints[i].input_clusters
+                })
+                .contains(&sent.cluster)
             && matches!(sent.cluster, 0x0006 | 0x0008 | 0x0300 | 0x0702 | 0x0B04)
             && match control & 0x03 {
                 // On/Off: Off (0), On (1), Toggle (2); Level Control: Move to Level with On/Off;
@@ -1349,6 +1423,7 @@ impl Ncp {
                 reply.after.push(message_sent);
                 return;
             }
+            let relay_on = slot.map_or(device.relay_on, |i| device.extra_endpoints[i].relay_on);
             if control & 0x03 == 0x00 {
                 let mut frame = vec![0x18, tsn, 0x01];
                 for pair in message.get(3..).unwrap_or(&[]).as_chunks::<2>().0 {
@@ -1356,7 +1431,7 @@ impl Ncp {
                     frame.extend_from_slice(&attribute.to_le_bytes());
                     match (sent.cluster, attribute) {
                         (0x0006, 0x0000) => {
-                            frame.extend_from_slice(&[0x00, 0x10, u8::from(device.relay_on)]);
+                            frame.extend_from_slice(&[0x00, 0x10, u8::from(relay_on)]);
                         }
                         (0x0008, 0x0000) => frame.extend_from_slice(&[0x00, 0x20, device.level]),
                         (0x0300, 0x0007) => {
@@ -1402,21 +1477,21 @@ impl Ncp {
                         _ => frame.push(0x86),
                     }
                 }
-                answers.push(self.incoming(device.nwk, 0x0104, sent.cluster, 1, &frame));
+                answers.push(self.incoming(device.nwk, 0x0104, sent.cluster, from, &frame));
             } else if let Some(status) = device.refuse_commands {
                 answers.push(self.incoming(
                     device.nwk,
                     0x0104,
                     sent.cluster,
-                    1,
+                    from,
                     &[0x18, tsn, 0x0B, command, status],
                 ));
             } else {
                 let (on, level) = match (sent.cluster, command) {
-                    (0x0300, _) => (device.relay_on, device.level),
+                    (0x0300, _) => (relay_on, device.level),
                     (0x0006, 0x00) => (false, device.level),
                     (0x0006, 0x01) => (true, device.level),
-                    (0x0006, _) => (!device.relay_on, device.level),
+                    (0x0006, _) => (!relay_on, device.level),
                     _ => {
                         let level = message.get(3).copied().unwrap_or(0);
                         (level > 0, level)
@@ -1424,10 +1499,18 @@ impl Ncp {
                 };
                 let (reports_on_off, reports_level) =
                     self.devices.get_mut(index).map_or((false, false), |d| {
-                        d.relay_on = on;
-                        d.level = level;
+                        let reports_on_off = if let Some(i) = slot {
+                            d.extra_endpoints[i].relay_on = on;
+                            d.extra_endpoints[i]
+                                .configured_attributes
+                                .contains(&(0x0006, 0x0000))
+                        } else {
+                            d.relay_on = on;
+                            d.level = level;
+                            d.reports_attribute(0x0006, 0x0000)
+                        };
                         (
-                            d.reports_attribute(0x0006, 0x0000),
+                            reports_on_off,
                             matches!(d.kind, Kind::Dimmer | Kind::ColorLight)
                                 && d.reports_attribute(0x0008, 0x0000),
                         )
@@ -1470,7 +1553,7 @@ impl Ncp {
                         device.nwk,
                         0x0104,
                         sent.cluster,
-                        1,
+                        from,
                         &[0x18, tsn, 0x0B, command, 0x00],
                     ));
                 }
@@ -1480,7 +1563,7 @@ impl Ncp {
                         device.nwk,
                         0x0104,
                         0x0006,
-                        1,
+                        from,
                         &on_off_report(report_tsn, on),
                     ));
                 }
@@ -1499,7 +1582,11 @@ impl Ncp {
                 }
             }
         } else if sent.profile == 0x0104
-            && device.input_clusters.contains(&sent.cluster)
+            && slot
+                .map_or(&device.input_clusters, |i| {
+                    &device.extra_endpoints[i].input_clusters
+                })
+                .contains(&sent.cluster)
             && message.get(2) == Some(&0x06)
         {
             if let Some(device) = self.devices.get_mut(index)
@@ -1554,7 +1641,7 @@ impl Ncp {
                 ConfigureAnswer::Default(status) => Some(response(&[0x0B, 0x06, status])),
             };
             if let Some(frame) = frame {
-                answers.push(self.incoming(device.nwk, 0x0104, sent.cluster, 1, &frame));
+                answers.push(self.incoming(device.nwk, 0x0104, sent.cluster, from, &frame));
                 // The attributes the device accepted are the ones it will report.
                 let accepted: Vec<u16> = match mode {
                     ConfigureAnswer::Refuse(_)
@@ -1568,6 +1655,17 @@ impl Ncp {
                     _ => attributes.clone(),
                 };
                 let all_done = self.devices.get_mut(index).is_some_and(|d| {
+                    if let Some(i) = slot {
+                        // An extra endpoint keeps its own attributes; it never starts the
+                        // device's reports.
+                        for attribute in accepted {
+                            let kept = &mut d.extra_endpoints[i].configured_attributes;
+                            if !kept.contains(&(sent.cluster, attribute)) {
+                                kept.push((sent.cluster, attribute));
+                            }
+                        }
+                        return false;
+                    }
                     // At most one entry per cluster, so at most the device's clusters.
                     if !d.configured.contains(&sent.cluster) {
                         d.configured.push(sent.cluster);

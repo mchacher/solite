@@ -1,18 +1,25 @@
 // Ported from Sowel ui/src/components/equipments/DeviceSelector.tsx (Sowel commit 5da84dc1, UI
-// 1.87.0). Cut (spec 018): the candidate channel picker, the contracts of chargers and cars,
-// water-valve and pool rules, `boundDeviceIds` and the bound keys. Added: real check boxes, at most
+// 1.87.0). Cut (spec 018): the contracts of chargers and cars,
+// water-valve and pool rules, `boundDeviceIds` and the bound keys. Spec 093: the channel picker is
+// ported, without `freeCandidates` and the solar-panel labels (its radio list, the first channel
+// picked when the device is ticked, `candidateByDevice`). Added: real check boxes, at most
 // 64 devices chosen (the API's bound on the form's devices), the warning when the chosen devices
 // give more than 8 values (only 8 are bound, spec 010 R7.5), the error text when the devices
 // cannot be read. Spec 019: the candidates for lights, switches and shutters and the thermostat
 // contract are ported (`isCompatible`); the devices ticked are listed first, compatible or not; the
 // warning counts the binding plan; the devices read are given back to the form, and read again
 // every 5 s while the form says its plan is empty.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Radio, ChevronDown, ChevronUp, Search } from "lucide-react";
 import type { EquipmentType } from "../../types";
 import { getDevices, type DeviceWithData } from "../../api";
 import { apiErrorText } from "../../lib/api-error";
+import {
+  CANDIDATE_BASED_TYPES,
+  computeBindingCandidates,
+  type BindingCandidate,
+} from "../../lib/binding-candidates";
 import { MAX_BINDINGS, countPlanned } from "./bindingUtils";
 import { isCompatible } from "./equipment-type-meta";
 
@@ -35,6 +42,9 @@ interface DeviceSelectorProps {
   onSelectionChange: (deviceIds: string[]) => void;
   /** Called with every read of the devices: the form computes its plan from the last one. */
   onDevicesRead?: (devices: DeviceWithData[]) => void;
+  /** Called when the user picks a channel of a device that has several: deviceId to candidate id.
+   * Absent for a device = its first candidate. */
+  onCandidateChange?: (candidateByDevice: Record<string, string>) => void;
   /** Read the devices again every `REREAD_MS` while true. */
   reread?: boolean;
 }
@@ -44,6 +54,7 @@ export function DeviceSelector({
   selectedDeviceIds,
   onSelectionChange,
   onDevicesRead,
+  onCandidateChange,
   reread = false,
 }: DeviceSelectorProps) {
   const { t } = useTranslation();
@@ -53,6 +64,8 @@ export function DeviceSelector({
   const [expandedDevice, setExpandedDevice] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [filter, setFilter] = useState("");
+  /** deviceId to the chosen candidate id (only for devices with several candidates). */
+  const [candidateByDevice, setCandidateByDevice] = useState<Record<string, string>>({});
 
   // Read when the step opens.
   useEffect(() => {
@@ -96,6 +109,24 @@ export function DeviceSelector({
 
   const compatible: DeviceWithData[] = allDevices.filter((d) => isCompatible(equipmentType, d));
 
+  /** The candidates of each device for the type (candidate-based types only). */
+  const candidatesByDevice = useMemo(() => {
+    const map = new Map<string, BindingCandidate[]>();
+    if (!CANDIDATE_BASED_TYPES.has(equipmentType)) return map;
+    for (const d of allDevices) {
+      map.set(d.id, computeBindingCandidates(equipmentType, d.data ?? [], d.orders ?? []));
+    }
+    return map;
+  }, [allDevices, equipmentType]);
+
+  const emitCandidates = (next: Record<string, string>) => {
+    setCandidateByDevice(next);
+    onCandidateChange?.(next);
+  };
+  const pickCandidate = (deviceId: string, candidateId: string) => {
+    emitCandidates({ ...candidateByDevice, [deviceId]: candidateId });
+  };
+
   // The devices ticked come first, compatible or not, then the others.
   const ticked = pickDevices(allDevices, selectedDeviceIds);
   const baseDevices = showAll ? allDevices : compatible;
@@ -109,12 +140,17 @@ export function DeviceSelector({
   const toggleDevice = (deviceId: string) => {
     if (selectedDeviceIds.includes(deviceId)) {
       onSelectionChange(selectedDeviceIds.filter((id) => id !== deviceId));
+      if (candidateByDevice[deviceId]) {
+        emitCandidates(
+          Object.fromEntries(Object.entries(candidateByDevice).filter(([id]) => id !== deviceId)),
+        );
+      }
     } else if (!atMax) {
       onSelectionChange([...selectedDeviceIds, deviceId]);
     }
   };
 
-  const planned = countPlanned(ticked, equipmentType);
+  const planned = countPlanned(ticked, equipmentType, candidateByDevice);
   const bindable = Math.max(planned.data, planned.orders);
 
   if (loading) {
@@ -229,6 +265,49 @@ export function DeviceSelector({
                     {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                   </button>
                 </div>
+
+                {/* Candidate picker: only when the device is ticked and offers the type several
+                 * functional channels (Sowel's, one radio button per channel). The first is picked
+                 * until the user picks another. */}
+                {isSelected &&
+                  (() => {
+                    const cs = candidatesByDevice.get(device.id) ?? [];
+                    if (cs.length <= 1) return null;
+                    const picked = candidateByDevice[device.id] ?? cs[0].id;
+                    return (
+                      <div className="ml-11 mt-1 mb-2 space-y-1">
+                        <div className="text-small font-medium text-text-secondary mb-1">
+                          {t("deviceSelector.pickChannel")}
+                        </div>
+                        {cs.map((c) => {
+                          const isPicked = picked === c.id;
+                          return (
+                            <label
+                              key={c.id}
+                              className={`flex items-center gap-2 px-2 py-1.5 rounded-sm cursor-pointer text-caption ${
+                                isPicked
+                                  ? "bg-primary/10 text-text"
+                                  : "hover:bg-border-light/40 text-text-secondary"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`candidate-${device.id}`}
+                                checked={isPicked}
+                                onChange={() => pickCandidate(device.id, c.id)}
+                              />
+                              <span>{c.label}</span>
+                              {c.dataKeys.length + c.orderKeys.length > 0 && (
+                                <span className="text-text-tertiary text-micro">
+                                  ({[...new Set([...c.dataKeys, ...c.orderKeys])].join(", ")})
+                                </span>
+                              )}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
 
                 {/* Device data details */}
                 {isExpanded && (

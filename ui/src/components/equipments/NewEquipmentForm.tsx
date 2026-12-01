@@ -24,10 +24,13 @@ export function NewEquipmentForm({
       title={t("equipments.createEquipment")}
       zones={tree}
       defaultZoneId={defaultZoneId}
-      onSubmit={async ({ name, type, zoneId, deviceIds, devices }) => {
+      onSubmit={async ({ name, type, zoneId, deviceIds, devices, candidateByDevice }) => {
         const created = await useEquipments
           .getState()
-          .createWithBindings({ name, type, zoneId }, computeBindingPlan(devices, type));
+          .createWithBindings(
+            { name, type, zoneId },
+            computeBindingPlan(devices, type, candidateByDevice),
+          );
         // Nothing to bind: its page opens, where the devices are added.
         if (deviceIds.length === 0) window.location.hash = hashForDetail("equipments", created.id);
       }}

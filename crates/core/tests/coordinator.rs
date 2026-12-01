@@ -453,6 +453,9 @@ fn a_device_that_announces_and_answers_the_endpoint_request_and_the_basic_read_i
                     failed: vec![],
                     no_descriptor: false,
                     enrollment: None,
+                    outputs: vec![],
+                    failed_outputs: vec![],
+                    main_endpoint: 1,
                 },
             ],
             "protocol {protocol}"
@@ -1695,6 +1698,9 @@ fn the_reporting_line_says_how_the_enrollment_ended_and_nothing_after_no_descrip
             failed,
             no_descriptor,
             enrollment,
+            outputs: vec![],
+            failed_outputs: vec![],
+            main_endpoint: 1,
         }
         .line()
     };
@@ -2634,4 +2640,489 @@ fn a_thermostat_that_refuses_the_write_fails_the_command_and_reports_nothing() {
         "{outcomes:?}"
     );
     assert!(thermostat_lines(&events).is_empty());
+}
+
+// ---- Two-output relays (spec 093) ----
+
+use solite_sim::ExtraEndpoint;
+use std::sync::Mutex;
+
+struct Capture;
+static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+impl log::Log for Capture {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record) {
+        if let Ok(mut lines) = LINES.lock() {
+            lines.push(format!("{}: {}", record.level(), record.args()));
+        }
+    }
+    fn flush(&self) {}
+}
+
+fn capture_logs() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = log::set_logger(&Capture);
+        log::set_max_level(log::LevelFilter::Debug);
+    });
+}
+
+/// The logged lines of this level that name this text.
+fn logged(level: &str, text: &str) -> Vec<String> {
+    LINES
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.starts_with(level) && line.contains(text))
+        .cloned()
+        .collect()
+}
+
+const CLUSTERS_OF_RELAY: [u16; 5] = [0x0000, 0x0003, 0x0004, 0x0005, 0x0006];
+const CLUSTERS_OF_OUTPUT: [u16; 4] = [0x0003, 0x0004, 0x0005, 0x0006];
+
+/// A mains relay (a MINI DUO's shape) listing these endpoints, each with these input clusters;
+/// the first is the main one.
+fn relay_with(endpoints: &[(u8, &[u16])]) -> SimDevice {
+    let mut device = SimDevice::of_kind(
+        Kind::Relay,
+        [0x78, 0x56, 0x34, 0x12, 0x00, 0x4B, 0x12, 0x00],
+        None,
+        None,
+    );
+    device.nwk = DEVICE_NWK;
+    device.auto_join = true;
+    device.endpoints = Some(endpoints.iter().map(|(n, _)| *n).collect());
+    device.input_clusters = endpoints[0].1.to_vec();
+    device.extra_endpoints = endpoints[1..]
+        .iter()
+        .map(|(n, clusters)| ExtraEndpoint::new(*n, clusters.to_vec()))
+        .collect();
+    device
+}
+
+/// The `ReportingConfigured` events as (ok, outputs, failed_outputs, main endpoint).
+/// (ok, outputs, failed outputs, main endpoint) of a `ReportingConfigured`.
+type Outputs = (Vec<u16>, Vec<u8>, Vec<u8>, u8);
+
+fn outputs_of(events: &[PairingEvent]) -> Vec<Outputs> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            PairingEvent::ReportingConfigured {
+                ok,
+                outputs,
+                failed_outputs,
+                main_endpoint,
+                ..
+            } => Some((
+                ok.clone(),
+                outputs.clone(),
+                failed_outputs.clone(),
+                *main_endpoint,
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The endpoints the host asked the descriptor of, in order.
+fn descriptor_requests(h: &Harness) -> Vec<u8> {
+    sends_on(h, 0x0000, 0x0004)
+        .iter()
+        .map(|m| m.message[3])
+        .collect()
+}
+
+/// The (endpoint, cluster) the host bound, in order.
+fn binds(h: &Harness) -> Vec<(u8, u16)> {
+    sends_on(h, 0x0000, 0x0021)
+        .iter()
+        .map(|m| {
+            (
+                m.message[9],
+                u16::from_le_bytes([m.message[10], m.message[11]]),
+            )
+        })
+        .collect()
+}
+
+/// The endpoints a Configure Reporting of this cluster was sent to, in order.
+fn configure_endpoints(h: &Harness, cluster: u16) -> Vec<u8> {
+    sends_on(h, 0x0104, cluster)
+        .iter()
+        .filter(|m| m.message[2] == 0x06)
+        .map(|m| m.destination_endpoint)
+        .collect()
+}
+
+#[test]
+fn a_relay_listing_endpoints_1_and_2_with_on_off_has_two_outputs_each_bound_and_configured() {
+    let (h, events) = paired(relay_with(&[
+        (1, &CLUSTERS_OF_RELAY),
+        (2, &CLUSTERS_OF_OUTPUT),
+    ]));
+    assert_eq!(descriptor_requests(&h), vec![1, 2]);
+    assert_eq!(binds(&h), vec![(1, ON_OFF), (2, ON_OFF)]);
+    assert_eq!(configure_endpoints(&h, ON_OFF), vec![1, 2]);
+    // On/Off is told by output, not as a cluster.
+    assert_eq!(outputs_of(&events), vec![(vec![], vec![1, 2], vec![], 1)]);
+    assert!(!h.radio.pairing_busy());
+}
+
+#[test]
+fn a_single_output_relay_is_set_up_exactly_as_before_with_one_descriptor_request() {
+    let (h, events) = paired(relay());
+    assert_eq!(descriptor_requests(&h), vec![1]);
+    assert_eq!(binds(&h), vec![(1, ON_OFF)]);
+    assert_eq!(configure_endpoints(&h, ON_OFF), vec![1]);
+    assert_eq!(outputs_of(&events), vec![(vec![ON_OFF], vec![], vec![], 1)]);
+    assert_eq!(
+        events.last().unwrap().line(),
+        "reporting: 0x00124B001234567A light_state"
+    );
+}
+
+#[test]
+fn a_sensor_listing_endpoints_1_and_2_is_asked_one_descriptor_only() {
+    let mut device = SimDevice::sensor();
+    device.endpoints = Some(vec![1, 2]);
+    device.extra_endpoints = vec![ExtraEndpoint::new(2, vec![0x0006])];
+    let (h, events) = paired(device);
+    assert_eq!(descriptor_requests(&h), vec![1]);
+    assert_eq!(
+        reporting(&events),
+        vec![(vec![TEMPERATURE, HUMIDITY, POWER], vec![], false)]
+    );
+    assert_eq!(outputs_of(&events)[0].1, Vec::<u8>::new());
+}
+
+#[test]
+fn a_relay_listing_endpoints_1_and_242_asks_one_descriptor_and_has_one_output() {
+    let (h, events) = paired(relay_with(&[
+        (1, &CLUSTERS_OF_RELAY),
+        (242, &CLUSTERS_OF_OUTPUT),
+    ]));
+    assert_eq!(descriptor_requests(&h), vec![1]);
+    assert_eq!(outputs_of(&events), vec![(vec![ON_OFF], vec![], vec![], 1)]);
+}
+
+#[test]
+fn three_on_off_endpoints_are_three_outputs() {
+    let (h, events) = paired(relay_with(&[
+        (1, &CLUSTERS_OF_RELAY),
+        (2, &CLUSTERS_OF_OUTPUT),
+        (3, &CLUSTERS_OF_OUTPUT),
+    ]));
+    assert_eq!(
+        outputs_of(&events),
+        vec![(vec![], vec![1, 2, 3], vec![], 1)]
+    );
+    assert_eq!(configure_endpoints(&h, ON_OFF), vec![1, 2, 3]);
+}
+
+#[test]
+fn a_fifth_on_off_endpoint_is_not_an_output_and_is_warned_about_once() {
+    capture_logs();
+    let (_h, events) = paired(relay_with(&[
+        (1, &CLUSTERS_OF_RELAY),
+        (2, &CLUSTERS_OF_OUTPUT),
+        (3, &CLUSTERS_OF_OUTPUT),
+        (4, &CLUSTERS_OF_OUTPUT),
+        (5, &CLUSTERS_OF_OUTPUT),
+    ]));
+    assert_eq!(
+        outputs_of(&events),
+        vec![(vec![], vec![1, 2, 3, 4], vec![], 1)]
+    );
+    assert_eq!(
+        logged(
+            "WARN",
+            "pairing: 0x00124B0012345678 has more than 4 outputs, endpoint 5 ignored"
+        )
+        .len(),
+        1
+    );
+}
+
+#[test]
+fn endpoints_above_8_are_never_asked() {
+    let (h, events) = paired(relay_with(&[
+        (1, &CLUSTERS_OF_RELAY),
+        (2, &CLUSTERS_OF_OUTPUT),
+        (11, &CLUSTERS_OF_OUTPUT),
+    ]));
+    assert_eq!(descriptor_requests(&h), vec![1, 2]);
+    assert_eq!(outputs_of(&events)[0].1, vec![1, 2]);
+}
+
+#[test]
+fn an_endpoint_without_on_off_is_no_output_and_the_relay_is_single_output() {
+    let (h, events) = paired(relay_with(&[
+        (1, &CLUSTERS_OF_RELAY),
+        (2, &[0x0000, 0x0003]),
+    ]));
+    assert_eq!(descriptor_requests(&h), vec![1, 2]);
+    assert_eq!(binds(&h), vec![(1, ON_OFF)]);
+    assert_eq!(outputs_of(&events), vec![(vec![ON_OFF], vec![], vec![], 1)]);
+}
+
+#[test]
+fn outputs_on_endpoints_1_and_3_are_listed_as_1_and_3() {
+    let (_h, events) = paired(relay_with(&[
+        (1, &CLUSTERS_OF_RELAY),
+        (2, &[0x0000, 0x0003]),
+        (3, &CLUSTERS_OF_OUTPUT),
+    ]));
+    assert_eq!(outputs_of(&events), vec![(vec![], vec![1, 3], vec![], 1)]);
+}
+
+#[test]
+fn a_second_endpoint_that_never_answers_is_asked_twice_then_dropped_and_the_setup_goes_on() {
+    capture_logs();
+    let mut device = relay_with(&[(1, &CLUSTERS_OF_RELAY), (2, &CLUSTERS_OF_OUTPUT)]);
+    // An address of its own: the log is shared by the tests of this file.
+    device.eui_wire = [0x79, 0x56, 0x34, 0x12, 0x00, 0x4B, 0x12, 0x00];
+    device.extra_endpoints[0].silent = true;
+    let (h, events) = paired(device);
+    assert_eq!(descriptor_requests(&h), vec![1, 2, 2]);
+    assert_eq!(binds(&h), vec![(1, ON_OFF)]);
+    assert_eq!(outputs_of(&events), vec![(vec![ON_OFF], vec![], vec![], 1)]);
+    assert!(
+        reporting(&events)
+            .iter()
+            .all(|(_, _, no_descriptor)| !no_descriptor),
+        "never `no descriptor`"
+    );
+    assert_eq!(
+        logged(
+            "DEBUG",
+            "pairing: 0x00124B0012345679 endpoint 2 gave no descriptor"
+        )
+        .len(),
+        1
+    );
+}
+
+#[test]
+fn a_second_endpoint_that_answers_an_error_is_dropped_at_once() {
+    // The device does not have endpoint 2 as an extra one but lists it: status 0x82.
+    let mut device = relay_with(&[(1, &CLUSTERS_OF_RELAY), (2, &CLUSTERS_OF_OUTPUT)]);
+    device.extra_endpoints = vec![ExtraEndpoint::new(3, CLUSTERS_OF_OUTPUT.to_vec())];
+    let (h, events) = paired(device);
+    assert_eq!(descriptor_requests(&h), vec![1, 2], "asked once");
+    assert_eq!(outputs_of(&events), vec![(vec![ON_OFF], vec![], vec![], 1)]);
+}
+
+#[test]
+fn a_radio_busy_for_the_second_endpoints_descriptor_drops_that_endpoint_only() {
+    let mut h = started(with_device(relay_with(&[
+        (1, &CLUSTERS_OF_RELAY),
+        (2, &CLUSTERS_OF_OUTPUT),
+    ])));
+    h.radio.permit_join(180).unwrap();
+    let mut events = Vec::new();
+    // Until the main descriptor is out; the next send is the other endpoint's.
+    let end = h.clock.get() + 60_000;
+    while sends_on(&h, 0x0000, 0x0004).is_empty() && h.clock.get() < end {
+        events.extend(h.radio.poll_pairing().unwrap());
+    }
+    h.ncp.borrow_mut().busy_sends = 3;
+    events.extend(poll_until_idle(&mut h));
+    assert!(!h.radio.pairing_busy());
+    // The main endpoint's clusters are set up; nothing gave up.
+    assert_eq!(binds(&h), vec![(1, ON_OFF)]);
+    assert_eq!(outputs_of(&events), vec![(vec![ON_OFF], vec![], vec![], 1)]);
+    assert!(
+        reporting(&events)
+            .iter()
+            .all(|(_, _, no_descriptor)| !no_descriptor)
+    );
+}
+
+#[test]
+fn a_main_endpoint_without_descriptor_is_no_descriptor_and_the_others_are_not_asked() {
+    let mut device = relay_with(&[(1, &CLUSTERS_OF_RELAY), (2, &CLUSTERS_OF_OUTPUT)]);
+    device.ignore_descriptors = u32::MAX;
+    let (h, events) = paired(device);
+    assert_eq!(reporting(&events), vec![(vec![], vec![], true)]);
+    assert_eq!(descriptor_requests(&h), vec![1, 1]);
+}
+
+#[test]
+fn an_output_whose_bind_is_refused_fails_alone_and_is_tried_again_at_the_next_message() {
+    let mut device = relay_with(&[(1, &CLUSTERS_OF_RELAY), (2, &CLUSTERS_OF_OUTPUT)]);
+    device.extra_endpoints[0].bind_refused = vec![ON_OFF];
+    let (mut h, events) = paired(device);
+    assert_eq!(outputs_of(&events), vec![(vec![], vec![1], vec![2], 1)]);
+    assert_eq!(
+        events.last().unwrap().line(),
+        "reporting: 0x00124B0012345678 on/off l1 failed: on/off l2"
+    );
+    assert_eq!(configure_endpoints(&h, ON_OFF), vec![1]);
+
+    // The device accepts the bind now; any message from it wakes the retry.
+    h.ncp.borrow_mut().devices[0].extra_endpoints[0]
+        .bind_refused
+        .clear();
+    h.ncp.borrow_mut().inject(
+        DEVICE_NWK,
+        0x0104,
+        ON_OFF,
+        1,
+        &report_frame(0x50, &[(0x0000, 0x10, vec![1])]),
+    );
+    let events = poll_until_idle(&mut h);
+    assert_eq!(outputs_of(&events), vec![(vec![], vec![2], vec![], 1)]);
+    assert_eq!(binds(&h), vec![(1, ON_OFF), (2, ON_OFF), (2, ON_OFF)]);
+    assert_eq!(configure_endpoints(&h, ON_OFF), vec![1, 2]);
+}
+
+#[test]
+fn a_relay_whose_main_endpoint_has_no_on_off_is_not_asked_for_the_others() {
+    let (h, events) = paired(relay_with(&[
+        (1, &[0x0000, 0x0003]),
+        (2, &CLUSTERS_OF_OUTPUT),
+    ]));
+    assert_eq!(descriptor_requests(&h), vec![1]);
+    assert!(binds(&h).is_empty());
+    assert_eq!(outputs_of(&events), vec![(vec![], vec![], vec![], 1)]);
+    assert_eq!(
+        events.last().unwrap().line(),
+        "reporting: 0x00124B0012345678 none"
+    );
+}
+
+#[test]
+fn a_remote_listing_a_second_endpoint_is_bound_on_its_first_only() {
+    let mut device = remote();
+    device.endpoints = Some(vec![1, 2]);
+    let mut second = ExtraEndpoint::new(2, vec![0x0000, 0x0003]);
+    second.output_clusters = vec![0x0006];
+    device.extra_endpoints = vec![second];
+    let (h, events) = paired(device);
+    assert_eq!(descriptor_requests(&h), vec![1]);
+    assert_eq!(binds(&h), vec![(1, POWER), (1, 0x0006), (1, 0x0008)]);
+    assert_eq!(
+        outputs_of(&events),
+        vec![(vec![POWER, REMOTE_ACTION], vec![], vec![], 1)]
+    );
+}
+
+#[test]
+fn a_two_output_plug_keeps_its_metering_on_the_first_endpoint() {
+    let mut device = SimDevice::of_kind(
+        Kind::Plug,
+        [0x78, 0x56, 0x34, 0x12, 0x00, 0x4B, 0x12, 0x00],
+        None,
+        None,
+    );
+    device.nwk = DEVICE_NWK;
+    device.auto_join = true;
+    device.endpoints = Some(vec![1, 2]);
+    device.extra_endpoints = vec![ExtraEndpoint::new(2, CLUSTERS_OF_OUTPUT.to_vec())];
+    let (h, events) = paired(device);
+    // On/Off first (the table's order), on each output, then the metering clusters on endpoint 1.
+    assert_eq!(
+        binds(&h),
+        vec![(1, ON_OFF), (2, ON_OFF), (1, 0x0B04), (1, 0x0702)]
+    );
+    assert_eq!(
+        outputs_of(&events),
+        vec![(vec![0x0B04, 0x0702], vec![1, 2], vec![], 1)]
+    );
+}
+
+#[test]
+fn the_reporting_line_names_each_output_where_on_off_stands() {
+    let line = |ok: Vec<u16>, failed: Vec<u16>, outputs: Vec<u8>, failed_outputs: Vec<u8>| {
+        PairingEvent::ReportingConfigured {
+            eui64: DEVICE_EUI,
+            ok,
+            failed,
+            no_descriptor: false,
+            enrollment: None,
+            outputs,
+            failed_outputs,
+            main_endpoint: 1,
+        }
+        .line()
+    };
+    assert_eq!(
+        line(vec![0x0008, POWER], vec![], vec![1, 2], vec![]),
+        "reporting: 0x00124B0012345678 on/off l1, on/off l2, light_brightness, battery"
+    );
+    assert_eq!(
+        line(vec![TEMPERATURE], vec![], vec![1], vec![2]),
+        "reporting: 0x00124B0012345678 temperature, on/off l1 failed: on/off l2"
+    );
+    assert_eq!(
+        line(vec![], vec![], vec![], vec![1, 2]),
+        "reporting: 0x00124B0012345678 failed: on/off l1, on/off l2"
+    );
+    // A device with one output keeps its line.
+    assert_eq!(
+        line(vec![ON_OFF], vec![], vec![], vec![]),
+        "reporting: 0x00124B0012345678 light_state"
+    );
+}
+
+#[test]
+fn an_endpoint_list_that_is_empty_or_missing_means_endpoint_1_and_no_other() {
+    for endpoints in [Some(Vec::new()), None] {
+        let mut device = relay_with(&[(1, &CLUSTERS_OF_RELAY), (2, &CLUSTERS_OF_OUTPUT)]);
+        device.endpoints = endpoints;
+        let (h, events) = paired(device);
+        assert_eq!(descriptor_requests(&h), vec![1]);
+        assert_eq!(outputs_of(&events), vec![(vec![ON_OFF], vec![], vec![], 1)]);
+        // The Basic read went to endpoint 1.
+        let reads = sends_on(&h, 0x0104, 0x0000);
+        assert_eq!(reads[0].destination_endpoint, 1);
+    }
+}
+
+fn duo() -> SimDevice {
+    let mut device = SimDevice::of_kind(Kind::RelayDuo, RELAY_WIRE, None, None);
+    device.nwk = RELAY_NWK;
+    device.auto_join = true;
+    device
+}
+
+fn target_at(endpoint: u8) -> CommandTarget {
+    CommandTarget {
+        eui64: RELAY_EUI,
+        nwk: None,
+        endpoint,
+    }
+}
+
+#[test]
+fn an_order_to_the_second_output_switches_it_only_and_its_state_comes_back_from_it() {
+    let (mut h, events) = paired(duo());
+    assert_eq!(outputs_of(&events)[0].1, vec![1, 2]);
+    let handle = h
+        .radio
+        .send_command(target_at(2), Command::On, 12_000)
+        .unwrap();
+    let (events, outcomes) = poll_commands(&mut h, 500);
+    assert_eq!(outcomes, vec![(handle, Ok(()))]);
+    let sent = command_frames(&h);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].destination_endpoint, 2);
+    // The report and the read-back come from endpoint 2, and say on.
+    let shown = measure_events(&events);
+    assert!(!shown.is_empty());
+    assert!(shown.iter().all(|e| e.endpoint == 2), "{shown:?}");
+    assert!(light_state_events(&events).iter().all(|on| *on));
+
+    // The first output is still off: a toggle of it turns it on, from endpoint 1.
+    h.radio
+        .send_command(target_at(1), Command::Toggle, 12_000)
+        .unwrap();
+    let (events, _) = poll_commands(&mut h, 500);
+    assert!(measure_events(&events).iter().all(|e| e.endpoint == 1));
+    assert!(light_state_events(&events).iter().all(|on| *on));
 }

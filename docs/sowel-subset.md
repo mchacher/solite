@@ -130,7 +130,7 @@ interface's files).
 | ----- | --- |
 | `GET /api/v1/devices` | Devices |
 | `GET /api/v1/devices/:id` | Devices |
-| `GET /api/v1/devices/:id/equipment-proposal` | The equipment a device suggests (deviation, D90) |
+| `GET /api/v1/devices/:id/equipment-proposal` | The equipment a device suggests (deviation, D90; the answer may carry `more`, spec 093) |
 | `PUT /api/v1/devices/:id` | Devices |
 | `DELETE /api/v1/devices/:id` | Devices |
 | `GET /api/v1/zones` | Zones |
@@ -327,7 +327,7 @@ pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -347,6 +347,13 @@ D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D1
 | setting | `update.manifestUrl` | D67 |
 | setting | `update.autoCheck` | D67 |
 | setting | `recipes.catalogue` | D78 |
+
+Differences of value in the multi-output relays (D119), no new name: a relay's outputs are
+`state_l<n>` from the endpoint number (1 to 8), as Sowel's Zigbee2MQTT plugin names a MINI DUO's;
+model-specific names (`left`, `right`, Tuya's remapped channels) are not produced; at most 4
+outputs; the equipment form's picker does not hide a channel already bound (Sowel's
+`freeCandidates`), ticks the first channel of a device with several until another is picked
+(Sowel ticks none), and its solar-panel labels are not ported.
 
 Differences of value in the authentication (D47 to D49, D105), none a new name: up to 8 accounts
 (see **Users**; no API token, no MFA: `trustedDeviceToken` is accepted and ignored); `preferences`

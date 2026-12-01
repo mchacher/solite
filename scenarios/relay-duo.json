@@ -1,0 +1,11 @@
+{
+  "radio": { "ezsp": 13, "stack": "7.4.4.0", "eui64": "8C6FB9FFFE654322", "network": "none" },
+  "devices": [
+    { "id": "duo", "kind": "relay-duo", "eui64": "00124B00D0102040" }
+  ],
+  "events": [
+    { "at": "2s", "device": "duo", "do": "join" },
+    { "at": "30s", "device": "duo", "do": "report", "endpoint": 1, "light_state": "on" },
+    { "at": "40s", "device": "duo", "do": "report", "endpoint": 2, "light_state": "off" }
+  ]
+}

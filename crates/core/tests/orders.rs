@@ -2299,3 +2299,228 @@ fn the_speed_route_answers_200_success_or_502_with_the_reason() {
     );
     assert_eq!(v.sends(), [(0x2001, false)]);
 }
+
+// ---- Two-output relays (spec 093) ----
+
+/// The id of the data or order of a device with this key.
+fn part_of(rig: &mut Rig, device: &str, list: &str, key: &str) -> String {
+    let (status, body) = rig.get(&format!("/api/v1/devices/{device}"));
+    assert_eq!(status, 200, "{body}");
+    body[list]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["key"] == key)
+        .unwrap_or_else(|| panic!("no {list} {key}"))["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// A light on/off bound the way the form binds it: this output's data and order under `state`.
+fn light_on(rig: &mut Rig, device: &str, name: &str, key: &str) -> String {
+    let zone = rig.zone(name);
+    let (status, body) = rig.post(
+        "/api/v1/equipments",
+        json!({"name": name, "type": "light_onoff", "zoneId": zone}),
+    );
+    assert_eq!(status, 201, "{body}");
+    let id = body["id"].as_str().unwrap().to_string();
+    let data = part_of(rig, device, "data", key);
+    let order = part_of(rig, device, "orders", key);
+    let (status, body) = rig.post(
+        &format!("/api/v1/equipments/{id}/data-bindings"),
+        json!({"deviceDataId": data, "alias": "state"}),
+    );
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = rig.post(
+        &format!("/api/v1/equipments/{id}/order-bindings"),
+        json!({"deviceOrderId": order, "alias": "state"}),
+    );
+    assert_eq!(status, 201, "{body}");
+    id
+}
+
+/// The commands an order queues, as (endpoint, command).
+fn targets(rig: &mut Rig, equipment: &str, body: &str) -> Vec<(u8, Command)> {
+    let path = format!("/api/v1/equipments/{equipment}/orders/state");
+    let reply = handle_stream(
+        &mut rig.home,
+        &Request {
+            method: "POST",
+            path: &path,
+            host: Some(HOST),
+            port: PORT,
+            reach: Reach::Loopback,
+            content_type: Some("application/json"),
+            authorization: None,
+            content_length: None,
+            body: body.as_bytes(),
+        },
+        rig.now,
+        &mut *rig.random,
+    );
+    assert!(matches!(reply, Reply::Order(_)), "{reply:?}");
+    let queued = rig.home.orders().take(rig.now).expect("queued");
+    rig.home.orders().done();
+    queued
+        .request
+        .commands
+        .iter()
+        .map(|c| (c.endpoint, c.command))
+        .collect()
+}
+
+#[test]
+fn an_order_bound_to_state_l2_goes_to_endpoint_2_whatever_the_route_says() {
+    let mut rig = Rig::new();
+    let duo = rig.duo(0x7C);
+    let second = light_on(&mut rig, &duo, "Second", "state_l2");
+    let first = light_on(&mut rig, &duo, "First", "state_l1");
+    // The route holds endpoint 1, and a route of another endpoint changes nothing.
+    assert_eq!(
+        targets(&mut rig, &second, r#"{"value":true}"#),
+        vec![(2, Command::On)]
+    );
+    assert_eq!(
+        targets(&mut rig, &first, r#"{"value":false}"#),
+        vec![(1, Command::Off)]
+    );
+    rig.home
+        .devices
+        .set_route(&solite_core::radio::RouteUpdate {
+            eui64: eui(0x7C),
+            nwk: 0x3001,
+            endpoint: Some(3),
+        });
+    assert_eq!(
+        targets(&mut rig, &second, r#"{"value":"toggle"}"#),
+        vec![(2, Command::Toggle)]
+    );
+}
+
+#[test]
+fn an_order_bound_to_state_goes_to_the_route_endpoint_and_to_1_when_none_is_known() {
+    let (mut rig, id) = light();
+    assert_eq!(
+        targets(&mut rig, &id, r#"{"value":true}"#),
+        vec![(1, Command::On)]
+    );
+    rig.home
+        .devices
+        .set_route(&solite_core::radio::RouteUpdate {
+            eui64: eui(0x7A),
+            nwk: 0x3002,
+            endpoint: Some(3),
+        });
+    assert_eq!(
+        targets(&mut rig, &id, r#"{"value":true}"#),
+        vec![(3, Command::On)]
+    );
+}
+
+#[test]
+fn an_invalid_value_for_an_output_is_a_400_with_the_alias() {
+    let mut rig = Rig::new();
+    let duo = rig.duo(0x7C);
+    let first = light_on(&mut rig, &duo, "First", "state_l1");
+    assert_eq!(
+        commands(&mut rig, &first, "state", r#"{"value":"x"}"#),
+        Err((400, "Invalid value for state".to_string()))
+    );
+}
+
+#[test]
+fn switching_the_second_output_of_a_simulated_duo_through_the_api_changes_state_l2_only() {
+    use solite_core::radio::PairingEvent;
+    // The device is paired through the radio, its events applied to the home as the host does.
+    let mut device = SimDevice::of_kind(
+        Kind::RelayDuo,
+        [0x7C, 0x56, 0x34, 0x12, 0x00, 0x4B, 0x12, 0x00],
+        None,
+        None,
+    );
+    device.nwk = 0x2003;
+    device.auto_join = true;
+    let mut ncp = Ncp::recording();
+    ncp.devices = vec![device];
+    let mut h = harness(ncp);
+    h.radio.identify().unwrap();
+    h.radio
+        .start_network(
+            &NetworkSettings::default(),
+            None,
+            false,
+            &mut scripted(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+    h.radio.permit_join(180).unwrap();
+    let mut rig = Rig::new();
+    let end = h.clock.get() + 60_000;
+    loop {
+        let events: Vec<PairingEvent> = h.radio.poll_pairing().unwrap();
+        for event in &events {
+            rig.home
+                .devices
+                .apply(event, T0 + h.clock.get(), &mut *rig.random)
+                .unwrap();
+        }
+        if !h.radio.pairing_busy() || h.clock.get() >= end {
+            break;
+        }
+    }
+    let duo = rig.device(0x7C);
+    let second = light_on(&mut rig, &duo, "Second", "state_l2");
+
+    // The order goes through the queue and the runner; the read-back reaches the registry.
+    let path = format!("/api/v1/equipments/{second}/orders/state");
+    let reply = handle_stream(
+        &mut rig.home,
+        &Request {
+            method: "POST",
+            path: &path,
+            host: Some(HOST),
+            port: PORT,
+            reach: Reach::Loopback,
+            content_type: Some("application/json"),
+            authorization: None,
+            content_length: None,
+            body: br#"{"value":true}"#,
+        },
+        T0 + h.clock.get(),
+        &mut *rig.random,
+    );
+    let Reply::Order(wait) = reply else {
+        panic!("not an order: {reply:?}");
+    };
+    let queue = rig.home.orders().clone();
+    let mut runner = OrderRunner::new();
+    let end = h.clock.get() + 1_000;
+    while h.clock.get() < end {
+        let events: Vec<PairingEvent> = h.radio.poll_pairing().unwrap();
+        for event in &events {
+            rig.home
+                .devices
+                .apply(event, T0 + h.clock.get(), &mut *rig.random)
+                .unwrap();
+        }
+        runner.step(&mut h.radio, &queue, T0 + h.clock.get());
+    }
+    assert_eq!(wait.wait(std::time::Duration::from_millis(1)), Ok(()));
+    let item = rig.home.devices.by_eui64(&eui(0x7C)).unwrap();
+    let value = |key: &str| {
+        item.data
+            .iter()
+            .find(|d| &*d.key == key)
+            .unwrap()
+            .value
+            .clone()
+    };
+    assert_eq!(value("state_l2"), json!(true));
+    assert_eq!(value("state_l1"), Value::Null);
+    // The On went to endpoint 2.
+    let sent = command_sends(&h);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].destination_endpoint, 2);
+}
