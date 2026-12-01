@@ -8,22 +8,22 @@ brief, an Opus review aimed at the slots' reuse, the credit's exactness and the 
 
 ## Steps
 
-- [ ] 1. Living spec, `docs/sowel-subset.md`, `docs/memory-budget.md`, `docs/architecture.md`,
+- [x] 1. Living spec, `docs/sowel-subset.md`, `docs/memory-budget.md`, `docs/architecture.md`,
       D121 applied (the delta of the spec); the roadmap's Energy row marked in progress on `main`
       by the session (D101)
-- [ ] 2. Core types: `ComputedDataEntry` (Sowel's names), `energy::Meter`, `Meters`, the bounds
-- [ ] 3. Core logic: `reconcile`, `credit`, the periods and their rollover, `tick` (clock set,
+- [x] 2. Core types: `ComputedDataEntry` (Sowel's names), `energy::Meter`, `Meters`, the bounds
+- [x] 3. Core logic: `reconcile`, `credit`, the periods and their rollover, `tick` (clock set,
       pending and hourly events), the JSON content and its load
-- [ ] 4. Wiring in the home: the `measures` callback, `tick`, the equipment ops, the factory reset
-- [ ] 5. The saver: `energy.json` on its 30-minute interval, forced on stop and flush; the load
-- [ ] 6. API: `computedData` on `GET /equipments` and `/equipments/:id`; the contract test and the
+- [x] 4. Wiring in the home: the `measures` callback, `tick`, the equipment ops, the factory reset
+- [x] 5. The saver: `energy.json` on its 30-minute interval, forced on stop and flush; the load
+- [x] 6. API: `computedData` on `GET /equipments` and `/equipments/:id`; the contract test and the
       snapshot
-- [ ] 7. Adapters: the Mac host (nothing: a plain file, checked by the demo); the firmware's third
+- [x] 7. Adapters: the Mac host (nothing: a plain file, checked by the demo); the firmware's third
       `Kept` for `energy.slots`, the dispatch by name, `max_files` 7
-- [ ] 8. Interface: `EnergyDataPanel`, `ElectricalMeteringPanel`, `lib/metering.ts`, the pickers
+- [x] 8. Interface: `EnergyDataPanel`, `ElectricalMeteringPanel`, `lib/metering.ts`, the pickers
       back in `lib/energy-meter-display.ts`, the Energy card, the texts; screenshot of a meter's page
-- [ ] 9. Scenarios `energy-meter.json` and `energy-meter-restart.json`; the Mac demo
-- [ ] 10. Memory: `memory_worst_case.rs` and `memory_ceiling.rs` count the meters; the bundle
+- [x] 9. Scenarios `energy-meter.json` and `energy-meter-restart.json`; the Mac demo
+- [x] 10. Memory: `memory_worst_case.rs` and `memory_ceiling.rs` count the meters; the bundle
       budget measured; `docs/memory-budget.md` figures
 - [ ] 11. Validate (`--changed` while building, `--pre-merge` before the PR); Opus review; demo
 

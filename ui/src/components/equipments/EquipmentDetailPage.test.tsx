@@ -82,6 +82,36 @@ function setup(
   return api;
 }
 
+/** A meter with the box's four counters (180 Wh) and the four live measures (spec 096). */
+function meterWithCounters(
+  id: string,
+  type: "energy_meter" | "energy_production_meter",
+): EquipmentWithDetails {
+  const base = energyMeter(id, "Meter", "garage", 1257, { type });
+  const entry = (alias: string) => ({
+    alias,
+    value: 180,
+    unit: "Wh",
+    category: "energy" as const,
+    lastUpdated: new Date().toISOString(),
+  });
+  const bound = (alias: string, category: "voltage" | "current" | "generic", value: number) =>
+    dataBinding(alias, category, value, {
+      equipmentId: id,
+      lastUpdated: new Date().toISOString(),
+    });
+  return {
+    ...base,
+    dataBindings: [
+      ...base.dataBindings,
+      bound("voltage", "voltage", 231),
+      bound("current", "current", 5.4),
+      bound("power_factor", "generic", 0.98),
+    ],
+    computedData: ["energy_hour", "energy_day", "energy_month", "energy_year"].map(entry),
+  };
+}
+
 const openRow = (name: RegExp | string) => fireEvent.click(screen.getByRole("button", { name }));
 
 /** A light bound to the ZBMINIR2 (`zb`) through its `state` order only: its `state` data is missing. */
@@ -144,12 +174,56 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     expect(screen.getByText(/Appliance, Garage/)).toBeTruthy();
   });
 
-  it("an energy meter lists its power and its energy as stored, with no energy figure (spec 091)", () => {
+  it("an energy meter lists its power and its energy as stored in its bindings (spec 091)", () => {
     setup([energyMeter("m", "Meter", "garage", 1257, { energy: 12000 })]);
     expect(screen.getByText(/Energy Meter \(sub-meter\), Garage/)).toBeTruthy();
     openRow(/Bindings/);
     expect(screen.getByText("energy")).toBeTruthy();
     expect(screen.getByText("power")).toBeTruthy();
+  });
+
+  it("an energy meter with computed data shows the Energy card: Consumption, four tiles and the live measures (spec 096)", () => {
+    setup([meterWithCounters("m", "energy_meter")]);
+    const card = screen.getByRole("heading", { level: 3, name: "Energy" }).parentElement!;
+    expect(within(card).getByText("Energy consumption")).toBeTruthy();
+    for (const label of ["Current hour", "Today", "This month", "This year"]) {
+      expect(within(card).getByText(label)).toBeTruthy();
+    }
+    expect(within(card).getAllByText("180")).toHaveLength(4);
+    expect(within(card).getAllByText("Wh")).toHaveLength(4);
+    expect(within(card).getByText("Electrical metering")).toBeTruthy();
+    for (const label of ["Power", "Voltage", "Current", "Power factor"]) {
+      expect(within(card).getByText(label)).toBeTruthy();
+    }
+    expect(within(card).getByText("231")).toBeTruthy();
+    expect(within(card).getByText("0.98")).toBeTruthy();
+  });
+
+  it("an energy production meter says Production, not consumption (spec 096)", () => {
+    setup([meterWithCounters("p", "energy_production_meter")]);
+    expect(screen.getByText("Energy produced")).toBeTruthy();
+    expect(screen.queryByText("Energy consumption")).toBeNull();
+  });
+
+  it("a meter without computed data and without bindings has no Energy card (spec 096)", () => {
+    setup([{ ...energyMeter("m", "Meter", "garage", null), computedData: undefined }]);
+    // The card is in the page but hidden by CSS (`has-[[data-energy-section]]`) when no section is.
+    expect(document.querySelector("[data-energy-section]")).toBeNull();
+  });
+
+  it("a light has no Energy card (spec 096)", () => {
+    setup([light("l", "Garage light", "garage", false)]);
+    expect(screen.queryByRole("heading", { level: 3, name: "Energy" })).toBeNull();
+  });
+
+  it("a live energy_day event of 1500 Wh shows 1.5 kWh in the tile (spec 096)", () => {
+    setup([meterWithCounters("m", "energy_meter")]);
+    act(() => {
+      useEquipments.getState().handleEquipmentDataChanged("m", "energy_day", 1500);
+    });
+    expect(screen.getByText("1.5")).toBeTruthy();
+    expect(screen.getByText("kWh")).toBeTruthy();
+    expect(screen.getAllByText("180")).toHaveLength(3);
   });
 
   it("a gate shows its state and one button, and lists its virtual binding as served (spec 091)", () => {

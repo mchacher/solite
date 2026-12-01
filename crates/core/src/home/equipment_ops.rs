@@ -303,6 +303,7 @@ impl Home {
             .emit(Topic::Equipments, || EngineEvent::EquipmentCreated {
                 equipment: item.equipment.clone(),
             });
+        self.reconcile_energy(now);
         // A new equipment can hold motion sensors a running instance follows.
         self.settle_recipes(Settle::default(), now);
         Ok(item)
@@ -386,6 +387,7 @@ impl Home {
             .emit(Topic::Equipments, || EngineEvent::EquipmentUpdated {
                 equipment: updated.clone(),
             });
+        self.reconcile_energy(now);
         self.settle_recipes(Settle::default(), now);
         Ok(updated)
     }
@@ -409,6 +411,7 @@ impl Home {
                 equipment_name: removed.name.to_string(),
                 zone_id: removed.zone_id,
             });
+        self.reconcile_energy(now);
         let equipment = Some((removed.id, removed.name.to_string()));
         self.settle_recipes(
             Settle {
@@ -457,6 +460,7 @@ impl Home {
         }
         self.equipments_changed = true;
         self.announce_equipment_updated(equipment);
+        self.reconcile_energy(now);
         // The binding can add a motion sensor to a zone, or give a button its `action`.
         self.settle_recipes(Settle::default(), now);
         Ok(binding)
@@ -474,6 +478,7 @@ impl Home {
         item.data_bindings.remove(index);
         self.equipments_changed = true;
         self.announce_equipment_updated(equipment);
+        self.reconcile_energy(now);
         self.settle_recipes(Settle::default(), now);
         Ok(())
     }

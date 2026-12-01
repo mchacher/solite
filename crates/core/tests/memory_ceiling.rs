@@ -37,6 +37,46 @@ fn a_home_of_fifty_devices_ten_zones_and_fifty_equipments_answers_under_300_kb()
     // disables the instance (R4), so the long error lines of a missing binding no longer come;
     // the logs fill with the switching lines, and the worst case (every entry at 200 bytes) is
     // added to the peak below.
+    // Spec 096: two energy meters, each on a metering plug, credited by a counter report.
+    let zone = home.zones().list()[1].id.to_string();
+    for last in [200u8, 201] {
+        let eui = [0x00, 0x12, 0x4B, 0x00, 0x12, 0x34, 0x56, last];
+        home.devices
+            .identified(eui, Some("TEST"), Some("PLG01"), T0, &mut random)
+            .unwrap();
+        home.devices
+            .reporting_configured(eui, &[0x0006, 0x0702, 0x0B04], T0, &mut random)
+            .unwrap();
+        let device = home
+            .devices
+            .list()
+            .iter()
+            .find(|d| d.device.source_device_id.ends_with(&format!("{last:02x}")))
+            .map(|d| d.device.id.to_string())
+            .unwrap();
+        let body = format!(
+            r#"{{"name":"Energy meter {last}","type":"energy_meter","zoneId":"{zone}","deviceIds":["{device}"]}}"#
+        );
+        let made = solite_core::api::handle(
+            &mut home,
+            &request("POST", "/api/v1/equipments", body.as_bytes()),
+            T0,
+            &mut random,
+        );
+        assert_eq!(made.status, 201, "{made:?}");
+        let counter = MeasureEvent {
+            sender: Sender::Eui64(eui),
+            endpoint: 1,
+            measures: vec![Measure {
+                kind: "energy_total",
+                value: MeasureValue::Number(12.34),
+                unit: "kWh",
+                device_value: None,
+            }],
+        };
+        home.measures(&counter, T0 + 1, &mut random).unwrap();
+    }
+    assert_eq!(home.energy().list().len(), 2);
     // The button is pressed (a voltage report) until every log is full.
     let press = MeasureEvent {
         sender: Sender::Eui64([0x00, 0x12, 0x4B, 0x00, 0x12, 0x34, 0x56, 0]),

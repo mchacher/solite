@@ -10,7 +10,8 @@ list exactly what the code has, and every name of Solite outside Sowel must be i
 **Deviations**. It compares Solite with `contract/sowel-snapshot.json` (taken from Sowel's
 repository) and, when it is present, with Sowel's repository itself (`SOWEL_REPO`, else
 `../sowel`). The JSON fields of devices, zones, the zone aggregation, equipments, bindings and
-recipes are checked against Sowel's interfaces from the API's real answers; they need no table.
+recipes are checked against Sowel's interfaces (`ComputedDataEntry` among them) from the API's
+real answers; they need no table.
 Every one of Sowel's 31 equipment types is accepted, stored and served; Sowel's optional
 equipment fields are kept.
 
@@ -238,7 +239,7 @@ and served, without rules. Recognition proposes the first eight; the other thirt
 | `water_heater` | A water heater on a relay: on/off, its power, its energy, its water temperature (aliased `water_temperature`, out of the room's average); picked by hand (D112) |
 | `heater` | An electric heater on a relay, eco when on and comfort when off; picked by hand (D112) |
 | `water_valve` | A water or irrigation valve: on/off, the zone counts it (`waterValvesTotal`, `waterValvesOpen`); its irrigation keys are bound and aliased, nothing produces them yet; picked by hand (D112) |
-| `energy_meter` | A plug or a clamp on a circuit: it binds `power` and `energy`, no order; its tile shows the live power and never an energy (spec 091) |
+| `energy_meter` | A plug or a clamp on a circuit: it binds `power` and `energy`, no order; its tile shows the live power and never an energy figure (spec 091); its page has the counters (spec 096) |
 | `main_energy_meter` | The whole home's meter, same rules; one only: a second is refused 409 on create, not on update, as Sowel (spec 091) |
 | `energy_production_meter` | Solar production, same rules; one only, as above; its figure in the success colour (spec 091) |
 | `awning` | An awning on a shutter device: a position and the shutter's three orders; its tile says deployed and retracted (OPEN retracts, CLOSE extends); out of the shutter counts (spec 091) |
@@ -306,8 +307,17 @@ Not ported for these types, and named: the LoRa `RS*` reed-switch rule of the ga
 `inferBindingCategory` (the per-binding category override), the multi-action gate (an enum order with
 `OPEN`, `CLOSE` and `STOP` buttons), the gate's confirmation and `invertDirection`, the appliance's
 job phase and derived run state, the pool pump's runtime, `powerTotal`, the electrical staleness
-windows of the metering types, the energy computed data (day, hour, month); the `awnings` zone tile
-(Sowel's route refuses the family).
+windows of the metering types; the `awnings` zone tile (Sowel's route refuses the family).
+
+Energy counters (spec 096, D121): a tracked meter's equipment has Sowel's `computedData`
+(`ComputedDataEntry`: `alias`, `value`, `unit`, `category`, `lastUpdated`) with `energy_hour`,
+`energy_day`, `energy_month` and `energy_year` in Wh, and `equipment.data.changed` events with
+`previous: null` for them. Differences of value: 5 meters at most; only an equipment with an
+`energy` binding on a device that has a counter (`energy_total`) is enrolled (Sowel also enrols a
+power-only submeter, and an `energy_meter` with no binding, at 0); the credit is the difference of
+the device's counter, not a sum of stored points (the same figure in steady running, and right
+after a gap); the events are sent at most once a minute per meter (Sowel: 5 s after each `energy`
+event) and at each hour; `lastUpdated` is `null` before the clock is set.
 
 Not ported from Sowel's heater contract (`src/shared/heater-contract.ts`, spec 217), D112: the
 pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,

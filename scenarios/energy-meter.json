@@ -1,0 +1,34 @@
+{
+  "radio": { "ezsp": 13, "stack": "7.4.4.0", "eui64": "8C6FB9FFFE654322", "network": "none" },
+  "devices": [
+    { "id": "plug", "kind": "plug", "eui64": "00124B00C0102040" }
+  ],
+  "events": [
+    { "at": "2s", "device": "plug", "do": "join" },
+    {"at": "30s", "device": "plug", "do": "report", "light_state": "on", "power": 120.5, "current": 0.52, "voltage": 230.4, "power_factor": 0.98, "energy": 12.34},
+    {"at": "5m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.35},
+    {"at": "10m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.36},
+    {"at": "15m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.37},
+    {"at": "20m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.38},
+    {"at": "25m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.39},
+    {"at": "30m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.4},
+    {"at": "35m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.41},
+    {"at": "40m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.42},
+    {"at": "45m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.43},
+    {"at": "50m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.44},
+    {"at": "55m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.45},
+    {"at": "60m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.46},
+    {"at": "65m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.47},
+    {"at": "70m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.48},
+    {"at": "75m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.49},
+    {"at": "80m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.5},
+    {"at": "85m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.51},
+    {"at": "90m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.52},
+    {"at": "95m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.53},
+    {"at": "100m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.54},
+    {"at": "105m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.55},
+    {"at": "110m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.56},
+    {"at": "115m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.57},
+    {"at": "120m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.58}
+  ]
+}
