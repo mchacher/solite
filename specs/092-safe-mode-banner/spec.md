@@ -129,16 +129,16 @@ Searched in docs/, README.md, CLAUDE.md, the skills: `supervisor`, `safe mode`, 
 
 ## Acceptance criteria
 
-- [ ] With `--force-safe-mode safe`, every page (dashboard, a room, Equipments, Resources, Settings)
+- [x] With `--force-safe-mode safe`, every page (dashboard, a room, Equipments, Resources, Settings)
       shows the banner under the top bar, in Hybrid and Dark, on a phone width too.
-- [ ] With `safe-bare` the text adds that the home is not loaded.
-- [ ] An administrator sees the banner with the "Health" link; a standard user's session never reads the route and sees no banner.
-- [ ] Without the flag, no banner and no extra visible change.
-- [ ] No banner on the login and setup screens; it shows once logged in.
-- [ ] After a restart of the box out of the safe mode (socket reopens), the banner is gone with no
+- [x] With `safe-bare` the text adds that the home is not loaded.
+- [x] An administrator sees the banner with the "Health" link; a standard user's session never reads the route and sees no banner.
+- [x] Without the flag, no banner and no extra visible change.
+- [x] No banner on the login and setup screens; it shows once logged in.
+- [x] After a restart of the box out of the safe mode (socket reopens), the banner is gone with no
       reload.
-- [ ] A failing `GET /system/supervisor` shows nothing and no error.
-- [ ] `npm run check:bundle` green, first load under 170 KB gzip.
+- [x] A failing `GET /system/supervisor` shows nothing and no error.
+- [x] `npm run check:bundle` green, first load under 170 KB gzip.
 
 ## Edge cases
 

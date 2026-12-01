@@ -49,7 +49,7 @@
 
 ## Validation
 
-- [ ] `sh scripts/validate.sh --pre-merge` green; `npm run check:bundle` under 170 KB gzip
-- [ ] Screenshots: safe and safe-bare, Hybrid and Dark, desktop and phone; none without the flag
-- [ ] Agent review done, blocking findings fixed
-- [ ] Demo seen and approved by the user
+- [x] `sh scripts/validate.sh --pre-merge` green; `npm run check:bundle` under 170 KB gzip
+- [x] Screenshots: safe and safe-bare, Hybrid and Dark, desktop and phone; none without the flag
+- [x] Agent review done, blocking findings fixed
+- [x] Demo seen and approved by the user
