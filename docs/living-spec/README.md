@@ -87,22 +87,39 @@ Each of the three programs starts and says which tool it is, with its version:
   It writes a change of definitions (a device, a zone, an equipment, a binding, a recipe instance)
   2 seconds after it first sees it unsaved, so a burst of changes gives one write per file; a stop
   (the console's restart) writes at once. The devices' readings (each data's value and times, the
-  device's status and last seen) go to their own compact file, `device-values.json` (spec 082),
+  device's status and last seen) go to a compact content of their own, `device-values.json` (spec 082; on the box in slots, below),
   by kind (spec 085, D113): the **states** (a data that is not a number: on/off, contact,
   presence, an action, a colour; and the status) 10 minutes after the last write of the readings
   when one changed (a value received again equal changes nothing), the **measures** (a number:
   temperature, power, battery, position; and the last seen) every 60 minutes when unsaved, and
   everything at a stop; a write carries all the readings. In steady running with nothing changing
-  state the box writes about 2 files an hour (that small file and `recipe-state.json`), and
+  state the box makes about 2 saves an hour (the readings and `recipe-state.json`), and
   `devices.json` only when a definition changed, or at a stop when one is unsaved (it still
   carries the readings of its write, so an older release reads a whole home). A power cut loses at
   most the definitions of those last 2 seconds (and one loop turn), the devices' state changes of
   the last 10 minutes, their measures and last-seen times of the last 60 minutes (they come back
   with the devices' next reports) and the recipes' state and logs of the last 60 minutes
-  (decisions D40, D113). Its
+  (decisions D40, D113). On the box (spec 089, D116), the readings (`device-values.json`) and the
+  recipes' state (`recipe-state.json`) are not files of their own: each is kept in two slots of
+  `state.slots`, a file of 528 KB reserved once and kept open, written in turn, each slot with a
+  sequence number and a check (CRC). A save rewrites only the sectors of the slot it writes, never
+  the partition's directory or allocation table, so a power cut during it loses that save only
+  (the other slot, the previous save, is read at the next start) and never another file; the
+  names stay the names of that content, and the Mac host keeps them as files. A
+  `device-values.json` or `recipe-state.json` file found on the box (an older release's) is read
+  first, then removed after the next save of its slots. If `state.slots` cannot be made (a full
+  partition), the box logs `slots: <reason>, saving as files` once and saves them as files. The
+  first read of each at a start logs `slots: <name>: seq <n> in slot A|B, the other <seq m|invalid>`
+  or `slots: <name>: empty`. Its
   serial console also reads three lines (never from the network): `panic` (logs `console: panic asked`,
   then panics on purpose: the box restarts once with the cause `panic`, see "Supervises its
-  engine"; the box check's fault), `saves hold` (logs `saves: held,
+  engine"; the box check's fault), `saves probe` (the radio image, spec 089: logs `probe: writing
+  for 60 s`, then writes an 8 KB payload in a loop for 60 seconds to the slots of `probe.slots`,
+  by the same code as the readings' slots, logging `probe: wrote seq <n> in <ms> ms` after each
+  write and `probe: done, <k> writes` at the end, or `probe: already running`; it is there to
+  unplug the box during a write; at every start, when `probe.slots` exists, the box logs `probe:
+  seq <n> valid in slot A|B, the other <seq m|invalid>` and `probe: files <count>, <bytes> bytes`,
+  the files of `/data` but the two slot files), `saves hold` (logs `saves: held,
   nothing is written until saves flush or a restart`; from then on nothing is written, every change
   stays in RAM, and a restart, the serial port being opened included, forgets the hold) and `saves
   flush` (logs `saves: flush asked`; at the saver's next tick, once the clock is set, it writes each
@@ -116,7 +133,8 @@ Each of the three programs starts and says which tool it is, with its version:
   attempted, even when it fails; a 32-bit count that stops at its maximum); after a save of a file
   the line names the file, the save's time and where it went: `flash: <n> writes since boot (<file>,
   <ms> ms: write <a>, sync <b>, names <c>)`, the content written, the file's sync and the renames and
-  removals that give the complete file its name, in milliseconds.
+  removals that give the complete file its name, in milliseconds; a save into slots (spec 089)
+  says `sync 0, names 0`.
 - **On the Mac, in an emulated ESP32**: `sh scripts/qemu.sh` boots the firmware in Espressif's
   QEMU, with 2 MB of PSRAM, and runs the engine in it with the simulated radio and a realistic
   home (50 devices, 10 zones, 50 equipments, 3 `motion-light` instances, the files of
@@ -177,7 +195,7 @@ Each of the three programs starts and says which tool it is, with its version:
   application in the first slot, at the offset the built table gives. Allocations above 4 KB go
   to PSRAM; 64 KB of internal RAM are kept for the network and DMA, and the TLS library takes its
   buffers from PSRAM.
-  The box's files are saved through a temporary file (`<name>.tmp`), synced then renamed to `<name>.new`: FatFS refuses a rename onto an existing file, so a save deletes the old one then renames `.new`; a read that finds `<name>` missing and `<name>.new` present recovers it and logs a line, and deletes any `.tmp` (a write that did not end, never promoted).
+  The box's files but the two kept in slots (`device-values.json`, `recipe-state.json`, spec 089) are saved through a temporary file (`<name>.tmp`), synced then renamed to `<name>.new`: FatFS refuses a rename onto an existing file, so a save deletes the old one then renames `.new`; a read that finds `<name>` missing and `<name>.new` present recovers it and logs a line, and deletes any `.tmp` (a write that did not end, never promoted).
 - **In the browser**: the home screen (see "Shows the home in the browser"), in Sowel's Hybrid or
   Dark theme (Light, System or Dark, kept in the browser, the system's by default).
 
@@ -663,7 +681,8 @@ and a person at the box confirms (decisions D47 to D49).
   recipe instance, the installed script recipes (the runtimes dropped, the files removed by the
   saver), equipment, device (forgotten: it stays in the Zigbee network) and zone but the
   root (its name and description back to a first start's), the settings, every account
-  (`users.json` and `device-values.json` removed) and every session, then answers 204; `auth.json` becomes `{"version":1}`. The API then answers 403 `Setup
+  (`users.json` removed and the devices' readings emptied: the slots of `device-values.json` on
+  the box, the file on the Mac) and every session, then answers 204; `auth.json` becomes `{"version":1}`. The API then answers 403 `Setup
   required`. It keeps the Zigbee network and its keys (`zigbee.json`), the Wi-Fi settings and the
   network setting, so the deletion is partial: forgotten devices come back when they announce
   themselves during a pairing window.
@@ -965,8 +984,9 @@ token:
   `mode-impacts.json`, `dashboard-widgets.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
   network file and `wifi.json` (the box only), **encrypted**. Its `devices.json` is a whole home,
   readings included, as the export streams them from RAM. Never in it: `device-values.json` (a
-  restore removes the file of the home it replaces, so those readings are never applied over the
-  restored home; a restore applied by an older release leaves it, harmless: the newer reading
+  restore empties the readings of the home it replaces (their slots on the box, spec 089, and the
+  file an older release may have left), so those readings are never applied over the restored
+  home; a restore applied by an older release leaves it, harmless: the newer reading
   wins), the accounts
   (`auth.json` and `users.json`: a restore keeps the box's own accounts, and its sessions end with the restart, so
   the user logs in again) and the network setting (`auto`, `wifi`, `ethernet`: the box's hardware
@@ -1095,8 +1115,8 @@ the wall clock.
   stays stopped with `Failed to restore: At least one light is required`. A `recipes.json` that
   cannot be read stops the host; an entry beyond 16, or with an id already seen, is dropped.
 - **Its state and log across a restart** (spec 066, D93): each instance's state (a JSON object, at
-  most 512 bytes) and its last 20 log lines are in `recipe-state.json`, a file of its own (an
-  older release never reads it), an array of `{id, state, log}` with the log entries as the API
+  most 512 bytes) and its last 20 log lines are kept as `recipe-state.json` (on the box in the
+  slots of `state.slots`, spec 089; an older release never reads it), an array of `{id, state, log}` with the log entries as the API
   serves them. It is written at most every 60 minutes (1 write an hour), only when a state or a log
   changed, and at once on a stop or a flush, never with the definitions. At the next start the
   log is back (its ids go on) and the script finds its state in `api.state` when its `start` runs

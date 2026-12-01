@@ -25,6 +25,9 @@ fn embed_interface() -> Result<(), String> {
 
 fn main() {
     embuild::espidf::sysenv::output();
+    // The cfg `storage.rs` refuses (spec 089 R3.8): `esp-idf-sys` emits it only when the option is
+    // set, so the lint must be told the name exists.
+    println!("cargo:rustc-check-cfg=cfg(esp_idf_fatfs_immediate_fsync)");
     // The update's public key is read with `option_env!` (spec 032 R2), and the recipe key's the
     // same way (spec 042 R1.5). No script recipe is built into any image: the scripts of the box
     // are installed (spec 042 R3.10).

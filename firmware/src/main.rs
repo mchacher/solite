@@ -15,7 +15,7 @@ mod fetch;
 mod health;
 #[cfg(feature = "radio")]
 mod http_server;
-#[cfg(any(feature = "radio", feature = "sim"))]
+#[cfg(any(feature = "radio", feature = "sim", feature = "power-cut-probe"))]
 mod job_thread;
 #[cfg(feature = "radio")]
 mod live_ws;
@@ -38,6 +38,7 @@ mod script_alloc;
 mod scripts;
 #[cfg(feature = "sim")]
 mod simulated;
+mod slot_files;
 mod storage;
 #[cfg(feature = "radio")]
 mod supervisor;
@@ -87,6 +88,13 @@ fn mount_storage() -> Result<bool, String> {
     // A restore the last run left is finished first (spec 035, R6): before the network setting,
     // the console, the Wi-Fi and the engine read the partition.
     backup_files::apply_pending();
+    // The probe's last run and what `/data` holds (spec 089 R4.2), before anything else reads it.
+    slot_files::probe_report();
+    // The image of the QEMU power-cut run (R4.3): the probe starts 5 s after the storage line.
+    #[cfg(feature = "power-cut-probe")]
+    if let Err(e) = slot_files::probe_after_boot() {
+        log::error!("{e}");
+    }
     Ok(true)
 }
 
@@ -362,5 +370,10 @@ fn main() {
         #[cfg(feature = "radio")]
         Ok(true) => run_radio(),
         Err(e) => log::error!("{e}"),
+    }
+    // The probe's thread runs on: the main task stays (the image of the power-cut run only).
+    #[cfg(feature = "power-cut-probe")]
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
     }
 }
