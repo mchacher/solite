@@ -61,5 +61,5 @@ copied below and completed with what the checks against the code added.
 ## Validation
 
 - [x] Validate command green (`--changed`)
-- [ ] Agent review done
+- [x] Agent review done
 - [x] Demo on the Mac

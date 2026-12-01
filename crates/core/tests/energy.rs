@@ -777,8 +777,8 @@ fn the_pairing_of_both_electrical_clusters_gives_the_keys_and_units_of_the_table
         units(0x0702),
         [
             ("power", Some("W")),
-            ("energy", Some("Wh")),
-            ("energy_total", Some("kWh"))
+            ("energy_total", Some("kWh")),
+            ("energy", Some("Wh"))
         ]
     );
     assert_eq!(
@@ -866,4 +866,31 @@ fn the_devices_route_shows_energy_in_wh_the_total_in_kwh_the_voltage_and_the_pow
         find("power_factor"),
         &("power_factor".into(), "generic".into(), json!(0.98), None)
     );
+}
+
+#[test]
+fn a_device_paired_with_one_data_slot_left_for_the_meter_keeps_the_counter() {
+    // State, brightness, colour temperature, colour, position, power, current: 7 data before the
+    // Metering cluster, which then has room for one: the counter, not its delta (review of 090).
+    let mut devices = Devices::new();
+    let mut random = random_from(0);
+    let e = eui(0x31);
+    devices.announced(e, 0x8C, T0);
+    devices
+        .identified(e, Some("TEST"), Some("PLG07"), T0, &mut random)
+        .unwrap();
+    devices
+        .reporting_configured(
+            e,
+            &[0x0006, 0x0008, 0x0300, 0x0102, 0x0B04, 0x0702],
+            T0,
+            &mut random,
+        )
+        .unwrap();
+    let k = keys(&devices, 0x31);
+    assert_eq!(k.len(), 8, "{k:?}");
+    assert!(k.contains(&"energy_total".to_string()), "{k:?}");
+    assert!(!k.contains(&"energy".to_string()), "{k:?}");
+    apply(&mut devices, &counter(0x31, 1.0), T0 + 1);
+    assert_eq!(value(&devices, 0x31, "energy_total"), 1.0);
 }

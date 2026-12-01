@@ -179,7 +179,8 @@ pub fn data_for_cluster(cluster: u16) -> &'static [DataSpec] {
         // The mains voltage and the power factor are not here: they are added at the first
         // valid reading (`data_for_reading`).
         0x0B04 => &[POWER, CURRENT],
-        0x0702 => &[POWER, ENERGY, ENERGY_TOTAL],
+        // The counter before its delta: a device with one data slot left keeps the counter (R2).
+        0x0702 => &[POWER, ENERGY_TOTAL, ENERGY],
         _ => &[],
     }
 }

@@ -141,8 +141,8 @@ fn every_row_of_the_cluster_table_gives_its_data() {
         electrical(0x0702),
         vec![
             ("power", "power", Some("W")),
-            ("energy", "energy", Some("Wh")),
-            ("energy_total", "generic", Some("kWh"))
+            ("energy_total", "generic", Some("kWh")),
+            ("energy", "energy", Some("Wh"))
         ]
     );
     // The orders: on/off, level and colour.

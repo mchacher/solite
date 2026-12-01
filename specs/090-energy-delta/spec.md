@@ -304,18 +304,18 @@ Searched in `docs/`, `README.md`, `inputs/`, the code's comments:
 
 ## Acceptance criteria
 
-- [ ] A counter that reads 1.000, 1.004, 1.010 kWh gives `energy` 0, 4, 6 Wh and `energy_total`
+- [x] A counter that reads 1.000, 1.004, 1.010 kWh gives `energy` 0, 4, 6 Wh and `energy_total`
       1, 1.004, 1.01; over a simulated hour the deltas sum to the counter's difference.
-- [ ] The same across a restart (devices and readings saved, loaded): the Wh between the last
+- [x] The same across a restart (devices and readings saved, loaded): the Wh between the last
       saved report and the first after the start are credited once.
-- [ ] A device stored with `energy` 12.34 kWh: after its first report `energy` is in Wh with the
+- [x] A device stored with `energy` 12.34 kWh: after its first report `energy` is in Wh with the
       same id, `energy_total` is within 10 Wh of 12.34 (or above), `devices.json` was marked changed once.
-- [ ] The simulated plug's page (`GET /api/v1/devices`) shows `voltage` 230.4 V and `power_factor`
+- [x] The simulated plug's page (`GET /api/v1/devices`) shows `voltage` 230.4 V and `power_factor`
       0.98.
-- [ ] `sowel_contract.rs` passes with the three subset rows reworded; the new names test passes.
-- [ ] The existing tests of `power`, `current`, the plug scenario and `memory_worst_case.rs` pass,
+- [x] `sowel_contract.rs` passes with the three subset rows reworded; the new names test passes.
+- [x] The existing tests of `power`, `current`, the plug scenario and `memory_worst_case.rs` pass,
       the last unchanged.
-- [ ] Validate command green (`sh scripts/validate.sh --pre-merge`).
+- [x] Validate command green (`sh scripts/validate.sh --pre-merge`).
 
 ## Edge cases
 
