@@ -625,6 +625,12 @@ cmd_log() {
   if [ "$IMAGE" = radio ]; then
     reason=$(fw_check_radio "$LOGF") || log_fail "$reason"
   fi
+  # A partition that does not mount and holds data is kept, nothing else started (spec 087): the
+  # log's own lines are the diagnosis, the way out follows.
+  if grep -aq 'storage: cannot mount' "$LOGF"; then
+    grep -a 'storage: cannot mount' "$LOGF" | head -n 1 >&2
+    log_fail "the box keeps a data partition it cannot mount (nothing is formatted, nothing else started). Way out: sh scripts/box.sh backup --out <folder>, then sh scripts/box.sh flash --image <image> (erases it); without the repository: esptool erase_flash, then write_flash of the release (docs/release.md)."
+  fi
   missing=$(fw_missing_line "$LOGF" "$IMAGE")
   [ -z "$missing" ] || log_fail "the log is missing $missing."
   if $KEPT && grep -aq 'storage: formatted' "$LOGF"; then

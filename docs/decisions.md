@@ -2477,3 +2477,21 @@ what a sensor reports again by itself (a temperature, a battery level) comes bac
 and no recipe reads its state back at start. A power cut now loses at most 10 minutes of state
 changes, 60 minutes of measures and last-seen times, 60 minutes of recipe state and logs. Source:
 `inputs/note-sauvegardes.md`, step 1 of the save plan.
+
+## D114: A partition that does not mount is formatted only when blank (spec 087)
+
+2026-12-01. At start the box tries the mount of `/data` three times, 200 ms apart. When it still
+fails, the data region of the partition (all of it but the wear-levelling's trailer, 0x11000 bytes
+at the end for the box's 0x7E0000 partition) is read raw: all `0xFF` means a partition never
+written, formatted (`storage: formatted (blank partition)`); any other byte means the home may be
+in it, so the partition is kept, never formatted, nothing else is started (no Wi-Fi, console,
+engine or radio, they need the partition) and the serial log says so every 60 seconds with the way
+out (backup, then flash; or `erase_flash`). A read error counts as data. Why: the mount's error
+code cannot tell a never-written partition from a damaged one, and the wear-levelling writes its
+trailer at the first mount attempt, so only the data region tells. Before, any failed mount erased
+the devices, the Zigbee keys (the only copy once the network is formed), the recipes and the Wi-Fi
+setting. Accepted: a first flash over Sonoff's firmware without an erase is kept (the way-out line
+says `erase_flash`); an OTA image just installed then a kept start may roll back to a slot older
+than 087, which formats; with both wear-levelling state copies torn, ESP-IDF's mount rewrites a
+fresh state before the decision, so on a used box the partition is kept but its old position is
+lost (the backup does not hold it). Source: `inputs/note-sauvegardes.md`, step 2 of the save plan.
