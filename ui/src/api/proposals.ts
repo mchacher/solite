@@ -9,6 +9,8 @@ export interface EquipmentProposal {
   name: string;
   dataBindings: { deviceDataId: string; alias: string }[];
   orderBindings: { deviceOrderId: string; alias: string }[];
+  /** A relay with two outputs or more: one more equipment per other output (spec 093). */
+  more?: EquipmentProposal[];
 }
 
 /** `GET /zones/:id/recipe-proposals`: a recipe of the catalogue that fits the room. */

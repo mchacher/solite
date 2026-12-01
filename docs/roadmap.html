@@ -245,6 +245,11 @@ box proposes a fitting automation.</p>
 <div class="notes-body">
 <p>New needs not yet placed. Anyone adds a line, at any time; the next review places them. "Note" is the framing note, <code>inputs/note-de-cadrage-mini-sowel.md</code>.</p>
 <table class="notes-table"><thead><tr><th>Date</th><th>Need</th><th>Came from</th></tr></thead><tbody>
+<tr><td>2026-12-01</td><td><strong>Per-output metering</strong> of a multi-channel plug (spec 093 keeps the first endpoint's meter).</td><td>Spec 093</td></tr>
+<tr><td>2026-12-01</td><td><strong>Two-gang dimmers</strong>: Level and Color per endpoint (spec 093 does On/Off only).</td><td>Spec 093</td></tr>
+<tr><td>2026-12-01</td><td><strong>Named channels of Aqara</strong> (<code>left</code>/<code>right</code>) and Tuya relays whose channels are other endpoints.</td><td>Spec 093</td></tr>
+<tr><td>2026-12-01</td><td><strong>Sowel's <code>freeCandidates</code></strong> in the equipment form's picker (hide a channel already bound).</td><td>Spec 093</td></tr>
+<tr><td>2026-12-01</td><td><strong>A relay whose first endpoint has no On/Off</strong> (outputs on other endpoints only).</td><td>Spec 093</td></tr>
 <tr><td>2026-12-01</td><td><strong>Electrical staleness as Sowel's</strong>: Sowel judges a meter's <code>power</code> stale after 2 min, <code>current</code> 5 min, <code>energy</code> 10 min; the box's plugs reported every 300 to 600 s, so spec 091 left the rule out; after spec 090's faster pace (half of those windows), judge it as Sowel does</td><td>Spec 091</td></tr>
 <tr><td>2026-12-01</td><td><strong>A standard user's unexplained 503 in safe mode</strong>: the supervisor route is the administrators' (D105), so the safe-mode banner is theirs and a standard user who taps a switch gets a 503 with no reason; a core change (a reason in the 503, or the mode in a route open to every session) would tell them.</td><td>Spec 092</td></tr>
 <tr><td>2026-12-01</td><td><strong>State served from the book</strong>: the engine keeps its own copy of each instance's state and the book another; serving the book's would take 8 KB off B (a change of the <code>Recipe</code> trait).</td><td>Spec 088</td></tr>

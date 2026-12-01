@@ -1,5 +1,6 @@
 // Solite's own (spec 063): the flow after a pairing, in one dialog. Step 1: the equipment the box
-// proposes for the device, and the room to put it in (an existing one, or a new one). Step 2: the
+// proposes for the device (one per output for a relay with two outputs or more, spec 093, each
+// with its name), and the room to put it in (an existing one, or a new one). Step 2: the
 // recipes of the catalogue that fit that room, each added in one click (the box installs the
 // recipe first when it does not hold it yet).
 import { useEffect, useState } from "react";
@@ -35,11 +36,14 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
   const { t } = useTranslation();
   const tree = useZones((s) => s.tree);
   const zones = flattenZonesWithPath(tree);
-  const [proposal, setProposal] = useState<EquipmentProposal | null>(null);
+  // The proposed equipments: the answer, then its `more` (one per other output of a relay).
+  const [proposals, setProposals] = useState<EquipmentProposal[] | null>(null);
   const [none, setNone] = useState(false);
   // The room this dialog made, kept so a retry after a failure reuses it.
   const [made, setMade] = useState<{ id: string; name: string } | null>(null);
-  const [name, setName] = useState(device.name);
+  const [names, setNames] = useState<string[]>([device.name]);
+  // How many of the proposed equipments were made, so a retry after a failure does not make them twice.
+  const [madeCount, setMadeCount] = useState(0);
   const [room, setRoom] = useState("");
   const [roomName, setRoomName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,8 +57,9 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
     getEquipmentProposal(device.id)
       .then((p) => {
         if (!live) return;
-        setProposal(p);
-        setName(p.name);
+        const all = [p, ...(p.more ?? [])];
+        setProposals(all);
+        setNames(all.map((x) => x.name));
       })
       .catch((err) => {
         if (!live) return;
@@ -69,7 +74,7 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
   const roomReady = room === NEW_ROOM ? roomName.trim() !== "" : room !== "";
 
   const create = async () => {
-    if (!proposal || !roomReady) return;
+    if (!proposals || !roomReady) return;
     setBusy(true);
     setError(null);
     let equipmentId: string | null = null;
@@ -84,20 +89,27 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
           setMade({ id: target, name: wanted });
         }
       }
-      const equipment = await createEquipment({
-        name: name.trim(),
-        type: proposal.type,
-        zoneId: target,
-      });
-      equipmentId = equipment.id;
-      for (const b of proposal.dataBindings) await addDataBinding(equipment.id, b);
-      for (const b of proposal.orderBindings) await addOrderBinding(equipment.id, b);
+      for (const [i, proposal] of proposals.entries()) {
+        if (i < madeCount) continue;
+        equipmentId = null;
+        const equipment = await createEquipment({
+          name: (names[i] ?? proposal.name).trim(),
+          type: proposal.type,
+          zoneId: target,
+        });
+        equipmentId = equipment.id;
+        for (const b of proposal.dataBindings) await addDataBinding(equipment.id, b);
+        for (const b of proposal.orderBindings) await addOrderBinding(equipment.id, b);
+        equipmentId = null;
+        setMadeCount(i + 1);
+      }
       await useEquipments.getState().fetchEquipments();
       setZoneId(target);
       setRecipes(await getRecipeProposals(target));
     } catch (err) {
-      // A refused binding leaves no half-made equipment behind.
+      // A refused binding leaves no half-made equipment behind; the ones already made stay.
       if (equipmentId) await deleteEquipment(equipmentId).catch(() => undefined);
+      void useEquipments.getState().fetchEquipments();
       setError(apiErrorText(err));
     } finally {
       setBusy(false);
@@ -139,26 +151,33 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
         {zoneId === null ? (
           none ? (
             <p className="text-small text-text-secondary">{t("setup.nothing")}</p>
-          ) : proposal === null ? (
+          ) : proposals === null ? (
             error ? null : (
               <p className="text-small text-text-secondary">{t("setup.loading")}</p>
             )
           ) : (
             <>
-              <p className="text-small text-text-secondary">
-                {t("setup.proposed", {
-                  type: TYPE_LABELS[proposal.type] ?? proposal.type,
-                  count: proposal.dataBindings.length + proposal.orderBindings.length,
-                })}
-              </p>
-              <label className="flex flex-col gap-1 text-small text-text">
-                {t("setup.name")}
-                <input
-                  className={INPUT}
-                  value={name}
-                  onInput={(e) => setName(e.currentTarget.value)}
-                />
-              </label>
+              {proposals.map((proposal, i) => (
+                <div key={i} className="flex flex-col gap-2">
+                  <p className="text-small text-text-secondary">
+                    {t("setup.proposed", {
+                      type: TYPE_LABELS[proposal.type] ?? proposal.type,
+                      count: proposal.dataBindings.length + proposal.orderBindings.length,
+                    })}
+                  </p>
+                  <label className="flex flex-col gap-1 text-small text-text">
+                    {t("setup.name")}
+                    <input
+                      className={INPUT}
+                      value={names[i] ?? ""}
+                      onInput={(e) => {
+                        const value = e.currentTarget.value;
+                        setNames((list) => list.map((n, j) => (j === i ? value : n)));
+                      }}
+                    />
+                  </label>
+                </div>
+              ))}
               <label className="flex flex-col gap-1 text-small text-text">
                 {t("setup.room")}
                 <select
@@ -188,7 +207,7 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
                 <button
                   type="button"
                   className={PRIMARY}
-                  disabled={busy || !roomReady || name.trim() === ""}
+                  disabled={busy || !roomReady || names.some((n) => n.trim() === "")}
                   onClick={() => void create()}
                 >
                   {t("setup.create")}

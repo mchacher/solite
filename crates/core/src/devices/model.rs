@@ -485,7 +485,8 @@ impl Serialize for OrderList<'_> {
 }
 
 /// How to reach a device on the network (spec 011): the node address and the endpoint its On/Off,
-/// Level Control and Color Control frames come from, as the last messages told. Kept in `devices.json` beside
+/// Level Control and Color Control frames come from, as the last messages told (a multi-output
+/// relay keeps its main endpoint, spec 093). Kept in `devices.json` beside
 /// Sowel's fields, never in the device API.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Route {

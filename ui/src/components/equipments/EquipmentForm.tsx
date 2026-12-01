@@ -40,6 +40,8 @@ interface EquipmentFormProps {
     deviceIds: string[];
     /** The same devices as last read, with their data and orders (empty when editing). */
     devices: DeviceWithData[];
+    /** The channel picked for each device that offers several (Sowel's `candidateByDevice`); absent when editing. */
+    candidateByDevice?: Record<string, string>;
   }) => Promise<void>;
   onClose: () => void;
 }
@@ -61,6 +63,8 @@ export function EquipmentForm({
   const [type, setType] = useState<EquipmentType>(initial?.type ?? "light_onoff");
   const [zoneId, setZoneId] = useState(initial?.zoneId ?? defaultZoneId ?? "");
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
+  // The channel picked for each device that offers several; reset with the device step.
+  const [candidateByDevice, setCandidateByDevice] = useState<Record<string, string>>({});
   // `null` until the first read of the devices.
   const [devicesRead, setDevicesRead] = useState<DeviceWithData[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -83,7 +87,10 @@ export function EquipmentForm({
 
   // What the type would bind from the devices ticked, as last read.
   const ticked = useMemo(() => pickDevices(devicesRead ?? [], deviceIds), [devicesRead, deviceIds]);
-  const planEmpty = useMemo(() => computeBindingPlan(ticked, type).length === 0, [ticked, type]);
+  const planEmpty = useMemo(
+    () => computeBindingPlan(ticked, type, candidateByDevice).length === 0,
+    [ticked, type, candidateByDevice],
+  );
   const noDevice = deviceIds.length === 0;
   const blocked = !initial && !noDevice && planEmpty;
 
@@ -97,7 +104,7 @@ export function EquipmentForm({
       await onSubmit(
         initial
           ? { name: name.trim(), type, zoneId, deviceIds: [], devices: [] }
-          : { name: name.trim(), type, zoneId, deviceIds, devices: ticked },
+          : { name: name.trim(), type, zoneId, deviceIds, devices: ticked, candidateByDevice },
       );
       onClose();
     } catch (err) {
@@ -130,6 +137,7 @@ export function EquipmentForm({
                   value={type}
                   onChange={(e) => {
                     setType((e.target as HTMLSelectElement).value as EquipmentType);
+                    setCandidateByDevice({});
                   }}
                   className={SELECT}
                   disabled={initial !== undefined}
@@ -192,6 +200,7 @@ export function EquipmentForm({
                 selectedDeviceIds={deviceIds}
                 onSelectionChange={setDeviceIds}
                 onDevicesRead={setDevicesRead}
+                onCandidateChange={setCandidateByDevice}
                 reread={planEmpty}
               />
               {noDevice && (
@@ -215,7 +224,14 @@ export function EquipmentForm({
         <div className="flex justify-between gap-3 px-6 py-4 border-t border-border-light flex-shrink-0">
           {step === "devices" ? (
             <>
-              <button type="button" onClick={() => setStep("info")} className={BUTTON_SECONDARY}>
+              <button
+                type="button"
+                onClick={() => {
+                  setCandidateByDevice({});
+                  setStep("info");
+                }}
+                className={BUTTON_SECONDARY}
+              >
                 {t("common.back")}
               </button>
               <button

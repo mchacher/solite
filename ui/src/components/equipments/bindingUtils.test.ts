@@ -573,3 +573,53 @@ describe("the virtual binding of a gate or a pool cover (spec 091)", () => {
     expect(deviceDataBindings([virtual, real])).toEqual([real]);
   });
 });
+
+// Spec 093: a two-output relay (a Sonoff MINI DUO) and the channel picked in the form.
+const duo = () =>
+  deviceWithData(
+    "duo",
+    "MINI DUO",
+    [
+      ["state_l1", "light_state", "boolean"],
+      ["state_l2", "light_state", "boolean"],
+    ],
+    {},
+    [
+      { key: "state_l1", category: "light_toggle" },
+      { key: "state_l2", category: "light_toggle" },
+    ],
+  );
+
+describe("computeBindingPlan with a picked channel (spec 093)", () => {
+  it("binds the picked output's data and order under state, and nothing else", () => {
+    const plan = computeBindingPlan([duo()], "light_onoff", { duo: "state_l2" });
+    expect(summary(plan)).toEqual(["data:state_l2>state", "order:state_l2>state"]);
+    expect(plan[0].sourceId).toBe("duo-state_l2");
+    expect(plan[1].sourceId).toBe("duo-o-state_l2");
+  });
+
+  it("binds the first candidate, state_l1, when no channel was picked", () => {
+    expect(summary(computeBindingPlan([duo()], "light_onoff"))).toEqual([
+      "data:state_l1>state",
+      "order:state_l1>state",
+    ]);
+    expect(summary(computeBindingPlan([duo()], "light_onoff", {}))).toEqual([
+      "data:state_l1>state",
+      "order:state_l1>state",
+    ]);
+  });
+
+  it("falls back to the first candidate for a pick that is not one of the device's", () => {
+    expect(summary(computeBindingPlan([duo()], "light_onoff", { duo: "nope" }))).toEqual([
+      "data:state_l1>state",
+      "order:state_l1>state",
+    ]);
+  });
+
+  it("counts the picked channel's bindings", () => {
+    expect(countPlanned([duo()], "light_onoff", { duo: "state_l2" })).toEqual({
+      data: 1,
+      orders: 1,
+    });
+  });
+});

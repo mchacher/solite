@@ -784,6 +784,9 @@ fn zone_sensor(devices: &mut Devices, zone_type: Option<u16>, random: Random) {
                 zone_type,
                 outcome: EnrollmentOutcome::Enrolled,
             }),
+            outputs: vec![],
+            failed_outputs: vec![],
+            main_endpoint: 1,
         },
     ] {
         devices.apply(&event, T0, random).unwrap();
@@ -1938,6 +1941,9 @@ fn the_ias_motion_multi_sensor_has_exactly_its_eight_data() {
                 zone_type: Some(0x000D),
                 outcome: EnrollmentOutcome::Enrolled,
             }),
+            outputs: vec![],
+            failed_outputs: vec![],
+            main_endpoint: 1,
         },
         // The tamper and the low battery bits, set for the first time.
         PairingEvent::Measures(MeasureEvent {
@@ -2130,4 +2136,283 @@ fn a_brightness_changing_is_a_measure_and_never_a_state() {
         .unwrap();
     assert!(!devices.reading_changes().0);
     assert!(devices.reading_changes().1);
+}
+
+// ---- Two-output relays (spec 093) ----
+
+fn duo_event(outputs: &[u8], ok: &[u16]) -> PairingEvent {
+    PairingEvent::ReportingConfigured {
+        eui64: EUI,
+        ok: ok.to_vec(),
+        failed: vec![],
+        no_descriptor: false,
+        enrollment: None,
+        outputs: outputs.to_vec(),
+        failed_outputs: vec![],
+        main_endpoint: 1,
+    }
+}
+
+fn identified_event() -> PairingEvent {
+    PairingEvent::Identified {
+        eui64: EUI,
+        manufacturer: Some("SONOFF".into()),
+        model: Some("MINI-ZB2GS".into()),
+    }
+}
+
+/// A MINI DUO paired the way the radio's events say.
+fn duo(random: &mut impl FnMut(&mut [u8]) -> Result<(), String>) -> Devices {
+    let mut devices = Devices::new();
+    for event in [identified_event(), duo_event(&[1, 2], &[])] {
+        devices.apply(&event, T0, random).unwrap();
+    }
+    devices
+}
+
+fn light_state_from(endpoint: u8, on: bool) -> MeasureEvent {
+    MeasureEvent {
+        sender: Sender::Eui64(EUI),
+        endpoint,
+        measures: vec![Measure {
+            kind: "light_state",
+            value: Value::Bool(on),
+            unit: "",
+            device_value: None,
+        }],
+    }
+}
+
+fn output_value<'a>(device: &'a DeviceWithDetails, key: &str) -> &'a serde_json::Value {
+    &device.data.iter().find(|d| &*d.key == key).unwrap().value
+}
+
+#[test]
+fn two_outputs_give_state_l1_and_state_l2_data_and_orders_and_no_state() {
+    let mut random = counter();
+    let devices = duo(&mut random);
+    let device = devices.by_eui64(&EUI).unwrap();
+    assert_eq!(keys(device), vec!["state_l1", "state_l2"]);
+    for data in &device.data {
+        assert_eq!(data.value_type, ValueType::Boolean);
+        assert_eq!(&*data.category, "light_state");
+    }
+    let orders: Vec<&str> = device.orders.iter().map(|o| &*o.key).collect();
+    assert_eq!(orders, vec!["state_l1", "state_l2"]);
+    for order in &device.orders {
+        assert_eq!(order.value_type, ValueType::Boolean);
+        assert_eq!(order.category.as_deref(), Some("light_toggle"));
+        assert_eq!(order.value_on.as_deref(), Some("ON"));
+        assert_eq!(order.value_off.as_deref(), Some("OFF"));
+    }
+    assert_eq!(device.route.endpoint, Some(1));
+}
+
+#[test]
+fn the_outputs_stand_where_state_stands_in_the_table_of_the_data() {
+    let mut random = counter();
+    let mut devices = Devices::new();
+    devices.apply(&identified_event(), T0, &mut random).unwrap();
+    // The metering and the battery come with the outputs: `state_l<n>` first of the three groups.
+    devices
+        .apply(&duo_event(&[1, 2], &[0x0001, 0x0008]), T0, &mut random)
+        .unwrap();
+    assert_eq!(
+        keys(devices.by_eui64(&EUI).unwrap()),
+        vec!["state_l1", "state_l2", "brightness", "battery", "voltage"]
+    );
+}
+
+#[test]
+fn a_single_output_device_has_state_and_the_outputs_function_is_not_called() {
+    let mut random = counter();
+    let mut devices = Devices::new();
+    for event in [identified_event(), duo_event(&[], &[0x0006])] {
+        devices.apply(&event, T0, &mut random).unwrap();
+    }
+    let device = devices.by_eui64(&EUI).unwrap();
+    assert_eq!(keys(device), vec!["state"]);
+    assert_eq!(device.orders.len(), 1);
+    assert_eq!(&*device.orders[0].key, "state");
+    // The route is left to the frames.
+    assert_eq!(device.route.endpoint, None);
+}
+
+#[test]
+fn the_outputs_data_are_kept_first_under_the_bound_of_8_data() {
+    let mut random = counter();
+    let mut devices = Devices::new();
+    devices.apply(&identified_event(), T0, &mut random).unwrap();
+    // 4 outputs and clusters that give 6 more data: the 4 states, then the first 4 others.
+    devices
+        .apply(
+            &duo_event(&[1, 2, 3, 4], &[0x0001, 0x0B04, 0x0702]),
+            T0,
+            &mut random,
+        )
+        .unwrap();
+    let device = devices.by_eui64(&EUI).unwrap();
+    assert_eq!(device.data.len(), MAX_DATA);
+    assert_eq!(
+        keys(device),
+        vec![
+            "state_l1", "state_l2", "state_l3", "state_l4", "battery", "voltage", "power",
+            "current"
+        ]
+    );
+    assert_eq!(device.orders.len(), MAX_ORDERS);
+}
+
+#[test]
+fn a_stored_device_with_outputs_keeps_its_keys_borrowed_and_is_written_back_identical() {
+    let mut random = counter();
+    let devices = duo(&mut random);
+    let json = devices.to_json().unwrap();
+    let list = parse_list(&json).unwrap();
+    for data in &list[0].data {
+        assert!(matches!(data.key, Cow::Borrowed(_)), "{}", data.key);
+    }
+    for order in &list[0].orders {
+        assert!(matches!(order.key, Cow::Borrowed(_)), "{}", order.key);
+    }
+    assert_eq!(Devices::from_list(list).to_json().unwrap(), json);
+}
+
+#[test]
+fn a_duo_paired_again_without_being_deleted_keeps_state_beside_the_outputs_and_never_sets_it() {
+    let mut random = counter();
+    let mut devices = Devices::new();
+    // Paired before this version: `state`, one order.
+    for event in [identified_event(), duo_event(&[], &[0x0006])] {
+        devices.apply(&event, T0, &mut random).unwrap();
+    }
+    let state_id = devices.by_eui64(&EUI).unwrap().data[0].id;
+    devices
+        .apply(&duo_event(&[1, 2], &[]), T0, &mut random)
+        .unwrap();
+    let device = devices.by_eui64(&EUI).unwrap();
+    assert_eq!(keys(device), vec!["state", "state_l1", "state_l2"]);
+    assert_eq!(device.data[0].id, state_id, "kept with its id");
+    assert_eq!(device.orders.len(), 3);
+    devices
+        .measures(&light_state_from(1, true), T0 + 1, &mut random)
+        .unwrap();
+    let device = devices.by_eui64(&EUI).unwrap();
+    assert_eq!(output_value(device, "state_l1"), &serde_json::json!(true));
+    assert_eq!(output_value(device, "state"), &serde_json::Value::Null);
+}
+
+#[test]
+fn an_on_off_report_from_endpoint_2_sets_state_l2_only_with_one_event_of_that_key() {
+    let mut random = counter();
+    let mut devices = duo(&mut random);
+    let mut updated = Vec::new();
+    devices
+        .measures_with(
+            &light_state_from(2, true),
+            T0 + 1,
+            &mut random,
+            &mut |_, data, _| updated.push(data.key.to_string()),
+        )
+        .unwrap();
+    let device = devices.by_eui64(&EUI).unwrap();
+    assert_eq!(output_value(device, "state_l2"), &serde_json::json!(true));
+    assert_eq!(output_value(device, "state_l1"), &serde_json::Value::Null);
+    assert_eq!(updated, vec!["state_l2"]);
+}
+
+#[test]
+fn an_on_off_report_from_an_endpoint_that_is_no_output_is_ignored() {
+    let mut random = counter();
+    let mut devices = duo(&mut random);
+    let mut updated = 0;
+    devices
+        .measures_with(
+            &light_state_from(3, true),
+            T0 + 1,
+            &mut random,
+            &mut |_, _, _| updated += 1,
+        )
+        .unwrap();
+    let device = devices.by_eui64(&EUI).unwrap();
+    assert_eq!(updated, 0);
+    assert!(device.data.iter().all(|d| d.value.is_null()));
+}
+
+#[test]
+fn a_single_output_device_sets_its_state_whatever_the_endpoint() {
+    let mut random = counter();
+    let mut devices = Devices::new();
+    for event in [identified_event(), duo_event(&[], &[0x0006])] {
+        devices.apply(&event, T0, &mut random).unwrap();
+    }
+    devices
+        .measures(&light_state_from(2, true), T0 + 1, &mut random)
+        .unwrap();
+    assert_eq!(
+        output_value(devices.by_eui64(&EUI).unwrap(), "state"),
+        &serde_json::json!(true)
+    );
+}
+
+#[test]
+fn an_old_stored_duo_with_state_only_sets_state_from_endpoint_2_as_before() {
+    let mut random = counter();
+    let mut devices = Devices::new();
+    for event in [identified_event(), duo_event(&[], &[0x0006])] {
+        devices.apply(&event, T0, &mut random).unwrap();
+    }
+    devices
+        .measures(&light_state_from(2, false), T0 + 1, &mut random)
+        .unwrap();
+    assert_eq!(
+        output_value(devices.by_eui64(&EUI).unwrap(), "state"),
+        &serde_json::json!(false)
+    );
+}
+
+#[test]
+fn reports_alternating_between_the_outputs_never_move_the_route_nor_mark_the_definitions() {
+    use solite_core::radio::RouteUpdate;
+    let mut random = counter();
+    let mut devices = duo(&mut random);
+    devices.clear_changes();
+    for (nwk, endpoint) in [(0x1111, 1), (0x1111, 2), (0x1111, 1), (0x1111, 2)] {
+        devices.set_route(&RouteUpdate {
+            eui64: EUI,
+            nwk,
+            endpoint: Some(endpoint),
+        });
+    }
+    let route = devices.by_eui64(&EUI).unwrap().route;
+    assert_eq!(route.endpoint, Some(1), "the main endpoint stays");
+    assert_eq!(route.nwk, Some(0x1111), "the address still follows");
+    // The address changed once (a definition); the alternation changed nothing more.
+    devices.clear_changes();
+    for endpoint in [2, 1, 2] {
+        devices.set_route(&RouteUpdate {
+            eui64: EUI,
+            nwk: 0x1111,
+            endpoint: Some(endpoint),
+        });
+    }
+    assert_eq!(devices.changes(), (false, false));
+}
+
+#[test]
+fn a_single_output_devices_route_follows_its_frames_as_before() {
+    use solite_core::radio::RouteUpdate;
+    let mut random = counter();
+    let mut devices = Devices::new();
+    for event in [identified_event(), duo_event(&[], &[0x0006])] {
+        devices.apply(&event, T0, &mut random).unwrap();
+    }
+    devices.clear_changes();
+    devices.set_route(&RouteUpdate {
+        eui64: EUI,
+        nwk: 0x2222,
+        endpoint: Some(3),
+    });
+    assert_eq!(devices.by_eui64(&EUI).unwrap().route.endpoint, Some(3));
+    assert_eq!(devices.changes(), (true, false));
 }

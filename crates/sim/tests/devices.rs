@@ -341,3 +341,182 @@ fn the_annex_types_scenario_has_a_contact_sensor_that_enrols_and_reports_open_an
     let alarms = lines.iter().filter(|l| l.contains("alarm")).count();
     assert_eq!(alarms, 3, "{lines:?}");
 }
+
+// ---- Two-output relays (spec 093) ----
+
+use solite_core::radio::zcl::Command;
+use solite_core::radio::{CommandTarget, PairingEvent};
+
+const DUO_SCENARIO: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../scenarios/relay-duo.json"
+);
+const DUO_EUI: [u8; 8] = [0x00, 0x12, 0x4B, 0x00, 0xD0, 0x10, 0x20, 0x40];
+
+fn duo_sim() -> support::Sim {
+    let text = std::fs::read_to_string(DUO_SCENARIO).unwrap();
+    sim(&text, None, 1)
+}
+
+/// The `ReportingConfigured` of the events as (outputs, failed outputs).
+fn outputs(events: &[PairingEvent]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            PairingEvent::ReportingConfigured {
+                outputs,
+                failed_outputs,
+                ..
+            } => Some((outputs.clone(), failed_outputs.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The endpoints the host asked the descriptor of.
+fn asked(s: &support::Sim) -> Vec<u8> {
+    s.ncp
+        .borrow()
+        .sent
+        .iter()
+        .filter(|m| m.profile == 0x0000 && m.cluster == 0x0004)
+        .map(|m| m.message[3])
+        .collect()
+}
+
+#[test]
+fn a_relay_duo_answers_the_descriptor_of_endpoints_1_and_2_and_refuses_endpoint_3_with_0x82() {
+    let mut s = duo_sim();
+    s.start().unwrap();
+    {
+        let mut ncp = s.ncp.borrow_mut();
+        // It lists an endpoint it does not have: the host asks, and is answered with 0x82.
+        ncp.devices[0].endpoints = Some(vec![1, 2, 3]);
+    }
+    let events = s.pair(30);
+    assert_eq!(
+        identified(&events),
+        vec![(Some("SONOFF".to_string()), Some("MINI-ZB2GS".to_string()))]
+    );
+    assert_eq!(asked(&s), vec![1, 2, 3]);
+    // Endpoints 1 and 2 answered with their clusters (both outputs); 3 gave nothing.
+    assert_eq!(outputs(&events), vec![(vec![1, 2], vec![])]);
+    let line = events
+        .iter()
+        .map(PairingEvent::line)
+        .find(|l| l.starts_with("reporting:"))
+        .unwrap();
+    assert_eq!(line, "reporting: 0x00124B00D0102040 on/off l1, on/off l2");
+}
+
+#[test]
+fn a_relay_without_extra_endpoints_answers_any_endpoint_with_its_clusters_as_before() {
+    let json = r#"{
+      "devices": [ { "id": "r", "kind": "relay", "eui64": "00124B0000000003" } ],
+      "events": [ { "at": "2s", "device": "r", "do": "join" } ]
+    }"#;
+    let mut s = sim(json, None, 1);
+    s.start().unwrap();
+    s.ncp.borrow_mut().devices[0].endpoints = Some(vec![1, 3]);
+    let events = s.pair(30);
+    // No `0x82`: endpoint 3 is answered with the relay's clusters, so it is an output too.
+    assert_eq!(asked(&s), vec![1, 3]);
+    assert_eq!(outputs(&events), vec![(vec![1, 3], vec![])]);
+}
+
+#[test]
+fn an_extra_endpoint_that_is_silent_never_answers_and_one_that_refuses_the_bind_refuses_it_alone() {
+    let mut s = duo_sim();
+    s.start().unwrap();
+    s.ncp.borrow_mut().devices[0].extra_endpoints[0].silent = true;
+    let events = s.pair(60);
+    assert_eq!(asked(&s), vec![1, 2, 2], "asked twice, no answer");
+    assert_eq!(outputs(&events), vec![(vec![], vec![])]);
+
+    let mut s = duo_sim();
+    s.start().unwrap();
+    s.ncp.borrow_mut().devices[0].extra_endpoints[0].bind_refused = vec![0x0006];
+    let events = s.pair(60);
+    // The first run, then the retry the scenario's first report wakes (refused again).
+    assert_eq!(
+        outputs(&events),
+        vec![(vec![1], vec![2]), (vec![], vec![2])]
+    );
+    // Endpoint 1's bind was answered, endpoint 2's refused: one configure only.
+    let configures = s
+        .ncp
+        .borrow()
+        .sent
+        .iter()
+        .filter(|m| m.profile == 0x0104 && m.cluster == 0x0006 && m.message[2] == 0x06)
+        .count();
+    assert_eq!(configures, 1);
+}
+
+#[test]
+fn an_on_to_endpoint_2_switches_that_output_only_and_answers_and_reports_from_endpoint_2() {
+    let mut s = duo_sim();
+    s.start().unwrap();
+    s.pair(10);
+    let target = |endpoint| CommandTarget {
+        eui64: DUO_EUI,
+        nwk: None,
+        endpoint,
+    };
+    s.radio
+        .send_command(target(2), Command::On, 12_000)
+        .unwrap();
+    let mut events = Vec::new();
+    for _ in 0..3 {
+        events.extend(s.poll_for(300));
+    }
+    let shown = support::measures(&events);
+    assert!(!shown.is_empty());
+    assert!(shown.iter().all(|m| m.endpoint == 2), "{shown:?}");
+    assert!(
+        support::measure_lines(&events)
+            .iter()
+            .all(|l| l.ends_with("light_state on"))
+    );
+    // The first output is untouched: a toggle of it makes it on, a toggle of the second off.
+    s.radio
+        .send_command(target(1), Command::Toggle, 12_000)
+        .unwrap();
+    let first = s.poll_for(500);
+    assert!(
+        support::measure_lines(&first)
+            .iter()
+            .all(|l| l.ends_with("light_state on"))
+    );
+    assert!(support::measures(&first).iter().all(|m| m.endpoint == 1));
+    s.radio
+        .send_command(target(2), Command::Toggle, 12_000)
+        .unwrap();
+    let second = s.poll_for(500);
+    assert!(
+        support::measure_lines(&second)
+            .iter()
+            .all(|l| l.ends_with("light_state off"))
+    );
+    assert!(support::measures(&second).iter().all(|m| m.endpoint == 2));
+}
+
+#[test]
+fn the_shipped_relay_duo_scenario_reports_output_1_on_then_output_2_off_from_their_endpoints() {
+    let mut s = duo_sim();
+    s.start().unwrap();
+    let events = s.pair(60);
+    let lines = support::measure_lines(&events);
+    assert_eq!(
+        lines,
+        vec![
+            "0x00124B00D0102040 light_state on".to_string(),
+            "0x00124B00D0102040 light_state off".to_string()
+        ]
+    );
+    let endpoints: Vec<u8> = support::measures(&events)
+        .iter()
+        .map(|m| m.endpoint)
+        .collect();
+    assert_eq!(endpoints, vec![1, 2]);
+}

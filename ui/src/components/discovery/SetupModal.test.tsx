@@ -163,4 +163,85 @@ describe("SetupModal (spec 063)", () => {
     render(<SetupModal device={device("dev1", "Relay")} onClose={() => undefined} />);
     await screen.findByText(/nothing to propose/);
   });
+
+  // Spec 093: one equipment per output of a relay with two outputs or more.
+  const DUO_PROPOSAL = {
+    ...PROPOSAL,
+    name: "Duo L1",
+    dataBindings: [{ deviceDataId: "d1", alias: "state" }],
+    orderBindings: [{ deviceOrderId: "o1", alias: "state" }],
+    more: [
+      {
+        type: "light_onoff",
+        name: "Duo L2",
+        dataBindings: [{ deviceDataId: "d2", alias: "state" }],
+        orderBindings: [{ deviceOrderId: "o2", alias: "state" }],
+      },
+    ],
+  };
+
+  it("shows a name field per proposed equipment and creates each in the room with its bindings", async () => {
+    const api = open({
+      "GET /api/v1/devices/dev1/equipment-proposal": { body: DUO_PROPOSAL },
+      "POST /api/v1/equipments": [
+        { status: 201, body: light("new", "Duo L1", "garage", false) },
+        { status: 201, body: light("two", "Duo L2", "garage", false) },
+      ],
+      "POST /api/v1/equipments/two/data-bindings": { status: 201, body: {} },
+      "POST /api/v1/equipments/two/order-bindings": { status: 201, body: {} },
+      "GET /api/v1/zones/garage/recipe-proposals": { body: [] },
+    });
+    await screen.findByDisplayValue("Duo L1");
+    expect(screen.getAllByLabelText("Name")).toHaveLength(2);
+    expect((screen.getAllByLabelText("Name") as HTMLInputElement[]).map((i) => i.value)).toEqual([
+      "Duo L1",
+      "Duo L2",
+    ]);
+    // A name is editable.
+    fireEvent.input(screen.getAllByLabelText("Name")[1], { target: { value: "Reading lamp" } });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "garage" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create the equipment" }));
+    await screen.findByText("No automation fits this room yet.");
+    const posts = api.calls.filter((c) => c.key === "POST /api/v1/equipments");
+    expect(posts.map((c) => c.body)).toEqual([
+      { name: "Duo L1", type: "light_onoff", zoneId: "garage" },
+      { name: "Reading lamp", type: "light_onoff", zoneId: "garage" },
+    ]);
+    const bound = (key: string) => api.calls.filter((c) => c.key === key).map((c) => c.body);
+    expect(bound("POST /api/v1/equipments/new/data-bindings")).toEqual([
+      { deviceDataId: "d1", alias: "state" },
+    ]);
+    expect(bound("POST /api/v1/equipments/two/order-bindings")).toEqual([
+      { deviceOrderId: "o2", alias: "state" },
+    ]);
+  });
+
+  it("shows one name field and makes one equipment for a proposal without more", async () => {
+    const api = open({ "GET /api/v1/zones/garage/recipe-proposals": { body: [] } });
+    await screen.findByDisplayValue("Garage relay");
+    expect(screen.getAllByLabelText("Name")).toHaveLength(1);
+    await createInGarage();
+    await screen.findByText("No automation fits this room yet.");
+    expect(api.calls.filter((c) => c.key === "POST /api/v1/equipments")).toHaveLength(1);
+  });
+
+  it("stops at the second creation that fails, shows its text and keeps the first equipment", async () => {
+    const api = open({
+      "GET /api/v1/devices/dev1/equipment-proposal": { body: DUO_PROPOSAL },
+      "POST /api/v1/equipments": [
+        { status: 201, body: light("new", "Duo L1", "garage", false) },
+        { status: 409, body: { error: "second refused" } },
+      ],
+    });
+    await screen.findByDisplayValue("Duo L1");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "garage" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create the equipment" }));
+    await screen.findByText(/second refused/);
+    // The first one was made and is not deleted again.
+    expect(api.calls.filter((c) => c.key === "POST /api/v1/equipments")).toHaveLength(2);
+    expect(api.calls.some((c) => c.key === "DELETE /api/v1/equipments/new")).toBe(false);
+    expect(
+      api.calls.some((c) => c.key.startsWith("GET /api/v1/zones/garage/recipe-proposals")),
+    ).toBe(false);
+  });
 });

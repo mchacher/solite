@@ -22,7 +22,7 @@ pub use extras::{
     EquipmentFamily, Extras, Field, MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, MAX_ID_CHARS, Piece,
     RawObject,
 };
-pub use propose::{Proposal, propose};
+pub use propose::{Proposal, propose, propose_all};
 pub use status::{EquipmentStatus, StatusReason, counts_virtual, is_stale, stale_window_ms};
 pub use status_tracker::{StatusTracker, Transition};
 pub use view::status_of;

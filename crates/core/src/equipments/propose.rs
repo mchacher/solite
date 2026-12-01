@@ -5,7 +5,7 @@
 
 use super::rules::{self, Side};
 use super::{Alias, EquipmentType, MAX_BINDINGS};
-use crate::devices::{DeviceWithDetails, Id};
+use crate::devices::{DeviceWithDetails, Id, ValueType};
 
 /// Sowel's sensor data categories (`RELEVANT_DATA.sensor` without `battery`): a device that
 /// reads one of them is proposed as a sensor.
@@ -31,6 +31,9 @@ pub struct Proposal {
     pub kind: EquipmentType,
     pub data: Vec<(Id, Alias)>,
     pub orders: Vec<(Id, Alias)>,
+    /// The channel of a multi-output relay's proposal (`L2`), added to the device's name; `None`
+    /// for any other proposal (spec 093).
+    pub suffix: Option<String>,
 }
 
 /// The type to propose for a device, the first that fits (spec 027 R3.1); `None` for a device
@@ -125,5 +128,138 @@ pub fn propose(device: &DeviceWithDetails) -> Option<Proposal> {
             orders.push((item.id, Alias::new(&alias)));
         }
     }
-    Some(Proposal { kind, data, orders })
+    Some(Proposal {
+        kind,
+        data,
+        orders,
+        suffix: None,
+    })
+}
+
+/// An on/off order, as Sowel's `isOnOffOrder` for the orders Solite has: a boolean order of
+/// category `light_toggle` or `toggle_power`.
+fn is_on_off_order(order: &crate::devices::DeviceOrder) -> bool {
+    order.value_type == ValueType::Boolean
+        && matches!(
+            order.category.as_deref(),
+            Some("light_toggle" | "toggle_power")
+        )
+}
+
+/// What one on/off order gives: its data binding, when the device has the data of its key, and
+/// its order binding.
+type Bound = (Option<(Id, Alias)>, Option<(Id, Alias)>);
+
+/// The proposals of a device (spec 093): one per output for a multi-output relay, as Sowel's
+/// candidates; any other device gives `propose`'s one. With two on/off orders or more:
+/// - `light_onoff`: one proposal per on/off order, binding that order and the data of the same
+///   key, under the alias `rules::resolve_alias` gives (`state`), named with the channel's suffix
+///   `L<n>`;
+/// - `light_dimmable` and `light_color`: one proposal, the first candidate of the interface's form
+///   (the first on/off order and its data, the brightness orders and data, and for a colour light
+///   the colour temperature and colour orders);
+/// - any other type: `propose`'s.
+pub fn propose_all(device: &DeviceWithDetails) -> Vec<Proposal> {
+    let on_off: Vec<&crate::devices::DeviceOrder> = device
+        .orders
+        .iter()
+        .filter(|o| is_on_off_order(o))
+        .collect();
+    let single = || propose(device).into_iter().collect::<Vec<_>>();
+    if on_off.len() < 2 {
+        return single();
+    }
+    let Some(kind) = kind_of(device) else {
+        return single();
+    };
+    let bind = |order: &crate::devices::DeviceOrder| -> Bound {
+        let data = device
+            .data
+            .iter()
+            .find(|d| d.key == order.key)
+            .and_then(|d| {
+                let base =
+                    rules::resolve_alias(&d.key, kind, Side::Data, Some(&d.category), d.value_type);
+                rules::alias_fits(&base).then(|| (d.id, Alias::new(&base)))
+            });
+        let base = rules::resolve_alias(
+            &order.key,
+            kind,
+            Side::Order,
+            order.category.as_deref(),
+            order.value_type,
+        );
+        let order = rules::alias_fits(&base).then(|| (order.id, Alias::new(&base)));
+        (data, order)
+    };
+    match kind {
+        EquipmentType::LightOnoff => on_off
+            .iter()
+            .take(crate::devices::MAX_ORDERS)
+            .enumerate()
+            .map(|(rank, order)| {
+                let (data, order_binding) = bind(order);
+                let channel = crate::devices::catalog::output_endpoint(&order.key)
+                    .map_or(rank + 1, usize::from);
+                Proposal {
+                    kind,
+                    data: data.into_iter().collect(),
+                    orders: order_binding.into_iter().collect(),
+                    suffix: Some(format!("L{channel}")),
+                }
+            })
+            .collect(),
+        EquipmentType::LightDimmable | EquipmentType::LightColor => {
+            // The first candidate: the on/off order, then the orders the type attaches to it.
+            let first = on_off[0];
+            let mut wanted: Vec<(&crate::devices::DeviceOrder, bool)> = vec![(first, true)];
+            // The brightness orders come with their data; the colour ones are orders only, as the
+            // form's candidate has them.
+            let attached = |keep: &dyn Fn(&str) -> bool, with_data: bool| {
+                device
+                    .orders
+                    .iter()
+                    .filter(|o| keep(&o.key))
+                    .map(|o| (o, with_data))
+                    .collect::<Vec<_>>()
+            };
+            wanted.extend(attached(&|k| k.contains("brightness"), true));
+            if kind == EquipmentType::LightColor {
+                let is_temp = |k: &str| k.contains("color_temp") || k.contains("color_temperature");
+                wanted.extend(attached(&is_temp, false));
+                wanted.extend(attached(
+                    &|k| k == "color" || (k.contains("color_") && !is_temp(k)),
+                    false,
+                ));
+            }
+            let mut data: Vec<(Id, Alias)> = Vec::new();
+            let mut orders: Vec<(Id, Alias)> = Vec::new();
+            for (order, with_data) in wanted {
+                let (d, o) = bind(order);
+                let d = d.filter(|_| with_data);
+                // The same unique-alias rule as `propose`.
+                if let Some((id, alias)) = d {
+                    let used: Vec<&str> = data.iter().map(|(_, a)| &**a).collect();
+                    let unique = rules::unique_alias(&alias, &used);
+                    if rules::alias_fits(&unique) && data.len() < MAX_BINDINGS {
+                        data.push((id, Alias::new(&unique)));
+                    }
+                }
+                if let Some((id, alias)) = o {
+                    let used: Vec<&str> = orders.iter().map(|(_, a)| &**a).collect();
+                    let unique = rules::unique_alias(&alias, &used);
+                    if rules::alias_fits(&unique) && orders.len() < MAX_BINDINGS {
+                        orders.push((id, Alias::new(&unique)));
+                    }
+                }
+            }
+            vec![Proposal {
+                kind,
+                data,
+                orders,
+                suffix: None,
+            }]
+        }
+        _ => single(),
+    }
 }

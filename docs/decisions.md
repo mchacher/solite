@@ -2652,3 +2652,27 @@ that come from a network or a cloud) have none.
   storing the gate state in the binding (a second source of truth); setting the pressed mark in
   the order route (the route is not where the radio's outcome is known: Sowel marks after the
   dispatch succeeded).
+
+## D119: A relay's outputs are `state_l<n>` from the endpoint number (spec 093)
+
+2026-12-01. A relay with two outputs or more (a Sonoff MINI DUO) gets one data and one order per
+On/Off endpoint, named as Sowel's Zigbee2MQTT plugin names them, instead of a single `state` that
+every endpoint overwrote.
+
+- **Decided**: the other endpoints 1 to 8 are asked for their clusters only when the first
+  endpoint has On/Off (a sensor, a remote or an alarm device keeps today's traffic, frame for frame);
+  two outputs or more switch to `state_l<n>` (`n` is the endpoint number, constant keys), one keeps
+  `state`; at most 4 outputs (`MAX_ORDERS`), their data added first under `MAX_DATA`; only On/Off
+  goes per endpoint (metering, level, colour and remotes stay on the first endpoint); an order is
+  sent to the endpoint of its key; the route of a multi-output relay stays on its first endpoint, so
+  alternating reports never rewrite `devices.json`; the proposal gives one `light_onoff` per output
+  (the answer plus `more`); the equipment form gets Sowel's channel picker (radio list), without
+  `freeCandidates` and the solar-panel labels; the simulator gets extra endpoints and a `relay-duo`.
+- **Not done**: converting an old MINI DUO (it is deleted and paired again); model-specific names;
+  per-output metering; Level and Color per endpoint; a relay whose first endpoint has no On/Off.
+- **Why**: Sowel's `vmc` (spec 094) and every two-channel relay of an annex need the two outputs as
+  two orders of one device; the key from the endpoint number needs no stored mapping and is
+  Zigbee2MQTT's name for the usual relays.
+- **Alternatives**: a key from the rank of the output (an order's endpoint would need a stored
+  list); asking every device's endpoints (more traffic for sleepy devices); a converter of old
+  devices (a migration of stored data for one model).

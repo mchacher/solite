@@ -522,3 +522,65 @@ fn a_plug_report_takes_a_voltage_and_a_power_factor_within_their_ranges() {
         "scenario: s.json: events[0].voltage: not allowed for kind relay"
     );
 }
+
+// ---- Two-output relays (spec 093) ----
+
+const DUO: &str = r#"{
+  "devices": [
+    { "id": "duo", "kind": "relay-duo", "eui64": "00124B00D0102040" },
+    { "id": "r", "kind": "relay", "eui64": "00124B0000000003" }
+  ],
+  "events": [ EVENT ]
+}"#;
+
+fn duo_event(event: &str) -> Result<Scenario, String> {
+    Scenario::parse(&DUO.replace("EVENT", event), "s.json")
+}
+
+#[test]
+fn a_report_of_a_relay_duo_takes_the_endpoint_1_or_2_and_1_by_default() {
+    let scenario = duo_event(
+        r#"{ "at": "5s", "device": "duo", "do": "report", "endpoint": 2, "light_state": "on" },
+           { "at": "6s", "device": "duo", "do": "report", "light_state": "off" }"#,
+    )
+    .unwrap();
+    let endpoints: Vec<Option<u8>> = scenario
+        .events
+        .iter()
+        .map(|e| match &e.action {
+            solite_sim::Action::Report(report) => report.endpoint,
+            _ => panic!("a report"),
+        })
+        .collect();
+    assert_eq!(endpoints, vec![Some(2), None]);
+}
+
+#[test]
+fn an_endpoint_other_than_1_or_2_or_on_another_kind_is_refused_naming_the_event_and_the_field() {
+    for value in ["3", "0", "\"2\"", "1.5", "-1", "null", "true"] {
+        let error = duo_event(&format!(
+            r#"{{ "at": "5s", "device": "duo", "do": "report", "endpoint": {value}, "light_state": "on" }}"#
+        ));
+        // `null` is a missing field, as for the other fields.
+        if value == "null" {
+            assert!(error.is_ok(), "null is no endpoint");
+            continue;
+        }
+        assert_eq!(
+            error.unwrap_err(),
+            "scenario: s.json: events[0].endpoint: must be 1 or 2",
+            "{value}"
+        );
+    }
+    assert_eq!(
+        duo_event(
+            r#"{ "at": "5s", "device": "r", "do": "report", "endpoint": 1, "light_state": "on" }"#
+        )
+        .unwrap_err(),
+        "scenario: s.json: events[0].endpoint: not allowed for kind relay"
+    );
+    assert_eq!(
+        duo_event(r#"{ "at": "5s", "device": "duo", "do": "join", "endpoint": 1 }"#).unwrap_err(),
+        "scenario: s.json: events[0].endpoint: not allowed with \"join\""
+    );
+}

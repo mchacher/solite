@@ -873,6 +873,8 @@ export function ChangeDeviceModal({
   const { t } = useTranslation();
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [devicesRead, setDevicesRead] = useState<DeviceWithData[] | null>(null);
+  // The channel picked for each device that offers several (spec 093).
+  const [candidateByDevice, setCandidateByDevice] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -880,8 +882,13 @@ export function ChangeDeviceModal({
   // One of Sowel's 20 other types has no binding rules: its plan is always empty.
   const ruled = SOLITE_EQUIPMENT_TYPES.includes(equipment.type);
   const plan = useMemo(
-    () => computeBindingPlan(pickDevices(devicesRead ?? [], deviceIds), equipment.type),
-    [devicesRead, deviceIds, equipment.type],
+    () =>
+      computeBindingPlan(
+        pickDevices(devicesRead ?? [], deviceIds),
+        equipment.type,
+        candidateByDevice,
+      ),
+    [devicesRead, deviceIds, equipment.type, candidateByDevice],
   );
   const canSave = deviceIds.length > 0 && plan.length > 0 && !saving;
 
@@ -921,6 +928,7 @@ export function ChangeDeviceModal({
             selectedDeviceIds={deviceIds}
             onSelectionChange={setDeviceIds}
             onDevicesRead={setDevicesRead}
+            onCandidateChange={setCandidateByDevice}
             reread={ruled && plan.length === 0}
           />
           {ruled && deviceIds.length > 0 && plan.length === 0 && devicesRead !== null && (

@@ -32,6 +32,8 @@ pub enum Kind {
     /// A mains-powered thermostat (Thermostat cluster, spec 051): it reports its temperature and
     /// heating setpoint, and takes a Write Attributes of the setpoint.
     Thermostat,
+    /// A mains-powered relay with two outputs, endpoints 1 and 2 (Sonoff MINI DUO, spec 093).
+    RelayDuo,
 }
 
 impl Kind {
@@ -48,6 +50,7 @@ impl Kind {
             Kind::Plug => "plug",
             Kind::Shutter => "shutter",
             Kind::Thermostat => "thermostat",
+            Kind::RelayDuo => "relay-duo",
         }
     }
 
@@ -64,6 +67,7 @@ impl Kind {
             Kind::Plug,
             Kind::Shutter,
             Kind::Thermostat,
+            Kind::RelayDuo,
         ]
         .into_iter()
         .find(|kind| kind.name() == name)
@@ -82,6 +86,7 @@ impl Kind {
             Kind::Plug => 0x0051,
             Kind::Shutter => 0x0202,
             Kind::Thermostat => 0x0301,
+            Kind::RelayDuo => 0x0100,
         }
     }
 }
@@ -97,6 +102,8 @@ pub struct DeviceReport {
     /// True when closed, `contact` only: the zone's alarm bit is set when it opens.
     pub contact: Option<bool>,
     pub light_state: Option<bool>,
+    /// The output a `light_state` is for, `relay-duo` only (1 or 2); `None`: the first (spec 093).
+    pub endpoint: Option<u8>,
     /// A colour temperature in mireds (150 to 500), `color-light` only.
     pub color_temp: Option<u16>,
     /// A colour as X and Y (each 0 to 1), `color-light` only: one frame with both attributes.
@@ -320,6 +327,40 @@ pub fn button_command(tsn: u8, name: &str) -> Option<(u16, Vec<u8>)> {
     Some((cluster, frame))
 }
 
+/// An endpoint of a simulated device beyond its first (spec 093): its own clusters, its own
+/// output and its own test settings.
+#[derive(Clone, Debug)]
+pub struct ExtraEndpoint {
+    pub endpoint: u8,
+    /// The input clusters its descriptor lists.
+    pub input_clusters: Vec<u16>,
+    /// The output clusters its descriptor lists; the update cluster 0x0019 when empty.
+    pub output_clusters: Vec<u16>,
+    /// It never answers its descriptor.
+    pub silent: bool,
+    /// Clusters whose Bind it refuses (status 0x84).
+    pub bind_refused: Vec<u16>,
+    /// This output's state (kept in the radio's memory file).
+    pub(crate) relay_on: bool,
+    /// `(cluster, attribute)` whose reporting the host configured on this endpoint.
+    pub configured_attributes: Vec<(u16, u16)>,
+}
+
+impl ExtraEndpoint {
+    /// An endpoint with these input clusters, answering everything.
+    pub fn new(endpoint: u8, input_clusters: Vec<u16>) -> Self {
+        ExtraEndpoint {
+            endpoint,
+            input_clusters,
+            output_clusters: Vec::new(),
+            silent: false,
+            bind_refused: Vec::new(),
+            relay_on: false,
+            configured_attributes: Vec::new(),
+        }
+    }
+}
+
 /// A simulated Zigbee device: it joins when pairing opens (or when its scenario says so),
 /// answers the endpoint request and the Basic read, then its descriptor, binds and Configure
 /// Reporting, and sends reports.
@@ -349,6 +390,10 @@ pub struct SimDevice {
     pub endpoints: Option<Vec<u8>>,
     /// Status of its `Active_EP_rsp`.
     pub endpoint_status: u8,
+    /// The endpoints beyond its first, with their own clusters (spec 093); at most 7. With none,
+    /// every `Simple_Desc_req` is answered with the first endpoint's clusters whatever the
+    /// endpoint asked; with some, an endpoint it does not have is answered with status 0x82.
+    pub extra_endpoints: Vec<ExtraEndpoint>,
     pub manufacturer: Attr,
     pub model: Attr,
     /// Number of Read Attributes requests it ignores before it answers; `u32::MAX`: never.
@@ -473,6 +518,7 @@ impl SimDevice {
             capability: CAPABILITY_BATTERY,
             endpoints: Some(vec![1]),
             endpoint_status: 0,
+            extra_endpoints: Vec::new(),
             manufacturer: Attr::Unsupported,
             model: Attr::Unsupported,
             ignore_reads: 0,
@@ -587,6 +633,12 @@ impl SimDevice {
                 vec![0x0000, 0x0003, 0x0004, 0x0005, 0x0201],
                 false,
             ),
+            Kind::RelayDuo => (
+                "SONOFF",
+                "MINI-ZB2GS",
+                vec![0x0000, 0x0003, 0x0004, 0x0005, 0x0006],
+                false,
+            ),
         };
         let text = |value: &str| Attr::Text(value.as_bytes().to_vec());
         device.manufacturer = text(manufacturer.unwrap_or(default_manufacturer));
@@ -601,6 +653,11 @@ impl SimDevice {
         if kind == Kind::Contact {
             device.zone_type = Some(0x0015);
         }
+        if kind == Kind::RelayDuo {
+            device.endpoints = Some(vec![1, 2]);
+            device.extra_endpoints =
+                vec![ExtraEndpoint::new(2, vec![0x0003, 0x0004, 0x0005, 0x0006])];
+        }
         device.sleepy_ms = sleepy.then_some(AWAKE_MS);
         if matches!(
             kind,
@@ -610,6 +667,7 @@ impl SimDevice {
                 | Kind::Plug
                 | Kind::Shutter
                 | Kind::Thermostat
+                | Kind::RelayDuo
         ) {
             device.capability = CAPABILITY_MAINS;
         }

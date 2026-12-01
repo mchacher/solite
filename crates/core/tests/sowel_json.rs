@@ -141,6 +141,62 @@ fn a_relay_has_the_boolean_state_data_without_unit_and_the_toggle_order() {
 }
 
 #[test]
+fn a_two_output_relay_serialises_as_a_mini_duo_paired_through_zigbee2mqtt() {
+    use solite_core::radio::PairingEvent;
+    let mut devices = Devices::new();
+    let mut random = counter();
+    devices.announced(EUI, 0x8C, T0);
+    for event in [
+        PairingEvent::Identified {
+            eui64: EUI,
+            manufacturer: Some("SONOFF".into()),
+            model: Some("MINI-ZB2GS".into()),
+        },
+        PairingEvent::ReportingConfigured {
+            eui64: EUI,
+            ok: vec![],
+            failed: vec![],
+            no_descriptor: false,
+            enrollment: None,
+            outputs: vec![1, 2],
+            failed_outputs: vec![],
+            main_endpoint: 1,
+        },
+    ] {
+        devices.apply(&event, T0, &mut random).unwrap();
+    }
+    let actual = serde_json::to_value(&devices.list()[0]).unwrap();
+    // Sowel's Zigbee2MQTT plugin: `state_l1` and `state_l2`, each a boolean `light_state` data
+    // and a `light_toggle` order with ON / OFF (its test "treats endpoint-suffixed binary
+    // `state_lN` channels as relays"). Ids: the device 1, then each output's data and order.
+    let device = "01010101-0101-4101-8101-010101010101";
+    let data = |n: u8, key: &str| {
+        let id = uuid(n);
+        json!({
+            "id": id, "deviceId": device, "key": key, "type": "boolean",
+            "category": "light_state", "value": null, "lastUpdated": null
+        })
+    };
+    let order = |n: u8, key: &str| {
+        let id = uuid(n);
+        json!({
+            "id": id, "deviceId": device, "key": key, "type": "boolean",
+            "category": "light_toggle", "valueOn": "ON", "valueOff": "OFF"
+        })
+    };
+    assert_eq!(actual["model"], "MINI-ZB2GS");
+    assert_eq!(actual["powerSource"], "mains");
+    assert_eq!(
+        actual["data"],
+        json!([data(2, "state_l1"), data(4, "state_l2")])
+    );
+    assert_eq!(
+        actual["orders"],
+        json!([order(3, "state_l1"), order(5, "state_l2")])
+    );
+}
+
+#[test]
 fn a_device_of_unknown_manufacturer_and_model_omits_them_and_is_named_zigbee() {
     let mut devices = Devices::new();
     devices

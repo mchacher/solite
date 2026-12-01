@@ -403,6 +403,7 @@ function planAll(
   devices: readonly DeviceWithData[],
   equipmentType: string,
   options?: PlanOptions,
+  candidateByDevice?: Readonly<Record<string, string>>,
 ): PlannedBinding[] {
   const usedData = new Set<string>(options?.usedDataAliases);
   const usedOrders = new Set<string>(options?.usedOrderAliases);
@@ -435,8 +436,10 @@ function planAll(
     const orders = device.orders ?? [];
     if (CANDIDATE_BASED_TYPES.has(equipmentType as EquipmentType)) {
       const candidates = computeBindingCandidates(equipmentType as EquipmentType, data, orders);
-      // No matching channel: the device gives nothing; several: the first one (Solite's devices have one).
-      const chosen = candidates[0];
+      // No matching channel: the device gives nothing; several: the one picked in the form (Sowel's
+      // `candidateByDevice`), else the first.
+      const chosen =
+        candidates.find((c) => c.id === candidateByDevice?.[device.id]) ?? candidates[0];
       if (!chosen) continue;
       const allowedData = new Set(chosen.dataKeys);
       const allowedOrders = new Set(chosen.orderKeys);
@@ -491,8 +494,9 @@ function planAll(
 export function countPlanned(
   devices: readonly DeviceWithData[],
   equipmentType: string,
+  candidateByDevice?: Readonly<Record<string, string>>,
 ): { data: number; orders: number } {
-  const all = planAll(devices, equipmentType);
+  const all = planAll(devices, equipmentType, undefined, candidateByDevice);
   const data = all.filter((b) => b.kind === "data").length;
   return { data, orders: all.length - data };
 }
@@ -504,8 +508,9 @@ export function countPlanned(
 export function computeBindingPlan(
   devices: readonly DeviceWithData[],
   equipmentType: string,
+  candidateByDevice?: Readonly<Record<string, string>>,
 ): PlannedBinding[] {
-  const all = planAll(devices, equipmentType);
+  const all = planAll(devices, equipmentType, undefined, candidateByDevice);
   return [
     ...all.filter((b) => b.kind === "data").slice(0, MAX_BINDINGS),
     ...all.filter((b) => b.kind === "order").slice(0, MAX_BINDINGS),

@@ -21,8 +21,8 @@ pub use commands::{
     CommandFailure, CommandHandle, CommandTarget, Commands, MAX_COMMANDS, RouteUpdate,
 };
 pub use coordinator::{
-    Activity, Enrollment, EnrollmentOutcome, MeasureEvent, Network, NetworkKeys, NetworkSettings,
-    PairingEvent, Sender, cut_short_line, network_line,
+    Activity, Enrollment, EnrollmentOutcome, MAX_OUTPUTS, MeasureEvent, Network, NetworkKeys,
+    NetworkSettings, PairingEvent, Sender, cut_short_line, network_line,
 };
 use ezsp::{Callback, Ezsp, EzspError, NetworkState, Parsed};
 pub use transport::{RadioTransport, TransportError};

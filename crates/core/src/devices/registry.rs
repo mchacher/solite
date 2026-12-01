@@ -545,6 +545,54 @@ impl Devices {
         Ok(notes)
     }
 
+    /// The outputs of a relay with two outputs or more were set up (spec 093, D119): each gets its
+    /// data and its order `state_l<n>` (`n` its endpoint), added before the data of the device's
+    /// other clusters so that they are kept first under `MAX_DATA`; the device's route keeps its
+    /// main endpoint, whatever output speaks.
+    pub fn outputs_configured(
+        &mut self,
+        eui64: [u8; 8],
+        outputs: &[u8],
+        main_endpoint: u8,
+        now: u64,
+        random: Random,
+    ) -> Result<Vec<String>, String> {
+        let mut notes = Vec::new();
+        if self.was_deleted(&eui64) {
+            return Ok(notes);
+        }
+        let Some(index) = self.ensure(eui64, None, None, now, random, &mut notes)? else {
+            return Ok(notes);
+        };
+        let mut added = false;
+        let mut endpoints = outputs.to_vec();
+        endpoints.sort_unstable();
+        for endpoint in endpoints {
+            if let Some(spec) = catalog::output_data(endpoint) {
+                added |= self.add_data(index, spec, random)?;
+            }
+            if let Some(spec) = catalog::output_order(endpoint) {
+                added |= self.add_order(index, spec, random)?;
+            }
+        }
+        let route = &mut self.items[index].route;
+        if route.endpoint != Some(main_endpoint) {
+            route.endpoint = Some(main_endpoint);
+            self.definitions = true;
+        }
+        if added {
+            self.sorted(index, now);
+            self.items[index]
+                .orders
+                .sort_by_key(|o| catalog::order_rank(&o.key));
+            self.items[index].orders.shrink_to_fit();
+            self.touch(index, now);
+        }
+        self.mark_seen(index, now);
+        self.refresh_status(now);
+        Ok(notes)
+    }
+
     /// The enrollment of an IAS zone device ended: unless it failed, the device gets the data of
     /// its zone type (the ones it has are kept). Returns the lines to show.
     pub fn zone_enrolled(
@@ -749,15 +797,26 @@ impl Devices {
     }
 
     /// How a device is reached, as its messages told: a change is a change of definitions (written
-    /// by the saver's next write; it is rare). A device not in the store is ignored.
+    /// by the saver's next write; it is rare). A device not in the store is ignored. A multi-output
+    /// relay's endpoint is kept (spec 093): its address still follows the frames.
     pub fn set_route(&mut self, update: &RouteUpdate) {
         let Some(index) = self.index_of(&update.eui64) else {
             return;
         };
+        // A multi-output relay keeps its main endpoint (spec 093): its outputs' reports come from
+        // several endpoints and would move it, and rewrite `devices.json`, at every frame.
+        let multi_output = self.items[index]
+            .data
+            .iter()
+            .any(|d| catalog::output_endpoint(&d.key).is_some());
         let route = &mut self.items[index].route;
         let new = Route {
             nwk: Some(update.nwk),
-            endpoint: update.endpoint.or(route.endpoint),
+            endpoint: if multi_output {
+                route.endpoint
+            } else {
+                update.endpoint.or(route.endpoint)
+            },
         };
         if *route != new {
             *route = new;
@@ -839,6 +898,15 @@ impl Devices {
             }
             let Some(key) = catalog::key_for_measure(measure.kind) else {
                 continue;
+            };
+            // An On/Off report goes to its output's data when the device has outputs (spec 093).
+            let key = if measure.kind == "light_state" {
+                match light_state_key(data, event.endpoint, key) {
+                    Some(key) => key,
+                    None => continue,
+                }
+            } else {
+                key
             };
             let Some(data) = data.iter_mut().find(|d| d.key == key) else {
                 continue;
@@ -1060,9 +1128,22 @@ impl Devices {
                 eui64,
                 ok,
                 enrollment,
+                outputs,
+                main_endpoint,
                 ..
             } => {
-                let mut notes = self.reporting_configured(*eui64, ok, now, random)?;
+                // The outputs first, so that their data are kept first under `MAX_DATA`.
+                let mut notes = Vec::new();
+                if !outputs.is_empty() {
+                    notes.extend(self.outputs_configured(
+                        *eui64,
+                        outputs,
+                        *main_endpoint,
+                        now,
+                        random,
+                    )?);
+                }
+                notes.extend(self.reporting_configured(*eui64, ok, now, random)?);
                 if let Some(enrollment) = enrollment {
                     notes.extend(self.zone_enrolled(*eui64, enrollment, now, random)?);
                 }
@@ -1219,6 +1300,20 @@ fn colour_field(kind: &str) -> Option<&'static str> {
         "color_saturation" => Some("saturation"),
         _ => None,
     }
+}
+
+/// The data an On/Off report sets (spec 093, R3.1): a device with no output data sets its
+/// `state` (`plain`), as before; a device with outputs sets the one of the report's endpoint, and
+/// a report from an endpoint that is none of them sets nothing.
+fn light_state_key(data: &[DeviceData], endpoint: u8, plain: &'static str) -> Option<&'static str> {
+    if !data
+        .iter()
+        .any(|d| catalog::output_endpoint(&d.key).is_some())
+    {
+        return Some(plain);
+    }
+    let key = catalog::output_key(endpoint)?;
+    data.iter().any(|d| d.key == key).then_some(key)
 }
 
 /// A value was received: `lastUpdated` is now, `lastChanged` only when the value differs from
