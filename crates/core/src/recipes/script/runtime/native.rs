@@ -157,7 +157,11 @@ fn native<'js>(ctx: &Ctx<'js>, v: &[Value<'js>]) -> rquickjs::Result<Value<'js>>
     // (The Mac's frames, 64 bits, and a debug build's are several times larger: only the box's
     // 32-bit build checks.)
     if cfg!(target_pointer_width = "32")
-        && limits::stack_used() > limits::SCRIPT_STACK_BYTES - NATIVE_STACK_ROOM
+        && limits::native_too_deep(
+            limits::stack_used(),
+            limits::SCRIPT_STACK_BYTES,
+            NATIVE_STACK_ROOM,
+        )
     {
         return Err(Exception::throw_range(
             ctx,

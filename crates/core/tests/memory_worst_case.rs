@@ -1320,7 +1320,8 @@ fn books_at_every_bound() {
     let (filled_peak, books) = run(true);
     let (empty_peak, empty_books) = run(false);
     // `B` as R7 defines it: the engine's peak with the 16 filled instances less the same instances
-    // with empty books (so the engine's own copies of what they keep count too), rounded up to
+    // with empty books (the engine's copies of the fixture's 8 listen entries and served states
+    // count too; its listen sets at their bound are on its own line), rounded up to
     // 4 KB. The sum of `heap_bytes` is the unit check below, always the smaller.
     let b = filled_peak.saturating_sub(empty_peak).div_ceil(4096) * 4096;
     println!(

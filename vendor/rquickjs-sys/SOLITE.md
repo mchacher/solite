@@ -12,7 +12,8 @@ four changes:
   15 KB for the script shim alone in every runtime. `Function.prototype.toString` then answers
   `function name() { [native code] }`; nothing else reads the text.
 - `quickjs/quickjs.c`: `JS_NO_PC2LINE` (defined by `build.rs`, spec 088) makes `compute_pc2line_info`
-  build no line table; `find_line_num` already answers "no line" for a function without one. An
+  build no line table, and `find_line_num` answers -1 (no line) for a function without one (patched:
+  it answered the function's first line). An
   error's `stack` has no line numbers; the engine reads an error's `message` only.
 
 Dropped, not needed to build: `quickjs/` tests, docs, examples, generators and the command-line

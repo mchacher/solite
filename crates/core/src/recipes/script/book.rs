@@ -909,11 +909,7 @@ mod tests {
         for _ in 0..16 {
             b.add_timer(NewTimer::After { due: 1 }).unwrap();
         }
-        assert!(
-            b.heap_bytes() <= bound + 16 * 24,
-            "{} > {bound}",
-            b.heap_bytes()
-        );
+        assert!(b.heap_bytes() <= bound, "{} > {bound}", b.heap_bytes());
         // One alias kept once, however many handlers use it.
         let mut c = book();
         for _ in 0..10 {

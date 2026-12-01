@@ -109,6 +109,13 @@ pub fn stack_used() -> usize {
     }
 }
 
+/// Whether a native call is refused as too deep: more of the script's stack used than its size
+/// less the room kept for the native call's own frames (spec 088). Never true when the stack's
+/// base is unknown (`used` 0).
+pub fn native_too_deep(used: usize, stack: usize, room: usize) -> bool {
+    used > stack.saturating_sub(room)
+}
+
 /// Set by a runtime's allocator when it refuses an allocation (one flag per runtime).
 pub type RefusedFlag = Arc<AtomicBool>;
 /// The bytes a runtime's allocator holds, counted as it goes (one per runtime).
@@ -342,5 +349,32 @@ mod collector_tests {
             }
         }
         assert!(deeper(8) >= 2048, "{}", deeper(8));
+    }
+}
+
+#[cfg(test)]
+mod native_depth_tests {
+    use super::*;
+
+    #[test]
+    fn a_native_call_is_refused_only_past_the_stack_less_its_room() {
+        let (stack, room) = (SCRIPT_STACK_BYTES, 1536);
+        assert!(
+            !native_too_deep(0, stack, room),
+            "an unknown base never refuses"
+        );
+        assert!(
+            !native_too_deep(stack - room, stack, room),
+            "at the line: allowed"
+        );
+        assert!(
+            native_too_deep(stack - room + 1, stack, room),
+            "one byte past: refused"
+        );
+        assert!(native_too_deep(stack, stack, room));
+        assert!(
+            native_too_deep(10, 100, 200),
+            "a room larger than the stack refuses any known depth"
+        );
     }
 }
