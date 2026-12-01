@@ -3,11 +3,13 @@
 // thermostat, the sensor and the switch (through the presentation descriptor); the order outcome
 // line (spec 188), the forecast footer. The button is a sensor, as in Sowel. Spec 091 adds the
 // awning, the door, the gate and the pool cover (the pool pump, the meters and the appliance go
-// through the descriptor).
+// through the descriptor). Spec 094 adds the ventilation (a fan and its speed).
 import { useTranslation } from "react-i18next";
+import { Fan } from "lucide-react";
 import type { TFunction } from "i18next";
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
 import { useEquipmentState } from "../equipments/useEquipmentState";
+import { vmcSpeedOf } from "../equipments/vmcSpeed";
 import {
   getSensorBindings,
   formatSensorValue,
@@ -239,6 +241,28 @@ function useMobileState(
     return {
       icon: renderWidgetStateIcon(widget.icon, <GarageDoorIcon open={shutterIsOpen} />),
       stateLines: text ? [text] : [],
+    };
+  }
+
+  if (equipment.type === "vmc") {
+    const speed = vmcSpeedOf(equipment);
+    const running = speed === "v1" || speed === "v2";
+    const label =
+      speed === "v2"
+        ? t("equipments.vmc.v2")
+        : speed === "v1"
+          ? t("equipments.vmc.v1")
+          : t("equipments.vmc.off");
+    return {
+      icon: renderWidgetStateIcon(
+        widget.icon,
+        <Fan
+          size={96}
+          strokeWidth={1.2}
+          className={running ? "text-primary" : "text-text-tertiary"}
+        />,
+      ),
+      stateLines: [label],
     };
   }
 

@@ -1,8 +1,8 @@
 // Ported from Sowel ui/src/components/home/CompactEquipmentCard.tsx (Sowel commit 5da84dc1, UI
-// 1.87.0), cut to the twenty types of the box (specs 069, 084 and 091, decision D96): lights,
+// 1.87.0), cut to the twenty-one types of the box (specs 069, 084, 091 and 094, decision D96): lights,
 // switch, sensor, shutter, thermostat, button, water heater, heater, water valve, the three energy
-// meters, the appliance, the awning, the door, the gate, the pool pump, the pool cover and the
-// generic row. Spec 091: the gate's row has its state pill and one button (no confirmation, no
+// meters, the appliance, the awning, the door, the gate, the pool pump, the pool cover, the
+// ventilation (spec 094: its speed selector) and the generic row. Spec 091: the gate's row has its state pill and one button (no confirmation, no
 // multi-action buttons). Spec 091: a meter's row shows its live power (never an
 // energy), the appliance's its state; the appliance's progress and remaining time are cut. Cut:
 // the other types' readings and controls, the camera, the weather summaries, the timed command, the
@@ -24,6 +24,7 @@ import { findMainOnOffOrder } from "../equipments/bindingUtils";
 import { HeaterControl, HeaterModeBadge } from "../equipments/HeaterControl";
 import { ShutterControl, ShutterStatePill } from "../equipments/ShutterControl";
 import { GateControl, GateStateBadge } from "../equipments/GateControl";
+import { VmcControl } from "../equipments/VmcControl";
 import { ThermostatCard, ThermostatInsideTemp } from "../equipments/ThermostatCard";
 import { EquipmentStatusBadge } from "../equipments/EquipmentStatusBadge";
 import { familyOf, tileClasses } from "../../lib/equipment-family";
@@ -79,7 +80,9 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
   } = useEquipmentState(equipment);
   // The shutter, the awning, the door and the pool cover share the shutter's row control.
   const isShutter = isShutterFamily || isPoolCover;
+  const isVmc = equipment.type === "vmc";
   const isKnownType =
+    isVmc ||
     isLight ||
     isSwitch ||
     isWaterHeater ||
@@ -303,6 +306,13 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
               compact
               withReadings={false}
             />
+          </RowControls>
+        )}
+
+        {/* Ventilation (spec 094): the speed selector, off / V1 / V2. */}
+        {isVmc && controls && (
+          <RowControls>
+            <VmcControl equipment={equipment} onExecuteOrder={execFor} compact />
           </RowControls>
         )}
 

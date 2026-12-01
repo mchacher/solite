@@ -2254,3 +2254,131 @@ fn a_gate_created_from_devices_binds_its_order_as_command_and_the_next_fall_back
     assert_eq!(status, 201, "{body}");
     assert_eq!(order_aliases(&body), ["R1", "R2"]);
 }
+
+// ---- A ventilation created from devices (spec 094 R1) ----
+
+/// A device with an on/off data and order for each key (a relay of one or two outputs).
+fn channels(n: u8, keys: &[&str]) -> Value {
+    let data: Vec<(&str, &str, &str, Value, Option<u64>)> = keys
+        .iter()
+        .map(|key| (*key, "light_state", "boolean", json!(false), Some(T0)))
+        .collect();
+    let mut device = device_json(n, &format!("Relay {n}"), false, &data);
+    device["orders"] = keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| {
+            json!({
+                "id": format!("ee{n:02x}{i:02x}00-0000-4000-8000-000000000000"),
+                "deviceId": device["id"],
+                "key": key,
+                "type": "boolean",
+                "category": "light_toggle"
+            })
+        })
+        .collect();
+    device
+}
+
+fn data_aliases(body: &Value) -> Vec<String> {
+    body["dataBindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["alias"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn vmc_from(rig: &mut Rig, devices: Vec<Value>) -> Value {
+    let zone = rig.zone("Attic");
+    let ids: Vec<String> = devices.iter().map(device_json_id).collect();
+    rig.add_devices(devices);
+    let (status, body) = rig.post(
+        "/api/v1/equipments",
+        json!({"name": "Ventilation", "type": "vmc", "zoneId": zone, "deviceIds": ids}),
+    );
+    assert_eq!(status, 201, "{body}");
+    body
+}
+
+#[test]
+fn a_vmc_from_two_plain_relays_binds_low_then_falls_back_to_the_key_and_has_no_high() {
+    let mut rig = Rig::new();
+    let body = vmc_from(
+        &mut rig,
+        vec![channels(1, &["state"]), channels(2, &["state"])],
+    );
+    // The first relay is `low`; the second's `low` is taken, so it keeps its key, then is
+    // skipped when that is taken too: here `state` is free, so it is bound under `state`.
+    assert_eq!(order_aliases(&body), ["low", "state"]);
+    assert_eq!(data_aliases(&body), ["low", "state"]);
+    // Spec 094: no `computedData` is served (named deviation), Sowel's other fields are there.
+    assert!(body.get("computedData").is_none());
+    assert_eq!(body["type"], "vmc");
+}
+
+#[test]
+fn a_vmc_from_one_relay_binds_low_only_and_a_two_output_relay_gives_low_and_high_sorted_by_key() {
+    let mut rig = Rig::new();
+    let body = vmc_from(&mut rig, vec![channels(1, &["state"])]);
+    assert_eq!(order_aliases(&body), ["low"]);
+    assert_eq!(data_aliases(&body), ["low"]);
+    // Keys of mixed case, sorted without case: `state_l1` then `State_L2`.
+    let mut rig = Rig::new();
+    let body = vmc_from(&mut rig, vec![channels(3, &["State_L2", "state_l1"])]);
+    let by_key = |list: &str| -> Vec<(String, String)> {
+        body[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| {
+                (
+                    b["alias"].as_str().unwrap().to_string(),
+                    b["deviceOrderId"]
+                        .as_str()
+                        .or(b["deviceDataId"].as_str())
+                        .unwrap()
+                        .to_string(),
+                )
+            })
+            .collect()
+    };
+    let orders = by_key("orderBindings");
+    let aliases: Vec<&str> = orders.iter().map(|(a, _)| a.as_str()).collect();
+    assert_eq!(aliases, ["high", "low"], "bound in the device's order");
+    // `state_l1` is the second order of the device: its id ends with `01`.
+    let low = orders.iter().find(|(a, _)| a == "low").unwrap();
+    assert!(low.1.starts_with("ee030100"), "{low:?}");
+    let high = orders.iter().find(|(a, _)| a == "high").unwrap();
+    assert!(high.1.starts_with("ee030000"), "{high:?}");
+    assert_eq!(
+        data_aliases(&body),
+        ["high", "low"],
+        "the data take the same roles"
+    );
+}
+
+#[test]
+fn a_third_on_off_order_keeps_its_key_and_a_taken_alias_falls_back_then_is_skipped() {
+    let mut rig = Rig::new();
+    let body = vmc_from(
+        &mut rig,
+        vec![channels(1, &["state_l1", "state_l2", "state_l3"])],
+    );
+    assert_eq!(order_aliases(&body), ["low", "high", "state_l3"]);
+    // A second device with the same keys: `low` and `high` are taken, the keys are taken too
+    // (`state_l1`... of the first device were aliased away, so only `state_l3` is taken).
+    let mut rig = Rig::new();
+    let body = vmc_from(
+        &mut rig,
+        vec![
+            channels(1, &["state_l1", "state_l2", "state_l3"]),
+            channels(2, &["state_l1", "state_l2", "state_l3"]),
+        ],
+    );
+    assert_eq!(
+        order_aliases(&body),
+        ["low", "high", "state_l3", "state_l1", "state_l2"],
+        "no error, a taken `state_l3` is skipped"
+    );
+}

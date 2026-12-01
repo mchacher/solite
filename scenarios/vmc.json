@@ -1,0 +1,13 @@
+{
+  "radio": {"ezsp": 13, "stack": "7.4.4.0", "eui64": "8C6FB9FFFE654324", "network": "none"},
+  "devices": [
+    {"id": "relay1", "kind": "relay", "eui64": "00124B00C0102060"},
+    {"id": "relay2", "kind": "relay", "eui64": "00124B00C0102061"}
+  ],
+  "events": [
+    {"at": "2s", "device": "relay1", "do": "join"},
+    {"at": "5s", "device": "relay2", "do": "join"},
+    {"at": "30s", "device": "relay1", "do": "report", "light_state": "off"},
+    {"at": "30s", "device": "relay2", "do": "report", "light_state": "off"}
+  ]
+}

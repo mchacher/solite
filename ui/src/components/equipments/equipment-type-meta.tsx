@@ -1,18 +1,19 @@
 // Ported from Sowel ui/src/components/equipments/equipment-type-meta.tsx (Sowel commit 5da84dc1, UI
-// 1.87.0). Cut (specs 018, 027, 084, 091): everything but the twenty types that have Sowel's
+// 1.87.0). Cut (specs 018, 027, 084, 091): everything but the twenty-one types that have Sowel's
 // binding rules (`light_onoff`, `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`,
 // `thermostat`, `button`, `water_heater`, `heater`, `water_valve`, `energy_meter`,
 // `main_energy_meter`, `energy_production_meter`, `appliance`, `awning`, `door`, `gate`,
-// `pool_pump`, `pool_cover`); the categories, icons and
+// `pool_pump`, `pool_cover`, `vmc`); the categories, icons and
 // labels of those are Sowel's (the heater's `pilot_wire_mode` category left out, spec 084);
 // Sowel's shutter icon (`ShutterClosedIcon`, a custom SVG) is Lucide's `Blinds`. The API accepts
-// Sowel's eleven other types: the form does not offer them, and shows one as written.
+// Sowel's ten other types: the form does not offer them, and shows one as written.
 import {
   Blinds,
   CircleDot,
   DoorClosed,
   DoorOpen,
   Droplets,
+  Fan,
   Gauge,
   Heater,
   Lightbulb,
@@ -34,7 +35,7 @@ import {
   isThermostatDevice,
 } from "../../lib/binding-candidates";
 
-/** The equipment types the form offers: the twenty that have Sowel's binding rules. */
+/** The equipment types the form offers: the twenty-one that have Sowel's binding rules. */
 export const SOLITE_EQUIPMENT_TYPES: EquipmentType[] = [
   "light_onoff",
   "light_dimmable",
@@ -56,6 +57,7 @@ export const SOLITE_EQUIPMENT_TYPES: EquipmentType[] = [
   "gate",
   "pool_pump",
   "pool_cover",
+  "vmc",
 ];
 
 export const EQUIPMENT_TYPE_CATEGORIES: Partial<Record<EquipmentType, DataCategory[]>> = {
@@ -117,6 +119,7 @@ export const TYPE_ICONS: Partial<Record<EquipmentType, React.ReactNode>> = {
   gate: <DoorOpen size={18} strokeWidth={1.5} />,
   pool_pump: <Waves size={18} strokeWidth={1.5} />,
   pool_cover: <Blinds size={18} strokeWidth={1.5} />,
+  vmc: <Fan size={18} strokeWidth={1.5} />,
 };
 
 export const TYPE_LABELS: Partial<Record<EquipmentType, string>> = Object.fromEntries(
@@ -124,7 +127,7 @@ export const TYPE_LABELS: Partial<Record<EquipmentType, string>> = Object.fromEn
 );
 
 /**
- * Whether a device fits an equipment type, as Sowel's `DeviceSelector` decides it for the twenty
+ * Whether a device fits an equipment type, as Sowel's `DeviceSelector` decides it for the twenty-one
  * types the form offers (specs 019, 084 and 091): lights, switches and shutters by their binding candidates, a thermostat by its
  * contract (a `setpoint` data or a `set_setpoint` order), a sensor, a button, a water heater, a
  * heater, a water valve or an energy meter by a data of the type's categories, an appliance by any

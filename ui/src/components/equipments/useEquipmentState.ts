@@ -1,6 +1,6 @@
 // Subset of Sowel ui/src/components/equipments/useEquipmentState.ts (Sowel commit 5da84dc1, UI
 // 1.87.0): `computeElapsed`, `formatElapsed` and `formatValue`, copied unchanged, and the hook,
-// cut (specs 069, 084 and 091) to the twenty types of the box (light, switch, shutter, sensor,
+// cut (specs 069, 084 and 091) to the twenty-one types of the box (light, switch, shutter, sensor,
 // button, thermostat, water heater, heater, water valve, the three energy meters, appliance,
 // awning, door, gate, pool pump, pool cover). Cuts: the other types' flags, and the low-battery alerts
 // store (the box keeps no alert feed: a sensor's battery shows from its own battery binding).

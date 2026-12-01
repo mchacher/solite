@@ -6,6 +6,7 @@
 mod queue;
 mod resolve;
 mod runner;
+mod vmc;
 mod zone;
 
 pub use queue::{
@@ -15,6 +16,7 @@ pub use queue::{
 pub(crate) use resolve::{DEFAULT_ENDPOINT, parse_eui64};
 pub use resolve::{commands_for, prepare};
 pub use runner::OrderRunner;
+pub use vmc::{SpeedStep, normalize_speed, plan_speed, prepare_speed};
 pub use zone::{
     MAX_ZONE_ORDER_TARGETS, ZONE_ORDER_DEADLINE_MS, ZoneOrderCount, ZoneOrderTicket,
     ticket as zone_order_ticket,
@@ -65,6 +67,58 @@ pub struct DeviceCommand {
     pub command: zcl::Command,
 }
 
+/// One step of an ordered request (spec 094): a relay role (`low`, `high`) switched to a value,
+/// made of `commands` consecutive commands of the request, one per binding under the role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OrderStep {
+    /// The role: `true` for `high`, `false` for `low`.
+    pub high: bool,
+    pub value: bool,
+    /// How many of the request's commands the step has (0 when every device of the role is gone;
+    /// at most the bindings of an equipment, 8).
+    pub commands: u8,
+}
+
+impl OrderStep {
+    /// The role's alias (`low` or `high`), what the step's events say.
+    pub fn alias(&self) -> &'static str {
+        if self.high { "high" } else { "low" }
+    }
+}
+
+/// The steps of an ordered request, in the order they are sent; the request's commands are the
+/// steps' commands, flattened. A ventilation's plan has at most two steps, held inline: the
+/// request stays small (a queue holds up to 34 of them, the memory ceiling counts them) and
+/// needs no allocation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderedSteps {
+    steps: [OrderStep; 2],
+    len: u8,
+}
+
+impl OrderedSteps {
+    /// `None` for more than two steps.
+    pub fn new(steps: &[OrderStep]) -> Option<Self> {
+        if steps.len() > 2 {
+            return None;
+        }
+        let mut held = [OrderStep {
+            high: false,
+            value: false,
+            commands: 0,
+        }; 2];
+        held[..steps.len()].copy_from_slice(steps);
+        Some(OrderedSteps {
+            steps: held,
+            len: steps.len() as u8,
+        })
+    }
+
+    pub fn as_slice(&self) -> &[OrderStep] {
+        &self.steps[..usize::from(self.len)]
+    }
+}
+
 /// An order, validated and resolved, ready for the radio: the commands of the devices bound under
 /// its alias (at most the bindings of an equipment).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,4 +131,9 @@ pub struct OrderRequest {
     /// Who gave it: `None` for an order of the API.
     pub source: Option<OrderSource>,
     pub commands: Vec<DeviceCommand>,
+    /// `None` for every order but a ventilation's `speed`: the commands are then sent in parallel
+    /// and the order is done when one device took it. `Some`: the commands are sent one after
+    /// the other, the next only when the previous was acknowledged, the order is done only when
+    /// every command succeeded, and the first failure ends it.
+    pub ordered: Option<OrderedSteps>,
 }

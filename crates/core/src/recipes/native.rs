@@ -185,6 +185,7 @@ impl Host for NativeHost<'_> {
                 recipe_id: Arc::clone(&self.recipe.id),
             }),
             commands,
+            ordered: None,
         };
         if self
             .home

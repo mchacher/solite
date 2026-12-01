@@ -3,7 +3,7 @@
 // door and the pool cover), the thermostat, the sensor (the button reads as a sensor), the switch
 // (through the presentation descriptor, which also serves the water heater, the heater, the water
 // valve and the pool pump), the energy meters, the appliance, the gate (state pill and one button)
-// and the generic tile. Cuts: VMC, solar panel, UPS, cars and chargers, weather and forecast,
+// the ventilation (spec 094, a fan, its speed and the three buttons) and the generic tile. Cuts: solar panel, UPS, cars and chargers, weather and forecast,
 // camera, the timed tile (the box has no timed command), the pool heat pump branch, the gate's
 // confirmation and multi-action buttons, and the battery alerts store (the hook's `batteryAlert`
 // is always empty).
@@ -17,6 +17,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Square,
+  Fan,
 } from "lucide-react";
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
 import { useEquipmentState, formatValue } from "../equipments/useEquipmentState";
@@ -27,6 +28,8 @@ import { useSetpointCommitDelay } from "../../hooks/useSetpointCommit";
 import { SetpointStepper } from "../equipments/SetpointStepper";
 import { resolveSetpoint, setpointLevel } from "../equipments/setpoint";
 import { SensorValues } from "../equipments/SensorValues";
+import { VmcControl } from "../equipments/VmcControl";
+import { vmcSpeedOf } from "../equipments/vmcSpeed";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { formatTemperature } from "../../lib/format";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
@@ -113,6 +116,16 @@ function EquipmentWidgetBody({
         onExecuteOrder={execOrder}
         iconKey={widget.icon}
         editMode={editMode}
+      />
+    );
+  if (equipment.type === "vmc")
+    return (
+      <VmcEquipmentWidget
+        label={label}
+        sublabel={sublabel}
+        equipment={equipment}
+        onExecuteOrder={execOrder}
+        iconKey={widget.icon}
       />
     );
   if (isGate)
@@ -463,6 +476,65 @@ function ShutterEquipmentWidget({
           >
             <ChevronDown size={16} strokeWidth={2} />
           </button>
+        </div>
+      )}
+    </WidgetCard>
+  );
+}
+
+// ============================================================
+// VMC equipment widget (spec 153)
+// ============================================================
+
+function VmcEquipmentWidget({
+  label,
+  sublabel,
+  equipment,
+  onExecuteOrder,
+  iconKey,
+}: {
+  label: string;
+  sublabel?: string;
+  equipment: EquipmentWithDetails;
+  onExecuteOrder: (alias: string, value: unknown) => Promise<void>;
+  iconKey?: string;
+}) {
+  const { t } = useTranslation();
+  const speed = vmcSpeedOf(equipment);
+  const running = speed === "v1" || speed === "v2";
+  const speedLabel =
+    speed === "v2"
+      ? t("equipments.vmc.v2")
+      : speed === "v1"
+        ? t("equipments.vmc.v1")
+        : t("equipments.vmc.off");
+
+  return (
+    <WidgetCard label={label} sublabel={sublabel}>
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center h-[104px] my-auto">
+        <div />
+        {renderWidgetStateIcon(
+          iconKey,
+          <Fan
+            size={44}
+            strokeWidth={1.2}
+            className={running ? "text-primary" : "text-text-tertiary"}
+          />,
+        )}
+        <div className="flex flex-col items-start gap-1 pl-2">
+          <span
+            className={`text-caption font-medium px-2.5 py-0.5 rounded-full ${
+              running ? "bg-active-bg text-active-ink" : "bg-border-light text-text-tertiary"
+            }`}
+          >
+            {speedLabel}
+          </span>
+        </div>
+      </div>
+
+      {equipment.enabled && (
+        <div className="mt-auto pt-1">
+          <VmcControl equipment={equipment} onExecuteOrder={onExecuteOrder} compact />
         </div>
       )}
     </WidgetCard>

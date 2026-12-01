@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockApi, resetStores } from "../test-utils";
 import { useEquipments } from "./useEquipments";
+import { vmc } from "../components/dashboard/tile-fixtures";
+import { vmcSpeedOf } from "../components/equipments/vmcSpeed";
 
 afterEach(() => {
   resetStores();
@@ -66,5 +68,29 @@ describe("useEquipments binding actions (spec 030, R3, R4)", () => {
     expect(useEquipments.getState().loaded).toBe(false);
     await useEquipments.getState().fetchEquipments();
     expect(useEquipments.getState().loaded).toBe(true);
+  });
+});
+
+describe("a ventilation's events (spec 094)", () => {
+  it("a speed event with no speed binding becomes computed data, a low event updates its binding", () => {
+    const eq = vmc("vm", "Ventilation", "z", false, "absent");
+    useEquipments.setState({ equipments: [eq], loaded: true });
+    useEquipments.getState().handleEquipmentDataChanged("vm", "speed", "v1");
+    expect(useEquipments.getState().equipments[0].computedData?.[0]).toMatchObject({
+      alias: "speed",
+      value: "v1",
+    });
+    expect(vmcSpeedOf(useEquipments.getState().equipments[0])).toBe("off");
+    useEquipments.getState().handleEquipmentDataChanged("vm", "low", true);
+    const after = useEquipments.getState().equipments[0];
+    expect(after.dataBindings.find((b) => b.alias === "low")?.value).toBe(true);
+    expect(vmcSpeedOf(after)).toBe("v1");
+  });
+
+  it("with no state binding at all the computed speed is what the control reads", () => {
+    const eq = vmc("vm", "Ventilation", "z", null, "absent");
+    useEquipments.setState({ equipments: [eq], loaded: true });
+    useEquipments.getState().handleEquipmentDataChanged("vm", "speed", "v2");
+    expect(vmcSpeedOf(useEquipments.getState().equipments[0])).toBe("v2");
   });
 });

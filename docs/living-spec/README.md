@@ -824,13 +824,18 @@ enabled and disabled (see "Shows the home in the browser").
   when it reads the list again.
 - **Equipments**: a device removed takes its bindings away from the equipments, each of which then
   gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
-  by (`GET /api/v1/equipments?type=`); twenty have Sowel's binding rules (`light_onoff`,
+  by (`GET /api/v1/equipments?type=`); twenty-one have Sowel's binding rules (`light_onoff`,
   `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`, `thermostat`, `button`,
   `water_heater`, `heater`, `water_valve`, `energy_meter`, `main_energy_meter`,
-  `energy_production_meter`, `appliance`, `awning`, `door`, `gate`, `pool_pump`, `pool_cover`),
-  and `light_color` counts as a light in the zone aggregation; the other eleven (`vmc` and the ten
-  that come from a network or a cloud) have no rule and no zone count (a `display` adds nothing to
-  `displaysTotal`). The three energy meters bind the `power` and
+  `energy_production_meter`, `appliance`, `awning`, `door`, `gate`, `pool_pump`, `pool_cover`, `vmc`),
+  and `light_color` counts as a light in the zone aggregation; the other ten (the ones that come
+  from a network or a cloud) have no rule and no zone count (a `display` adds nothing to
+  `displaysTotal`). A `vmc` is a ventilation with two relays bound as `low` (required) and
+  `high` (optional): its speed is off, V1 (low on) or V2 (high on); with one relay it is on or
+  off. Created from devices, the first two on/off orders of a device are `low` and `high` (a
+  two-output relay gives both; two separate relays give, in the interface, `low` and `low_2` (the second renamed
+  `high` by hand), and through the API `low` and the second's own key (`state`), a taken role
+  falling back to the key as in Sowel). Recognition never proposes it. The three energy meters bind the `power` and
   `energy` data and no order; the `appliance` binds `generic` and `energy` data and no order. A
   second `main_energy_meter` is refused on create `409 A main energy meter already exists`, a
   second `energy_production_meter` `409 A production energy meter already exists`; a `PUT` that
@@ -873,8 +878,8 @@ enabled and disabled (see "Shows the home in the browser").
   not `offline` counts in `waterValvesTotal` (and in `waterValvesOpen` when its binding aliased
   `state` is on, `true` or `"ON"`), rolled up into the parent zones; a valve's flow is not
   counted (`waterFlowTotal` stays absent). The dashboard accepts the equipments of these
-  twenty types. `POST /api/v1/equipments {name, type, zoneId, deviceIds}` binds every
-  data and order of the given devices under their key as alias (`temperature`, `state`...) (the
+  twenty-one types. `POST /api/v1/equipments {name, type, zoneId, deviceIds}` binds every
+  data and order of the given devices under their key as alias (`temperature`, `state`...), except a gate's first order (`command`) and a `vmc`'s first two on/off orders of a device (`low`, `high`; a taken role falls back to the key) (the
   interface binds otherwise: see "Shows the home in the browser");
   bindings are added or removed one by one under `.../data-bindings` and `.../order-bindings`.
   Each equipment shows its bindings with their values, `lastChanged`, `stale` (a temperature,
@@ -939,7 +944,22 @@ enabled and disabled (see "Shows the home in the browser").
   second one. The new state is
   read back from the device, then shows in its data, its equipment and the zone aggregation.
   Each device's last network address and endpoint are kept, so a relay is reachable after a
-  restart before it speaks. Orders also come from recipes (below): those are never waited for,
+  restart before it speaks. `POST .../orders/speed` on a `vmc` (`off`, `v1`, `v2`, or
+  `true`/`false`, `0`/`1`/`2`, `on`, `low`, `high`) is not bound to a device: it switches the
+  relays **one at a time**, the one to switch off before the one to switch on (so the two relays are
+  never commanded on together), and answers success only when every step was acknowledged; the
+  first failure stops it, the steps after it are not sent, and the answer is that failure's reason; a
+  role bound to two devices needs both to succeed. The 12 s of the order are shared by the steps:
+  a slow step can leave the break done and the make not sent, the ventilation off. `v2`
+  without a `high` relay is 400 `This VMC has no high-speed relay: V2 is unavailable`, a value
+  that is no speed 400 `Invalid VMC speed: ... (expected off, v1 or v2)`, a missing `low` or `high`
+  binding 404 `Order alias not found: low`, all before anything is sent. Each step
+  gives `equipment.order.executed` (`partOf` `speed`), a failed one `equipment.order.failed` (only for a step whose command was sent; a step never sent, by the deadline or a gone waiter, has no event);
+  at the end a summary `equipment.order.executed` on `speed` (`composite`), then
+  `equipment.data.changed` on `speed` with the new speed. An order on `low` or `high` themselves
+  is an ordinary one: a recipe (which orders by binding), a mode or a request that sends both on
+  switches both on, as in Sowel.
+  Orders also come from recipes (below): those are never waited for,
   have their own bound (32), and an order from the API is sent before them.
 - **Zone orders** (spec 072): `POST /api/v1/zones/:id/orders/:orderKey {"value"?: ...}` sends one
   order to every enabled equipment of the zone and of the zones under it, as Sowel's
@@ -1752,7 +1772,9 @@ copy embedded in the radio image at build time.
   action, or the ones chosen; a low battery drawn), a plug (on or off), an energy meter (its live
   power in W or kW, a dash and the age when the reading is stale or missing, green for the
   production meter, and never an energy figure: no surface reads `energy`), an appliance (off, or
-  its state and its power: on from 1 W up, or the word of a `state` binding); the mode of the recipes
+  its state and its power: on from 1 W up, or the word of a `state` binding), a ventilation (a fan,
+  its speed Off, V1 or V2 and one button per speed, Off and On with one relay; the clicked speed
+  stays lit until the relays report it; both relays reported on read V2); the mode of the recipes
   driving it as a pill. A zone tile covers the zone and its sub-zones: lights (how many on, all
   on, all off, the brightness when every light dims), shutters (how many open and their mean
   position, open and close all, stop when every one can), heating (mean temperature, on and off,
@@ -1766,7 +1788,7 @@ copy embedded in the radio image at build time.
   **Edit mode** ("Edit", or "Edit the dashboard" under the grid on a phone, then "Done"): drag a tile to
   reorder (or the keyboard), rename it in place, change its icon, choose a sensor's shown values,
   remove it (a refused change is shown above the grid); "Add a widget" opens Sowel's window with two tabs, Equipment (a room, then its
-  equipments of the twenty types with rules) and Zone (a room and one of the four families). The
+  equipments of the twenty-one types with rules) and Zone (a room and one of the four families). The
   edit mode, its window and the phone's sheet load on first use. Attached to Sowel the page has no
   edit button; its tiles still act.
 - **The room** (spec 069, as Sowel's zone page): the room's name as the title from `lg` (below it the top
@@ -1938,7 +1960,7 @@ copy embedded in the radio image at build time.
     names, at most 8 of each kind), one request after the other. The first refusal stops it and
     shows the host's text; what was written so far stays (the bindings list shows it). "Save" stays
     disabled with no device ticked or when the devices give nothing the type uses; for a type with
-    no binding rules (one of Sowel's eleven others) it says "This type is completed binding by
+    no binding rules (one of Sowel's ten others) it says "This type is completed binding by
     binding".
   - **Bindings**: closed at first, the total count; opened, the data bindings (alias, category,
     device, key, value with its unit, "None" when none) and the order bindings (alias, type, device,
