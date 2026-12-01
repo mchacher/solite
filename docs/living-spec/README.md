@@ -833,8 +833,9 @@ enabled and disabled (see "Shows the home in the browser").
   `displaysTotal`). A `vmc` is a ventilation with two relays bound as `low` (required) and
   `high` (optional): its speed is off, V1 (low on) or V2 (high on); with one relay it is on or
   off. Created from devices, the first two on/off orders of a device are `low` and `high` (a
-  two-output relay gives both; two separate relays give `low` and `low_2`, the second renamed
-  `high` by hand). Recognition never proposes it. The three energy meters bind the `power` and
+  two-output relay gives both; two separate relays give, in the interface, `low` and `low_2` (the second renamed
+  `high` by hand), and through the API `low` and the second's own key (`state`), a taken role
+  falling back to the key as in Sowel). Recognition never proposes it. The three energy meters bind the `power` and
   `energy` data and no order; the `appliance` binds `generic` and `energy` data and no order. A
   second `main_energy_meter` is refused on create `409 A main energy meter already exists`, a
   second `energy_production_meter` `409 A production energy meter already exists`; a `PUT` that
@@ -878,7 +879,7 @@ enabled and disabled (see "Shows the home in the browser").
   `state` is on, `true` or `"ON"`), rolled up into the parent zones; a valve's flow is not
   counted (`waterFlowTotal` stays absent). The dashboard accepts the equipments of these
   twenty-one types. `POST /api/v1/equipments {name, type, zoneId, deviceIds}` binds every
-  data and order of the given devices under their key as alias (`temperature`, `state`...), except a gate's first order (`command`) and a `vmc`'s first two on/off orders of a device (`low`, `high`) (the
+  data and order of the given devices under their key as alias (`temperature`, `state`...), except a gate's first order (`command`) and a `vmc`'s first two on/off orders of a device (`low`, `high`; a taken role falls back to the key) (the
   interface binds otherwise: see "Shows the home in the browser");
   bindings are added or removed one by one under `.../data-bindings` and `.../order-bindings`.
   Each equipment shows its bindings with their values, `lastChanged`, `stale` (a temperature,
@@ -953,7 +954,7 @@ enabled and disabled (see "Shows the home in the browser").
   without a `high` relay is 400 `This VMC has no high-speed relay: V2 is unavailable`, a value
   that is no speed 400 `Invalid VMC speed: ... (expected off, v1 or v2)`, a missing `low` or `high`
   binding 404 `Order alias not found: low`, all before anything is sent. Each step
-  gives `equipment.order.executed` (`partOf` `speed`), a failed one `equipment.order.failed`;
+  gives `equipment.order.executed` (`partOf` `speed`), a failed one `equipment.order.failed` (only for a step whose command was sent; a step never sent, by the deadline or a gone waiter, has no event);
   at the end a summary `equipment.order.executed` on `speed` (`composite`), then
   `equipment.data.changed` on `speed` with the new speed. An order on `low` or `high` themselves
   is an ordinary one: a recipe (which orders by binding), a mode or a request that sends both on

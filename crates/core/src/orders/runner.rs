@@ -10,8 +10,7 @@ use std::collections::VecDeque;
 use serde_json::Value;
 
 use super::{
-    DeviceCommand, OrderQueue, OrderReply, OrderRequest, OrderResult, OrderSource, OrderStep,
-    OrderedSteps,
+    DeviceCommand, OrderQueue, OrderReply, OrderRequest, OrderResult, OrderSource, OrderedSteps,
 };
 use crate::devices::Id;
 use crate::radio::{CommandHandle, CommandTarget, MAX_COMMANDS, Radio, RadioTransport};
@@ -33,7 +32,7 @@ struct Active {
     /// One outcome per device, in the order of the order's commands.
     outcomes: Vec<Option<Result<(), String>>>,
     /// The steps of an ordered request; `None` for the others.
-    steps: Option<Box<[OrderStep]>>,
+    steps: Option<OrderedSteps>,
     /// Ordered: how many steps, from the first, are complete and were reported.
     steps_reported: usize,
 }
@@ -79,19 +78,38 @@ impl Active {
 
     /// The index of the step in progress: the first with a command not answered Ok.
     fn failed_step(&self) -> Option<usize> {
-        let steps = self.steps.as_ref()?;
+        let steps = self.steps.as_ref()?.as_slice();
         let mut first = 0;
         for (index, step) in steps.iter().enumerate() {
-            let range = first..first + step.commands;
-            if self.outcomes[range]
-                .iter()
-                .any(|o| !matches!(o, Some(Ok(()))))
+            let range = first..first + usize::from(step.commands);
+            // A range the outcomes do not have is a step that cannot be complete.
+            if !self
+                .outcomes
+                .get(range)
+                .is_some_and(|outcomes| outcomes.iter().all(|o| matches!(o, Some(Ok(())))))
             {
                 return Some(index);
             }
-            first += step.commands;
+            first += usize::from(step.commands);
         }
         None
+    }
+
+    /// True when a command of the step was sent and failed: a step never sent has no event.
+    fn step_was_sent(&self, index: usize) -> bool {
+        let Some(steps) = &self.steps else {
+            return false;
+        };
+        let steps = steps.as_slice();
+        let first: usize = steps
+            .iter()
+            .take(index)
+            .map(|s| usize::from(s.commands))
+            .sum();
+        let count = steps.get(index).map_or(0, |s| usize::from(s.commands));
+        self.outcomes
+            .get(first..first + count)
+            .is_some_and(|o| o.iter().any(|o| matches!(o, Some(Err(_)))))
     }
 
     /// True once a command failed: an ordered request sends nothing after it.
@@ -136,6 +154,23 @@ impl OrderRunner {
                 commands,
                 ordered,
             } = queued.request;
+            let mut outcomes = vec![None; commands.len()];
+            let mut pending: VecDeque<(usize, DeviceCommand)> =
+                commands.into_iter().enumerate().collect();
+            // The steps must account for the commands exactly; else nothing is sent and the
+            // order fails (a builder's mistake, never a panic in the radio loop).
+            if let Some(steps) = &ordered {
+                let counted: usize = steps
+                    .as_slice()
+                    .iter()
+                    .map(|s| usize::from(s.commands))
+                    .sum();
+                if counted != pending.len() {
+                    log::error!("ordered request whose steps do not match its commands");
+                    pending.clear();
+                    outcomes = vec![Some(Err("Invalid ordered request".to_string()))];
+                }
+            }
             self.active = Some(Active {
                 equipment,
                 alias,
@@ -143,10 +178,10 @@ impl OrderRunner {
                 source,
                 reply: queued.reply,
                 deadline: queued.deadline,
-                outcomes: vec![None; commands.len()],
-                pending: commands.into_iter().enumerate().collect(),
+                outcomes,
+                pending,
                 in_flight: Vec::new(),
-                steps: ordered.map(|OrderedSteps(steps)| steps),
+                steps: ordered,
                 steps_reported: 0,
             });
         }
@@ -156,19 +191,24 @@ impl OrderRunner {
                     continue;
                 };
                 let (_, place) = active.in_flight.remove(at);
-                active.outcomes[place] = Some(result.map_err(|failure| failure.to_string()));
+                if let Some(slot) = active.outcomes.get_mut(place) {
+                    *slot = Some(result.map_err(|failure| failure.to_string()));
+                }
             }
             // Ordered: the steps whose commands all succeeded are told, as they complete.
             if let Some(steps) = &active.steps {
-                let mut first: usize = steps[..active.steps_reported]
+                let steps = steps.as_slice();
+                let mut first: usize = steps
                     .iter()
-                    .map(|s| s.commands)
+                    .take(active.steps_reported)
+                    .map(|s| usize::from(s.commands))
                     .sum();
                 while let Some(step) = steps.get(active.steps_reported) {
-                    let range = first..first + step.commands;
-                    if !active.outcomes[range]
-                        .iter()
-                        .all(|o| matches!(o, Some(Ok(()))))
+                    let range = first..first + usize::from(step.commands);
+                    if !active
+                        .outcomes
+                        .get(range)
+                        .is_some_and(|outcomes| outcomes.iter().all(|o| matches!(o, Some(Ok(())))))
                     {
                         break;
                     }
@@ -176,14 +216,14 @@ impl OrderRunner {
                     if step.commands > 0 {
                         queue.report_step(
                             active.equipment,
-                            step.alias,
+                            step.alias(),
                             Value::Bool(step.value),
                             &active.source,
                             Some("speed"),
                             false,
                         );
                     }
-                    first += step.commands;
+                    first += usize::from(step.commands);
                     active.steps_reported += 1;
                 }
             }
@@ -214,7 +254,9 @@ impl OrderRunner {
                 match radio.send_command(target, command.command, remaining) {
                     Ok(handle) => active.in_flight.push((handle, place)),
                     Err(error) => {
-                        active.outcomes[place] = Some(Err(error.to_string()));
+                        if let Some(slot) = active.outcomes.get_mut(place) {
+                            *slot = Some(Err(error.to_string()));
+                        }
                         if active.steps.is_some() {
                             active.pending.clear();
                         }
@@ -270,20 +312,25 @@ fn finish_ordered(queue: &OrderQueue, active: &Active, result: &OrderResult) {
             let Some(steps) = &active.steps else {
                 return;
             };
+            let steps = steps.as_slice();
             let Some(failed) = active.failed_step() else {
                 return;
             };
-            queue.report(
-                active.equipment,
-                steps[failed].alias,
-                &Value::Bool(steps[failed].value),
-                &active.source,
-                &Err(reason.clone()),
-            );
-            for step in steps[..failed].iter().filter(|s| s.commands > 0) {
+            // Only a step with a command that was sent and failed is told; a step never sent
+            // (the deadline, a gone waiter) has no event.
+            if let Some(step) = steps.get(failed).filter(|_| active.step_was_sent(failed)) {
+                queue.report(
+                    active.equipment,
+                    step.alias(),
+                    &Value::Bool(step.value),
+                    &active.source,
+                    &Err(reason.clone()),
+                );
+            }
+            for step in steps.iter().take(failed).filter(|s| s.commands > 0) {
                 queue.report_step(
                     active.equipment,
-                    step.alias,
+                    step.alias(),
                     Value::Bool(step.value),
                     &active.source,
                     None,

@@ -132,9 +132,9 @@ pub fn prepare_speed(
         }
         let step_commands = commands_for(devices, &bindings, step.role, &Value::Bool(step.on))?;
         steps.push(OrderStep {
-            alias: step.role,
+            high: step.role == "high",
             value: step.on,
-            commands: step_commands.len(),
+            commands: u8::try_from(step_commands.len()).unwrap_or(u8::MAX),
         });
         commands.extend(step_commands);
     }
@@ -144,7 +144,7 @@ pub fn prepare_speed(
         value: Value::String(target.as_str().to_string()),
         source: None,
         commands,
-        ordered: Some(OrderedSteps(steps.into_boxed_slice())),
+        ordered: OrderedSteps::new(&steps),
     })
 }
 

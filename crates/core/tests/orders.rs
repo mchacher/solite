@@ -1648,16 +1648,14 @@ fn a_speed_order_on_two_relays_is_one_ordered_request_break_before_make() {
     assert_eq!(request.alias, "speed");
     assert_eq!(request.value, json!("v2"));
     assert_eq!(on_off(&request.commands), [(0x7A, false), (0x7B, true)]);
-    let step = |alias: &'static str, value| OrderStep {
-        alias,
+    let step = |high, value| OrderStep {
+        high,
         value,
         commands: 1,
     };
     assert_eq!(
         request.ordered,
-        Some(OrderedSteps(
-            vec![step("low", false), step("high", true)].into()
-        ))
+        OrderedSteps::new(&[step(false, false), step(true, true)])
     );
     assert_eq!(queued_count(&rig), 0, "prepare queues nothing");
 }
@@ -1681,11 +1679,12 @@ fn a_role_bound_to_two_devices_is_one_step_with_two_commands_after_the_other_rol
         on_off(&request.commands),
         [(0x7B, false), (0x7A, true), (0x7C, true)]
     );
-    let steps = request.ordered.unwrap().0;
+    let steps = request.ordered.unwrap();
     assert_eq!(
         steps
+            .as_slice()
             .iter()
-            .map(|s| (s.alias, s.commands))
+            .map(|s| (s.alias(), s.commands))
             .collect::<Vec<_>>(),
         [("high", 1), ("low", 2)]
     );
@@ -1707,11 +1706,12 @@ fn a_gone_device_is_skipped_and_a_role_with_every_device_gone_is_a_step_with_no_
     }
     let request = speed_of(&rig, &id, &bindings, json!("v1")).unwrap();
     assert_eq!(on_off(&request.commands), [(0x7B, false)]);
-    let steps = request.ordered.unwrap().0;
+    let steps = request.ordered.unwrap();
     assert_eq!(
         steps
+            .as_slice()
             .iter()
-            .map(|s| (s.alias, s.value, s.commands))
+            .map(|s| (s.alias(), s.value, s.commands))
             .collect::<Vec<_>>(),
         [("high", false, 1), ("low", true, 0)]
     );
@@ -1848,9 +1848,9 @@ fn a_ventilation_with_eight_order_bindings_is_one_request_of_at_most_eight_comma
         request
             .ordered
             .unwrap()
-            .0
+            .as_slice()
             .iter()
-            .map(|s| s.commands)
+            .map(|s| usize::from(s.commands))
             .sum::<usize>(),
         8
     );
@@ -2082,10 +2082,32 @@ fn a_deadline_that_passes_between_the_steps_never_sends_the_make_step() {
         shown(&v.events()),
         [
             "equipment.order.executed high false partOf=\"speed\"",
-            "equipment.order.failed low true error=\"device did not answer\"",
             "equipment.order.executed high false composite",
         ]
     );
+}
+
+#[test]
+fn a_step_list_longer_than_the_commands_fails_the_order_and_sends_nothing() {
+    let mut v = vent();
+    let equipment = solite_core::devices::Id::parse(&v.id).unwrap();
+    let request = OrderRequest {
+        equipment,
+        alias: "speed".to_string(),
+        value: json!("v1"),
+        source: None,
+        commands: Vec::new(),
+        ordered: OrderedSteps::new(&[OrderStep {
+            high: false,
+            value: true,
+            commands: 2,
+        }]),
+    };
+    let wait = v.push(request);
+    v.run(500);
+    assert_eq!(wait.wait(WAIT), Err("Invalid ordered request".to_string()));
+    assert!(v.sends().is_empty());
+    assert!(!v.runner.busy());
 }
 
 #[test]
@@ -2112,14 +2134,11 @@ fn an_ordered_request_with_no_command_is_done_and_its_summary_and_speed_are_told
         value: json!("off"),
         source: None,
         commands: Vec::new(),
-        ordered: Some(OrderedSteps(
-            vec![OrderStep {
-                alias: "low",
-                value: false,
-                commands: 0,
-            }]
-            .into(),
-        )),
+        ordered: OrderedSteps::new(&[OrderStep {
+            high: false,
+            value: false,
+            commands: 0,
+        }]),
     };
     let wait = v.push(request);
     v.run(500);

@@ -2659,7 +2659,7 @@ that come from a network or a cloud) have none.
 
 2026-12-01. `vmc` gets Sowel's binding rule (spec 153): `low` (required) and `high` (optional)
 relays, the roles `low` and `high` taken from the first two on/off orders of a device (sorted by
-key without case; two separate relays give `low` and `low_2`, the second renamed by hand), a
+key without case; two separate relays give `low` and `low_2` in the interface, the second renamed by hand, and `low` and `state` through the API, as Sowel's create), a
 logical order `speed` (`off`, `v1`, `v2`) with no binding of its own, the events with `partOf` and
 `composite`. Twenty-one of Sowel's 31 types have behaviour; ten (the ones that come from a network
 or a cloud) have none.
