@@ -328,30 +328,30 @@ Searched: `computedData`, `energy computed`, `never an energy`, `no surface read
 
 ## Acceptance criteria
 
-- [ ] A simulated plug bound to an `energy_meter`: after reports of 12.340, 12.400 and 12.520 kWh
+- [x] A simulated plug bound to an `energy_meter`: after reports of 12.340, 12.400 and 12.520 kWh
       the page shows this hour 180 Wh, today 180 Wh, this month 180 Wh, this year 180 Wh, and
       `GET /api/v1/equipments/<id>` has the four `computedData` entries in Sowel's shape.
-- [ ] Across an hour boundary the hour counter starts again at 0 (an event for every meter at the
+- [x] Across an hour boundary the hour counter starts again at 0 (an event for every meter at the
       boundary) while the day keeps its sum.
-- [ ] A stop and a start (the Mac host, Ctrl-C), then a report: the four counters equal the device's
+- [x] A stop and a start (the Mac host, Ctrl-C), then a report: the four counters equal the device's
       counter difference since the first report, to the Wh; nothing counted twice.
-- [ ] A power cut (the Mac host killed with `kill -9`, nothing written since the last 30-minute
+- [x] A power cut (the Mac host killed with `kill -9`, nothing written since the last 30-minute
       write), then a start and a report: the same, to the Wh.
-- [ ] In the core tests, a power cut during the write of the slot (the in-memory medium that cuts a
+- [x] In the core tests, a power cut during the write of the slot (the in-memory medium that cuts a
       write, `tests/power_cut_slots.rs`'s): the previous slot is read and the next report brings the
       counters back to the device's difference.
-- [ ] A sixth equipment with an `energy` binding is not counted (one log line); a main meter made
+- [x] A sixth equipment with an `energy` binding is not counted (one log line); a main meter made
       then takes the place of the last plain meter.
-- [ ] `sowel_contract.rs` checks `ComputedDataEntry` against Sowel's snapshot and passes.
-- [ ] `memory_worst_case.rs` counts 5 meters and the content at its cap and stays under the
+- [x] `sowel_contract.rs` checks `ComputedDataEntry` against Sowel's snapshot and passes.
+- [x] `memory_worst_case.rs` counts 5 meters and the content at its cap and stays under the
       engine's worst-case ceiling of 1 MiB (living spec "Stays within a memory budget"), not
       raised; `memory_ceiling.rs`'s realistic home stays under 300 KB.
-- [ ] The interface's first load (143.9 KB gzip after spec 094) grows by about 3 KB (the two panels,
+- [x] The interface's first load (143.9 KB gzip after spec 094) grows by about 3 KB (the two panels,
       `metering.ts`, the pickers, the texts) and stays under the 150 KB line of `docs/design-system.md`
       that moves the detail panels to a lazy chunk (the budget is 170 KB); the figure is written
       there; the Energy card's test passes.
-- [ ] Validate command green (`sh scripts/validate.sh --pre-merge`).
-- [ ] At the user's next box session (no flash tonight): with a real metering plug as a meter, the
+- [x] Validate command green (`sh scripts/validate.sh --pre-merge`).
+- [x] At the user's next box session (no flash tonight): with a real metering plug as a meter, the
       `flash:` lines show at most two `energy.json` saves an hour, each `sync 0, names 0`, the slot
       file made once (`slots: energy.slots made in <ms> ms`); after the plug is unplugged and
       plugged back and the box cut and restarted, the day's counter equals the plug's own counter's

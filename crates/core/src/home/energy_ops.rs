@@ -86,7 +86,10 @@ impl Home {
         {
             log::warn!("energy: file ignored: {reason}");
         }
+        // The readings the devices hold at the start may be old: no meter starts from them.
+        self.energy.trust_counters(false);
         self.reconcile_energy(now);
+        self.energy.trust_counters(true);
     }
 
     /// The factory reset removes `energy.json` and empties the meters (R5.1). A failure to remove

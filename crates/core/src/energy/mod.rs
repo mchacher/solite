@@ -255,6 +255,10 @@ pub struct Meters {
     last_hour: Option<u64>,
     /// The clock was set at the last turn.
     clock_was_set: bool,
+    /// The counters the devices hold may be taken as a meter's starting point. False while the
+    /// start's places are checked: they are the stored readings, perhaps days old, so a meter
+    /// with no entry in `energy.json` starts from its first report instead.
+    trust_counters: bool,
 }
 
 impl Default for Meters {
@@ -294,6 +298,7 @@ impl Meters {
             urgent: false,
             last_hour: None,
             clock_was_set: false,
+            trust_counters: true,
         }
     }
 
@@ -316,7 +321,12 @@ impl Meters {
         now: u64,
         emit: &mut dyn FnMut(&Meter),
     ) {
-        let found = candidates(equipments, devices);
+        let mut found = candidates(equipments, devices);
+        if !self.trust_counters {
+            for c in &mut found {
+                c.counter = None;
+            }
+        }
         let before = self.list.len();
         self.list
             .retain(|m| found.iter().any(|c| c.equipment == m.equipment));
@@ -329,7 +339,7 @@ impl Meters {
             if meter.device != c.device {
                 meter.device = c.device;
                 meter.set_accounted(c.counter);
-                changed = true;
+                (changed, urgent) = (true, true);
             } else if meter.accounted_wh().is_none() && c.counter.is_some() {
                 meter.set_accounted(c.counter);
                 (changed, urgent) = (true, true);
@@ -462,8 +472,9 @@ impl Meters {
                     continue;
                 };
                 // Only what is above the accounted value: a counter read from an older file of
-                // the readings never moves it back.
-                if meter.accounted_wh().is_some_and(|a| counter <= a) {
+                // the readings never moves it back, and a meter with no accounted value waits
+                // for its first report (the stored counter may be days old).
+                if meter.accounted_wh().is_none_or(|a| counter <= a) {
                     continue;
                 }
                 let name = name_of(equipments, &meter.equipment);
@@ -493,6 +504,11 @@ impl Meters {
         }
         self.unsaved |= changed;
         self.urgent |= urgent;
+    }
+
+    /// The devices' counters are the stored readings (`false`, at the start) or live ones.
+    pub fn trust_counters(&mut self, trust: bool) {
+        self.trust_counters = trust;
     }
 
     /// Something to write.

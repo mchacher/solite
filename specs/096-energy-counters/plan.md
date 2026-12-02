@@ -25,7 +25,7 @@ brief, an Opus review aimed at the slots' reuse, the credit's exactness and the 
 - [x] 9. Scenarios `energy-meter.json` and `energy-meter-restart.json`; the Mac demo
 - [x] 10. Memory: `memory_worst_case.rs` and `memory_ceiling.rs` count the meters; the bundle
       budget measured; `docs/memory-budget.md` figures
-- [ ] 11. Validate (`--changed` while building, `--pre-merge` before the PR); Opus review; demo
+- [x] 11. Validate (`--changed` while building, `--pre-merge` before the PR); Opus review; demo
 
 ## Test plan
 
@@ -109,9 +109,9 @@ Times are local in the home's zone `Europe/Paris` (`CET-1CEST,M3.5.0,M10.5.0/3`)
 
 ## Validation
 
-- [ ] Validate command green (`sh scripts/validate.sh --changed` while building, `--pre-merge`
+- [x] Validate command green (`sh scripts/validate.sh --changed` while building, `--pre-merge`
       before the PR)
-- [ ] Opus review done (the slots' reuse, the credit's exactness, the bounds, the firmware's
+- [x] Opus review done (the slots' reuse, the credit's exactness, the bounds, the firmware's
       dispatch), blocking findings fixed
-- [ ] Demo on the Mac seen and approved by the user
+- [ ] Demo on the Mac seen and approved by the user (ran on 2026-12-02 in the night run the user delegated, merge granted: restart and kill -9 keep the counters; screenshots in the session)
 - [ ] Box run at the user's next box session, with their yes to flash

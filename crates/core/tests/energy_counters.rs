@@ -736,8 +736,8 @@ fn a_bindings_device_changed_takes_the_new_counter_and_keeps_the_counters() {
     let kept = home.energy().get(&id_of(&meter)).unwrap();
     assert_eq!(
         kept.accounted_wh(),
-        Some(5_050),
-        "the plug the binding reads: its counter"
+        None,
+        "the plug the binding reads: from its first report"
     );
     assert_eq!(kept.values(), [50; 4], "counters kept");
 }
@@ -841,11 +841,7 @@ fn a_file_that_is_missing_unreadable_of_another_version_or_over_its_cap_starts_e
         let home = load_home(&storage, at("2026-12-01T10:12")).expect(case);
         let m = home.energy().get(&id_of(&meter)).expect(case);
         assert_eq!(m.values(), [0; 4], "{case}");
-        assert_eq!(
-            m.accounted_wh(),
-            Some(12_400),
-            "{case}: from the device's counter"
-        );
+        assert_eq!(m.accounted_wh(), None, "{case}: from its first report");
     }
 }
 
@@ -1370,15 +1366,28 @@ fn a_restore_keeps_the_boxs_counters_of_the_equipments_the_home_still_has_and_dr
 }
 
 #[test]
-fn a_restore_onto_a_box_with_no_energy_json_starts_every_meter_at_zero_from_the_counters() {
+fn a_restore_onto_a_box_with_no_energy_json_credits_nothing_until_the_next_reports_delta() {
     let (mut bench, meter) = nominal("2026-12-01T10:00");
     bench.report(at("2026-12-01T10:10"), 1, 12.400);
     let mut saver = Saver::new(bench.storage, 1);
     bench.save(&mut saver, at("2026-12-01T10:11"), true);
     bench.storage.files.borrow_mut().remove(ENERGY_FILE);
-    let home = load_home(&bench.storage, at("2026-12-01T10:12")).unwrap();
+    // A week later: the stored counter (12.400) is old, the plug reads 19.400.
+    let start = at("2026-12-08T10:12");
+    let mut home = load_home(&bench.storage, start).unwrap();
     let m = home.energy().get(&id_of(&meter)).unwrap();
-    assert_eq!((m.values(), m.accounted_wh()), ([0; 4], Some(12_400)));
+    assert_eq!((m.values(), m.accounted_wh()), ([0; 4], None));
+    home.observe_wall(start);
+    home.tick(start);
+    assert_eq!(home.energy().get(&id_of(&meter)).unwrap().values(), [0; 4]);
+    let mut random = random_from(120);
+    home.measures(&counter(1, 19.400), start + 1_000, &mut random)
+        .unwrap();
+    let m = home.energy().get(&id_of(&meter)).unwrap();
+    assert_eq!((m.values(), m.accounted_wh()), ([0; 4], Some(19_400)));
+    home.measures(&counter(1, 19.440), start + 61_000, &mut random)
+        .unwrap();
+    assert_eq!(home.energy().get(&id_of(&meter)).unwrap().values(), [40; 4]);
 }
 
 #[test]

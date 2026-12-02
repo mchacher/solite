@@ -135,11 +135,11 @@
 //!   of about 330 bytes), its bytes summed: they must be under the bound the load reads it at and
 //!   under the 4,032 bytes of one sector's write. `computedData` is built for the answers of
 //!   `GET /equipments`, streamed and measured below. The engine's figure was 1,048,045 bytes before
-//!   this spec and is 1,047,741 with the meters: the meters' two short catalog keys (`energy`,
-//!   `energy_total`, shared aliases) save about 800 bytes of the 32-character keys and aliases of
-//!   the other devices, and the 5 meters cost 520. A ballast that gave the 800 back (as the
-//!   `temperature` one does) would put the worst case about 65 bytes over the ceiling: it is not
-//!   given back, the margin is 835 bytes (decision D121).
+//!   this spec. The meters' short keys that the rule forces (alias `energy`, data key
+//!   `energy_total`) save bytes the other devices do not; the keys it does not force (the `energy`
+//!   data's key, the `energy_total` binding's alias, 5 x 80 bytes) are given back by a 400-byte
+//!   ballast, as the `temperature` one does. With the 5 meters and that ballast the figure is
+//!   1,048,141 bytes: the margin under the ceiling is 435 bytes (decision D121).
 //! - `home/events.rs::MAX_EVENTS`: more reports than the queue holds, not handed over (128 kept).
 //! - `home/events.rs::MAX_TEXT_BYTES`: a second queue, held alive, of 128 events whose text is
 //!   cut at 32 bytes (no measure carries a text, so the home's own queue never holds one).
@@ -497,6 +497,9 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         );
     }
 
+    // The meters' unforced short keys (the `energy` data's key and the `energy_total` binding's
+    // alias could be 32 characters, 5 x (32 + 48) bytes), given back: the worst case is never lighter.
+    let energy_ballast = vec![0x55u8; 400];
     // Spec 096: the five meters tracked, each credited by a counter report, the periods turned,
     // and `energy.json` written as the saver does.
     assert_eq!(home.energy().list().len(), MAX_ENERGY_METERS);
@@ -1208,6 +1211,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     let _ = std::fs::remove_dir_all(&impacts_dir);
     let peak = measured + RADIO_ESTIMATE_BYTES.saturating_sub(radio.len()) + INSTALL_ESTIMATE_BYTES;
     std::hint::black_box(&ballast);
+    std::hint::black_box(&energy_ballast);
     let worst = peak + worst_log_bytes.saturating_sub(log_bytes);
     // The scripts' books (handlers, timers, state), Rust heap kept for each instance, are counted
     // on the scripts' line of the budget with the runtime (spec 088, R7, R8), not on the engine's:
