@@ -60,6 +60,9 @@ sources `scripts/lib/firmware.sh`); builds and QEMU through `validate.sh`.
 
 - [x] Validate command green (`--pre-merge`)
 - [ ] Agent review done (Opus, firmware critical), blocking findings fixed
+- [ ] **Merge gate, a box session** on the fat-LTO radio image: the `engine stack` of the `heap:` line
+      at least 2 KB unused with a depth script recipe running, the `http stack` unused at least
+      2 KB after a login and a pass through the interface's pages; the merge waits for it
 - [ ] Demo seen and approved by the user: the size lines before and after, the ceiling failing on
       purpose; the box session's check left for the user's next session (boot, `load:` and `heap:`
       against the previous session, a login under 2 s, a script recipe installed and running)

@@ -93,9 +93,10 @@ asks for it). Measured alone (on R1 with `opt-level = "z"`):
 ### R4: ESP-IDF's assertions without their text (`firmware/sdkconfig.defaults`)
 
 `CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y`, for every image. An ESP-IDF assertion that
-fails still stops the chip the same way (`abort() was called at PC 0x...`, which `fw_broken` reads,
-then the restart the supervisor counts), without the file, line and expression text; the PC and the
-backtrace point to the place with the image's ELF. QuickJS's C code is compiled with its own flags
+fails still stops the chip (it prints `assert failed: 0x<PC>`, without the file, line and expression
+text, then the backtrace and the restart the supervisor counts); `fw_broken`'s pattern has no
+`assert failed`, so such a stop is seen through the reset count only, before this change as after
+it. The PC and the backtrace point to the place with the image's ELF. QuickJS's C code is compiled with its own flags
 and keeps its assertions; Rust's are unchanged. Measured on top of R1 to R3:
 **−48,048 bytes (−47 KB)**. `scripts/validate.sh` checks the setting is in the radio build's
 `sdkconfig`, as it checks the others.
@@ -241,8 +242,13 @@ Found by searching `75 %`, `75 percent`, `82 %`, `opt-level`, `build-std`, `ota_
 - [ ] No log line the scripts parse changes (the QEMU runs, `qemu.sh --box --storage good` and the
       tests of `box_session_script.rs` pass unchanged).
 - [ ] `docs/memory-budget.md` and the decision hold the figures.
-- [ ] On the box, at the user's next box session (not tonight): boot, `load:` and `heap:` lines
-      comparable to the last session's, a login under 2 s, a script recipe installed and running.
+- [ ] **The merge gate**: this spec does not merge before a box session on the fat-LTO radio image.
+      Boot, `load:` and `heap:` lines comparable to the last session's, a login under 2 s, a script
+      recipe installed and running, and: the `engine stack` unused bytes of the `heap:` line at
+      least 2 KB with a depth script recipe running (QEMU's figure is the sim path's only: it does
+      not pass through `run_metered`), and the `http stack` unused of the `heap:` line at least
+      2 KB after a login and a pass through the interface's pages (fat LTO changed every thread's
+      frames; QEMU has no HTTP server).
 
 ## Edge cases
 
@@ -258,8 +264,8 @@ Found by searching `75 %`, `75 percent`, `82 %`, `opt-level`, `build-std`, `ota_
   that file, so the first CI run after the merge downloads ESP-IDF once.
 - **Build time**: fat LTO links longer (the radio image from clean: 104 s → 128 s on the Mac);
   the CI's firmware job time is noted before and after.
-- **An ESP-IDF assertion fails on a box**: `abort() was called at PC ...` without the expression;
-  decoded with the ELF of that build.
+- **An ESP-IDF assertion fails on a box**: `assert failed: 0x<PC>` without the expression;
+  decoded with the ELF of that build (adding `assert failed` to `fw_broken` is a separate fix).
 - **QEMU's heap figures**: `optimize_for_size` changes `alloc`'s sort, which may allocate less
   scratch; the QEMU limits (350 KB peak, 64 KB internal minimum) are the check.
 

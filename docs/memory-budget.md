@@ -150,7 +150,7 @@ The radio image's application, as `esptool elf2image` writes it (the size line o
 | With spec 042 (2026-11-27): the install, update and removal code, the catalogue and the file checks, minus the script's 15 KB of source | 2966 KB | 72 % |
 | With spec 046 (2026-11-27): the native `motion-light` recipe's code (its crate, its registration) gone from the radio image, 34 KB smaller | 2932 KB | 71 % |
 | Before spec 095 (`main` at the merge of spec 093, 2026-12-02, `opt-level = "s"`, no LTO) | 3447 KB (3,512,336 bytes at `1e9fe9a`, 3430 KB) | 84 % (83 % at `1e9fe9a`) |
-| With spec 095 (2026-12-02): built for size, 440 KB smaller | 3,079,856 bytes (3007 KB) | 73 % |
+| With spec 095 (2026-12-02): built for size, 440 KB smaller | 3,076,512 bytes (3004 KB) | 73 % |
 
 The difference, **134,560 bytes (131 KB)**, is the TLS client (ESP-IDF's HTTP client, `esp-tls`, the
 client side of mbedTLS), the common certificate bundle (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN`,
@@ -205,7 +205,10 @@ The ceiling: `SIZE_CEILING_PERCENT=80` in `scripts/lib/firmware.sh`, 3,355,443 b
 `validate.sh` fails, the box session's P5 is KO and `release.sh` refuses to sign above it.
 
 The engine thread's stack with fat LTO (D126): `engine stack 4984 of 32768 unused` in the QEMU run under
-a script at QuickJS's limit (3292 B on 2026-11-27 without LTO), the figure to watch.
+a script at QuickJS's limit (3292 B on 2026-11-27 without LTO). That figure is the sim path's only
+(`script_phase::run`, not `run_metered`); the radio image's `engine stack` and `http stack` under fat
+LTO are read on the box (spec 095's merge gate: at least 2 KB unused each, with a depth script
+recipe running, and after a login and a pass through the interface's pages).
 
 ## Not counted
 

@@ -53,6 +53,6 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 CONFIG_SPIRAM_SPEED_80M=y
 # Size (spec 095): ESP-IDF assertions without their text (file, line, expression), about 47 KB. A failed
-# assertion still stops the chip (`abort() was called at PC 0x...`, which the scripts read); the PC
-# and the build's ELF find the place. Rust's panics and QuickJS's assertions are unchanged.
+# assertion still stops the chip (it prints `assert failed: 0x<PC>`, then the restart: the scripts see
+# it through the reset count, not `fw_broken`'s patterns); the PC and the build's ELF find the place. Rust's panics and QuickJS's assertions are unchanged.
 CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y

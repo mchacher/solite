@@ -2723,14 +2723,16 @@ larger slot needs a new partition table, which only a USB flash of every box wri
   `"s"`); `std` is built with `build-std-features = ["optimize_for_size"]` (no backtrace
   symbolizer); `log` has `release_max_level_info`; ESP-IDF's assertions lose their text
   (`CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y`). The radio image goes from 3447 KB (84 %) to
-  3007 KB (73 %), with the same log lines, API and partition table. Every image must stay under 80 %
+  3004 KB (73 %), with the same log lines, API and partition table. Every image must stay under 80 %
   of its slot (`SIZE_CEILING_PERCENT` in `scripts/lib/firmware.sh`): `validate.sh` fails, the box
   session's P5 is KO, `release.sh` refuses to sign; raising it is a decision, never a silent edit.
 - **Stack rule**: fat LTO inlined cold helpers with large locals into frames that stay live while
   a script runs, and the engine thread's 32 KB stack was overrun by a script at QuickJS's limit (a
   silent heap corruption, seen as an `xQueueSemaphoreTake` assertion in QEMU). A big helper on the
   path above the scripts is `#[inline(never)]` (`apply_batch` in `run_metered`, `install_step` in the
-  script phase), and the engine stack's unused bytes in the QEMU run are the check.
+  script phase), and the engine stack's unused bytes in the QEMU run are the check for the sim path only (it does
+  not pass through `run_metered`): the radio image's `engine stack` and `http stack` are read on the
+  box, at least 2 KB unused each, and spec 095 does not merge before that session.
 - **Rejected**: `opt-level = "z"` (112 KB more, a speed risk before a box timing), `-Zlocation-detail=none`,
   `-Cpanic=immediate-abort` (no place or message for a panic), `ESP_ERR_TO_NAME_LOOKUP=n` (8 KB,
   unreadable errors), IPv6 off (changes the network), enterprise Wi-Fi off (no gain).
