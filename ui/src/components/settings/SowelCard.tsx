@@ -1,6 +1,6 @@
-// Solite's own (spec 064, D91): the link with Sowel. Not attached, the admin asks for a pairing
-// code (6 digits, 5 minutes) and types it in Sowel; attached, the card names the Sowel and offers
-// the detach, which revokes its token. Sowel's `card` and tokens, the Modal of the other cards.
+// Solite's own (spec 064, D91; spec 100, D125): the link with Sowel. Not attached, the admin asks
+// for a pairing code (6 digits, 5 minutes) and types it in Sowel with the page's address; attached,
+// the card names the Sowel and offers the detach, which revokes its token. Sowel's `card` and tokens, the Modal of the other cards.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { askPairingCode } from "../../api";
@@ -108,6 +108,8 @@ export function SowelCard() {
               <p className="text-small text-text-secondary">
                 {t("sowel.codeLeft", { time: `${minutes}:${seconds}` })}
               </p>
+              <p className="text-small text-text-secondary mt-2">{t("sowel.address")}</p>
+              <p className="text-body text-text select-all">{window.location.origin}</p>
             </div>
           )}
           {code && left === 0 && (

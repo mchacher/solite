@@ -12,8 +12,8 @@ pub fn token_hex(bytes: &[u8; 16]) -> String {
     hex(bytes)
 }
 
-/// Who a request is: an account (its id and role), or the Sowel the box is attached to (D91),
-/// which keeps every right.
+/// Who a request is: an account (its id and role), or the Sowel the box is attached to (D91), a
+/// standard session plus its own detach (D125, `users::standard_refusal`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Identity {
     Sowel,

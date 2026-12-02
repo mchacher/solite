@@ -676,7 +676,8 @@ and a person at the box confirms (decisions D47 to D49).
   before its body is read. Every read is open to both roles but `/users`, `/backup` and `GET
   /settings` (Sowel's admin-only reads) and the box's own `GET /system/resources`, `GET
   /system/supervisor` and `GET /integrations/solite/permit-join` (403). `GET /system/sowel` stays
-  open, so everyone sees the link's banner. Sowel's own token keeps its rights.
+  open, so everyone sees the link's card. Sowel's own token has this list too, plus the detach of
+  its own link.
 - **The confirmation at the box.** The core asks an adapter, `Presence`, whether a person at the
   box confirmed. The Mac host (loopback only) confirms always. The box, until its button is wired,
   confirms during the 10 minutes after a power-on boot (power-on, external reset or USB, as the
@@ -734,8 +735,9 @@ and a person at the box confirms (decisions D47 to D49).
 
 ### Attaches to Sowel
 
-A box becomes an annex of a Sowel: Sowel is then its master and the box's own interface reads only
-(decision D91). The box needs to know nothing of Sowel but the pairing.
+A box becomes an annex of a Sowel: the box stays the owner of its annex and its interface is the
+same attached or not; Sowel shows and operates it (decision D125, which replaces D91's read-only
+part). The box needs to know nothing of Sowel but the pairing.
 
 - **The pairing code**: `POST /api/v1/system/sowel/pairing-code` (Solite's, behind the gate, an
   empty body or `{}`) answers 201 `{code, expiresAt}`: 6 digits, valid 5 minutes, one at a time (a
@@ -748,11 +750,16 @@ A box becomes an annex of a Sowel: Sowel is then its master and the box's own in
   without an account; 409 while attached; 429 `Rate limit exceeded, retry in 1 minute` after 10
   attempts in a minute (the window is the code's own: it never blocks the login, and the login
   never blocks it).
-- **The token** opens the API and `/ws` as an access token does, with no end date, until a detach.
+- **The token** opens `/ws` and the API with the rights of a `standard` session (Sowel's allow-list
+  of spec 077) plus its own detach (`DELETE /system/sowel`), with no end date, until a detach:
+  every other write is 403 `Admin access required` before its body is read, and the reads a
+  standard session is refused stay refused (`/users`, `/backup`, `GET /settings`, the resources,
+  the supervisor, the pairing window). The `/me` routes answer it 401 `Not authenticated` (no
+  account behind it).
   A detach (or a factory reset) closes at once every live connection opened with it: close code
   4001 `Invalid token`, within a second, on the host and on the box; the other connections stay.
   Attach and detach are the live event `system.sowel.changed` `{attached}` (topic `system`, Solite's
-  own), which turns an open page read-only or editable without a reload.
+  own), which makes an open page's card follow an attach made from Sowel's side.
   The box keeps its SHA-256 only, in `sowel.json` (`tokenHash`, `name`, `url`, `attachedAt`),
   apart from `auth.json`, which keeps its shape, and bound to the account it was made under
   (`accountId`; a link of another account, from a reset made by an older build, is dropped, the
@@ -763,16 +770,12 @@ A box becomes an annex of a Sowel: Sowel is then its master and the box's own in
 - **The state**: `GET /api/v1/system/sowel` answers `{attached, name, url, attachedAt}`.
   `DELETE /api/v1/system/sowel` detaches (204, the token is revoked at once; 404 `Not attached to
   Sowel` when it is not).
-- **The box's own admin keeps its writes through the API**: only the interface reads only, so a box
-  whose Sowel is gone stays recoverable by a script.
 - **The interface** (the Sowel page, "Link with Sowel"): "Attach to Sowel" shows the code and its
-  remaining time; attached, the card names the Sowel and the date and offers "Detach" (with a
-  confirmation). While attached, a banner under the top bar says so, and the interface's client
-  refuses every write but the orders (an equipment's and a zone's), the recipe actions, the login,
-  a person's own account (`/me`, its preferences and password, spec 077), the detach, the update, its check and the restart (the dashboard's tiles are edited on Sowel's
-  side then, not here), with the text "This box is attached to Sowel: change it there, or detach
-  it first".
-- mDNS is not announced: Sowel is given the box's address.
+  remaining time and, under it, the address of the page (`window.location.origin`) to type in Sowel
+  with the code; attached, the card names the Sowel, its address and the date and offers "Detach"
+  (with a confirmation). Attached or not, no banner and no write refused: every page behaves as
+  detached.
+- mDNS is not announced: the card shows the address to type in Sowel with the code.
 
 ### Organises the home in zones and equipments
 
@@ -1813,8 +1816,7 @@ copy embedded in the radio image at build time.
   reorder (or the keyboard), rename it in place, change its icon, choose a sensor's shown values,
   remove it (a refused change is shown above the grid); "Add a widget" opens Sowel's window with two tabs, Equipment (a room, then its
   equipments of the twenty-one types with rules) and Zone (a room and one of the four families). The
-  edit mode, its window and the phone's sheet load on first use. Attached to Sowel the page has no
-  edit button; its tiles still act.
+  edit mode, its window and the phone's sheet load on first use.
 - **The room** (spec 069, as Sowel's zone page): the room's name as the title from `lg` (below it the top
   bar names the room) and Sowel's lights line ("1 light on") from `sm`; Sowel's pills (temperature,
   humidity, luminosity, motion, lights, and for a room with shutters "<open>/<total>, <position>"
@@ -3001,3 +3003,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 075 | The dashboard as Sowel's: the home page's grid of equipment and zone tiles with their controls, its edit mode, Sowel's `/dashboard/widgets` routes, the widgets in `dashboard-widgets.json` never held in RAM; the zone orders allowed while attached |
 | 077 | Local users as Sowel's: up to 8 accounts (the first in `auth.json`, the others in `users.json`, never held in RAM), the admin and standard roles with Sowel's allow-list, the `/users` and `/me` routes, the Users page and My account, what a standard user sees |
 | 078 | The language picker as Sowel's: My account's Preferences card (language, theme), the language kept in the account and applied at login in any browser, the theme kept in the browser, `theme` accepted and ignored by `PUT /me/preferences` |
+| 100 | The link with Sowel, increment 110a: attached, the box's interface stays editable (no read-only rule, no banner), Sowel's token has a standard session's rights plus its own detach instead of an administrator's, and the card shows the page's address with the pairing code |
