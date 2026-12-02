@@ -211,6 +211,21 @@ fw_check_update_stack() {
   return 0
 }
 
+# The impacts' storage check of the sim image (D128, `firmware/src/impacts_check.rs`), $1 the log:
+# the `impacts check:` line is there and the calls lost at most IMPACTS_LOST_LIMIT bytes of the
+# internal RAM. A thread started and joined per call lost 160 to 176 bytes each for good (about 34 KB
+# for the 200 calls); the permanent `impacts` thread loses none. Prints the reason and returns 1
+# otherwise.
+IMPACTS_LOST_LIMIT=512
+fw_check_impacts_leak() {
+  line=$(grep -a 'impacts check: ' "$1" | tail -n 1)
+  [ -n "$line" ] || { echo "the impacts check's line (impacts check: ...) is missing."; return 1; }
+  lost=$(echo "$line" | sed -nE 's/.*bytes free, ([0-9]+) lost.*/\1/p')
+  [ -n "$lost" ] || { echo "the impacts check went wrong: ${line#*impacts check: }"; return 1; }
+  [ "$lost" -le "$IMPACTS_LOST_LIMIT" ] || { echo "the impacts' storage lost $lost bytes of internal RAM over its calls, above the $IMPACTS_LOST_LIMIT bytes allowed: a thread started per call leaks (D128)."; return 1; }
+  return 0
+}
+
 # QuickJS in an image (spec 041): true when the ELF $1 holds it (`JS_NewRuntime`, which the linker
 # keeps only when something calls it). The symbol table first (ESP-IDF's own `nm`, found beside its
 # compiler); the bytes of the file when no `nm` is there.

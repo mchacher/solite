@@ -162,6 +162,10 @@ Each of the three programs starts and says which tool it is, with its version:
   stack, standing for the TLS handshake a box runs there and the image, with no network, cannot
   (D68's margin); the signature check after the download is deeper still, so 1024 bytes is what
   is left at the deepest point (8336 unused measured).
+  It then calls the storage the box reads its impacts, widgets and accounts through (the permanent
+  `impacts` thread, D128) 200 times, a write first, and logs `impacts check: 200 calls, internal
+  <before> -> <after> bytes free, <n> lost`; the run fails when the calls lost more than 512 bytes
+  of internal RAM (a thread started per call lost 176 bytes each).
   At the end of the scenario, after the saves, the image logs the same `load:` line once.
   After the `engine:` line the image QEMU runs (built with the scripts, never flashed on the box)
   loads the `motion-light` script and starts the realistic home's three kept `motion-light`

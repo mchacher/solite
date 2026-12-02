@@ -2041,6 +2041,54 @@ fn an_image_above_75_percent_of_the_slot_gets_a_warning_and_a_small_one_does_not
 }
 
 // ---------------------------------------------------------------------------------------------
+// The impacts' storage check of the QEMU image (D128)
+// ---------------------------------------------------------------------------------------------
+
+/// `fw_check_impacts_leak` on a log made of `lines`: its exit status and what it printed.
+fn impacts_leak_check(lines: &str) -> (bool, String) {
+    let dir = TempDir::new("impacts-leak");
+    let log = dir.path().join("serial.log");
+    fs::write(&log, lines).unwrap();
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg(r#". "$1"; fw_check_impacts_leak "$2""#)
+        .arg("sh")
+        .arg(FIRMWARE_LIB)
+        .arg(&log)
+        .output()
+        .unwrap();
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).trim().to_string(),
+    )
+}
+
+fn impacts_line(lost: u32) -> String {
+    format!(
+        "I (10802) solite_firmware::impacts_check: impacts check: 200 calls, internal 352271 -> {} bytes free, {lost} lost\n",
+        352_271 - lost
+    )
+}
+
+#[test]
+fn the_impacts_check_fails_when_its_calls_lose_internal_ram() {
+    assert_eq!(impacts_leak_check(&impacts_line(0)), (true, String::new()));
+    assert!(impacts_leak_check(&impacts_line(512)).0);
+    // A thread started per call: 176 bytes each, as measured before the fix.
+    let (ok, reason) = impacts_leak_check(&impacts_line(35_224));
+    assert!(!ok);
+    assert!(reason.contains("lost 35224 bytes"), "{reason}");
+    let (ok, reason) = impacts_leak_check("I (1) other: line\n");
+    assert!(!ok);
+    assert!(reason.contains("impacts check's line"), "{reason}");
+    let (ok, reason) = impacts_leak_check(
+        "I (10802) solite_firmware::impacts_check: impacts check: 200 calls, garbled\n",
+    );
+    assert!(!ok);
+    assert!(reason.contains("went wrong"), "{reason}");
+}
+
+// ---------------------------------------------------------------------------------------------
 // The update's stack check of the QEMU image (D60)
 // ---------------------------------------------------------------------------------------------
 
