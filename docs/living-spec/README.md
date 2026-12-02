@@ -180,15 +180,23 @@ Each of the three programs starts and says which tool it is, with its version:
   memory limit, the internal RAM minimum is under 64 KB, either stack keeps less than 2 KB unused,
   or the heap peak passes 612 KB. The two gates measure two things: the `engine:` line's 350 KB is
   the engine with the home's three instances stopped (the engine runs with no script loaded); the script
-  phase's 612 KB (350 KB for the engine, 224 KB, the share of one recipe, and 38 KB for the engine's one runtime: its empty context, 26 KB, and the owner of each block, 11 KB) is the
+  phase's 612 KB (350 KB for the engine, 224 KB, the share of one recipe, and 38 KB for the engine's one runtime: its empty context, 26 KB, and the heap's headers of a share's blocks, about 11 KB: the owner of each block is in QuickJS's own header since spec 098) is the
   whole heap (internal RAM and PSRAM), free before the engine started minus the lowest free seen
   until the home's scenario has played again with the `motion-light` runtime loaded and the three
   instances running (the depth script comes after it). At its end the phase loads eight scripts
   together in the home's runtime (`motion-light`, six others of the catalogue's eight, `switch-light`
   being left out, and the 32 KB `big-recipe` with its 4 instances) and logs `script phase: 8 scripts 8 loaded, runtime <n> B of
   <n> B, shares ...`, `script phase: 8 scripts internal RAM <KB> KB free at the lowest` and the
-  count of blocks with what their owner costs; the run fails when fewer than eight load, the
-  runtime holds more than `SHARED_MEMORY_LIMIT` KB (780 KB), or the runtime less the smallest share is above the limit less
+  count of blocks, the PSRAM they take (`script phase: 8 scripts psram free drop <n> B, blocks <n>`),
+  the room above the eight scripts against the room before spec 098, the heap's headers counted in both
+  (`script phase: room above the 8 scripts <n> B, honest before <n> B`), and what the runtime holds after they
+  are unloaded against the empty context kept first (`script phase: after unload runtime <n> B, anchor <n> B,
+  books <n> B, foreign owners <n>`); the run fails when fewer than eight load, the
+  room is below the room before, the runtime after the unload holds more than the empty context's bytes and 12 KB of its own, a book is still
+  charged, a block is freed under an owner number nobody was ever given (a corrupt header), the allocator's count for a next context
+  of the shim is below what the heap lost for it (`engine study: next context heap drop <n> B, counted <n> B`),
+  the vendored QuickJS's header test or the shim's compile under 12 KB of stack fails, the
+  runtime holds more than `SHARED_MEMORY_LIMIT` KB (784 KB), or the runtime less the smallest share is above the limit less
   160 KB (it logs `script phase: admission runtime - smallest share <n> B, limit - 160 KB <n> B`: the last of
   the eight would not have been admitted), or the internal RAM falls under 64 KB. The phase also logs the
   shim's cost in the first context and in each other one, the Rust-side bytes included (`engine study: shim ...`).
@@ -1788,17 +1796,21 @@ same routes and from a room's page, with the same log, state and events.
   on another box the restored instances stay stopped until the recipe is installed.
 - **Bounds**: 8 scripts of at most 32 KB, at most 4 instances of each and 16 in all (a fifth is
   refused: 400 `Too many instances of <recipe id> (max 4)`; on restore the fifth and later fail to
-  restore with that text and stay stopped); all run in one QuickJS runtime of at most `SHARED_MEMORY_LIMIT` (780 KB) on the
+  restore with that text and stay stopped); all run in one QuickJS runtime of at most `SHARED_MEMORY_LIMIT` (784 KB, the instances' bookkeeping
+  included) on the
   box (twice that on the Mac, whose pointers are twice as large), each in a context of its own, shared by
   its instances. Each recipe has a share of at most 224 KB (448 KB on the Mac): the bytes allocated
   while its code runs (its load, its calls, its timers), less those freed then, are counted to it
-  (on the box the allocator remembers the owner of each block in a 4-byte header, a block that
-  grows keeping its first owner, owner numbers never given twice, and refuses an allocation past the
+  (on the box the allocator remembers the owner of each block in three bytes of QuickJS's own block
+  header, counts each block with the heap's own header, a block that grows keeping its first owner,
+  owner numbers of 24 bits given again only after 16,777,215 claims, and refuses an allocation past the
   share; on the Mac the core counts what the runtime gained around each call and holds QuickJS's own
   limit to the share for the call, which makes the count approximate there: a collection inside one
   recipe's call frees another's garbage and is subtracted from the caller only), and a recipe that goes past its share, or
   finds the runtime full, fails alone (`Script recipe failed: out of memory (limit 224 KB)`), the
-  others run on. An installed script's source is not kept in RAM: a rebuild after a failure and an
+  others run on. Each recipe's share also holds its instances' bookkeeping (handlers, timers, state): an
+  API call that would take it past the share, or the runtime past its limit, fails the recipe alone with the
+  same `out of memory (limit 224 KB)`. An installed script's source is not kept in RAM: a rebuild after a failure and an
   update's rollback read its file again (`scripts/<id>.srs`), checked as at the boot load (the
   recipe key's signature, and the version that was loaded: otherwise the recipe stays failed with
   `the script's file: <reason>` or `the script's file is version <v>, not <w>`); a recipe's
@@ -1814,7 +1826,7 @@ same routes and from a room's page, with the same log, state and events.
   the runtime or the recipe's share over 85 % of its limit, or the runtime 32 KB more than the last
   collection left, is followed by a garbage collection (one also runs inside a call once the recipe
   has used three quarters of its room, before it is failed for its share). The engine keeps each instance's handlers, timers and state, and
-  each call's log lines, itself, and holds their bounds at each call of the API (the state a JSON
+  each call's log lines, itself, once (the state an instance serves and saves is the one its calls keep), and holds their bounds at each call of the API (the state a JSON
   object of at most 512 bytes, at most 16 timers, 32 handlers, aliases of at most 64 bytes and 512 bytes in all (a ninth distinct alias of 64 bytes answers `Too many alias bytes (at most 512)`), at most 21 log lines).
   A script reaches what the engine keeps only through the API. A call that leaves its nearest
   monotonic timer due past 2^53 ms fails the recipe. A call into the engine made with less than 1.5 KB of the script's stack left (the box's build) fails the recipe as a stack overflow, as a deep JavaScript call does. A fifth instance never runs, whichever way it
@@ -1887,8 +1899,8 @@ sparkline of each recorded measure. The history is counted in the memory budget'
 "installed", "state": "ready" | "failed" | "refused", "reason" | null, "held", "limit",
 "instances", "calls", "averageUs", "maxUs"}], "runtime": {"held", "limit", "recipes"}, "catalogue": {"readAt"
 (ISO 8601) | null, "error" | null}}`, bytes and microseconds as numbers. A script's `held` is its share
-as counted and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
-what the engine's one runtime holds in all, its limit and `recipes`, the number of script recipes the engine holds at most (8); `catalogue` is when the recipe catalogue
+as counted, its instances' bookkeeping included, and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
+what the engine's one runtime holds in all (the instances' bookkeeping included), its limit and `recipes`, the number of script recipes the engine holds at most (8); `catalogue` is when the recipe catalogue
 was last read and why the last read failed (they were in the store's answer before D89). `builtIn` is a
 script given by `--recipe-script`; a refused file has `held` 0. The Mac answers `internal` and
 `psram` `null` and `storage.total` `null` (`used`: the files of its data folder). The storage
@@ -3114,7 +3126,7 @@ In the emulated ESP32 it stays under 350 KB for the realistic home with the fixt
 playing on the simulated radio inside the image (no network, no HTTP client, logs as the scenario
 fills them). The same image pulls a release from an in-memory fetch adapter on a thread of 20 KB
 and must leave 8 KB of that stack unused, the room for the TLS handshake the box runs. Script
-recipes have a ceiling of their own, 816 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 780 KB, 8 recipes of at most 224 KB each, and the instances' bookkeeping, 36 KB at its bounds), counted beside the
+recipes have a ceiling of their own, 784 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 8 recipes of at most 224 KB each, their instances' bookkeeping and the heap's block headers included), counted beside the
 engine's in both the realistic home and the worst case. It stays
 under 1 MB with every bound of the core at its maximum (64 devices of 8 data, 5 energy meters
 and `energy.json` at its largest, 32 zones, 64

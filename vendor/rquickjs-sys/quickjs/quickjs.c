@@ -299,6 +299,15 @@ typedef struct JSMallocBlockHeader {
     _Alignas(JS_ARENA_ALIGN) uint8_t user_data[];
 } JSMallocBlockHeader;
 
+/* Solite patch (spec 098): with the arena off (JS_ARENA_LARGE_BLOCKS_ONLY) QuickJS never reads
+   nor writes the first three bytes of this header (block_idx, block_size_idx): they belong to the
+   backing allocator, which keeps the block's owner there (firmware/src/script_alloc.rs). The layout
+   is pinned here; byte 3 (the bitfield) is checked by JS_SoliteHeaderSelfTest. */
+_Static_assert(sizeof(JSMallocBlockHeader) == 8, "JSMallocBlockHeader is 8 bytes");
+_Static_assert(sizeof(((JSMallocBlockHeader *)0)->u) == 2, "u is 2 bytes");
+_Static_assert(offsetof(JSMallocBlockHeader, block_size_idx) == 2, "block_size_idx is byte 2");
+_Static_assert(offsetof(JSMallocBlockHeader, ref_count) == 4, "ref_count is at byte 4");
+
 typedef struct JSArena {
     struct list_head free_link;   /* in free_arena_list[idx] while not full */
     struct list_head link;        /* in arena_list[idx] for the whole lifetime */
@@ -1786,8 +1795,10 @@ static no_inline void *arena_malloc_large(JSRuntime *rt, size_t size)
                          sizeof(JSMallocBlockHeader) + size);
     if (!b)
         return NULL;
+#if !JS_ARENA_LARGE_BLOCKS_ONLY
     b->u.block_idx = JS_ARENA_FREE_NIL;
     b->block_size_idx = 0xff; /* fail safe */
+#endif
     return b->user_data;
 }
 
@@ -1798,8 +1809,10 @@ static no_inline void *arena_calloc_large(JSRuntime *rt, size_t size)
                          sizeof(JSMallocBlockHeader) + size);
     if (!b)
         return NULL;
+#if !JS_ARENA_LARGE_BLOCKS_ONLY
     b->u.block_idx = JS_ARENA_FREE_NIL;
     b->block_size_idx = 0xff; /* fail safe */
+#endif
     return b->user_data;
 }
 
@@ -1849,6 +1862,12 @@ static void js_arena_free(JSRuntime *rt, void *ptr)
     if (!ptr)
         return;
     b = container_of(ptr, JSMallocBlockHeader, user_data);
+#if JS_ARENA_LARGE_BLOCKS_ONLY
+    /* Solite patch (spec 098): every block is a large one or the zero-size block, told apart by
+       address only (the header's first three bytes are the backing allocator's). */
+    if (b != arena_zero_block(rt))
+        rt->mf.js_free(rt->malloc_state.opaque, b);
+#else
     if (unlikely(b->u.block_idx == JS_ARENA_FREE_NIL)) {
         /* large or zero-size block */
         if (b == arena_zero_block(rt)) {
@@ -1875,6 +1894,7 @@ static void js_arena_free(JSRuntime *rt, void *ptr)
             rt->mf.js_free(rt->malloc_state.opaque, ar);
         }
     }
+#endif
 }
 
 static size_t js_arena_usable_size(JSRuntime *rt, const void *ptr)
@@ -1884,6 +1904,16 @@ static size_t js_arena_usable_size(JSRuntime *rt, const void *ptr)
     if (!ptr)
         return 0;
     b = container_of(ptr, JSMallocBlockHeader, user_data);
+#if JS_ARENA_LARGE_BLOCKS_ONLY
+    if (b == arena_zero_block(rt)) {
+        return 0;
+    } else {
+        size_t size = rt->mf.js_malloc_usable_size(b);
+        if (size != 0)
+            size -= sizeof(JSMallocBlockHeader);
+        return size;
+    }
+#else
     if (b->u.block_idx == JS_ARENA_FREE_NIL) {
         if (b == arena_zero_block(rt)) {
             return 0;
@@ -1896,6 +1926,7 @@ static size_t js_arena_usable_size(JSRuntime *rt, const void *ptr)
     } else {
         return arena_block_sizes[b->block_size_idx] - sizeof(JSMallocBlockHeader);
     }
+#endif
 }
 
 static void *js_arena_realloc(JSRuntime *rt, void *ptr, size_t size)
@@ -1904,6 +1935,20 @@ static void *js_arena_realloc(JSRuntime *rt, void *ptr, size_t size)
 
     /* js_realloc_rt already handles ptr == NULL and size == 0 */
     b = container_of(ptr, JSMallocBlockHeader, user_data);
+#if JS_ARENA_LARGE_BLOCKS_ONLY
+    /* Solite patch (spec 098): the backing allocator's realloc keeps the header's bytes, owner
+       included. */
+    if (b == arena_zero_block(rt)) {
+        return js_arena_malloc(rt, size);
+    } else {
+        JSMallocBlockHeader *nb;
+        nb = rt->mf.js_realloc(rt->malloc_state.opaque, b,
+                               sizeof(JSMallocBlockHeader) + size);
+        if (!nb)
+            return NULL;
+        return nb->user_data;
+    }
+#else
     if (b->u.block_idx == JS_ARENA_FREE_NIL) {
         if (b == arena_zero_block(rt)) {
             return js_arena_malloc(rt, size);
@@ -1943,6 +1988,7 @@ static void *js_arena_realloc(JSRuntime *rt, void *ptr, size_t size)
         js_arena_free(rt, ptr);
         return new_ptr;
     }
+#endif
 }
 
 static void *js_arena_calloc(JSRuntime *rt, size_t count, size_t size)
@@ -2315,6 +2361,7 @@ static inline bool js_check_stack_overflow(JSRuntime *rt, size_t alloca_size)
 
 JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
 {
+    JSMallocBlockHeader *rb;
     JSRuntime *rt;
     JSMallocState ms;
 
@@ -2322,9 +2369,12 @@ JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
     ms.opaque = opaque;
     ms.malloc_limit = 0;
 
-    rt = mf->js_calloc(opaque, 1, sizeof(JSRuntime));
-    if (!rt)
+    /* Solite patch (spec 098): the runtime's own block begins with a JSMallocBlockHeader like
+       every other block, so the backing allocator may keep its bytes in the first three of them. */
+    rb = mf->js_calloc(opaque, 1, sizeof(JSMallocBlockHeader) + sizeof(JSRuntime));
+    if (!rb)
         return NULL;
+    rt = (JSRuntime *)rb->user_data;
     rt->mf = *mf;
     if (!rt->mf.js_malloc_usable_size) {
         /* use dummy function if none provided */
@@ -2332,7 +2382,7 @@ JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
     }
     /* Inline what js_malloc_rt does since we cannot use it here. */
     ms.malloc_count++;
-    ms.malloc_size += rt->mf.js_malloc_usable_size(rt) + MALLOC_OVERHEAD;
+    ms.malloc_size += rt->mf.js_malloc_usable_size(rb) + MALLOC_OVERHEAD;
     rt->malloc_state = ms;
     js_arena_init(rt);
     rt->malloc_gc_threshold = 256 * 1024;
@@ -2443,6 +2493,53 @@ JSRuntime *JS_NewRuntime(void)
 void JS_SetMemoryLimit(JSRuntime *rt, size_t limit)
 {
     rt->malloc_state.malloc_limit = limit;
+}
+
+/* Solite patch (spec 098): the bytes QuickJS's own accounting holds for the runtime of `ctx`
+   (JS_ComputeMemoryUsage's `malloc_size`, without walking the heap). */
+size_t JS_SoliteMallocSize(JSContext *ctx)
+{
+    return ctx->rt->malloc_state.malloc_size;
+}
+
+/* Solite patch (spec 098): checks what the owner bytes rely on. A block taken through a runtime
+   whose first three bytes are written (as the box's allocator does) keeps gc_obj_type, mark and
+   ref_count (byte 3 and bytes 4 to 7, which `offsetof` cannot pin for the bitfield), and a realloc
+   carries all of them. True when everything holds. */
+bool JS_SoliteHeaderSelfTest(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    uint8_t *p, *q;
+    JSMallocBlockHeader *b;
+    bool ok = false;
+
+    if (!rt)
+        return false;
+    p = js_malloc_rt(rt, 24);
+    if (!p)
+        goto done;
+    b = js_rc(p);
+    b->gc_obj_type = 0x55 & 0x7f;
+    b->mark = 1;
+    b->ref_count = 0x12345678;
+    ((uint8_t *)b)[0] = 0xaa;
+    ((uint8_t *)b)[1] = 0xbb;
+    ((uint8_t *)b)[2] = 0xcc;
+    if (b->gc_obj_type != (0x55 & 0x7f) || b->mark != 1 || b->ref_count != 0x12345678 ||
+        ((uint8_t *)b)[0] != 0xaa || ((uint8_t *)b)[1] != 0xbb || ((uint8_t *)b)[2] != 0xcc) {
+        js_free_rt(rt, p);
+        goto done;
+    }
+    q = js_realloc_rt(rt, p, 4096);
+    if (!q)
+        goto done;
+    b = js_rc(q);
+    ok = b->gc_obj_type == (0x55 & 0x7f) && b->mark == 1 && b->ref_count == 0x12345678 &&
+        ((uint8_t *)b)[0] == 0xaa && ((uint8_t *)b)[1] == 0xbb && ((uint8_t *)b)[2] == 0xcc;
+    js_free_rt(rt, q);
+ done:
+    JS_FreeRuntime(rt);
+    return ok;
 }
 
 void JS_SetDumpFlags(JSRuntime *rt, uint64_t flags)
@@ -2831,7 +2928,7 @@ void JS_FreeRuntime(JSRuntime *rt)
             if (rt->rt_info)
                 printf("%s:1: ", rt->rt_info);
             printf("Memory leak: %zd bytes lost in %zd block%s\n",
-                   s->malloc_size - sizeof(JSRuntime),
+                   s->malloc_size - sizeof(JSRuntime) - sizeof(JSMallocBlockHeader),
                    s->malloc_count - 1, &"s"[s->malloc_count == 2]);
             leak = true;
         }
@@ -2844,7 +2941,7 @@ void JS_FreeRuntime(JSRuntime *rt)
 
     {
         JSMallocState *ms = &rt->malloc_state;
-        rt->mf.js_free(ms->opaque, rt);
+        rt->mf.js_free(ms->opaque, container_of(rt, JSMallocBlockHeader, user_data));
     }
 
     if (leak)

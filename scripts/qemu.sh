@@ -343,7 +343,7 @@ while [ "$elapsed" -lt "$TIMEOUT" ]; do
   if [ "$MODE" = box ] && [ "$STORAGE_KIND" = blank ] && grep -aq 'storage: cannot mount' "$LOG"; then
     show_failure "the firmware kept a blank partition."
   fi
-  if ok && { [ "$MODE" != sim ] || grep -aq 'script phase: owner of a block' "$LOG"; }; then
+  if ok && { [ "$MODE" != sim ] || grep -aq 'script phase: books of 16 instances at every bound' "$LOG"; }; then
     # A short grace period: a reboot right after the banner must not pass.
     sleep 3
     broken && show_failure "the firmware panicked or rebooted."
@@ -373,7 +373,7 @@ while [ "$elapsed" -lt "$TIMEOUT" ]; do
     grep -a 'recipes: script ' "$LOG" | tail -n 3
     grep -a 'script phase: ' "$LOG" | tail -n 2
     grep -a 'script sizes: ' "$LOG" | tail -n 2
-    grep -a 'script phase: 8 scripts\|script phase: owner of a block' "$LOG" | tail -n 3
+    grep -a 'script phase: 8 scripts\|script phase: room above\|script phase: after unload' "$LOG" | tail -n 4
     REASON=$(fw_check_script_phase "$LOG") || show_failure "$REASON"
     grep -a 'script phase: install ' "$LOG" | tail -n 3
     # The least of the four jobs (two installs, two uninstalls), the one the check reads: the last

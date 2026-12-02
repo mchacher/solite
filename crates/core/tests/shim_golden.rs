@@ -1189,11 +1189,24 @@ fn deadline(d: Deadline) -> String {
     format!("{d:?}")
 }
 
-fn update(u: Result<Option<solite_recipe_sdk::Update>, solite_recipe_sdk::RecipeError>) -> Value {
+/// The outcome of a call. Since spec 098 an update carries the state only when it changed: the
+/// golden file keeps the state the engine serves after the call, which the recipe is asked for
+/// (`served`), and a state the update does carry must be that one.
+fn update(
+    u: Result<Option<solite_recipe_sdk::Update>, solite_recipe_sdk::RecipeError>,
+    served: Option<String>,
+) -> Value {
     match u {
         Ok(None) => json!({"ok": null}),
         Ok(Some(u)) => {
-            json!({"ok": {"state": u.state, "listen": u.listen.map(|l| l.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>())}})
+            if let Some(carried) = &u.state {
+                assert_eq!(
+                    Some(carried),
+                    served.as_ref(),
+                    "the update's state is not the recipe's"
+                );
+            }
+            json!({"ok": {"state": served, "listen": u.listen.map(|l| l.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>())}})
         }
         Err(e) => {
             json!({"err": [match e.kind { ErrorKind::Instance => "instance", ErrorKind::Recipe => "recipe" }, e.message]})
@@ -1222,35 +1235,36 @@ fn run(case: &Case) -> Value {
         };
         host.logs.borrow_mut().clear();
         let (label, handle, result) = match &s.op {
-            Op::Start(h, p) => (
-                "start",
-                Some(*h),
-                update(recipe.start(&host, *h, p, clock).map(Some)),
-            ),
-            Op::StartWith(h, p, state) => (
-                "start_with_state",
-                Some(*h),
-                update(
-                    recipe
-                        .start_with_state(&host, *h, p, clock, state)
-                        .map(Some),
-                ),
-            ),
+            Op::Start(h, p) => {
+                let result = recipe.start(&host, *h, p, clock).map(Some);
+                ("start", Some(*h), update(result, recipe.state(*h)))
+            }
+            Op::StartWith(h, p, state) => {
+                let result = recipe
+                    .start_with_state(&host, *h, p, clock, state)
+                    .map(Some);
+                (
+                    "start_with_state",
+                    Some(*h),
+                    update(result, recipe.state(*h)),
+                )
+            }
             Op::Stop(h) => {
                 recipe.stop(*h);
                 ("stop", Some(*h), json!({"ok": null}))
             }
-            Op::Event(h, e) => (
-                "event",
-                Some(*h),
-                update(recipe.on_event(&host, *h, e, clock)),
-            ),
-            Op::Tick(h) => ("tick", Some(*h), update(recipe.tick(&host, *h, clock))),
-            Op::Refresh(h, p) => (
-                "refresh",
-                Some(*h),
-                update(recipe.refresh(&host, *h, p).map(Some)),
-            ),
+            Op::Event(h, e) => {
+                let result = recipe.on_event(&host, *h, e, clock);
+                ("event", Some(*h), update(result, recipe.state(*h)))
+            }
+            Op::Tick(h) => {
+                let result = recipe.tick(&host, *h, clock);
+                ("tick", Some(*h), update(result, recipe.state(*h)))
+            }
+            Op::Refresh(h, p) => {
+                let result = recipe.refresh(&host, *h, p).map(Some);
+                ("refresh", Some(*h), update(result, recipe.state(*h)))
+            }
             Op::Validate(p) => (
                 "validate",
                 None,
