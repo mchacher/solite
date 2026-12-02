@@ -2713,3 +2713,34 @@ or a cloud) have none.
 - **Alternatives**: a second runner or queue for ordered orders (a second place for the bounds and
   the deadline); sending the steps from the home, one per turn (holds state in RAM and ties the
   order to the loop's speed); Sowel's "at least one device" step rule (leaves the unsafe case above).
+
+## D125: The link with Sowel, box side: the box stays editable while attached, and Sowel's token is a standard session plus its own detach (spec 100, replaces D91's, D104's and D105's "attached" bullets)
+
+2026-12-02. After the user's decisions of 2026-12-01 (spec 110: the box owns its annex, Sowel shows,
+orders and uses what the box has), the box's side of the link changes in two places. Its interface
+no longer reads only while attached: the API client's refusal of writes, the banner under the top
+bar and the dashboard's dependence on the link are gone, so every page behaves attached as it does
+detached. Sowel's token is no longer an administrator's: `users::standard_refusal` sends
+`Identity::Sowel` through Sowel's allow-list of spec 077 like a `standard` account, plus one arm,
+`DELETE /system/sowel` for the token only.
+
+- **Replaces**: D91's "Attached" bullet (the interface reads only, the API keeps the
+  administrator's writes by convention) and its "Sowel is the master by convention", D104's
+  "Attached to Sowel" bullet (the guard stays in the client) and D105's "Attached to Sowel" bullet
+  (the client lets `/me` through). The pairing, the token's shape, `sowel.json`, the revocation and
+  the event `system.sowel.changed` stand.
+- **Decided**: the token reads everything a standard session reads, orders equipments and zones,
+  switches modes, runs recipe actions, and detaches its own link; every other write is 403
+  `Admin access required` before any body is read, and the admin-only reads stay 403 for it. A
+  standard account never gets the detach (the arm is `Identity::Sowel`'s). No third role, no list of
+  its own. No banner and no top-bar mark: the card is where the link is managed. The card shows the
+  address to type in Sowel with the code: the page's `window.location.origin`, computed in the
+  browser (the box cannot know the name or port the person used, and no route is added).
+- **Why**: the token travels in clear on the local network and Sowel will configure nothing on the
+  box; "pair a sensor and pick the room" (the true north) must not need a detach first.
+- **Rollback**: a build before 110a makes the token an administrator's again and the interface
+  read only again; nothing is lost. A release note line says so.
+- **Alternatives**: a `Role::Sowel` (a list to keep in step with Sowel's); the address served by the
+  box (a field Sowel's API does not have); a link mark in the top bar (a store read on every page
+  for a fact that no longer changes what a page does); editing D91, D104 and D105 (a decision is
+  replaced, never edited).

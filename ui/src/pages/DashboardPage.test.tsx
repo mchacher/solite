@@ -1,4 +1,4 @@
-// The dashboard page (spec 075): its states, the grid in order, the attached (read only) mode and
+// The dashboard page (spec 075): its states, the grid in order, and
 // the tile that goes with its equipment.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -113,7 +113,7 @@ describe("DashboardPage", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("The label is too long");
   });
 
-  it("attached to Sowel: no Edit, no Customize, the empty state without its button, and the tiles still act", async () => {
+  it("attached to Sowel (spec 100): Edit and the customize button are there, and the tiles act", async () => {
     useSowel.setState({
       link: { attached: true, name: "Sowel", url: "http://x", attachedAt: null },
     });
@@ -124,8 +124,8 @@ describe("DashboardPage", () => {
     });
     render(<DashboardPage />);
     await screen.findByText("Lamp one");
-    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit the dashboard" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit the dashboard" })).toBeTruthy();
     fireEvent.click(screen.getByTitle("Turn on"));
     await waitFor(() => expect(api.count("POST /api/v1/equipments/l1/orders/state")).toBe(1));
   });

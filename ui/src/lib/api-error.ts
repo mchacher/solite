@@ -1,7 +1,6 @@
-// Ported from Sowel ui/src/lib/api-error.ts (Sowel commit 5da84dc1, UI 1.87.0). Added: the
-// refusal of a write while the box is attached to Sowel (spec 064).
+// Ported from Sowel ui/src/lib/api-error.ts (Sowel commit 5da84dc1, UI 1.87.0).
 import type { TFunction } from "i18next";
-import { ApiError, AttachedError } from "../api/client";
+import { ApiError } from "../api/client";
 import i18n from "../i18n";
 
 /** What to tell the user about a failed request. */
@@ -60,9 +59,6 @@ export function apiErrorMessage(err: unknown, t: TFunction): ApiErrorText {
       message: t("errors.notFound.message"),
       retryable: false,
     };
-  }
-  if (err instanceof AttachedError) {
-    return { title: t("attached.title"), message: t("attached.readOnly"), retryable: false };
   }
   if (err instanceof ApiError && !err.fromServer) {
     if (status === 401) {

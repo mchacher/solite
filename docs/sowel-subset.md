@@ -409,8 +409,7 @@ names of 1 to 64 characters without a control character; `preferences` limited t
 for a file that cannot be understood (nothing is overwritten); 8 sessions in all, shared by every
 account; `GET /system/resources`, `GET /system/supervisor` and the `GET` of the pairing window are
 administrator-only (Sowel has no such routes) while `GET /system/sowel` stays open to every role;
-`PUT /me`, `/me/preferences` and `/me/password` are accepted while attached to Sowel (an account
-is not the home's configuration). Left out: an administrator's password reset (Sowel has none),
+`PUT /me`, `/me/preferences` and `/me/password` are open to every account. Left out: an administrator's password reset (Sowel has none),
 the notification
 preferences, two-factor authentication, API tokens and shared access.
 
@@ -458,8 +457,7 @@ family subset of four (`lights`, `shutters`, `heating`, `sensors`: Sowel's route
 same), no `timed` tile (the key is kept as given), `PUT /widgets/order` with at most 16 ids. The
 widgets are read from `dashboard-widgets.json` when a request needs them, never held in RAM, and
 the file is in the archive of `/backup`; deleting an equipment or a zone drops its widgets (Sowel's
-`ON DELETE CASCADE`). The API keeps the administrator's writes while attached to Sowel (D91): the
-interface's client refuses them.
+`ON DELETE CASCADE`).
 
 ## Script recipes
 

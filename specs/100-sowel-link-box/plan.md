@@ -6,17 +6,17 @@ the security review points of `spec.md` (docs/agents.md, effort by risk).
 
 ## Steps
 
-- [ ] 1. Living spec updated (the delta of `spec.md`), `docs/sowel-subset.md` lines 412 and 461,
+- [x] 1. Living spec updated (the delta of `spec.md`), `docs/sowel-subset.md` lines 412 and 461,
       D125 in `docs/decisions.md`
-- [ ] 2. Types of the core: not applicable (no type)
-- [ ] 3. Logic in `crates/core`: `standard_refusal` and its helper, the comment
-- [ ] 4. Adapters in `crates/host` and `firmware/`: not applicable (the gate is in the core, shared)
-- [ ] 5. API and WebSocket: not applicable (no route, no event); the tests of the gate
-- [ ] 6. Interface: the guard, `AttachedError`, the banner and the store flag removed; `canEdit`;
+- [x] 2. Types of the core: not applicable (no type)
+- [x] 3. Logic in `crates/core`: `standard_refusal` and its helper, the comment
+- [x] 4. Adapters in `crates/host` and `firmware/`: not applicable (the gate is in the core, shared)
+- [x] 5. API and WebSocket: not applicable (no route, no event); the tests of the gate
+- [x] 6. Interface: the guard, `AttachedError`, the banner and the store flag removed; `canEdit`;
       the card's text and address; the i18n keys; screenshots (the card with a code, the card
       attached, the home attached, the dashboard attached)
-- [ ] 7. Tests (below); `docs/specs-index.md` row set to done at the end
-- [ ] 8. Checks: `sh scripts/validate.sh --changed`, then `--pre-merge`
+- [x] 7. Tests (below); `docs/specs-index.md` row set to done at the end
+- [x] 8. Checks: `sh scripts/validate.sh --changed`, then `--pre-merge`
 - [ ] 9. Box session (the user's own `--yes-flash`; attach with a code, the token's rights, a
       sensor paired while attached); a line in the next release's notes (the rollback case)
 
@@ -62,6 +62,6 @@ the security review points of `spec.md` (docs/agents.md, effort by risk).
 
 ## Validation
 
-- [ ] Validate command green (`--pre-merge`)
+- [x] Validate command green (`--pre-merge`)
 - [ ] Agent review done (Opus, on the security review points), blocking findings fixed
 - [ ] Demo seen and approved by the user (the Mac demo of `spec.md`, then the box session)

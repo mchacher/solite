@@ -1,8 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AttachedError, fetchJSON } from "../../api/client";
 import { mockApi, resetStores } from "../../test-utils";
-import { AttachedBanner } from "../layout/AttachedBanner";
 import { SowelCard } from "./SowelCard";
 
 const LINK = "GET /api/v1/system/sowel";
@@ -94,66 +92,70 @@ describe("SowelCard", () => {
     expect(await screen.findByRole("button", { name: "Attach to Sowel" })).toBeTruthy();
     expect(api.count(DETACH)).toBe(1);
   });
-});
 
-describe("AttachedBanner and the read-only client", () => {
-  it("shows no banner when the box is free, one with the Sowel's name when attached", async () => {
-    mockApi({ [LINK]: { body: FREE } });
-    const { container } = render(<AttachedBanner />);
-    expect(container.textContent).toBe("");
-    cleanup();
-    resetStores();
-    mockApi({ [LINK]: { body: ATTACHED } });
+  it("shows the new text and the page's address with the code, never before a code", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "Date"] });
+    vi.stubGlobal("location", { ...window.location, origin: "http://192.168.1.20" });
+    const expiresAt = new Date(Date.now() + 300_000).toISOString();
+    mockApi({
+      [LINK]: { body: FREE },
+      [CODE]: { status: 201, body: { code: "042517", expiresAt } },
+    });
+    render(<SowelCard />);
+    await tick(0);
+    expect(
+      screen.getByText(
+        "Sowel shows and operates this box's equipments. They are set here. Ask for a code, then type the code and this address in your Sowel.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Address to type in Sowel")).toBeNull();
+    expect(screen.queryByText("http://192.168.1.20")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Attach to Sowel" }));
+    await tick(0);
+    expect(screen.getByText("Address to type in Sowel")).toBeTruthy();
+    expect(screen.getByText("http://192.168.1.20")).toBeTruthy();
+  });
+
+  it("attached: the first sentences, the Sowel's address as recorded, the new confirmation", async () => {
+    mockApi({ [LINK]: { body: ATTACHED }, [DETACH]: { status: 204 } });
+    render(<SowelCard />);
+    expect(await screen.findByText("Attached to Sowel")).toBeTruthy();
+    expect(
+      screen.getByText("Sowel shows and operates this box's equipments. They are set here."),
+    ).toBeTruthy();
+    expect(screen.getByText("http://sowel.local:3000")).toBeTruthy();
+    expect(screen.queryByText("Address to type in Sowel")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Detach" }));
+    expect(
+      within(screen.getByRole("dialog")).getByText(
+        "Sowel's access is revoked. Sowel must be attached again with a new code.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("follows an attach and a detach seen by the store (system.sowel.changed)", async () => {
+    mockApi({ [LINK]: [{ body: FREE }, { body: ATTACHED }, { body: FREE }] });
     const { useSowel } = await import("../../store/useSowel");
+    render(<SowelCard />);
+    expect(await screen.findByRole("button", { name: "Attach to Sowel" })).toBeTruthy();
     await act(async () => {
       await useSowel.getState().fetch();
     });
-    render(<AttachedBanner />);
-    expect(screen.getByRole("status").textContent).toContain(
-      "Attached to Sowel (http://sowel.local:3000): this page reads only",
-    );
-  });
-
-  it("refuses a configuration write while attached, lets reads and the allowed writes through", async () => {
-    const api = mockApi({
-      [LINK]: { body: ATTACHED },
-      "GET /api/v1/zones": { body: [] },
-      "POST /api/v1/zones": { status: 201, body: {} },
-      "POST /api/v1/equipments/e1/orders/state": { body: {} },
-      "POST /api/v1/recipe-instances/r1/actions": { body: {} },
-      "POST /api/v1/auth/logout": { status: 204 },
-      "POST /api/v1/system/restart": { body: {} },
-      "POST /api/v1/plugins/install": { body: {} },
-      "PUT /api/v1/equipments/e1": { body: {} },
-    });
-    const { useSowel } = await import("../../store/useSowel");
+    expect(screen.getByText("Attached to Sowel")).toBeTruthy();
     await act(async () => {
       await useSowel.getState().fetch();
     });
-    const write = (method: string, path: string) =>
-      fetchJSON(`/api/v1${path}`, { method, body: "{}" });
-    await expect(write("POST", "/zones")).rejects.toBeInstanceOf(AttachedError);
-    await expect(write("PUT", "/equipments/e1")).rejects.toBeInstanceOf(AttachedError);
-    await expect(write("POST", "/plugins/install")).rejects.toBeInstanceOf(AttachedError);
-    await fetchJSON("/api/v1/zones");
-    await write("POST", "/equipments/e1/orders/state");
-    await write("POST", "/recipe-instances/r1/actions");
-    await write("POST", "/system/restart");
-    expect(api.count("POST /api/v1/zones")).toBe(0);
-    expect(api.count("PUT /api/v1/equipments/e1")).toBe(0);
-    expect(api.count("POST /api/v1/equipments/e1/orders/state")).toBe(1);
-    // Detached: writes go through again.
-    mockApi({ "POST /api/v1/zones": { status: 201, body: {} } });
-    const { setReadOnly } = await import("../../api/client");
-    setReadOnly(false);
-    await write("POST", "/zones");
+    expect(screen.getByRole("button", { name: "Attach to Sowel" })).toBeTruthy();
   });
 
-  it("says why in the interface's words, in French too", async () => {
-    const { apiErrorText } = await import("../../lib/api-error");
-    const { default: i18n } = await import("../../i18n");
-    expect(apiErrorText(new AttachedError(), i18n.t.bind(i18n))).toBe(
-      "This box is attached to Sowel: change it there, or detach it first.",
-    );
+  it("a standard account whose code request is refused sees the error text and no code", async () => {
+    mockApi({
+      [LINK]: { body: FREE },
+      [CODE]: { status: 403, body: { error: "Admin access required" } },
+    });
+    render(<SowelCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Attach to Sowel" }));
+    expect(await screen.findByText("Admin access required")).toBeTruthy();
+    expect(screen.queryByLabelText("Pairing code")).toBeNull();
   });
 });
