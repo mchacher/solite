@@ -96,5 +96,5 @@ and the ZCL); `xx` is the transaction number. Lumi structure example used below,
 
 - [x] Validate command green (`sh scripts/validate.sh --pre-merge`)
 - [x] Box image growth at most 16 KB (size line of `main` just before the rebase for the merge, after spec 095 if merged, against the rebased branch)
-- [ ] Agent review done, blocking findings fixed
-- [ ] Demo seen and approved by the user
+- [x] Agent review done, blocking findings fixed (Opus: 3 blocking and 4 should fix, all fixed; re-review of the fix diff clean)
+- [ ] Demo seen and approved by the user (the Mac demo with `scenarios/brands.json` ran on 2026-12-02 in the night run the user delegated, merge granted; the user sees it and checks the devices they own later)

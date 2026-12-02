@@ -407,7 +407,7 @@ every 30 s and at least every hour; its battery every few hours.
 
 A paired device becomes a Sowel device (`Device` of Sowel's `types.ts`): `id` (UUID), `name`
 (`TH01 5678` by default: the model and the end of the address; `Zigbee 5678` without a model),
-`manufacturer` and `model` as sent, `ieeeAddress` and `sourceDeviceId` (`0x` + 16 lowercase hex
+`manufacturer` and `model` as sent, without trailing NULs and surrounding spaces, `ieeeAddress` and `sourceDeviceId` (`0x` + 16 lowercase hex
 digits), `source` and `integrationId` `solite`, `zoneId` (`null`; an API client may set it, nothing reads it), `powerSource` (`mains`,
 `battery` or `unknown`, from the device's announce), `status` (`online`; `offline` after 10
 minutes of silence for a mains device, 25 hours otherwise; `unknown` before any message). As
@@ -503,8 +503,12 @@ zone: `occupancy` (motion), `contact` (contact_door, true when closed), `water_l
 before this was possible keep only their battery data until paired again.
 
 A device of the table gets, when it is identified, the data and orders its entry gives (see
-"Works out of the box with these devices"); a device of the table paired before this version keeps
-its data, read as before, until it is deleted and paired again (pairing it again without deleting
+"Works out of the box with these devices"); a device of the table paired before this version, that
+lacks the data its entry gives, keeps its data and is read as before (a mini switch kept as a light
+keeps its `state`, a motion sensor keeps the ZCL's illuminance and never expires), until it is
+deleted and paired again; the table's reading applies from the update to a stored device that has
+those data, and its names to the SNZB-01 and the Odace dimmer's endpoint, which give no data of
+their own (pairing it again without deleting
 it adds the table's data next to the old ones: a door sensor kept as a light then has `state` and
 `contact`, both following its reports, and stays proposed as a light while its order is there: delete
 it and pair it again).

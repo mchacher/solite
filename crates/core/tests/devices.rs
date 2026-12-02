@@ -2659,7 +2659,7 @@ mod known_models {
     }
 
     #[test]
-    fn a_motion_with_no_last_updated_goes_false_at_once_and_a_future_one_waits_90_seconds() {
+    fn a_motion_with_no_last_updated_goes_false_at_once_and_a_future_one_counts_as_now() {
         // Forgotten at load: a stored `true` whose date is of a former boot (before 2001).
         let mut devices = moving();
         let json = devices.to_json().unwrap();
@@ -2677,8 +2677,8 @@ mod known_models {
         // The clock was set back: `lastUpdated` is 30 s after now, counted as now.
         apply(&mut devices, T0 + 30_000, vec![flag("motion", true)]);
         assert_eq!(expire(&mut devices, T0), 0);
-        assert_eq!(expire(&mut devices, T0 + 30_000 + 90_000), 0);
-        assert_eq!(expire(&mut devices, T0 + 30_000 + 90_001), 1);
+        assert_eq!(expire(&mut devices, T0 + 90_000), 0);
+        assert_eq!(expire(&mut devices, T0 + 90_001), 1);
     }
 
     #[test]
@@ -2850,5 +2850,82 @@ mod known_models {
         assert_eq!(keys(&devices.list()[0]).len(), before);
         assert_eq!(told, vec![("illuminance".to_string(), Json::from(1))]);
         assert_eq!(data_value(&devices, "illuminance"), Some(Json::from(1)));
+    }
+
+    #[test]
+    fn an_odace_dimmer_listing_only_endpoint_1_keeps_its_route_on_the_frames_endpoint() {
+        let mut devices = identified("Schneider Electric", "NHPB/UNIDIM/1");
+        devices
+            .apply(
+                &PairingEvent::ReportingConfigured {
+                    eui64: EUI,
+                    ok: vec![0x0006, 0x0008],
+                    failed: vec![],
+                    no_descriptor: false,
+                    enrollment: None,
+                    outputs: vec![],
+                    failed_outputs: vec![],
+                    main_endpoint: 1,
+                },
+                T0,
+                &mut counter(),
+            )
+            .unwrap();
+        devices.set_route(&RouteUpdate {
+            eui64: EUI,
+            nwk: 0x1234,
+            endpoint: Some(1),
+        });
+        assert_eq!(devices.list()[0].route.endpoint, Some(1));
+    }
+
+    /// A device of this model paired before the table: its data are those of `clusters`.
+    fn stored_before(model: &str, clusters: &[u16]) -> Devices {
+        let mut devices = identified(AQARA, "other");
+        devices
+            .reporting_configured(EUI, clusters, T0, &mut counter())
+            .unwrap();
+        let json = devices
+            .to_json()
+            .unwrap()
+            .replace("\"other\"", &format!("\"{model}\""));
+        Devices::from_list(parse_list(&json).unwrap())
+    }
+
+    #[test]
+    fn a_mini_switch_stored_before_keeps_its_state_and_is_read_as_before() {
+        let mut devices = stored_before("lumi.sensor_switch.aq2", &[0x0006]);
+        apply(&mut devices, T0 + 1, vec![flag("light_state", true)]);
+        assert_eq!(data_value(&devices, "state"), Some(Json::Bool(true)));
+        assert_eq!(data_value(&devices, "action"), None);
+    }
+
+    #[test]
+    fn a_motion_sensor_stored_before_keeps_the_zcls_illuminance_and_its_motion() {
+        let mut devices = stored_before("lumi.sensor_motion.aq2", &[0x0406, 0x0400]);
+        apply(
+            &mut devices,
+            T0,
+            vec![
+                flag("motion", true),
+                num("luminosity", 1.0),
+                num("luminosity_raw", 150.0),
+            ],
+        );
+        assert_eq!(data_value(&devices, "illuminance"), Some(Json::from(1)));
+        assert_eq!(expire(&mut devices, T0 + HOUR), 0);
+        assert_eq!(data_value(&devices, "occupancy"), Some(Json::Bool(true)));
+    }
+
+    #[test]
+    fn the_table_is_looked_up_on_the_cleaned_text_at_load() {
+        let devices = identified(AQARA, "lumi.weather");
+        let json = devices
+            .to_json()
+            .unwrap()
+            .replace("\"lumi.weather\"", "\" lumi.weather\"");
+        let mut loaded = Devices::from_list(parse_list(&json).unwrap());
+        apply(&mut loaded, T0 + 1, vec![voltage_mv(2950.0)]);
+        assert_eq!(data_value(&loaded, "battery"), Some(Json::from(67)));
     }
 }

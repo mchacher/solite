@@ -177,10 +177,7 @@ impl Devices {
                 forgot |= unset(&mut data.last_changed);
             }
         }
-        let known = list
-            .iter()
-            .map(|item| item.device.model.as_deref().and_then(known::find))
-            .collect();
+        let known = list.iter().map(known_at_load).collect();
         Devices {
             items: list,
             known,
@@ -872,9 +869,11 @@ impl Devices {
             .data
             .iter()
             .any(|d| catalog::output_endpoint(&d.key).is_some());
-        // A model that pins its main endpoint (spec 097, R8) keeps it too.
+        // A model that pins its main endpoint (spec 097, R8) keeps it once the pairing set it
+        // there (`pin_endpoint`: only when the device lists it); any other device is as before.
         let pinned = self.known_entry(index).and_then(|k| k.endpoint);
         let route = &mut self.items[index].route;
+        let pinned = pinned.filter(|e| route.endpoint == Some(*e));
         let new = Route {
             nwk: Some(update.nwk),
             endpoint: if let Some(endpoint) = pinned {
@@ -1289,6 +1288,11 @@ impl Devices {
             let Some(data) = data.iter_mut().find(|d| d.key == "occupancy") else {
                 continue;
             };
+            // A `lastUpdated` after now (the clock was set back) counts as now: the 90 s start
+            // again from now.
+            if data.last_updated.is_some_and(|at| at > now) {
+                data.last_updated = Some(now);
+            }
             let expired = data.value == Value::Bool(true)
                 && data
                     .last_updated
@@ -1481,6 +1485,25 @@ fn set_value(data: &mut DeviceData, value: Value, now: u64) -> Value {
 /// marked by the `lastSeen` that moves with every message.
 fn state_changed(data: &DeviceData, previous: &Value) -> bool {
     data.value_type != ValueType::Number && data.value != *previous
+}
+
+/// The table entry a stored device has at load (spec 097): its model is looked up on the cleaned
+/// text, and a device that lacks the data the entry gives was paired before the table: it is not
+/// known, so it is read as before until it is paired again.
+fn known_at_load(item: &DeviceWithDetails) -> Option<u8> {
+    let model = item.device.model.as_deref()?.trim_matches([' ', '\0']);
+    let index = known::find(model)?;
+    let entry = known::entry(index)?;
+    let has = |key: &str| item.data.iter().any(|d| d.key == key);
+    let clusters = entry
+        .given
+        .iter()
+        .flat_map(|c| catalog::data_for_cluster(*c));
+    let zone = entry.zone.into_iter().flat_map(catalog::data_for_zone_type);
+    clusters
+        .chain(zone)
+        .all(|spec| has(spec.key))
+        .then_some(index)
 }
 
 fn power_of(capability: u8) -> PowerSource {

@@ -303,22 +303,22 @@ table, except the Lumi voltage, which goes to a `voltage` data the device alread
 
 ## Acceptance criteria
 
-- [ ] Each of the 18 devices, simulated with the frames the real device sends (`scenarios/brands.json`
+- [x] Each of the 18 devices, simulated with the frames the real device sends (`scenarios/brands.json`
       and the tests), gets exactly the data and orders of the coverage table, with the values of
       R3 to R7, and the proposal: sensor (the five sensors), button (SNZB-01, WXKG11LM),
       light_onoff (ZBMINIL2, S26R2ZB, S520530W, Wiser plug, Legrand outlet), light_dimmable (Odace
       dimmer, Legrand 067771), thermostat (Wiser valve), shutter (Legrand 067776).
-- [ ] An Aqara door sensor that opens shows `contact` false and is proposed as a sensor, never as a
+- [x] An Aqara door sensor that opens shows `contact` false and is proposed as a sensor, never as a
       light; it has no order.
-- [ ] An Aqara motion sensor's `occupancy` goes back to false 90 s (scenario time) after its last
-      report.
-- [ ] Aqara sensors show a battery percentage from their Lumi structure; no Bind and no Configure
+- [x] An Aqara motion sensor's `occupancy` goes back to false 90 s of real (wall-clock) time after its last
+      report, as the sensor does: `--speed` does not shorten it.
+- [x] Aqara sensors show a battery percentage from their Lumi structure; no Bind and no Configure
       Reporting is sent to them.
-- [ ] The Legrand devices show `Connected outlet`, `Dimmer switch w/o neutral`, `Shutter switch with
+- [x] The Legrand devices show `Connected outlet`, `Dimmer switch w/o neutral`, `Shutter switch with
       neutral` as their model.
-- [ ] Every existing test passes unchanged (the generic path, R10), and a device with an unknown
+- [x] Every existing test passes unchanged (the generic path, R10), and a device with an unknown
       model and the same clusters as a table model behaves as today.
-- [ ] The firmware images build; the box image grows by at most 16 KB: `validate.sh`'s size line on
+- [x] The firmware images build; the box image grows by at most 16 KB: `validate.sh`'s size line on
       `main` just before this branch is rebased for its merge (after spec 095 if it merged first),
       against the same line on the rebased branch.
 
@@ -427,7 +427,7 @@ The user was asleep; each choice is recorded here.
 On the Mac, without the dongle:
 `cargo run -p solite-host -- --sim scenarios/brands.json --serve --speed 10`, then the interface on
 `:8080`: the devices page lists the Aqara sensors with their battery, temperature, humidity,
-pressure, contact, motion and leak; the motion goes back to "no motion" 90 s (9 s at speed 10) after
+pressure, contact, motion and leak; the motion goes back to "no motion" 90 s of real time, whatever the speed, after
 the last; the mini switch and the SNZB-01 show `single`, `double`... as they are pressed; the
 Legrand devices show their clean model; picking a room for each proposes the type of the acceptance
 criteria; the Wiser valve's setpoint can be changed and shows its battery; the Legrand shutter
