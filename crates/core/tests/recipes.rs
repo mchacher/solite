@@ -304,23 +304,17 @@ fn params_nested_8_levels_deep_are_accepted_and_9_or_14_are_refused_before_valid
         json!({"params": nested_params(&g, 8)}),
     );
     assert_eq!(status, 200);
-    // 9 and 14 levels, 2 KB: refused, on a create and on an update, the instance untouched.
-    for levels in [9, 14] {
-        assert_eq!(
-            refused(&mut rig, nested_params(&g, levels)),
-            too_deep,
-            "{levels}"
-        );
-        assert_eq!(
-            rig.refused(
-                "PUT",
-                &format!("{}/{id}", base()),
-                &json!({"params": nested_params(&g, levels)}).to_string()
-            ),
-            too_deep,
-            "{levels}"
-        );
-    }
+    // 9 levels, 2 KB: refused by the params' own check, on a create and on an update, the
+    // instance untouched.
+    assert_eq!(refused(&mut rig, nested_params(&g, 9)), too_deep);
+    assert_eq!(
+        rig.refused(
+            "PUT",
+            &format!("{}/{id}", base()),
+            &json!({"params": nested_params(&g, 9)}).to_string()
+        ),
+        too_deep
+    );
     // 100 levels never reach the params' check: the router's depth guard refuses the body first.
     assert_eq!(
         refused(&mut rig, nested_params(&g, 100)),

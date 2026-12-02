@@ -29,10 +29,11 @@ use crate::live::EngineEvent;
 /// pending change stays small, and the line of the log shows at most that much of the name.
 const MAX_SETTLE_NAME_BYTES: usize = 64;
 
-/// Mode runs waiting for the task, at most (modes are 8: one activation each; a pair of a mode
-/// and a zone applied by hand is rare). One past it is refused: the activation says so in the
-/// log, the zone's apply answers 503 `Recipes busy`.
-pub(crate) const MAX_PENDING_WRITES: usize = 8;
+/// Mode runs waiting for the task, at most: 8 activations (one a mode, `MAX_MODES`: a new one of a
+/// mode replaces its waiting run, so an activation is never refused) and 8 pairs of a mode and a
+/// zone applied by hand (a ninth is refused: `apply-to-zone` answers 503 `Recipes busy`).
+pub(crate) const MAX_PENDING_WRITES: usize = 16;
+const MAX_PENDING_PAIRS: usize = 8;
 
 /// A mode's recipe actions waiting for the task (spec 061, spec 099): the actions are not copied,
 /// the task reads the mode's impacts again when it runs them (the file is the only copy), so
@@ -1363,13 +1364,24 @@ impl RecipeEngine {
 
     // ---- The home's own writes ----
 
-    /// A mode's recipe actions, for the task; `false` when `MAX_PENDING_WRITES` runs already wait.
-    /// A run already waiting is not queued twice (an activation covers the pairs of its mode).
+    /// A mode's recipe actions, for the task; `false` when it is refused (a ninth pair of a mode
+    /// and a zone). The latest activation wins, as in Sowel: a run of the same mode (or pair)
+    /// already waiting is withdrawn and the new one goes to the back, an activation also
+    /// withdrawing its mode's waiting pairs (it covers them).
     pub(crate) fn request_mode_run(&mut self, run: ModeRun) -> bool {
-        let covered = |w: &PendingRun| matches!(w, PendingRun::Mode(w) if *w == run || (w.mode == run.mode && w.zone.is_none()));
-        if self.writes.iter().any(covered) {
-            return true;
+        let same = |w: &PendingRun| {
+            matches!(w, PendingRun::Mode(w)
+                if w.mode == run.mode && (run.zone.is_none() || w.zone == run.zone))
+        };
+        let pairs = self
+            .writes
+            .iter()
+            .filter(|w| matches!(w, PendingRun::Mode(ModeRun { zone: Some(_), .. })) && !same(w))
+            .count();
+        if run.zone.is_some() && pairs >= MAX_PENDING_PAIRS {
+            return false;
         }
+        self.writes.retain(|w| !same(w));
         if self.writes.len() >= MAX_PENDING_WRITES {
             return false;
         }

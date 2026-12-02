@@ -914,3 +914,53 @@ fn two_params_actions_on_one_instance_both_apply_in_order() {
     );
     assert_eq!(found["params"]["zone"], g.zone.as_str());
 }
+
+/// A mode whose impact on the garage zone turns the instance `enabled` or not.
+fn toggling_mode(rig: &mut Rig, name: &str, g: &Garage, instance: &str, enabled: bool) -> String {
+    let id = mode(rig, name);
+    let actions = json!([{"type": "recipe_toggle", "instanceId": instance, "enabled": enabled}]);
+    assert_eq!(put(rig, &id, &g.zone, actions).0, 200);
+    id
+}
+
+fn enabled(rig: &mut Rig) -> bool {
+    let (_, list) = rig.get("/api/v1/recipe-instances");
+    list[0]["enabled"].as_bool().unwrap()
+}
+
+#[test]
+fn away_then_home_then_away_again_while_the_task_is_behind_ends_in_away() {
+    let (mut rig, _files) = rig();
+    let g = rig.garage();
+    let instance = rig.garage_instance(&g, json!({}));
+    let away = toggling_mode(&mut rig, "Away", &g, &instance, false);
+    let home = toggling_mode(&mut rig, "Home", &g, &instance, true);
+    activate(&mut rig, &away);
+    activate(&mut rig, &home);
+    // Away again: off first (nothing runs), then on, the task still has not run anything.
+    assert_eq!(
+        rig.post(&format!("{MODES}/{away}/deactivate"), json!({})).0,
+        200
+    );
+    activate(&mut rig, &away);
+    rig.settle();
+    assert!(!enabled(&mut rig), "the latest activation, Away, wins");
+}
+
+#[test]
+fn a_zone_applied_after_another_modes_activation_is_the_last_word() {
+    let (mut rig, _files) = rig();
+    let g = rig.garage();
+    let instance = rig.garage_instance(&g, json!({}));
+    let away = toggling_mode(&mut rig, "Away", &g, &instance, false);
+    let home = toggling_mode(&mut rig, "Home", &g, &instance, true);
+    activate(&mut rig, &away);
+    activate(&mut rig, &home);
+    let path = format!("{MODES}/{away}/apply-to-zone/{}", g.zone);
+    assert_eq!(rig.post(&path, json!({})).0, 200);
+    rig.settle();
+    assert!(
+        !enabled(&mut rig),
+        "Away's zone, applied last, is not covered by its older activation"
+    );
+}

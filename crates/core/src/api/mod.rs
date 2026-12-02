@@ -844,11 +844,12 @@ fn body_refusal(request: &Request) -> Option<Response> {
     depth_refusal(request)
 }
 
-/// The deepest nesting of arrays and objects a JSON body may have (spec 099, D124). Sowel's real
-/// bodies stay under 8 levels (a mode's actions, a recipe's parameters with a list of schedules);
-/// 16 leaves a margin of more than two. The parser (serde_json) recurses once per level, on the
-/// stack of the thread that serves the request (about 0.5 KB a level in the router): a limit keeps
-/// that stack bounded, a body of 32 KB nested 127 levels no longer reaches the parser.
+/// The deepest nesting of arrays and objects a JSON body may have (found while building spec 099).
+/// Sowel's real bodies nest at most 9 levels (a recipe's params at their limit of 8, plus the
+/// `{"params": ...}` envelope; the others are shallower); 16 leaves a margin of 7 levels. The
+/// parser (serde_json) recurses once per level, on the stack of the thread that serves the request
+/// (about 0.5 KB a level in the router): a limit keeps that stack bounded, a body of 32 KB nested
+/// 127 levels no longer reaches the parser.
 pub const MAX_JSON_DEPTH: usize = 16;
 
 /// True when `body` nests `[` or `{` deeper than `MAX_JSON_DEPTH`: one pass over the bytes, no
@@ -881,9 +882,10 @@ pub(crate) fn json_too_deep(body: &[u8]) -> bool {
     false
 }
 
-/// The 400 of a body nested beyond `MAX_JSON_DEPTH`, before any parse. Called for every body a
-/// route hands to the JSON parser, whatever its declared type and method (a PATCH with another
-/// content type reaches the parser too): the binary uploads (a file, an archive) never come here.
+/// The 400 of a body nested beyond `MAX_JSON_DEPTH`, before any parse. Whatever the method and
+/// the declared content type: a PATCH, or a body sent as `text/plain`, still reaches serde_json.
+/// Called only where a JSON body is read; the binary bodies (update, backup restore, recipe
+/// upload) never pass through it.
 pub(crate) fn depth_refusal(request: &Request) -> Option<Response> {
     json_too_deep(request.body).then(|| error(400, "JSON nested too deeply"))
 }

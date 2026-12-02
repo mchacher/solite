@@ -1188,11 +1188,14 @@ impl TaskInbox {
         locked_inbox(&self.0).alive
     }
 
-    /// True when the doorbell is rung and not yet answered, or a write or a job waits: what the
-    /// box's liveness counter reads at any moment (a thread parked on an idle box leaves the bell
-    /// rung, the engine rings it at each turn).
+    /// True when the task runs and the doorbell is rung and not yet answered, or a write or a job
+    /// waits: what the box's liveness counter reads at any moment (a thread parked on an idle box
+    /// leaves the bell rung, the engine rings it at each turn). False when the task never started
+    /// (its thread could not be made: the box runs without recipes, nobody answers the bell and
+    /// the watch must not take it for a stuck thread).
     pub fn unanswered(&self) -> bool {
-        locked_inbox(&self.0).rung || self.pending()
+        let alive = locked_inbox(&self.0).alive;
+        alive && (locked_inbox(&self.0).rung || self.pending())
     }
 
     /// True when a write or a job waits to be taken.
@@ -1760,12 +1763,25 @@ mod tests {
     }
 
     #[test]
-    fn the_task_says_it_is_busy_before_each_unit_and_idle_only_just_before_it_waits() {
-        // The box's liveness counter reads it (spec 099, R8): a unit that hangs leaves `true`.
+    fn a_unit_that_hangs_leaves_the_task_told_busy() {
+        // The box's liveness counter reads it (spec 099, R8). The unit hangs here on the home's
+        // lock, held by the test: the last thing told must be `true`; with the flag set from the
+        // previous turn's outcome it was `false` after any idle wait.
         let (home, mut task, _log, _) = world(|log, clock| Probe::new("probe", log, clock));
         let home = Mutex::new(home);
         let inbox = TaskInbox::new();
         let told: Mutex<Vec<bool>> = Mutex::default();
+        let wait_for = |what: &dyn Fn(&[bool]) -> bool| {
+            let end = std::time::Instant::now() + Duration::from_secs(10);
+            while !what(&told.lock().unwrap()) {
+                assert!(
+                    std::time::Instant::now() < end,
+                    "{:?}",
+                    told.lock().unwrap()
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 serve(
@@ -1779,24 +1795,42 @@ mod tests {
                     },
                 );
             });
-            let end = std::time::Instant::now() + Duration::from_secs(10);
-            while !told.lock().unwrap().contains(&false) {
-                assert!(std::time::Instant::now() < end, "the task never went idle");
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            // A bell rung and not answered counts as waiting for the box's counter, until the
-            // task has answered it.
+            wait_for(&|t| t.contains(&false));
+            let held = home.lock().unwrap();
+            let before = told.lock().unwrap().len();
             inbox.ring();
+            // The task wakes, tells it starts a unit, and hangs on the lock.
+            wait_for(&|t| t.len() > before);
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(
+                told.lock().unwrap().last(),
+                Some(&true),
+                "a hung unit is told busy: {:?}",
+                told.lock().unwrap()
+            );
+            drop(held);
             inbox.stop();
         });
         let told = told.lock().unwrap();
-        assert!(told[0], "the first turn is a unit's");
         for (i, busy) in told.iter().enumerate() {
             if !busy {
                 assert!(told[i - 1], "idle comes after a unit: {told:?}");
             }
         }
-        assert!(!inbox.unanswered() || inbox.stopped());
+    }
+
+    #[test]
+    fn a_bell_rung_counts_as_work_waiting_only_while_the_task_runs() {
+        let inbox = TaskInbox::new();
+        inbox.ring();
+        assert!(
+            !inbox.unanswered(),
+            "a task that never started leaves the bell rung: not a stuck thread"
+        );
+        inbox.set_alive(true);
+        assert!(inbox.unanswered(), "a parked thread leaves the bell rung");
+        inbox.set_alive(false);
+        assert!(!inbox.unanswered(), "a task that ended answers nothing");
     }
 
     #[test]
@@ -1815,14 +1849,6 @@ mod tests {
         );
         assert!(begun.elapsed() < Duration::from_secs(1), "answered at once");
         assert!(!inbox.pending(), "nothing was left waiting");
-    }
-
-    #[test]
-    fn a_bell_rung_with_nobody_answering_is_work_waiting_for_the_box_counter() {
-        let inbox = TaskInbox::new();
-        assert!(!inbox.unanswered());
-        inbox.ring();
-        assert!(inbox.unanswered(), "a parked thread leaves the bell rung");
     }
 
     #[test]

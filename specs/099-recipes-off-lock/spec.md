@@ -705,13 +705,13 @@ final figures):
   cut at 200 bytes).
 - **A mode's recipe actions** (`recipe_toggle`, `recipe_params`) call the recipes, so they run on
   the task, not in the request (the spec did not name them). The request runs the orders and
-  queues one marker per activation (`ModeRun`: the mode and, for `apply-to-zone`, the zone; at most
-  8, ids only); the task reads the mode's impacts again and merges the actions per instance in
+  queues one marker per activation (`ModeRun`: the mode and, for `apply-to-zone`, the zone; ids only:
+  8 activations, a new one withdrawing its mode's waiting run so the latest wins, and 8 pairs); the task reads the mode's impacts again and merges the actions per instance in
   order (last toggle wins, params merged key by key over the instance's own at run time). The
   first version queued each action and dropped the ninth (review: 16 instances disabled by one
   mode lost 8); copying the params (up to 8 KB, the impacts file's cap) went over the 1 MiB
-  ceiling by that much, the markers cost a third of a KB (`memory_worst_case.rs`). One past 8
-  markers: logged (activation) or 503 `Recipes busy` (`apply-to-zone`).
+  ceiling by that much, the markers cost a third of a KB (`memory_worst_case.rs`). A ninth
+  pair is 503 `Recipes busy` (`apply-to-zone`); an activation is never refused.
 - **The `script` thread's work-waiting count** is the flag the task sets before each unit and
   clears just before its idle wait, plus `TaskInbox::unanswered()` read live (the bell the engine
   rings at each turn, a write, a load step): a hung unit, or a thread parked on an idle box by the

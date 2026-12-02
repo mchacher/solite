@@ -1,4 +1,4 @@
-//! The JSON depth guard (spec 099, D124): a body nested beyond `MAX_JSON_DEPTH` is 400 before any
+//! The JSON depth guard (found while building spec 099): a body nested beyond `MAX_JSON_DEPTH` is 400 before any
 //! parse, on every route that reads a JSON body: the public routes, the accounts', the recipe
 //! jobs' and the general dispatch. Called through `handle_guarded`, as the host does.
 
@@ -40,6 +40,17 @@ impl Server {
     }
 
     fn send(&self, method: &str, path: &str, auth: bool, body: &str) -> (u16, Value) {
+        self.send_typed(method, path, auth, body, "application/json")
+    }
+
+    fn send_typed(
+        &self,
+        method: &str,
+        path: &str,
+        auth: bool,
+        body: &str,
+        content_type: &str,
+    ) -> (u16, Value) {
         let header = format!("Bearer {}", self.token);
         let mut random = counter();
         let reply = handle_guarded(
@@ -50,7 +61,7 @@ impl Server {
                 host: Some(HOST),
                 port: PORT,
                 reach: Reach::Loopback,
-                content_type: Some("application/json"),
+                content_type: Some(content_type),
                 authorization: auth.then_some(header.as_str()),
                 content_length: None,
                 body: body.as_bytes(),
@@ -84,11 +95,12 @@ fn nested(depth: usize, inner: &str) -> String {
 }
 
 /// The routes, one of each kind: (method, path, authorised).
-const ROUTES: [(&str, &str, bool); 6] = [
+const ROUTES: [(&str, &str, bool); 7] = [
     ("POST", "/api/v1/auth/login", false),
     ("POST", "/api/v1/system/sowel/pair", false),
     ("POST", "/api/v1/users", true),
     ("POST", "/api/v1/plugins/install", true),
+    ("POST", "/api/v1/recipe-instances", true),
     ("POST", "/api/v1/zones", true),
     ("PUT", "/api/v1/settings", true),
 ];
@@ -154,46 +166,75 @@ fn a_get_without_a_body_is_untouched() {
 }
 
 #[test]
-fn a_patch_of_another_content_type_is_refused_before_the_parser_too() {
+fn a_body_nested_127_levels_is_400_on_a_public_route_a_recipe_write_and_a_settings_write() {
+    // 127 levels is serde_json's own limit: about 65 KB of stack in a parse, which overflowed the
+    // thread that served the request on the box.
+    let server = Server::new();
+    let body = nested(127, "1");
+    for (method, path, auth) in [
+        ("POST", "/api/v1/auth/login", false),
+        ("POST", "/api/v1/recipe-instances", true),
+        ("PUT", "/api/v1/settings", true),
+    ] {
+        assert_eq!(
+            server.refusal(method, path, auth, &body),
+            Some(REFUSAL.to_string()),
+            "{method} {path}"
+        );
+    }
+}
+
+#[test]
+fn a_body_nested_127_levels_is_refused_whatever_the_method_and_the_declared_type() {
     let server = Server::new();
     let (status, widget) = server.send(
         "POST",
-        "/api/v1/dashboard/widgets",
+        "/api/v1/zones",
         true,
-        r#"{"type":"zone","label":"L"}"#,
+        &json!({"name": "Kitchen"}).to_string(),
     );
-    let id = widget["id"]
-        .as_str()
-        .unwrap_or("00000000-0000-4000-8000-000000000000");
-    let path = format!("/api/v1/dashboard/widgets/{id}");
-    let deep = format!(r#"{{"label":{}}}"#, nested(127, "1"));
-    let header = format!("Bearer {}", server.token);
-    let mut random = counter();
-    for content_type in [Some("text/plain"), None] {
-        let reply = handle_guarded(
-            &server.home,
-            &Request {
-                method: "PATCH",
-                path: &path,
-                host: Some(HOST),
-                port: PORT,
-                reach: Reach::Loopback,
-                content_type,
-                authorization: Some(&header),
-                content_length: None,
-                body: deep.as_bytes(),
-            },
-            T0,
-            &mut *random,
-        );
-        let Reply::Whole(response) = reply else {
-            panic!("not a plain answer ({status})");
-        };
-        assert_eq!(response.status, 400, "{content_type:?}");
+    assert_eq!(status, 201, "{widget}");
+    let deep = nested(127, "1");
+    for (method, path, auth) in [
+        ("PATCH", "/api/v1/dashboard/widgets/some-id", true),
+        ("POST", "/api/v1/auth/login", false),
+        ("PUT", "/api/v1/settings", true),
+    ] {
+        for content_type in ["text/plain", "application/octet-stream", "application/json"] {
+            let (status, answer) = server.send_typed(method, path, auth, &deep, content_type);
+            let text = answer["error"].as_str().unwrap_or("");
+            // 415 is the type refused first; either way no parse happened.
+            assert!(
+                (status == 400 && text == REFUSAL) || status == 415,
+                "{method} {path} {content_type}: {status} {text}"
+            );
+            if method == "PATCH" {
+                assert_eq!((status, text), (400, REFUSAL), "{content_type}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_string_ending_in_an_escaped_backslash_or_quote_does_not_hide_the_nesting_after_it() {
+    let server = Server::new();
+    let deep = nested(MAX_JSON_DEPTH + 1, "1");
+    for text in [r#""a\\""#, r#""a\"""#, r#""\\\\""#] {
+        let body = format!("[{text}, {deep}]");
         assert_eq!(
-            response.body.as_deref(),
-            Some(r#"{"error":"JSON nested too deeply"}"#),
-            "no parse happened: {content_type:?}"
+            server.refusal("PUT", "/api/v1/settings", true, &body),
+            Some(REFUSAL.to_string()),
+            "{body}"
         );
     }
+}
+
+#[test]
+fn a_websocket_subscribe_nested_too_deeply_is_ignored_before_any_parse() {
+    use solite_core::live::parse_subscribe;
+    assert!(parse_subscribe(r#"{"type":"subscribe","topics":["system"]}"#).is_some());
+    assert!(parse_subscribe(&"[".repeat(127)).is_none());
+    let deep = nested(MAX_JSON_DEPTH, "1");
+    let body = format!(r#"{{"type":"subscribe","topics":["system"],"x":{deep}}}"#);
+    assert!(parse_subscribe(&body).is_none());
 }
