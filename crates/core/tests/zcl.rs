@@ -744,3 +744,52 @@ fn a_refused_write_keeps_the_device_s_own_status() {
     assert!(written.written);
     assert_eq!(written.status, 0x00);
 }
+
+// ---- Spec 097: cleaned texts, the manufacturer code of a Configure Reporting ----
+
+fn read_response_with(model: &[u8]) -> Vec<u8> {
+    let mut frame = vec![0x18, 0x01, 0x01, 0x05, 0x00, 0x00, 0x42, model.len() as u8];
+    frame.extend_from_slice(model);
+    frame
+}
+
+#[test]
+fn a_model_text_loses_its_surrounding_spaces_and_trailing_nuls() {
+    let mut legrand = b" Connected outlet".to_vec();
+    legrand.extend_from_slice(&[0; 14]);
+    let mut th01 = b"TH01".to_vec();
+    th01.extend_from_slice(&[0; 3]);
+    let model = |bytes: &[u8]| {
+        solite_core::radio::zcl::parse_read_attributes_response(&read_response_with(bytes))
+            .unwrap()
+            .string(0x0005)
+            .map(str::to_string)
+    };
+    assert_eq!(model(&legrand).as_deref(), Some("Connected outlet"));
+    assert_eq!(model(b"lumi.weather").as_deref(), Some("lumi.weather"));
+    assert_eq!(model(&th01).as_deref(), Some("TH01"));
+    assert_eq!(model(b"  \0\0 \0\0"), None);
+    assert_eq!(model(b"  \0\0"), None);
+}
+
+#[test]
+fn configure_reporting_with_a_manufacturer_code_has_frame_control_04_and_the_code_before_the_tsn() {
+    use solite_core::radio::zcl::configure_reporting_request_with;
+    let records = [ReportingRecord {
+        attribute: 0x0008,
+        data_type: 0x20,
+        min_interval: 1,
+        max_interval: 300,
+        change: Some(1),
+    }];
+    let with = configure_reporting_request_with(7, &records, Some(0x1021));
+    assert_eq!(
+        with,
+        vec![
+            0x04, 0x21, 0x10, 7, 0x06, 0x00, 0x08, 0x00, 0x20, 0x01, 0x00, 0x2C, 0x01, 0x01
+        ]
+    );
+    let without = configure_reporting_request_with(7, &records, None);
+    assert_eq!(without, configure_reporting_request(7, &records));
+    assert_eq!(without[..3], [0x10, 7, 0x06]);
+}

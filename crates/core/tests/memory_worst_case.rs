@@ -81,18 +81,21 @@
 //! - `recipes/mod.rs::MAX_SCRIPT_RECIPES`, `recipes/mod.rs::MAX_INSTANCES_PER_SCRIPT`,
 //!   `recipes/script/limits.rs::MAX_SCRIPT_BYTES`, `recipes/script/limits.rs::MAX_INFO_BYTES` (a
 //!   recipe's definition, kept once in each of the 8 recipes: the worst case loads each at the bound),
-//!   `recipes/script/limits.rs::MAX_TIMERS`, `recipes/script/limits.rs::MAX_HANDLERS`, `recipes/script/limits.rs::MAX_ALIAS_TOTAL_BYTES` (spec 088: the
+//!   `recipes/script/limits.rs::MAX_TIMERS`, `recipes/script/limits.rs::MAX_HANDLERS`,
+//!   `recipes/script/limits.rs::MAX_BOOK_STEP` (the most one book operation grows a book by: the
+//!   room asked before it, inside the share, spec 098), `recipes/script/limits.rs::MAX_ALIAS_TOTAL_BYTES` (spec 088: the
 //!   book of an instance, kept in Rust beside the runtime, holds at most 16 timers, 32 handlers on aliases
 //!   of 512 bytes in all and a state of 512 bytes: 16 instances at every bound are measured at the
-//!   end of the test, `books_at_every_bound`, and counted on the scripts' line, not the engine's),
+//!   end of the test, `books_at_every_bound`, and are charged to their recipes' shares, inside
+//!   the scripts' line, not the engine's: the engine keeps no copy of their state, spec 098),
 //!   `recipes/script/limits.rs::MAX_LOG_LINES_PER_CALL`,
 //!   `recipes/script/limits.rs::MAX_ALIAS_BYTES`, `recipes/script/limits.rs::MAX_END_LINE_BYTES`
 //!   (the end of a script's call, checked by the engine: aliases of 64 bytes, log lines of 1600),
 //!   `recipes/script/slots.rs::MAX_SLOT_EQUIPMENTS`, `recipes/script/slots.rs::MAX_SLOTS`,
 //!   `recipes/script/slots.rs::MAX_TEXT_BYTES` (a `text` slot's value, 64 bytes, kept in the
 //!   instance's params, which `MAX_PARAMS_BYTES` already bounds; `motion-light` has no `text` slot)
-//!   (spec 041, script recipes): the script engine's one runtime (780 KB on the box, and the books' 36 KB beside it, 8 recipes of
-//!   at most 224 KB each, spec 058) is QuickJS's own memory, which the counting allocator below
+//!   (spec 041, script recipes): the script engine's one runtime (784 KB on the box, the instances' books inside it, 8 recipes of
+//!   at most 224 KB each, spec 058, spec 098) is QuickJS's own memory, which the counting allocator below
 //!   does not see (QuickJS allocates through the C library), on its own line of the budget. The
 //!   engine's worst case runs 16 instances of eight loaded `motion-light` scripts, 2 in each
 //!   (spec 046, D81): it counts their Rust side (slots, listen sets, states, logs), not the
@@ -100,7 +103,7 @@
 //!   (`scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances`), which loads
 //!   `MAX_SCRIPT_RECIPES` scripts in one runtime, each with a ballast that takes the runtime to
 //!   about 85 % of its limit with the 16 instances. The Mac's limit is twice the box's (64-bit
-//!   pointers): the line it prints is the Mac's; the box's 780 KB is checked in QEMU. The bounds are
+//!   pointers): the line it prints is the Mac's; the box's 784 KB is checked in QEMU. The bounds are
 //!   tested in `script_recipes.rs` and `script_engine.rs`.
 //! - `recipes/mod.rs::MAX_CARRIED_EVENTS`: events left for the next turn when scripts ran out of
 //!   time (at most 128, the home's own queue bound); empty while no script is slow, as in this
@@ -1310,14 +1313,19 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         "worst case {engine_worst} bytes (with the books {worst})"
     );
     // The books at every bound, on their own line: the scripts' line counts them.
+    println!(
+        "memory worst case: the engine without the charged books is {} bytes under {CEILING_BYTES}",
+        CEILING_BYTES - engine_worst
+    );
     books_at_every_bound();
 }
 
 /// The books of 16 instances (8 scripts, 2 each) at every bound of the script API: 32 handlers
-/// on aliases of 511 bytes in all, 16 timers, a state of 512 bytes (`book-bounds.js`). `B` is what the
-/// books hold (`Book::heap_bytes`, summed), rounded up to 4 KB, and at most 64 KB (spec 088, R7);
-/// a second run with the same instances and empty books says what the filled ones add to the
-/// engine's peak, which is at least `B`.
+/// on aliases of 511 bytes in all, 16 timers, a state of 512 bytes (`book-bounds.js`). They are
+/// charged to their recipes' shares, inside the runtime's limit (spec 098, R2): the engine's peak
+/// with the 16 filled instances less the same instances with empty books must not grow by more than
+/// what the books hold (`Book::heap_bytes`, summed) plus 1 KB: the engine keeps nothing else
+/// beside them that grows with them (at spec 088 it kept a copy of each state, 8,188 B).
 fn books_at_every_bound() {
     let run = |fill: bool| -> (usize, usize) {
         let mut random = realistic::random();
@@ -1382,21 +1390,20 @@ fn books_at_every_bound() {
     };
     let (filled_peak, books) = run(true);
     let (empty_peak, empty_books) = run(false);
-    // `B` as R7 defines it: the engine's peak with the 16 filled instances less the same instances
-    // with empty books (the engine's copies of the fixture's 8 listen entries and served states
-    // count too; its listen sets at their bound are on its own line), rounded up to
-    // 4 KB. The sum of `heap_bytes` is the unit check below, always the smaller.
-    let b = filled_peak.saturating_sub(empty_peak).div_ceil(4096) * 4096;
+    // What the engine's peak grows by with the filled books, against what the books are charged
+    // (the engine's copies of the fixture's 8 listen entries count too; its listen sets at their
+    // bound are on its own line).
+    let growth = filled_peak.saturating_sub(empty_peak);
+    let charged = books.saturating_sub(empty_books);
     println!(
-        "memory worst case: books of 16 instances at every bound: B = {b} bytes (the engine's peak with them {filled_peak} bytes, with empty books {empty_peak} bytes; heap_bytes sum {books} bytes, empty {empty_books} bytes)"
+        "memory worst case: books of 16 instances at every bound: charged growth {charged} bytes, the engine's peak grows by {growth} bytes (with them {filled_peak} bytes, with empty books {empty_peak} bytes; heap_bytes sum {books} bytes, empty {empty_books} bytes)"
     );
     assert!(
-        filled_peak.saturating_sub(empty_peak) + 4096 >= books.saturating_sub(empty_books),
-        "the books hold {books} bytes but the peak grew by {}",
-        filled_peak.saturating_sub(empty_peak)
+        growth + 4096 >= charged,
+        "the books hold {charged} bytes more than empty but the peak grew by {growth}"
     );
     assert!(
-        b <= solite_core::recipes::BOOK_BYTES,
-        "the books at every bound cost {b} bytes, over BOOK_BYTES (36 KB)"
+        growth <= charged + 1024,
+        "the engine's peak grows by {growth} bytes with the books full, over the {charged} bytes they are charged plus 1 KB: the engine keeps something besides them"
     );
 }

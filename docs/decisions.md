@@ -1805,9 +1805,9 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   again before it is loaded (below). A script given by `--recipe-script`
   keeps its text.
 - **Lost**: a hard bound per recipe. The share is counted, not exact. On the box each block names
-  its owner in its header and goes back to that owner when freed, but: a block that grows
+  its owner in its header (in three bytes of QuickJS's own block header, D123; a 4-byte header of the allocator before spec 098) and goes back to that owner when freed, but: a block that grows
   (`realloc`) keeps its first owner, so a table of the runtime grown in another recipe's call stays
-  charged to the first; owner numbers are never given twice, and the blocks that outlive their
+  charged to the first; owner numbers are never given twice (24 bits, given again after 16,777,215 claims: D123), and the blocks that outlive their
   recipe (atoms it created) count for nobody once it is gone, so a later recipe is not credited
   with them (the runtime's total still counts them). On the Mac, where rquickjs's allocator trait
   is `unsafe` and the core forbids `unsafe`, the share is what the runtime gained around each call:
@@ -2504,7 +2504,7 @@ than 087, which formats; with both wear-levelling state copies torn, ESP-IDF's m
 fresh state before the decision, so on a used box the partition is kept but its old position is
 lost (the backup does not hold it). Source: `inputs/note-sauvegardes.md`, step 2 of the save plan.
 
-## D115: The shim's bookkeeping in Rust, the scripts' line lowered by the net saving (spec 088; replaces D88's 896 KB)
+## D115: The shim's bookkeeping in Rust, the scripts' line lowered by the net saving (spec 088; replaces D88's 896 KB; formula amended by D123)
 
 - **Date**: 2026-12-01 (the user's decision; the figures are those of the build's last measure).
 - **Context**: the shim cost about 31 KB in each context after the first in QEMU (Rust-side bytes
@@ -2755,6 +2755,93 @@ for them, at most once a minute per meter and at each hour.
   with an unknown file, and the box's export reads no slotted name: decided again with the
   half-hour log, 086c); a write every hour (086's increment table, before the user's 30 minutes).
 
+## D122: Brand-specific parts live in a table of known models in the core, beside the generic recognition (spec 097)
+
+2026-12-02. Eighteen devices of Sonoff, Aqara, Schneider Electric and Legrand work out of the box.
+Each was read in `zigbee-herdsman-converters` 26.135.0 (its `fromZigbee`, `toZigbee`, `configure` and
+`meta`) and compared with Solite's recognition by clusters: ten needed nothing but a test, eight a
+brand-specific part (the Aqara sensors, the Sonoff SNZB-01 and the Aqara mini switch's button names,
+the Odace dimmer's endpoint, the Wiser valve's battery, the Legrand shutter's setup).
+
+- **Decided**: a constant table in the core (`devices/known.rs`), one entry per model that needs a
+  part (9 entries, 12 model ids), keyed by the exact model id the device sends, with Zigbee2MQTT's
+  model name. An entry says which clusters and zone type the device is given at identification, how
+  its reporting is set up (as the clusters say, none, or with a manufacturer code), its main
+  endpoint, its battery range in millivolts and how its frames are read. The registry reads the
+  model's frames before the generic application; a device that is not in the table is recognised,
+  set up, read and ordered as before. The model and manufacturer texts lose their surrounding
+  spaces, for every device (Legrand sends ` Connected outlet`). The radio reads Lumi's structure
+  (the battery voltage only).
+- **Why**: the clusters cover most devices, so an entry exists only where Zigbee2MQTT's definition
+  does something the clusters do not (an Aqara door sensor's contact is an On/Off report, an Aqara
+  motion sensor never says "no motion", a Legrand shutter refuses a Configure Reporting without its
+  code). One place knows models; the radio and the coordinator stay generic.
+- **Alternatives**: a generated export of Zigbee2MQTT's definitions (out of the roadmap's scope: no
+  Tuya datapoints, no brand libraries); a branch per brand in the radio's decoding (models known in
+  the radio, the registry blind to them).
+- **Consequences**: a device of the table paired before this version keeps its data, read as before,
+  until it is deleted and paired again (as for the earlier recognition changes). The 90 s of an Aqara
+  motion sensor is the engine's clock, not the scenario's: `--speed` does not shorten it.
+
+## D123: The books inside the scripts' limit, the state kept once, the owner in QuickJS's block header (spec 098; amends D115's formula and D88's owner header)
+
+2026-12-02 (autonomous run). D115 left the scripts' line at 816 KB = `SHARED_MEMORY_LIMIT` 780 KB + the
+books' 36 KB, a worst-case margin of +26 KB, with the heap's own block headers (about 37 KB at the
+8 scripts' mix) on no line and the engine keeping a second copy of each running state.
+
+- **Decided**:
+  - The books (handlers, timers, state of an instance) are charged to their recipe's share and to
+    the runtime's count; a growing API call (`on`, `onZone`, `onMotionReport`, `after`, `every`,
+    `at`, `state.set`) first asks `MAX_BOOK_STEP` (1 KB) of the share and of the runtime, counted
+    live, and is refused as QuickJS's own `out of memory` (the recipe fails alone with
+    `out of memory (limit 224 KB)`); a start is checked and charged the same way. The Mac reads
+    QuickJS's own count inside a call through a safe wrapper of a new C accessor of the vendored
+    crate (`Runtime::memory_usage` takes the lock the call holds).
+  - The engine keeps no copy of a running instance's state: `Recipe::state(handle)` serves it and
+    `Update.state` is `Some` only when it changed (a start always gives one); `write_kept` asks one
+    instance at a time.
+  - `SHARED_MEMORY_LIMIT` = 896 KB less floor16(G) with G = 128,320 B (D115) = 784 KB;
+    `BOOK_BYTES` removed. Worst-case margin **+58 KB** (`scripts 784 = 1990 KB`).
+  - The owner's number lives in the first three bytes of QuickJS's own `JSMallocBlockHeader`
+    (vendored patch under `JS_ARENA_LARGE_BLOCKS_ONLY`, the `JSRuntime` block given that header
+    too, layout pinned by `_Static_assert`s and a C self-test); 24-bit numbers, reused after
+    16,777,215 claims. Each block is counted with the heap's own header,
+    `HEAP_BLOCK_OVERHEAD` = 4 B (measured in QEMU: 488 blocks, 39,228 B counted, 41,180 B lost at
+    main's code: 4.0 B a block).
+  - The shim's compile depth is checked at 25 % of the stack on each platform: Mac 14,080 B of
+    32,768 B (debug); Linux CI: read from the CI; QEMU: loads under 12,288 B.
+  - Lever 4: the slot lookup inlined saved 248 B and `stop` merged into `call` 324 B in a next
+    context (QEMU), 572 B together, each under the 512 B rule: both reverted. The entry dispatcher
+    (c) was not built: it changes the entry's shape that the golden tests, the engine study and two
+    Rust modules rely on, and (a) and (b) show what the thin layer still has to give.
+- **Measured** (QEMU, main's code then this change): the 8 scripts' runtime 595,796 B of 798,720 B
+  then 599,641 B of 802,816 B (the books of the mix, 3,845 B, are in it); their PSRAM free drop
+  536,128 B then 518,960 B; the room above them, the heap headers counted in both, 171,880 B then
+  203,175 B; the engine study's next context, counted = lost, 39,308 B (41,180 B lost before); the
+  engine thread's stack with `depth-host` 2,592 B unused then 2,744 B (the start's locals sit in
+  their own function, `admit`, so they are not on the stack under the script); the script thread's
+  8,168 then 8,308 B; the average call, median of 5 QEMU runs, 6,648 us then 6,895 us (3 instances, +3.7 %) and 6,543 then 6,643 us (4 instances, +1.5 %); the Mac's burst of 16 calls, median of 5 runs of 40 batches, 811 then 842 us (+3.8 %; 1,260 us before the second reading of the runtime's count in `Slot::end` was removed); internal RAM
+  lowest 94 KB then 94 KB; with 16 books at every bound the internal RAM falls to 216 KB free (208 KB before).
+  The engine's worst case on the Mac, less the charged books: 1,048,141 B (435 B under 1 MiB, at
+  the start of this spec) then 1,047,653 B with spec 097 merged (923 B under; 1,047,525 B, 1,051 B under, before it): the
+  state kept once gives back about 600 B (16 states at the bounds: 8,188 B, which the books' check
+  had to count anyway).
+- **Exception to D11**: the vendored crate's `solite_malloc_size(ctx)` is a safe function over a
+  context's pointer, because the core forbids `unsafe` and the Mac's live check has to call it
+  (`Runtime::memory_usage` takes the lock a running call holds). Its contract is an `unsafe fn`'s;
+  its callers (`Slot::book_fits` and the test `quickjs_header.rs`) pass `Ctx::as_raw()`; the crate is vendored for Solite alone.
+- **Why**: the books and the heap's headers are real memory of the scripts; the budget is only worth
+  its margin when they are on its line. The engine's copy of the states had to go for the books'
+  charge to be the whole of what they cost. The owner's 4-byte prefix duplicated three bytes QuickJS
+  writes and never needs when its arena is off.
+- **Alternatives**: charging each book its bound at the start (2.3 KB an instance: the room above the
+  8 scripts would shrink by about 25 KB); keeping the engine's copy and a residual on the scripts'
+  line (8 KB: margin +50 KB); a side table of owners (8 bytes an entry at least, 59 KB at the mix);
+  levers 5 and 6 (getters on a prototype, a lazy `Map`/`Set`: they change what a script sees).
+- **Not as the spec said**: the runtime after the 8 scripts are unloaded is compared with the empty
+  context kept first plus 12 KB (7,688 B measured: atoms and tables QuickJS never shrinks), not
+  equal to it.
+
 ## D125: The link with Sowel, box side: the box stays editable while attached, and Sowel's token is a standard session plus its own detach (spec 100, replaces D91's, D104's and D105's "attached" bullets)
 
 2026-12-02. After the user's decisions of 2026-12-01 (spec 110: the box owns its annex, Sowel shows,
@@ -2821,3 +2908,43 @@ later.
   user back to USB); a button to open the hotspot (not wired, D48); a route of the main page instead
   of a second page (the phone's sign-in sheet would load the whole application); restarting after the
   join (ends the presence window, D48).
+
+## D128: No Rust thread started per call on the box: a job called more than about once a day runs on a permanent thread (fix of the thread leak, replaces D98's "a thread started for it")
+
+- **Date**: 2026-12-02. Found while reading a QEMU crash: every Rust `std::thread` the firmware
+  starts and joins on ESP-IDF loses 160 to 176 bytes of internal RAM for good.
+- **Cause**: the esp toolchain's `std` (no native thread-local storage on `espidf`) keeps
+  `thread::current` in a pthread key with no destructor and drops it from a second key whose
+  destructor defers itself one round. ESP-IDF's pthread cleanup
+  (`components/pthread/pthread_local_storage.c`) removes and frees each key's entry as it walks
+  them, destructor or not, so by the second round the first key's entry is gone and Rust's thread
+  record (48 bytes) with its parker (a 16-byte pthread mutex and its 84-byte FreeRTOS semaphore)
+  is never freed. POSIX keeps the values of keys without a destructor; ESP-IDF does not.
+- **Measured** (QEMU, 2026-12-02, the `impacts check:` line): 200 calls of the impacts' storage
+  with a thread per call lost 35,224 bytes (176 each); on a permanent thread, see
+  `docs/memory-budget.md`. On the box that storage is called on every dashboard load, zone page,
+  login and mode turning on: at a hundred calls a day, the 64 KB floor (D23) would be reached in
+  days to weeks, against "a month in an annex without intervention".
+- **Choice**: the impacts' storage (`JobStorage`, spec 071) runs every call on one `impacts`
+  thread started at boot (`storage::start_impacts_thread`, 10 KB in internal RAM, core 0), fed
+  through a channel, as the `script` and `recipe` threads (D83). The rule from now on: a thread
+  started and joined on the box runs at most about once a day in normal use; anything more
+  frequent goes to a permanent thread. The threads still started per job, each losing about 176
+  bytes once per job: `backup` (an export or a restore, by hand), `update` (an upload),
+  `update-pull` (a pull), `update-check` (a check by hand, at most one a minute, and the automatic
+  check, once a day), `recipe` only when the boot could not make the permanent one, `safe-home`
+  (once per boot in safe mode). The daily automatic check is about 5 KB a month (64 KB a year):
+  it stays for now, and the box's `heap:` line after a month says whether it must move to a
+  permanent thread too (the margin over the 64 KB floor is an estimate of a few KB).
+- **Not wired into the thread watch** (spec 081): a new watched thread is a new restart reason in
+  the core, the API and the interface, a change of behaviour and not a fix. A hung `impacts` thread
+  blocks its callers, which are watched: the workers (`workers-stuck`), the `script` thread
+  (`script-stuck`).
+- **Cost**: 10 KB of internal RAM held for the whole run instead of during each call; a call now
+  waits for the one before it (each already held the home's lock, so they ran one at a time).
+- **Alternatives**: starting job threads with `pthread_create` directly, so `std` never registers
+  them (any job that calls `thread::current()`, a blocking channel for one, would leak again,
+  unseen); freeing Rust's record by hand at the end of each thread (depends on `std`'s private
+  layout); a patched `std` or ESP-IDF (not ours to ship). To report upstream (esp-rs, ESP-IDF).
+- **Checked by**: the QEMU run (`scripts/qemu.sh`, in `validate.sh`) calls the impacts' storage 200
+  times and fails when the internal RAM loses more than 512 bytes (`fw_check_impacts_leak`).

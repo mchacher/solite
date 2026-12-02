@@ -29,16 +29,16 @@ The categories the device catalog gives a device's data (Sowel's `DataCategory`)
 | `pressure` | Pressure cluster (0x0403) |
 | `luminosity` | Illuminance cluster (0x0400) |
 | `motion` | Occupancy cluster (0x0406) and IAS motion zones |
-| `contact_door` | IAS contact zones (Sowel's Zigbee2MQTT plugin gives `contact` this category) |
+| `contact_door` | IAS contact zones, and the On/Off attribute of an Aqara door sensor (table of known models) (Sowel's Zigbee2MQTT plugin gives `contact` this category) |
 | `water_leak` | IAS water leak zones |
 | `smoke` | IAS fire zones |
 | `light_state` | On/off cluster (0x0006) |
 | `light_brightness` | Level cluster (0x0008) |
 | `light_color_temp` | Color Control cluster (0x0300), colour temperature in mireds |
 | `light_color` | Color Control cluster (0x0300), the `color` object (type `json`) |
-| `battery` | Power configuration cluster (0x0001), percentage |
-| `voltage` | Power configuration cluster (0x0001), a battery's voltage in mV; Electrical Measurement cluster (0x0B04) RMSVoltage, the mains' in V (one `voltage` per device, the mains' when it has both) |
-| `action` | A remote's On/Off (0x0006), Level (0x0008) and Scenes (0x0005) commands, the command's generic name (type `text`) |
+| `battery` | Power configuration cluster (0x0001), percentage; computed from a battery voltage for the models of the table of known models (Aqara sensors, Wiser valve) |
+| `voltage` | Power configuration cluster (0x0001) or Lumi's structure (Aqara devices), a battery's voltage in mV; Electrical Measurement cluster (0x0B04) RMSVoltage, the mains' in V (one `voltage` per device, the mains' when it has both) |
+| `action` | A remote's On/Off (0x0006), Level (0x0008) and Scenes (0x0005) commands, the command's generic name, or the model's own name (`single`, `double`, `long`, `hold`...) for the models of the table of known models, read also from an Aqara switch's On/Off 0x8000 and Multistate Input 0x0012 reports (type `text`) |
 | `power` | Electrical Measurement cluster (0x0B04) ActivePower, else Metering (0x0702) InstantaneousDemand, in W |
 | `energy` | The Wh used since the previous report, made from the Metering cluster (0x0702) CurrentSummationDelivered as Sowel's Zigbee2MQTT plugin does (`MAX_DELTA_WH` 10,000) |
 | `current` | Electrical Measurement cluster (0x0B04) RMSCurrent, in A |

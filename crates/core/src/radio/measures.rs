@@ -1,5 +1,6 @@
 //! Reading what a device measures, generically, from the standard Zigbee clusters: no device
-//! definition. The measures take the names of Sowel's `DataCategory`
+//! definition (the model's own reading is the device registry's, `devices/known.rs`, and Lumi's
+//! structure is `lumi.rs`). The measures take the names of Sowel's `DataCategory`
 //! (`src/shared/types.ts` of the Sowel repository). Bytes in, measures out; no I/O.
 
 use std::fmt;
@@ -46,6 +47,11 @@ const CLUSTER_PRESSURE: u16 = 0x0403;
 const CLUSTER_TEMPERATURE: u16 = 0x0402;
 const CLUSTER_HUMIDITY: u16 = 0x0405;
 const CLUSTER_OCCUPANCY: u16 = 0x0406;
+/// Multistate Input: the PresentValue of an Aqara wireless switch (spec 097).
+const CLUSTER_MULTISTATE: u16 = 0x0012;
+/// On/Off attribute 0x8000 of an Aqara wireless switch: the click count (spec 097).
+const ATTR_CLICKS: u16 = 0x8000;
+const ATTR_PRESENT_VALUE: u16 = 0x0055;
 /// Metering (energy, demand).
 pub const CLUSTER_METERING: u16 = 0x0702;
 /// Electrical Measurement (active power, current, mains voltage, power factor).
@@ -283,6 +289,11 @@ pub fn decode(cluster: u16, attribute: u16, data_type: u8, bytes: &[u8]) -> Opti
         }
         (CLUSTER_OCCUPANCY, 0x0000, TYPE_BITMAP8) => flag("motion", u8_value()? & 1 != 0),
         (CLUSTER_ON_OFF, 0x0000, TYPE_BOOLEAN) => flag("light_state", u8_value()? != 0),
+        // Hidden kinds (not in `MeasureEvent::lines`), read by the model's reading only (spec 097).
+        (CLUSTER_ON_OFF, ATTR_CLICKS, TYPE_UINT8) => number("clicks", f64::from(u8_value()?), ""),
+        (CLUSTER_MULTISTATE, ATTR_PRESENT_VALUE, TYPE_UINT16) => {
+            number("multistate", f64::from(u16_value()?), "")
+        }
         (CLUSTER_LEVEL, 0x0000, TYPE_UINT8) => {
             let percent = (f64::from(u8_value()?) / 254.0 * 100.0).round();
             let mut measure = number("light_brightness", percent.min(100.0), "%")?;
@@ -454,19 +465,37 @@ pub fn from_records_scaled(
 /// The measures of the records of one frame, for the cluster it came on: at most
 /// `MAX_MEASURES_PER_FRAME`. The zone status attribute of the IAS Zone cluster, which some
 /// devices report instead of sending notifications, reads as a notification does.
+///
+/// An Illuminance report also gives a hidden `luminosity_raw`, its MeasuredValue as is, after the
+/// `luminosity` the ZCL's logarithm gives: the model's reading takes it for an Aqara motion sensor
+/// (spec 097).
 pub fn from_records(cluster: u16, records: &[AttributeRecord]) -> Vec<Measure> {
     records
         .iter()
         .flat_map(|r| {
+            let raw = (cluster == CLUSTER_ILLUMINANCE
+                && r.attribute == 0x0000
+                && r.data_type == TYPE_UINT16)
+                .then(|| match r.value.as_slice() {
+                    [low, high] => {
+                        let raw = u16::from_le_bytes([*low, *high]);
+                        (raw != u16::MAX).then(|| number("luminosity_raw", f64::from(raw), "lx"))
+                    }
+                    _ => None,
+                })
+                .flatten()
+                .flatten();
             let zone_status = cluster == CLUSTER_IAS_ZONE
                 && r.attribute == ATTRIBUTE_ZONE_STATUS
                 && r.data_type == TYPE_BITMAP16;
-            match r.value.as_slice() {
+            let mut measures: Vec<Measure> = match r.value.as_slice() {
                 [low, high] if zone_status => from_zone_status(u16::from_le_bytes([*low, *high])),
                 _ => decode(cluster, r.attribute, r.data_type, &r.value)
                     .into_iter()
                     .collect(),
-            }
+            };
+            measures.extend(raw);
+            measures
         })
         .take(MAX_MEASURES_PER_FRAME)
         .collect()

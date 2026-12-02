@@ -7,6 +7,7 @@ pub mod backup;
 mod commands;
 mod coordinator;
 pub mod ezsp;
+pub mod lumi;
 pub mod measures;
 pub mod serial;
 pub mod transport;

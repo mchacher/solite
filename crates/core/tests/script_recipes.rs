@@ -1176,7 +1176,13 @@ fn an_event_of_two_calls_keeps_the_listen_set_the_first_one_changed() {
         .on_event(&SharedSensor, 1, &report, clock_at(1))
         .unwrap()
         .expect("an update");
-    assert!(update.state.contains(SENSOR_B), "{}", update.state);
+    let state = update.state.as_deref().expect("the second call's state");
+    assert!(state.contains(SENSOR_B), "{state}");
+    assert_eq!(
+        recipe.state(1).as_deref(),
+        Some(state),
+        "the recipe serves it"
+    );
     let listen = update.listen.expect("the first call's listen set");
     assert!(
         listen.contains(&solite_recipe_sdk::ListenEntry::Equipment {
@@ -2630,4 +2636,33 @@ fn the_bounds_of_a_script_are_exact_32_slots_and_16_kb() {
         load(&mut rig, &sized(32 * 1024 + 1)).unwrap_err(),
         "Script recipe invalid: too large (32769 bytes, at most 32768)"
     );
+}
+
+#[test]
+fn a_start_always_gives_the_state_even_an_empty_one_and_an_unchanged_call_gives_none() {
+    let mut recipe = direct(
+        "recipe({api: 1, id: 'plain', name: 'P', slots: {}, \
+         start: function (api) { api.onMotionReport(function () {}); }});",
+    );
+    // No restored state, nothing set: the start still carries the (empty) state the engine needs.
+    let started = recipe
+        .start(&SharedSensor, 1, &json!({"zone": ZONE}), clock_at(0))
+        .unwrap();
+    assert_eq!(started.state.as_deref(), Some("{}"));
+    assert!(started.listen.is_some(), "a start gives its listen set");
+    assert_eq!(recipe.state(1).as_deref(), Some("{}"));
+    assert_eq!(recipe.state(2), None, "an unknown handle has no state");
+    // A tick that changes nothing returns no update at all.
+    assert!(
+        recipe
+            .tick(&SharedSensor, 1, clock_at(1))
+            .unwrap()
+            .is_none()
+    );
+    // A refresh changes no state: its update carries the listen set and no state.
+    let refreshed = recipe
+        .refresh(&SharedSensor, 1, &json!({"zone": ZONE}))
+        .unwrap();
+    assert_eq!(refreshed.state, None);
+    assert!(refreshed.listen.is_some());
 }

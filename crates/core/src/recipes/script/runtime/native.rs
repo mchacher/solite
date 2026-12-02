@@ -126,6 +126,28 @@ fn refuse(ctx: &Ctx<'_>, refusal: Refusal) -> rquickjs::Error {
     throw(ctx, &text)
 }
 
+/// Runs an operation that can grow the instance's book (spec 098, R2). Before it, `MAX_BOOK_STEP`
+/// more bytes must fit the recipe's share and the runtime's limit, counted live; otherwise it is
+/// refused as an allocation QuickJS was refused: the script gets `out of memory`, and the recipe
+/// fails alone (the call ends as one whose allocation was refused). After it, the book's growth
+/// is charged to the recipe.
+fn grow<'js, T>(
+    ctx: &Ctx<'js>,
+    cx: &CallCx<'_>,
+    instance: &Instance,
+    op: impl FnOnce(&mut Book) -> Result<T, Refusal>,
+) -> rquickjs::Result<T> {
+    if !cx.slot.book_fits(MAX_BOOK_STEP, Some(ctx)) {
+        cx.slot.refuse_book();
+        return Err(throw(ctx, "out of memory"));
+    }
+    let mut book = instance.book();
+    let result = op(&mut book);
+    instance.recharge_to(cx.slot, book.heap_bytes());
+    drop(book);
+    result.map_err(|r| refuse(ctx, r))
+}
+
 /// Whether the text a script gave as a function is one.
 fn need_function(ctx: &Ctx<'_>, v: &Value<'_>, what: &str) -> rquickjs::Result<()> {
     if v.is_function() {
@@ -267,10 +289,9 @@ fn on<'js>(ctx: &Ctx<'js>, cx: &CallCx<'_>, a: &Args<'_, 'js>) -> rquickjs::Resu
         return Ok(undefined(ctx));
     };
     let alias = String::from_js(ctx, a.user(1))?;
-    let id = instance
-        .book()
-        .add_equipment(a.number(USER) as u8, &alias, &instance.slots)
-        .map_err(|r| refuse(ctx, r))?;
+    let id = grow(ctx, cx, instance, |book| {
+        book.add_equipment(a.number(USER) as u8, &alias, &instance.slots)
+    })?;
     a.callbacks()?.set(id, a.user(2))?;
     Ok(undefined(ctx))
 }
@@ -284,10 +305,9 @@ fn on_zone<'js>(
     let Some(instance) = live(cx, a) else {
         return Ok(undefined(ctx));
     };
-    let id = instance
-        .book()
-        .add_zone(a.number(USER) as u8)
-        .map_err(|r| refuse(ctx, r))?;
+    let id = grow(ctx, cx, instance, |book| {
+        book.add_zone(a.number(USER) as u8)
+    })?;
     a.callbacks()?.set(id, a.user(1))?;
     Ok(undefined(ctx))
 }
@@ -302,7 +322,7 @@ fn on_motion<'js>(
     let Some(instance) = live(cx, a) else {
         return Ok(undefined(ctx));
     };
-    let id = instance.book().add_motion().map_err(|r| refuse(ctx, r))?;
+    let id = grow(ctx, cx, instance, Book::add_motion)?;
     a.callbacks()?.set(id, a.user(0))?;
     Ok(undefined(ctx))
 }
@@ -437,14 +457,13 @@ fn timer<'js>(
         return Ok(int(ctx, 0));
     };
     let due = cx.mono.saturating_add(ms);
-    let id = instance
-        .book()
-        .add_timer(if every {
+    let id = grow(ctx, cx, instance, |book| {
+        book.add_timer(if every {
             NewTimer::Every { due, period: ms }
         } else {
             NewTimer::After { due }
         })
-        .map_err(|r| refuse(ctx, r))?;
+    })?;
     a.callbacks()?.set(id, a.user(1))?;
     Ok(int(ctx, id.into()))
 }
@@ -465,14 +484,13 @@ fn at<'js>(ctx: &Ctx<'js>, cx: &CallCx<'_>, a: &Args<'_, 'js>) -> rquickjs::Resu
     let Some(instance) = live(cx, a) else {
         return Ok(int(ctx, 0));
     };
-    let id = instance
-        .book()
-        .add_timer(NewTimer::At {
+    let id = grow(ctx, cx, instance, |book| {
+        book.add_timer(NewTimer::At {
             hour: hour as u8,
             minute: minute as u8,
             last: cx.set.then_some(cx.wall),
         })
-        .map_err(|r| refuse(ctx, r))?;
+    })?;
     a.callbacks()?.set(id, a.user(3))?;
     Ok(int(ctx, id.into()))
 }
@@ -611,10 +629,12 @@ fn state_set<'js>(
         String::from_js(ctx, a.user(1))?,
     );
     if let Some(instance) = live(cx, a) {
+        // A set over the bound is refused with its own text before the share is asked.
         instance
             .book()
-            .state_set(&key, &json)
+            .state_fits(&key, &json)
             .map_err(|r| refuse(ctx, r))?;
+        grow(ctx, cx, instance, |book| book.state_set(&key, &json))?;
     }
     Ok(undefined(ctx))
 }

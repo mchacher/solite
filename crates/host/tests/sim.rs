@@ -461,3 +461,191 @@ fn pair_on_the_garage_scenario_gives_the_relay_its_single_output_line_as_before(
     assert!(!out.iter().any(|l| l.contains("on/off l")), "{out:#?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const BRANDS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios/brands.json");
+
+/// The data keys and the values stored of the device with this model, and its order keys.
+fn stored(
+    devices: &[serde_json::Value],
+    values: &serde_json::Value,
+    model: &str,
+) -> (
+    Vec<String>,
+    std::collections::BTreeMap<String, serde_json::Value>,
+    Vec<String>,
+) {
+    let device = devices
+        .iter()
+        .find(|d| d["model"] == model)
+        .unwrap_or_else(|| panic!("no device of model {model:?}"));
+    let keys = device["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["key"].as_str().unwrap().to_string())
+        .collect();
+    let orders = device["orders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["key"].as_str().unwrap().to_string())
+        .collect();
+    let readings = values["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == device["id"])
+        .map(|d| {
+            d["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| (r[0].as_str().unwrap().to_string(), r[1].clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    (keys, readings, orders)
+}
+
+#[test]
+fn pair_on_the_brands_scenario_gives_the_eighteen_devices_their_data_orders_and_values() {
+    use serde_json::json;
+    let dir = data_dir();
+    let dir_text = dir.to_str().unwrap();
+    // Speed 20: the eighteen sleepy devices join 150 ms apart (they listen 10 s of real time after
+    // joining, so a burst of joins would starve the last ones on a busy machine) and the whole
+    // scenario (4 minutes) plays in 12 s of the 16 s window.
+    let output = run(
+        &[
+            "--sim", BRANDS, "--pair", "16", "--speed", "20", "--data", dir_text,
+        ],
+        None,
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let shown = lines(&output);
+    // The Aqara devices are set up with nothing, the leak sensor's zone enrolled.
+    let none = "none (the device reports by itself)";
+    assert_eq!(
+        shown.iter().filter(|l| l.contains(none)).count(),
+        5,
+        "{shown:?}"
+    );
+    assert!(
+        shown
+            .iter()
+            .any(|l| l.ends_with("none (the device reports by itself), enrolled (water leak)"))
+    );
+    // The Legrand models are cleaned.
+    for model in [
+        "Connected outlet",
+        "Dimmer switch w/o neutral",
+        "Shutter switch with neutral",
+    ] {
+        assert!(
+            shown
+                .iter()
+                .any(|l| l.starts_with("device: ") && l.ends_with(&format!("Legrand {model}"))),
+            "{model}: {shown:?}"
+        );
+    }
+    let devices: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("devices.json")).unwrap()).unwrap();
+    let values: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("device-values.json")).unwrap())
+            .unwrap();
+    assert_eq!(devices.len(), 18);
+    let strings = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // (model, data keys, order keys)
+    let expected: [(&str, &[&str], &[&str]); 18] = [
+        ("WB01", &["battery", "voltage", "action"], &[]),
+        (
+            "TH01",
+            &["temperature", "humidity", "battery", "voltage"],
+            &[],
+        ),
+        ("MS01", &["occupancy", "battery", "voltage"], &[]),
+        ("DS01", &["contact", "battery", "voltage"], &[]),
+        ("ZBMINIL2", &["state"], &["state"]),
+        ("S26R2ZB", &["state"], &["state"]),
+        (
+            "lumi.weather",
+            &["temperature", "humidity", "pressure", "battery", "voltage"],
+            &[],
+        ),
+        (
+            "lumi.sensor_magnet.aq2",
+            &["contact", "battery", "voltage"],
+            &[],
+        ),
+        (
+            "lumi.sensor_motion.aq2",
+            &["illuminance", "occupancy", "battery", "voltage"],
+            &[],
+        ),
+        (
+            "lumi.sensor_wleak.aq1",
+            &["water_leak", "battery", "voltage"],
+            &[],
+        ),
+        (
+            "lumi.sensor_switch.aq2",
+            &["battery", "voltage", "action"],
+            &[],
+        ),
+        (
+            "SMARTPLUG/1",
+            &["state", "power", "energy", "energy_total", "current"],
+            &["state"],
+        ),
+        ("NHPB/SWITCH/1", &["state"], &["state"]),
+        (
+            "NHPB/UNIDIM/1",
+            &["state", "brightness"],
+            &["state", "brightness"],
+        ),
+        (
+            "iTRV",
+            &["battery", "voltage", "local_temperature", "setpoint"],
+            &["setpoint"],
+        ),
+        (
+            "Connected outlet",
+            &["state", "power", "energy", "energy_total", "current"],
+            &["state"],
+        ),
+        (
+            "Dimmer switch w/o neutral",
+            &["state", "brightness"],
+            &["state", "brightness"],
+        ),
+        (
+            "Shutter switch with neutral",
+            &["position"],
+            &["state", "position"],
+        ),
+    ];
+    for (model, keys, orders) in expected {
+        let (got_keys, _, got_orders) = stored(&devices, &values, model);
+        assert_eq!(got_keys, strings(keys), "{model}");
+        assert_eq!(got_orders, strings(orders), "{model}");
+    }
+    // Values after the scenario.
+    let reading = |model: &str, key: &str| stored(&devices, &values, model).1[key].clone();
+    assert_eq!(reading("lumi.weather", "temperature"), json!(21.7));
+    assert_eq!(reading("lumi.weather", "pressure"), json!(1011));
+    assert_eq!(reading("lumi.weather", "battery"), json!(67));
+    assert_eq!(reading("lumi.weather", "voltage"), json!(2950));
+    assert_eq!(reading("lumi.sensor_magnet.aq2", "contact"), json!(false));
+    assert_eq!(reading("lumi.sensor_motion.aq2", "illuminance"), json!(150));
+    assert_eq!(reading("lumi.sensor_motion.aq2", "occupancy"), json!(true));
+    assert_eq!(reading("lumi.sensor_motion.aq2", "battery"), json!(100));
+    assert_eq!(reading("lumi.sensor_wleak.aq1", "water_leak"), json!(false));
+    assert_eq!(reading("lumi.sensor_switch.aq2", "action"), json!("double"));
+    assert_eq!(reading("WB01", "action"), json!("long"));
+    assert_eq!(reading("iTRV", "battery"), json!(57));
+    assert_eq!(
+        reading("Shutter switch with neutral", "position"),
+        json!(60)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

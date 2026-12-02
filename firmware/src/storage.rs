@@ -535,51 +535,126 @@ pub fn touch(name: &str) -> Result<(), String> {
     counted(fs::write(&path, b"").map_err(|e| format!("{}: cannot write: {e}", path.display())))
 }
 
-/// The stack of the thread one impact access runs on (spec 071): the worker's size, for the same
-/// code (`FatStorage`'s read or write of a file of at most 8 KiB).
-#[cfg(feature = "radio")]
+/// The stack of the `impacts` thread (spec 071): the worker's size, for the same code
+/// (`FatStorage`'s read or write of a file of at most 8 KiB). QEMU's check leaves 7244 of it unused
+/// after a write and 200 reads (`impacts: thread stack` line, 2026-12-02).
+#[cfg(any(feature = "radio", feature = "sim"))]
 const IMPACTS_STACK_BYTES: usize = 10 * 1024;
 
-/// The storage the modes' impacts use (spec 071): every call runs `FatStorage`'s on a thread
-/// started for it, its stack in internal RAM (`job_thread::run`, as the backup does, D59). The
-/// impacts are read and written from the API workers (their stacks are in PSRAM), from the
-/// `script` thread (PSRAM too, D83) and from wherever a mode turns on, none of which may touch
-/// the flash. The core asks through `Storage` and does not know where the call runs. A write
-/// collects the chunks the core gives (at most 8 KiB in all) before the thread writes them: the
-/// chunks come from the core's closure, which cannot cross to the thread.
-#[cfg(feature = "radio")]
+/// The storage the modes' impacts, the dashboard's widgets, the accounts and the energy counters
+/// use (spec 071): every call runs `FatStorage`'s on the permanent `impacts` thread, its stack in
+/// internal RAM (D59). They are read and written from the API workers (their stacks are in PSRAM),
+/// from the `script` thread (PSRAM too, D83) and from wherever a mode turns on, none of which may
+/// touch the flash. The core asks through `Storage` and does not know where the call runs. A
+/// write collects the chunks the core gives (at most 8 KiB in all) before the thread writes them:
+/// the chunks come from the core's closure, which cannot cross to the thread.
+#[cfg(any(feature = "radio", feature = "sim"))]
 pub struct JobStorage;
 
-#[cfg(feature = "radio")]
-fn on_internal_stack<T: Send>(
-    what: &'static std::ffi::CStr,
-    job: impl FnOnce() -> Result<T, String> + Send,
-) -> Result<T, String> {
-    use crate::job_thread::{self, StackPlace};
-    match job_thread::run(what, IMPACTS_STACK_BYTES, StackPlace::Internal, job) {
-        Ok(Some(result)) => result,
-        Ok(None) => Err("the impacts' thread panicked".to_string()),
-        Err(reason) => Err(reason),
+/// One call handed to the `impacts` thread; it sends its own result back.
+#[cfg(any(feature = "radio", feature = "sim"))]
+type ImpactsCall = Box<dyn FnOnce() + Send>;
+
+/// The way to the permanent `impacts` thread, set once it runs.
+#[cfg(any(feature = "radio", feature = "sim"))]
+static IMPACTS_CALLS: std::sync::OnceLock<std::sync::mpsc::SyncSender<ImpactsCall>> =
+    std::sync::OnceLock::new();
+
+/// The least unused stack the `impacts` thread has logged: a line only on a new low.
+#[cfg(any(feature = "radio", feature = "sim"))]
+static IMPACTS_LEAST_UNUSED: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// The `impacts` thread's loop: one call at a time, in the order they come. The firmware is built
+/// with `panic = "abort"`: no `catch_unwind`; the thread ends only if its channel closes.
+#[cfg(any(feature = "radio", feature = "sim"))]
+fn impacts_loop(calls: std::sync::mpsc::Receiver<ImpactsCall>) {
+    while let Ok(call) = calls.recv() {
+        call();
+        let unused = crate::job_thread::stack_unused();
+        if unused < IMPACTS_LEAST_UNUSED.fetch_min(unused, Ordering::Relaxed) {
+            log::info!("impacts: thread stack {unused} of {IMPACTS_STACK_BYTES} bytes never used");
+        }
     }
 }
 
-#[cfg(feature = "radio")]
+/// Starts the `impacts` thread (`IMPACTS_STACK_BYTES`, internal RAM, core 0) once, for the whole
+/// run (D128): a Rust thread started and joined on ESP-IDF loses 160 to 176 bytes of internal RAM
+/// for good, and this storage is called on every dashboard load, zone page, login and mode turning
+/// on. Calling it again does nothing. `false` when it cannot start (logged): every call of
+/// `JobStorage` then fails (no impacts, widgets or other accounts; a change answers 500).
+#[cfg(any(feature = "radio", feature = "sim"))]
+pub fn start_impacts_thread() -> bool {
+    use crate::job_thread::{self, StackPlace};
+    if IMPACTS_CALLS.get().is_some() {
+        return true;
+    }
+    // A buffer of one call, not a rendezvous (`sync_channel(0)`): std's rendezvous wakes the
+    // receiver before the call is written, and the receiver then spins with `yield`, which never
+    // lets a caller of lower priority on its core finish the write (the main task, priority 1,
+    // against this thread's 5: QEMU hung there for good). With a buffer the receiver wakes only
+    // once the call is whole.
+    let (calls, wait) = std::sync::mpsc::sync_channel::<ImpactsCall>(1);
+    let started = job_thread::spawn(
+        c"impacts",
+        IMPACTS_STACK_BYTES,
+        StackPlace::Internal,
+        move || impacts_loop(wait),
+    );
+    match started {
+        // Set by a racing start: this thread's channel closes with `calls`, and it ends.
+        Ok(()) => {
+            let _ = IMPACTS_CALLS.set(calls);
+            true
+        }
+        Err(e) => {
+            log::error!("impacts: {e}, the impacts' storage is not usable");
+            false
+        }
+    }
+}
+
+/// Runs `job` on the `impacts` thread and waits for its result. Never called from the `impacts`
+/// thread itself (it would wait on itself). A caller of lower priority than the thread on core 0
+/// is safe because the channel has a buffer (see `start_impacts_thread`); one pre-empted between
+/// taking the slot and writing the call would still make the thread spin, which no caller does
+/// today (the main task calls it only in the QEMU check, before any other caller runs). `Err` when the thread is not
+/// there (it could not start, or it ended): `job` did not run.
+#[cfg(any(feature = "radio", feature = "sim"))]
+fn on_internal_stack<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let calls = IMPACTS_CALLS
+        .get()
+        .ok_or_else(|| "impacts: its thread is not running".to_string())?;
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    let call: ImpactsCall = Box::new(move || {
+        // A caller that is gone has dropped its end: nothing to tell.
+        let _ = reply.send(job());
+    });
+    calls
+        .send(call)
+        .map_err(|_| "impacts: its thread ended".to_string())?;
+    answer
+        .recv()
+        .map_err(|_| "impacts: its thread ended".to_string())?
+}
+
+#[cfg(any(feature = "radio", feature = "sim"))]
 impl Storage for JobStorage {
     fn read(&self, name: &str) -> Result<Option<String>, String> {
         let name = name.to_string();
-        on_internal_stack(c"impacts", move || FatStorage::new().read(&name))
+        on_internal_stack(move || FatStorage::new().read(&name))
     }
 
     fn read_capped(&self, name: &str, max: usize) -> Result<Option<String>, String> {
         let name = name.to_string();
-        on_internal_stack(c"impacts", move || {
-            FatStorage::new().read_capped(&name, max)
-        })
+        on_internal_stack(move || FatStorage::new().read_capped(&name, max))
     }
 
     fn over_cap(&self, name: &str, max: usize) -> Result<bool, String> {
         let name = name.to_string();
-        on_internal_stack(c"impacts", move || FatStorage::new().over_cap(&name, max))
+        on_internal_stack(move || FatStorage::new().over_cap(&name, max))
     }
 
     fn write(
@@ -592,7 +667,7 @@ impl Storage for JobStorage {
             text.push_str(&chunk);
         }
         let name = name.to_string();
-        on_internal_stack(c"impacts", move || {
+        on_internal_stack(move || {
             let mut once = Some(text);
             FatStorage::new().write(&name, &mut || Ok(once.take()))
         })
@@ -600,7 +675,7 @@ impl Storage for JobStorage {
 
     fn remove(&self, name: &str) -> Result<(), String> {
         let name = name.to_string();
-        on_internal_stack(c"impacts", move || FatStorage::new().remove(&name))
+        on_internal_stack(move || FatStorage::new().remove(&name))
     }
 
     fn locate(&self, name: &str) -> String {
