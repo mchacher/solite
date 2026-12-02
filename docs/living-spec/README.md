@@ -250,10 +250,10 @@ in)`):
   cannot be made the line `wifi-setup: no captive DNS (<error>), the page is at
   http://172.31.255.1/` says so.
 - **What it serves.** A request that came in through the hotspot (its peer in `172.31.255.0/24`, or
-  its local address `172.31.255.1`: either is enough, an address that cannot be read counts as the
-  hotspot) is served by the hotspot's rules only: any `Host`; `GET /wifi.html` and `/assets/<file>`
+  its local address `172.31.255.1`: either is enough; an IPv4 client seen as an IPv4-mapped IPv6 address is read as IPv4, and a
+  real IPv6 address or one that cannot be read counts as the hotspot) is served by the hotspot's rules only: any `Host`; `GET /wifi.html` and `/assets/<file>`
   (gzip; `wifi.html` is `no-cache`); a `GET` of any other page on another host, or of `/` or
-  `/index.html`, answers 302 to `http://172.31.255.1/wifi.html`; any other method on another host,
+  `/index.html`, answers 302 to the box's own page address, `http://172.31.255.1/wifi.html` (never taken from the request's `Host`; the Mac host's simulation uses its listen address); any other method on another host,
   and every other `/api/v1/...` path (the home, the first account's setup, the backup, the factory
   reset), whatever the token, answers 403 `{"error": "Wi-Fi setup only"}`; any other path is 404;
   `/ws` is closed with 4003. The hotspot never takes the home's lock.

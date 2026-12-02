@@ -164,22 +164,73 @@ fn the_decision_takes_no_engine_mode_so_the_safe_mode_changes_nothing() {
 
 #[test]
 fn a_peer_in_the_hotspots_block_is_the_setup_reach() {
-    assert!(portal::reach_of(ip("172.31.255.1"), ip("172.31.255.7")));
+    assert!(portal::reach_of(
+        ip("172.31.255.1").into(),
+        ip("172.31.255.7").into()
+    ));
 }
 
 #[test]
 fn a_peer_in_the_hotspots_block_on_the_stations_address_is_still_the_setup_reach() {
-    assert!(portal::reach_of(ip("192.168.1.42"), ip("172.31.255.7")));
+    assert!(portal::reach_of(
+        ip("192.168.1.42").into(),
+        ip("172.31.255.7").into()
+    ));
 }
 
 #[test]
 fn a_peer_on_the_home_network_is_not_the_setup_reach() {
-    assert!(!portal::reach_of(ip("192.168.1.42"), ip("192.168.1.10")));
+    assert!(!portal::reach_of(
+        ip("192.168.1.42").into(),
+        ip("192.168.1.10").into()
+    ));
 }
 
 #[test]
 fn a_request_addressed_to_the_hotspots_address_is_the_setup_reach() {
-    assert!(portal::reach_of(ip("172.31.255.1"), ip("192.168.1.10")));
+    assert!(portal::reach_of(
+        ip("172.31.255.1").into(),
+        ip("192.168.1.10").into()
+    ));
+}
+
+fn ip6(text: &str) -> std::net::IpAddr {
+    text.parse::<std::net::Ipv6Addr>().unwrap().into()
+}
+
+#[test]
+fn a_mapped_ipv4_client_on_the_home_network_is_the_home_reach() {
+    // The radio image's server is dual-stack: lwIP gives `::ffff:a.b.c.d`.
+    assert!(!portal::reach_of(
+        ip6("::ffff:192.168.1.42"),
+        ip6("::ffff:192.168.1.10")
+    ));
+    assert!(!portal::reach_of(
+        ip("192.168.1.42").into(),
+        ip6("::ffff:192.168.1.10")
+    ));
+}
+
+#[test]
+fn a_mapped_ipv4_client_of_the_hotspot_is_the_setup_reach() {
+    assert!(portal::reach_of(
+        ip6("::ffff:172.31.255.1"),
+        ip6("::ffff:172.31.255.7")
+    ));
+    assert!(portal::reach_of(
+        ip6("::ffff:192.168.1.42"),
+        ip6("::ffff:172.31.255.7")
+    ));
+    assert!(portal::reach_of(
+        ip6("::ffff:172.31.255.1"),
+        ip6("::ffff:192.168.1.10")
+    ));
+}
+
+#[test]
+fn a_real_ipv6_client_fails_closed_into_the_setup_reach() {
+    assert!(portal::reach_of(ip("192.168.1.42").into(), ip6("fe80::1")));
+    assert!(portal::reach_of(ip6("fe80::2"), ip6("fe80::1")));
 }
 
 // ---- Portal (open) ----
@@ -944,6 +995,45 @@ fn the_root_and_the_index_on_the_boxs_host_redirect_to_the_page() {
     let portal = portal_mutex();
     assert_eq!(redirect(setup_call(&portal, &get("/"), 0)), PAGE);
     assert_eq!(redirect(setup_call(&portal, &get("/index.html"), 0)), PAGE);
+}
+
+#[test]
+fn the_redirect_goes_to_the_portals_own_address_whatever_the_host_says() {
+    let portal = portal_mutex();
+    for host in [
+        "solite-ab12cd.lan",
+        "172.31.255.1",
+        "127.0.0.1",
+        "localhost",
+    ] {
+        let mut call = get("/");
+        call.host = Some(host);
+        assert_eq!(redirect(setup_call(&portal, &call, 0)), PAGE, "{host}");
+    }
+    // The Mac host's own address, when it is given one.
+    portal.lock().unwrap().set_address("127.0.0.1:8080".into());
+    let mut call = get("/");
+    call.host = Some("solite-ab12cd.lan");
+    assert_eq!(
+        redirect(setup_call(&portal, &call, 0)),
+        "http://127.0.0.1:8080/wifi.html"
+    );
+}
+
+#[test]
+fn a_body_nested_deeper_than_the_valid_one_is_refused_before_it_is_parsed() {
+    let portal = portal_mutex();
+    let deep = format!(r#"{{"ssid":{}1{}}}"#, "[".repeat(120), "]".repeat(120));
+    assert_eq!(
+        error_of(setup_call(&portal, &post(deep.as_bytes()), 5 * S)),
+        (400, "Invalid JSON".to_string())
+    );
+    // Braces inside a string are no nesting: a password may hold them.
+    let body = json!({"ssid": "a", "password": "{{{{{{{{[[[[[[[["}).to_string();
+    assert_eq!(
+        answer(setup_call(&portal, &post(body.as_bytes()), 5 * S)).0,
+        202
+    );
 }
 
 #[test]

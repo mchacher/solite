@@ -783,8 +783,11 @@ pub fn serve<T: RadioTransport>(
     // The simulated setup hotspot (spec 101): opened as a power-on with no settings, driven by a
     // thread of its own until the serve ends.
     let setup = wifi_setup.map(|speed| {
+        let mut portal = Portal::new(SIM_NAME, Opening::Now, 0);
+        // The demo's own address: the 302 goes to the page here, not to the box's 172.31.255.1.
+        portal.set_address(format!("127.0.0.1:{port}"));
         let setup = Arc::new(Setup {
-            portal: Mutex::new(Portal::new(SIM_NAME, Opening::Now, 0)),
+            portal: Mutex::new(portal),
             started: Instant::now(),
             speed: u64::from(speed),
         });

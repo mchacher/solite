@@ -84,7 +84,7 @@ app, built by Vite into `ui/dist`, which the host's `--serve` serves from disk a
   measuring image, which `scripts/box.sh` flashes on the Dongle Max; `radio` builds the radio
   image, in its own target folder (`CARGO_TARGET_DIR=target/radio`) with
   `firmware/sdkconfig.radio.defaults` read after `sdkconfig.defaults` (the UART interrupt in
-  internal RAM, the WebSocket and its post-handshake callback, the server's request head, the lwIP socket table of 16 and its
+  internal RAM, the WebSocket and its post-handshake callback, the server's request head, the lwIP socket table of 18 (the setup hotspot's DNS socket and a spare) and its
   core pinning, the PSRAM stacks and Wi-Fi and lwIP buffers, SNTP's servers), never together with
   `sim`; the feature `scripts` (`solite-core/script-recipes`, `rquickjs` with `bindgen`, `allocator` and
   `parallel`) is part of `radio` and is added to `sim` for QEMU (`--features sim,scripts`, never to

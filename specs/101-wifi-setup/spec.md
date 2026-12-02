@@ -158,7 +158,7 @@ box). The other reaches are unchanged.
 
 R3.2. **Captive redirect.** A `GET` whose `Host` is not the box's (not `172.31.255.1`, not
 `solite-<6 hex>` with or without a suffix of `NAME_SUFFIXES`) answers 302 with `Location:
-http://172.31.255.1/wifi.html` and an empty body, so the phone's network check (Apple's
+http://172.31.255.1/wifi.html` (the portal's own fixed address, never taken from the request's `Host`; the Mac host's `--wifi-setup` gives the portal its listen address) and an empty body, so the phone's network check (Apple's
 `captive.apple.com/hotspot-detect.html`, Android's `connectivitycheck.gstatic.com/generate_204`)
 sees a portal and opens its page. A `GET /` or `GET /index.html` on the box's host answers the same 302. Any other method with a
 foreign `Host` answers 403 `{"error": "Wi-Fi setup only"}`; a request with no `Host` is taken as

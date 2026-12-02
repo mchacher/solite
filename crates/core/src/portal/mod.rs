@@ -12,7 +12,7 @@ pub mod dns;
 pub mod routes;
 pub mod sim;
 
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 
 use serde::Serialize;
 
@@ -48,10 +48,18 @@ const MAX_LINES: usize = 16;
 /// True for a request that came in through the hotspot: its peer is in `172.31.255.0/24`, or it
 /// was addressed to `172.31.255.1` (lwIP accepts a packet for any address of the box on any
 /// interface, so a phone with a hand-set route could reach the box's home address: the peer rule
-/// keeps it in the setup reach). Either is enough. The caller treats an address it cannot read as
-/// the setup reach (fail closed).
-pub fn reach_of(local: Ipv4Addr, peer: Ipv4Addr) -> bool {
-    in_hotspot_block(peer) || local.octets() == AP_ADDRESS
+/// keeps it in the setup reach). Either is enough. An IPv4-mapped IPv6 address is read as the IPv4
+/// one; any other IPv6 address is the setup reach, as is an address the caller cannot read (fail
+/// closed).
+pub fn reach_of(local: IpAddr, peer: IpAddr) -> bool {
+    // The radio image's server is dual-stack: lwIP gives an IPv4 client as `::ffff:a.b.c.d`.
+    match (local.to_canonical(), peer.to_canonical()) {
+        (IpAddr::V4(local), IpAddr::V4(peer)) => {
+            in_hotspot_block(peer) || local.octets() == AP_ADDRESS
+        }
+        // A genuine IPv6 address: the box serves IPv4 only, nothing of the home goes to it.
+        _ => true,
+    }
 }
 
 fn in_hotspot_block(address: Ipv4Addr) -> bool {
@@ -294,6 +302,9 @@ pub struct Portal {
     name: String,
     /// The hotspot's name (`Solite-ab12cd`).
     ssid: String,
+    /// The box's own address as a page address (`172.31.255.1`; the Mac demo's listen address):
+    /// the 302 always goes there, never to what a request's `Host` says.
+    page_address: String,
     has_stored: bool,
     window_end: u64,
     fallback_at: u64,
@@ -336,6 +347,7 @@ impl Portal {
         let mut portal = Portal {
             name: host_name.to_string(),
             ssid: ap_ssid(host_name),
+            page_address: Ipv4Addr::from(AP_ADDRESS).to_string(),
             has_stored: opening == Opening::AfterFallback,
             window_end: now.saturating_add(SETUP_WINDOW_MS),
             fallback_at: now.saturating_add(FALLBACK_MS),
@@ -362,6 +374,16 @@ impl Portal {
     /// The box's host name.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Sets the address the 302 points to (the Mac host passes its listen address).
+    pub fn set_address(&mut self, address: String) {
+        self.page_address = address;
+    }
+
+    /// The address the 302 points to.
+    pub fn page_address(&self) -> &str {
+        &self.page_address
     }
 
     /// The hotspot's name.

@@ -227,7 +227,7 @@ fn the_setup_reach_serves_the_page_the_three_routes_and_refuses_the_home() {
     assert_eq!(probe.status, 302);
     assert_eq!(
         location(&probe.head).as_deref(),
-        Some("http://172.31.255.1/wifi.html")
+        Some(format!("http://{own}/wifi.html").as_str())
     );
 
     // The page and an asset are the files of the folder.

@@ -46,28 +46,27 @@ fn whole(response: Response) -> SetupReply {
     SetupReply::Reply(Reply::Whole(response))
 }
 
-/// The box's own host in the `Host` header: the hotspot's address, the box's name with or without
-/// a suffix, the loopback (the Mac host's simulation), the port, when given, being the server's.
-/// Returns the host as the phone wrote it, lower-cased, for the redirect.
-fn own_host(host: &str, name: &str, port: u16) -> Option<String> {
+/// True when the `Host` header names the box: the hotspot's address, the box's name with or
+/// without a suffix, the loopback (the Mac host's simulation), the port, when given, being the
+/// server's. Only decides redirect or serve: the redirect's target never comes from it.
+fn own_host(host: &str, name: &str, port: u16) -> bool {
     let host = host.trim().to_ascii_lowercase();
     let (name_part, given) = match host.split_once(':') {
         Some((name_part, given)) => (name_part, Some(given)),
         None => (host.as_str(), None),
     };
     if given.is_some_and(|given| given.parse::<u16>().ok() != Some(port)) {
-        return None;
+        return false;
     }
     let name = name.to_ascii_lowercase();
-    let own = name_part == Ipv4Addr::from(AP_ADDRESS).to_string()
+    name_part == Ipv4Addr::from(AP_ADDRESS).to_string()
         || name_part == "127.0.0.1"
         || name_part == "localhost"
         || (!name.is_empty()
             && (name_part == name
                 || NAME_SUFFIXES
                     .iter()
-                    .any(|suffix| name_part.strip_suffix(suffix) == Some(name.as_str()))));
-    own.then_some(host)
+                    .any(|suffix| name_part.strip_suffix(suffix) == Some(name.as_str()))))
 }
 
 /// Answers a request of the setup reach.
@@ -80,22 +79,22 @@ pub fn handle(portal: &Mutex<Portal>, request: &Request, now: u64) -> SetupReply
         Reach::Setup { name } | Reach::Lan { name } => name,
         Reach::Loopback => "",
     };
-    let default = format!("http://{}{PAGE}", Ipv4Addr::from(AP_ADDRESS));
+    // The redirect always goes to the portal's own address, whatever the `Host` says.
+    let page = format!("http://{}{PAGE}", lock(portal).page_address());
     // No `Host` is taken as the box's own.
-    let own = match request.host {
-        None => Some(Ipv4Addr::from(AP_ADDRESS).to_string()),
-        Some(host) => own_host(host, name, request.port),
-    };
-    let Some(own) = own else {
+    let own = request
+        .host
+        .is_none_or(|host| own_host(host, name, request.port));
+    if !own {
         return if request.method == "GET" {
-            SetupReply::Redirect(default)
+            SetupReply::Redirect(page)
         } else {
             whole(error(403, SETUP_ONLY))
         };
-    };
+    }
     if path == "/" || path == "/index.html" {
         return if request.method == "GET" {
-            SetupReply::Redirect(format!("http://{own}{PAGE}"))
+            SetupReply::Redirect(page)
         } else {
             whole(api::method_not_allowed())
         };
@@ -140,6 +139,9 @@ fn join(portal: &Mutex<Portal>, request: &Request, now: u64) -> Response {
     if !json_content_type(request.content_type) {
         return error(415, "Unsupported Media Type");
     }
+    if too_deep(request.body) {
+        return error(400, "Invalid JSON");
+    }
     let settings = match read_body(request.body) {
         Ok(settings) => settings,
         Err(refusal) => return api::failure(&refusal),
@@ -170,4 +172,36 @@ fn read_body(body: &[u8]) -> Result<WifiSettings, crate::failure::Failure> {
         WifiRefusal::InvalidSsid => input::invalid_field("ssid"),
         _ => input::invalid_field("password"),
     })
+}
+
+/// The deepest nesting of `[` and `{` outside strings reaches this: the valid body has one level.
+const MAX_DEPTH: usize = 4;
+
+/// True when the body nests deeper than `MAX_DEPTH`, checked before it is parsed: the hotspot's
+/// requests run on the server's small stack, which a deep parse could overflow.
+fn too_deep(body: &[u8]) -> bool {
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    for byte in body {
+        if in_string {
+            match (escaped, byte) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => in_string = false,
+                _ => {}
+            }
+        } else {
+            match byte {
+                b'"' => in_string = true,
+                b'[' | b'{' => {
+                    depth += 1;
+                    if depth > MAX_DEPTH {
+                        return true;
+                    }
+                }
+                b']' | b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+    false
 }

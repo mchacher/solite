@@ -182,7 +182,7 @@ fn two_runs_on_the_same_folder_give_the_same_bytes() {
 }
 
 #[test]
-fn the_real_interface_packs_under_195_kb_of_gzip() {
+fn the_real_interface_packs_under_180_kb_of_gzip() {
     let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
     if !real.join("index.html").is_file() {
         eprintln!("ui/dist is not built: skipped");
@@ -190,10 +190,12 @@ fn the_real_interface_packs_under_195_kb_of_gzip() {
     }
     let out = folder("real");
     let summary = generate(&collect(&real).unwrap(), &out).unwrap();
-    // The application's 170 KB, and the setup hotspot's page (spec 101, `wifi.html`: its first load
-    // is under 25 KB, `npm run check:bundle`).
+    // The application's 170 KB, and what the setup hotspot's page adds (spec 101): `wifi.html`, its
+    // script and its stylesheet, about 10 KB gzip (its shared chunk was split out of the
+    // application's bundle, not added). 180 KB leaves room for that and little else: the lazy chunks,
+    // which only this bound counts, cannot grow unseen.
     assert!(
-        summary.gzip_bytes < (170 + 25) * 1024,
+        summary.gzip_bytes < 180 * 1024,
         "{} bytes",
         summary.gzip_bytes
     );

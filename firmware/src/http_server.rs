@@ -22,15 +22,16 @@ use std::time::Instant;
 use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::hal::task::thread::{MallocCap, ThreadSpawnConfiguration};
 use esp_idf_svc::sys::{
-    AF_INET, ESP_FAIL, ESP_OK, HTTPD_SOCK_ERR_TIMEOUT, MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL,
-    MALLOC_CAP_SPIRAM, esp_err_t, heap_caps_malloc, http_method_HTTP_DELETE, http_method_HTTP_GET,
-    http_method_HTTP_HEAD, http_method_HTTP_PATCH, http_method_HTTP_POST, http_method_HTTP_PUT,
-    httpd_config_t, httpd_handle_t, httpd_register_uri_handler, httpd_req_async_handler_begin,
-    httpd_req_async_handler_complete, httpd_req_get_hdr_value_len, httpd_req_get_hdr_value_str,
-    httpd_req_recv, httpd_req_t, httpd_req_to_sockfd, httpd_resp_send, httpd_resp_send_chunk,
-    httpd_resp_set_hdr, httpd_resp_set_status, httpd_resp_set_type, httpd_sess_trigger_close,
-    httpd_start, httpd_stop, httpd_uri_match_wildcard, httpd_uri_t, lwip_getpeername,
-    lwip_getsockname, sockaddr, sockaddr_in, socklen_t,
+    AF_INET, AF_INET6, ESP_FAIL, ESP_OK, HTTPD_SOCK_ERR_TIMEOUT, MALLOC_CAP_8BIT,
+    MALLOC_CAP_INTERNAL, MALLOC_CAP_SPIRAM, esp_err_t, heap_caps_malloc, http_method_HTTP_DELETE,
+    http_method_HTTP_GET, http_method_HTTP_HEAD, http_method_HTTP_PATCH, http_method_HTTP_POST,
+    http_method_HTTP_PUT, httpd_config_t, httpd_handle_t, httpd_register_uri_handler,
+    httpd_req_async_handler_begin, httpd_req_async_handler_complete, httpd_req_get_hdr_value_len,
+    httpd_req_get_hdr_value_str, httpd_req_recv, httpd_req_t, httpd_req_to_sockfd, httpd_resp_send,
+    httpd_resp_send_chunk, httpd_resp_set_hdr, httpd_resp_set_status, httpd_resp_set_type,
+    httpd_sess_trigger_close, httpd_start, httpd_stop, httpd_uri_match_wildcard, httpd_uri_t,
+    lwip_getpeername, lwip_getsockname, sockaddr, sockaddr_in, sockaddr_in6, sockaddr_storage,
+    socklen_t,
 };
 use solite_core::api::drain::{DRAIN_LIMIT_MS, drain_body};
 use solite_core::api::static_files::{STATIC_HEADERS, cache_control, find};
@@ -595,24 +596,35 @@ fn json_error(message: &str) -> String {
 
 // ---- The setup hotspot's reach (spec 101) ----
 
-/// True when the connection of the file descriptor `fd` came in through the setup hotspot: its
-/// peer is in `172.31.255.0/24` or it was addressed to `172.31.255.1` (`portal::reach_of`). An
-/// address that cannot be read, or that is not IPv4, is the setup reach: it fails closed, and the
-/// setup reach never touches the home.
+/// True when the connection of the file descriptor `fd` came in through the setup hotspot
+/// (`portal::reach_of`, tested on the Mac). The server's sockets are dual-stack: lwIP gives an
+/// IPv4 client as `::ffff:a.b.c.d`, which the core reads as the IPv4 address. An address that
+/// cannot be read is the setup reach: it fails closed, and the setup reach never touches the home.
 #[allow(unsafe_code)]
 pub fn setup_reach(fd: i32) -> bool {
     fn address(
         fd: i32,
         read: unsafe extern "C" fn(i32, *mut sockaddr, *mut socklen_t) -> i32,
-    ) -> Option<std::net::Ipv4Addr> {
-        // SAFETY: a zeroed `sockaddr_in` is a valid value; `length` says how much room it has,
-        // and lwIP writes at most that many bytes.
+    ) -> Option<std::net::IpAddr> {
+        // SAFETY: a zeroed `sockaddr_storage` is a valid value and holds any address family;
+        // `length` says how much room it has, and lwIP writes at most that many bytes. The
+        // family says which of the two layouts the bytes have, both smaller than the storage.
         unsafe {
-            let mut found: sockaddr_in = std::mem::zeroed();
-            let mut length = std::mem::size_of::<sockaddr_in>() as socklen_t;
-            let code = read(fd, std::ptr::from_mut(&mut found).cast(), &mut length);
-            (code == 0 && u32::from(found.sin_family) == AF_INET)
-                .then(|| std::net::Ipv4Addr::from(u32::from_be(found.sin_addr.s_addr)))
+            let mut found: sockaddr_storage = std::mem::zeroed();
+            let mut length = std::mem::size_of::<sockaddr_storage>() as socklen_t;
+            if read(fd, std::ptr::from_mut(&mut found).cast(), &mut length) != 0 {
+                return None;
+            }
+            let family = u32::from(found.ss_family);
+            if family == AF_INET {
+                let v4 = &*std::ptr::from_ref(&found).cast::<sockaddr_in>();
+                Some(std::net::Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr)).into())
+            } else if family == AF_INET6 {
+                let v6 = &*std::ptr::from_ref(&found).cast::<sockaddr_in6>();
+                Some(std::net::Ipv6Addr::from(v6.sin6_addr.un.u8_addr).into())
+            } else {
+                None
+            }
         }
     }
     match (address(fd, lwip_getsockname), address(fd, lwip_getpeername)) {
@@ -638,6 +650,9 @@ impl Raw {
     }
 }
 
+/// The longest a hotspot request's body may take to arrive.
+const SETUP_BODY_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// A request that came in through the setup hotspot, answered on the server's task: the portal's
 /// rules only (`handle_setup`), the portal's lock only, never the home's, so nothing waits. The
 /// body is read here (at most `portal::MAX_BODY_BYTES`: a longer one is refused with 413 and the
@@ -654,8 +669,15 @@ fn answer_setup(raw: &Raw, api: &Api) -> esp_err_t {
     } else if length > portal::MAX_BODY_BYTES {
         refusal = Some(error_body(413, "Body too large"));
     } else {
+        let started = Instant::now();
         while received < length {
-            let count = raw.receive(&mut body[received..length]);
+            // A phone that sends a byte every second holds the server's one task: a deadline
+            // for the whole body.
+            let count = if started.elapsed() > SETUP_BODY_LIMIT {
+                HTTPD_SOCK_ERR_TIMEOUT
+            } else {
+                raw.receive(&mut body[received..length])
+            };
             if count <= 0 {
                 if count == HTTPD_SOCK_ERR_TIMEOUT {
                     raw.answer(&error_body(408, "Request timeout"), &[]);
