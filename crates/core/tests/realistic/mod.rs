@@ -5,9 +5,15 @@
 //! writes it to `firmware/fixtures/`.
 #![allow(dead_code)]
 
-use solite_core::api::{Reach, Request, handle};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use solite_core::api::{Reach, Reply, Request, drain, handle, handle_stream};
 use solite_core::devices::Devices;
 use solite_core::home::Home;
+use solite_core::recipes::locked_host::Exclusive;
+use solite_core::recipes::runners::RecipeRunners;
+use solite_core::recipes::task::{RecipeTask, TaskClocks};
 
 pub const T0: u64 = 1_795_252_323_120;
 
@@ -30,9 +36,59 @@ pub fn request<'a>(method: &'a str, path: &'a str, body: &'a [u8]) -> Request<'a
     }
 }
 
+/// The recipes' task of a test that owns its home: it reads `clock` for both clocks.
+pub fn task_for(home: &Home, clock: &Arc<AtomicU64>) -> RecipeTask {
+    let (wall, mono) = (Arc::clone(clock), Arc::clone(clock));
+    RecipeTask::new(
+        RecipeRunners::for_engine(home.recipes()),
+        TaskClocks {
+            wall: Arc::new(move || wall.load(Ordering::SeqCst)),
+            mono: Arc::new(move || mono.load(Ordering::SeqCst)),
+        },
+        None,
+    )
+}
+
+/// One run of the recipes' units at `now`, on this thread (what a turn of the radio loop did).
+pub fn run_recipes(task: &mut RecipeTask, clock: &AtomicU64, home: &mut Home, now: u64) {
+    clock.store(now, Ordering::SeqCst);
+    task.step_all(&Exclusive::new(home));
+}
+
+/// The home's own writes (a mode's action on an instance) run at `now`, one at a time, before
+/// anything else: the events waiting in the home's queue and the settles waiting are left where
+/// they are.
+pub fn run_waiting(task: &mut RecipeTask, clock: &AtomicU64, home: &mut Home, now: u64) {
+    clock.store(now, Ordering::SeqCst);
+    for _ in 0..16 {
+        if home.recipes().writes_waiting() == 0 {
+            return;
+        }
+        task.step(&Exclusive::new(home));
+    }
+}
+
+/// A request answered as the program answers it, the recipes' task running a write of an instance
+/// on this thread.
+pub fn answer(
+    home: &mut Home,
+    task: &mut RecipeTask,
+    request: &Request<'_>,
+    now: u64,
+    random: &mut dyn FnMut(&mut [u8]) -> Result<(), String>,
+) -> solite_core::api::Response {
+    match handle_stream(home, request, now, random) {
+        Reply::RecipeWrite(ticket) => task.serve_write(&Exclusive::new(home), ticket),
+        other => drain(home, other),
+    }
+}
+
 /// The home and the ids the callers need.
 pub struct Realistic {
     pub home: Home,
+    /// The recipes' task: the runners hold `motion-light` (spec 099).
+    pub task: RecipeTask,
+    pub clock: Arc<AtomicU64>,
     pub zone_ids: Vec<String>,
     pub lights: Vec<String>,
     pub button: String,
@@ -154,7 +210,10 @@ pub fn build(random: &mut impl FnMut(&mut [u8]) -> Result<(), String>) -> Realis
     );
     // `motion-light` is a script recipe (spec 046): loaded as the boot loads an installed file.
     let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
+    let shared_clock = Arc::new(AtomicU64::new(T0));
+    let mut task = task_for(&home, &shared_clock);
     home.load_script_recipe(
+        task.runners_mut(),
         include_str!("../../../../recipes/scripts/motion-light.js"),
         std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
         clock,
@@ -168,8 +227,9 @@ pub fn build(random: &mut impl FnMut(&mut [u8]) -> Result<(), String>) -> Realis
                        "timeout": "20s", "maxOnDuration": "5m"}
         })
         .to_string();
-        let created = handle(
+        let created = answer(
             &mut home,
+            &mut task,
             &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
             T0,
             random,
@@ -180,6 +240,8 @@ pub fn build(random: &mut impl FnMut(&mut [u8]) -> Result<(), String>) -> Realis
     }
     Realistic {
         home,
+        task,
+        clock: shared_clock,
         zone_ids,
         lights,
         button,
@@ -190,7 +252,12 @@ pub fn build(random: &mut impl FnMut(&mut [u8]) -> Result<(), String>) -> Realis
 /// Installs a copy of the `motion-light` script under another id, as the box installs a recipe:
 /// the id replaced in the text, the source not kept (spec 058). A `description_pad` above 0 adds
 /// a description of that many bytes (a definition padded towards its bound).
-pub fn install_motion_light_as(home: &mut Home, id: &str, description_pad: usize) {
+pub fn install_motion_light_as(
+    home: &mut Home,
+    runners: &mut RecipeRunners,
+    id: &str,
+    description_pad: usize,
+) {
     let motion_light = include_str!("../../../../recipes/scripts/motion-light.js");
     let mut text = motion_light.replace("id: \"motion-light\"", &format!("id: \"{id}\""));
     if description_pad > 0 {
@@ -203,6 +270,7 @@ pub fn install_motion_light_as(home: &mut Home, id: &str, description_pad: usize
     }
     let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
     home.load_installed_script_recipe(
+        runners,
         &text,
         solite_core::update::Version::new(1, 1, 2),
         std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),

@@ -70,8 +70,19 @@ Each of the three programs starts and says which tool it is, with its version:
   with a power-on reset opens pairing for 180 seconds, and so does the serial console's `pair` line
   at any time (see "Pairs a device"). Every 240 seconds it
   logs `serial: <baud> baud, rx buffer 4096 B, highest <n> B, full <k> times` and `heap: internal
-  <n> KB free (min <m> KB), largest block <l> KB, psram <p> KB free (min <q> KB), largest block <r> KB, engine stack <s> KB unused of 32 KB, http stack <s> KB unused of <t> KB`, and `load: longest since boot: lock wait <a> ms, lock held <b> ms, away from the radio <c> ms, save <d> ms`: the engine's longest wait for the home lock, its longest hold of it, its longest stretch without reading the radio and its longest save, since the boot (`save` is the `saver` thread's longest tick, see below).
+  <n> KB free (min <m> KB), largest block <l> KB, psram <p> KB free (min <q> KB), largest block <r> KB, engine stack <s> KB unused of 24 KB, http stack <s> KB unused of <t> KB, script stack <s> KB unused of 32 KB, api stack <s> KB unused of 16 KB`, and `load: longest since boot: lock wait <a> ms, lock held <b> ms, away from the radio <c> ms, save <d> ms, recipe call <e> ms, recipe lock <f> ms`: the engine's longest wait for the home lock, its longest hold of it, its longest stretch without reading the radio and its longest save, since the boot (`save` is the `saver` thread's longest tick, see below), then the longest call into a recipe (no lock held) and the recipes' longest hold of the home lock (one plan, read, order or apply).
   The radio image is a development image: its API is open on the local network (decision D33).
+  **Recipes never hold up the radio** (spec 099, D124). The recipes run on the `script` thread
+  (core 1, below the engine's priority, 32 KB of stack in PSRAM), the only one that calls a script.
+  No lock is held while a script runs: each of its reads (an equipment's value, a zone's data) and
+  each order takes the home for that read or order only, so the radio and the interface wait at most
+  for one such read, never for a recipe call. A recipe reads the home as it is at each read; two
+  reads in one call can see a value that changed between them. The engine hands the events to the
+  recipes and goes on reading the radio; the recipes work through them in order. After 300 ms of
+  calls in a row the `script` thread pauses 10 ms. The API's requests that change something (but
+  `/api/v1/auth/*`) run on the `api` thread (core 0, 16 KB of stack in PSRAM); a change of a recipe
+  instance (create, change, enable, disable, delete) waits for the call in progress (taken within
+  5 s, else `503 Recipes busy` and nothing changed; once taken it is answered when it is done).
   The files are saved on a thread of their own, `saver` (spec 083: 12 KB of stack in internal RAM,
   core 0, on the task watchdog), started with the engine's loop: every 200 ms it writes what is
   due, so the engine's loop keeps reading the radio while a file is written (a save costs about a
@@ -172,12 +183,16 @@ Each of the three programs starts and says which tool it is, with its version:
   instances (stopped until then with `Recipe not found: motion-light`, as on a box that has not
   installed the recipe, and kept with their settings), runs the home's motion scenario again, then
   a script that recurses as deep as its stack allows, calling the engine at its
-  deepest, on the engine thread and on a `script` job thread whose stack is in PSRAM as the
-  box's, and logs `recipes: script
+  deepest, through the router's create as the box runs it (spec 099: the router on an `api` thread,
+  16 KB in PSRAM, the ticket it gives back handed to the recipes' task, the `script` thread, pinned
+  to core 1 below the engine with its stack in PSRAM, the 16-instance burst included), then a body
+  nested at the depth guard's limit (16 levels) through the `api` thread, and logs `recipes: script
   motion-light <KB> KB source; psram +<KB> KB (peak +<KB> KB); internal +<KB> KB (min <KB> KB
-  free); engine stack <n> of <n> unused; script thread stack <n> of <n> unused; heap peak <KB> KB`;
+  free); engine stack <n> of <n> unused; script thread stack <n> of <n> unused; api thread stack <n>
+  of <n> unused; heap peak <KB> KB`;
   the run fails when that line is missing, the three instances' peak passes 75 % of a script's
-  memory limit, the internal RAM minimum is under 64 KB, either stack keeps less than 2 KB unused,
+  memory limit, the internal RAM minimum is under 64 KB, the engine's stack keeps less than 4 KB
+  unused of its 24 KB, the `api` thread's less than 4 KB, the `script` thread's less than 2 KB,
   or the heap peak passes 612 KB. The two gates measure two things: the `engine:` line's 350 KB is
   the engine with the home's three instances stopped (the engine runs with no script loaded); the script
   phase's 612 KB (350 KB for the engine, 224 KB, the share of one recipe, and 38 KB for the engine's one runtime: its empty context, 26 KB, and the heap's headers of a share's blocks, about 11 KB: the owner of each block is in QuickJS's own header since spec 098) is the
@@ -1004,7 +1019,16 @@ enabled and disabled (see "Shows the home in the browser").
   each action in order, then sends `mode.activated` (`{modeId, modeName}`): an order goes the way
   `POST /equipments/:id/orders/:alias` goes, a toggle as `POST /recipe-instances/:id/enable` or
   `/disable`, params as `PUT /recipe-instances/:id` with the other params kept; an action that
-  cannot run is logged and the others run. Turning a mode off, or on when it already is, runs
+  cannot run is logged and the others run. The orders go in the request; the recipe actions
+  (toggles and params, which call the recipes) run a few milliseconds later on the recipes' task:
+  it reads the mode's impacts again and merges the actions per instance in their order (the last
+  toggle wins, the params merge key by key, over the instance's own), so every instance of the
+  home can be toggled by one activation and two params actions on one instance both apply. The
+  latest activation wins, as in Sowel: a run of the same mode waiting for the task is withdrawn
+  and the new one goes to the back (Away, Home, Away ends in Away). At most 8 activations (one a
+  mode, never refused) and 8 pairs applied by `apply-to-zone` wait; a ninth pair is answered 503
+  `Recipes busy`. A delivery already in a call when the mode switches can send
+  its order after the mode's orders. Turning a mode off, or on when it already is, runs
   nothing; only `apply-to-zone` runs an impact again. Deleting a mode or a zone, and the factory
   reset, delete their impacts; an equipment or an instance deleted leaves the actions naming it.
   Kept in `mode-impacts.json` (a JSON array, at most 32 impacts, 8 KiB), in the backup archive,
@@ -1434,7 +1458,7 @@ the wall clock.
   equipment is created, changed or deleted, a data binding added or removed, an order binding
   removed, a device removed, or a zone updated through its route or deleted, the instances settle. A deleted equipment leaves the settings of every instance that names it (its
   id taken out of the lights and the buttons), with the
-  warning `Equipment removed from settings: <name>` in its log, and the change is written. Every
+  warning `Equipment removed from settings: <name>` in its log (the name kept to 64 bytes), and the change is written. The request is answered at once and the instances are settled a few milliseconds later by the `script` thread (spec 099), so a `GET /recipe-instances` right after it can show the settings before their settle; past 8 changes waiting, a new one becomes a check of every instance that disables an instance whose settings became invalid, rather than pruning the deleted equipment from its settings (the log says `recipes: settles over 8, merged`). Every
   enabled instance is then checked as a creation is: one that no longer validates is stopped,
   disabled and written, with the error `Disabled: <reason>` (`At least one light is required`, a
   light no longer in the zone or without its `state` order binding...) and the events
@@ -1798,7 +1822,7 @@ same routes and from a room's page, with the same log, state and events.
 - **Where it runs on the box**: the download, the checks, the write and the removal run on the
   `recipe` thread, made once at start, whose stack is in internal RAM (the flash is never touched
   from a task whose stack is in PSRAM), one job at a time; the load and unload of a runtime on the
-  `script` thread, whose stack is in PSRAM (nothing it runs touches the flash). The scripts are not
+  `script` thread (core 1, stack in PSRAM), with no lock held, the home's lock taken only to register the result (an installed script's file read again goes through a thread whose stack is in internal RAM: nothing the `script` thread runs touches the flash). The scripts are not
   in the full backup: a restore on the same box leaves the files (the restored instances start),
   on another box the restored instances stay stopped until the recipe is installed.
 - **Bounds**: 8 scripts of at most 32 KB, at most 4 instances of each and 16 in all (a fifth is
@@ -1825,11 +1849,12 @@ same routes and from a room's page, with the same log, state and events.
   queue is drained under the slot, deadline and share of the recipe that queued each job; a script given by `--recipe-script`
   keeps its text. Removing or updating a recipe drops its context, its share returns to 0; loading a script stops
   after 1000 ms (`Script recipe invalid: the script took more than 1000 ms when loaded`); a call
-  into a script stops after 200 ms, its stack at 16 KB; no event or timer goes to a script once
-  300 ms of a turn of the engine's loop are spent on scripts (the one under way finishes: one call
-  per instance, or per equipment holding a reporting motion sensor, each of at most 200 ms), the rest
-  waiting for the next turn; a failed script's restart, one recipe per turn, counts in those
-  300 ms, and its load may take up to its 1000 ms limit (that turn is longer). A call that leaves
+  into a script stops after 200 ms, its stack at 16 KB; the events and timers go to the scripts in
+  the order they came, one call at a time, with no lock held (spec 099); after 300 ms of calls in a
+  row the `script` thread pauses 10 ms (the one under way finishes: one call per instance, or per
+  equipment holding a reporting motion sensor, each of at most 200 ms); a failed script's restart,
+  one recipe at a time, may take up to its 1000 ms load limit. The events wait for the recipes in a
+  queue of 128 (the oldest dropped, counted: `recipeQueue.dropped`). A call that leaves
   the runtime or the recipe's share over 85 % of its limit, or the runtime 32 KB more than the last
   collection left, is followed by a garbage collection (one also runs inside a call once the recipe
   has used three quarters of its room, before it is failed for its share). The engine keeps each instance's handlers, timers and state, and
@@ -1839,9 +1864,9 @@ same routes and from a room's page, with the same log, state and events.
   monotonic timer due past 2^53 ms fails the recipe. A call into the engine made with less than 1.5 KB of the script's stack left (the box's build) fails the recipe as a stack overflow, as a deep JavaScript call does. A fifth instance never runs, whichever way it
   is started (a restart after a failure leaves it stopped, `Failed to restart: Too many instances
   of <recipe id> (max 4)`). On the box the scripts' memory is in PSRAM and every call into a script
-  runs on a stack of 32 KB: the engine thread's, in internal RAM, or the `script` thread's, made at
-  boot, in PSRAM, for the API's requests that change something, but the account's routes
-  `/api/v1/auth/*`, which stay on the worker. The box's storage refuses a flash access made from a
+  runs on the `script` thread's stack of 32 KB, in PSRAM, made at boot (the engine thread, 24 KB of
+  internal RAM, runs no script; the API's requests that change something run on the `api` thread,
+  16 KB in PSRAM, but the account's routes `/api/v1/auth/*`, which stay on the worker). The box's storage refuses a flash access made from a
   PSRAM stack (`flash access from a PSRAM stack refused`, logged once per boot) instead of letting
   the chip stop.
 - **When a script fails** (a call that throws): `Script error: <message>` in the instance's log, and
@@ -1905,7 +1930,7 @@ sparkline of each recorded measure. The history is counted in the memory budget'
 "storage": {"used", "total" | null}, "scripts": [{"id", "version" | null, "source": "builtIn" |
 "installed", "state": "ready" | "failed" | "refused", "reason" | null, "held", "limit",
 "instances", "calls", "averageUs", "maxUs"}], "runtime": {"held", "limit", "recipes"}, "catalogue": {"readAt"
-(ISO 8601) | null, "error" | null}}`, bytes and microseconds as numbers. A script's `held` is its share
+(ISO 8601) | null, "error" | null}, "recipeQueue": {"waiting", "dropped", "settlesMerged"}}`, bytes and microseconds as numbers. `recipeQueue` (spec 099) is the recipes' task's queues: the events waiting for the recipes (128 at most, the oldest dropped first), the events dropped since the boot, and the settle merges since the boot; the counters of `scripts` and `runtime` are the ones the task last published (they do not wait for a call in progress). A script's `held` is its share
 as counted, its instances' bookkeeping included, and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
 what the engine's one runtime holds in all (the instances' bookkeeping included), its limit and `recipes`, the number of script recipes the engine holds at most (8); `catalogue` is when the recipe catalogue
 was last read and why the last read failed (they were in the store's answer before D89). `builtIn` is a
@@ -2650,8 +2675,8 @@ the flash.
   ended on a panic), `watchdog` (a watchdog reset the chip), `brown-out` (the supply dropped),
   `unexpected` (a software or other reset that nothing of Solite asked for), `asked` (a restart
   asked on purpose: the console's restart, an installed update, a restore, an update's rollback)
-  and `safe-mode-retry`; and one per watched thread that hung, `script-stuck`, `recipe-stuck`,
-  `live-stuck`, `workers-stuck` and `server-stuck` (see "The other threads"), counted like the
+  and `safe-mode-retry`; and one per watched thread that hung, `script-stuck`, `api-stuck`,
+  `recipe-stuck`, `live-stuck`, `workers-stuck` and `server-stuck` (see "The other threads"), counted like the
   faults. A power-on (power, reset button, USB reset) is not a restart: its cause
   is `power-on`, and it clears everything the supervisor kept. A brown-out is shown but never
   counted, nor are `asked` and `safe-mode-retry`.
@@ -2675,7 +2700,7 @@ the flash.
   it the **bare safe mode**, where the home's files are not even read.
 - **The safe mode.** The console, the update thread, the Wi-Fi station and the server run as usual;
   the engine thread does not start (no radio reset, no loop, no saver, no boot marker, no pairing,
-  no recipe). The home is loaded (on a `safe-home` thread whose 32 KB stack is in internal RAM, as
+  no recipe: the `script` thread is not started, and the `api` thread carries the requests that change something with the safe mode's answers). The home is loaded (on a `safe-home` thread whose 32 KB stack is in internal RAM, as
   the engine thread's, logged `safe-home: thread stack <n> of 32768 bytes never used` by the job thread) and served, so one can log in, look for a release and install an update; a home that
   cannot be loaded is replaced in RAM by an empty one (logged), and the stored files are never
   touched. Every request that is not a `GET` is refused with 503 but the account's, the update's, the release check's (`POST /api/v1/system/version/check`),
@@ -2702,17 +2727,19 @@ the flash.
   loop is no longer a flash write (the saves are on their own thread, unless it could not start); a write that hangs on the
   `saver` thread for more than 20 s restarts the chip (`watchdog`). The two idle tasks stay watched
   with the same timeout and restart the chip too.
-- **The other threads** (spec 081). The `script` and `recipe` threads, the `live` thread and the
+- **The other threads** (spec 081). The `script`, `api` and `recipe` threads, the `live` thread and the
   four HTTP workers each keep a liveness counter (bumped when a job ends or a loop turns) and a
-  count of the work waiting for them (the requests waiting for the script or recipe thread, the
+  count of the work waiting for them (the units waiting for the `script` thread: recipe writes,
+  settles, events, a load; the requests waiting for the `api` or recipe thread, the
   connected live clients, the worker slots taken). The supervisor's one-second tick declares a
   thread stuck when its counter has not moved for its limit while work waits: 300 ticks for
-  `script`, 900 for `recipe`, 120 for `live` and for the workers (work waits for the workers only
+  `script` and for `api`, 900 for `recipe`, 120 for `live` and for the workers (work waits for the workers only
   when all four slots are taken). The limits are counted in ticks, so a late tick counts once; a
   thread with no work waiting is never stuck, however long it is silent. When two are stuck the
-  first of `script`, `recipe`, `live`, `workers` is named; the workers are not counted while the
-  script or recipe thread has work waiting and is still (a hung script thread blocks the workers
-  that wait for it, which must read `script-stuck`). The restart is the last rung's: the log line `supervisor: <thread> stuck: no
+  first of `script`, `api`, `recipe`, `live`, `workers` is named; the workers are not counted while the
+  `api`, `script` or recipe thread has work waiting and is still (a hung `api` thread blocks the workers
+  that wait for it, which must read `api-stuck`; a worker waiting for a hung `script` thread answers 503 after 5 s, or waits for the
+  `script-stuck` restart once its write was taken). The restart is the last rung's: the log line `supervisor: <thread> stuck: no
   progress for <n> s with <w> waiting` (for the server: `supervisor: server stuck: <f> health
   calls failed, <s> s of silence`), the reason in the RTC record, `supervisor: restarting the
   box after <reason>: <detail>`, no save first (the stuck thread may hold the home's lock); a stop
@@ -2729,7 +2756,7 @@ the flash.
   answered logs `health: loopback unreachable` once and restarts nothing.
 - **The test hooks** (spec 081, a build feature). An image built with the feature `watch-hooks`
   (USB flash only, `box.sh flash --image radio --hooks`, never a release or an update; the release scripts and the CI workflow never name
-  it) serves `POST /api/v1/test/hang/<thread>` (`script`, `recipe`, `live`, `workers` or `server`),
+  it) serves `POST /api/v1/test/hang/<thread>` (`script`, `api`, `recipe`, `live`, `workers` or `server`),
   administrator only, answering 202: the thread parks at its next job. Without the feature the
   route does not exist (404).
 - **The status.** `GET /api/v1/system/supervisor`, behind the token, answers 200 `{"mode":

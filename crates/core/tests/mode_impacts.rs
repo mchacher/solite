@@ -376,6 +376,8 @@ fn turning_a_mode_on_disables_an_instance_and_replaces_its_params_keeping_the_ot
     ]);
     put(&mut rig, &night, &g.zone, actions);
     activate(&mut rig, &night);
+    // The actions on an instance are the recipes' task's: they run a moment after the request.
+    rig.settle();
     let (_, list) = rig.get("/api/v1/recipe-instances");
     let found = list
         .as_array()
@@ -408,6 +410,8 @@ fn an_action_whose_equipment_is_gone_is_skipped_and_the_next_one_runs() {
     put(&mut rig, &night, &g.zone, actions);
     assert_eq!(rig.delete(&format!("/api/v1/equipments/{second}")).0, 204);
     activate(&mut rig, &night);
+    // The actions on an instance are the recipes' task's: they run a moment after the request.
+    rig.settle();
     // The toggle stops the instance, which switches its light off; then the last action's Off.
     let commands = queued(&mut rig);
     assert!(
@@ -818,5 +822,145 @@ fn impacts_on_low_and_high_both_on_are_ordinary_orders_and_energise_both_as_sowe
             .collect::<Vec<_>>(),
         ["low", "high"],
         "no refusal: the interlock is in `speed` only"
+    );
+}
+
+#[test]
+fn a_mode_disables_sixteen_instances_none_is_dropped() {
+    let (mut rig, _files) = rig();
+    let g = rig.garage();
+    // A script holds 4 instances at most: four copies of the script, four instances each.
+    let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
+    let mut ids: Vec<String> = Vec::new();
+    for copy in 0..4 {
+        let source = support::MOTION_LIGHT.replace(
+            r#"id: "motion-light","#,
+            &format!(r#"id: "motion-light-{copy}","#),
+        );
+        rig.load_script(
+            &source,
+            std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
+            clock.clone(),
+        )
+        .unwrap();
+        for _ in 0..4 {
+            let (status, body) = rig.post(
+                "/api/v1/recipe-instances",
+                json!({"recipeId": format!("motion-light-{copy}"),
+                       "params": {"zone": g.zone, "lights": [g.light], "timeout": "20s"}}),
+            );
+            assert_eq!(status, 201, "{body}");
+            ids.push(body["id"].as_str().unwrap().to_string());
+        }
+    }
+    let other = rig.zone("Other");
+    let away = mode(&mut rig, "Away");
+    let toggles = |part: &[String]| -> Vec<Value> {
+        part.iter()
+            .map(|id| json!({"type": "recipe_toggle", "instanceId": id, "enabled": false}))
+            .collect()
+    };
+    assert_eq!(
+        put(&mut rig, &away, &g.zone, json!(toggles(&ids[..8]))).0,
+        200
+    );
+    assert_eq!(
+        put(&mut rig, &away, &other, json!(toggles(&ids[8..]))).0,
+        200
+    );
+    activate(&mut rig, &away);
+    rig.settle();
+    let (_, list) = rig.get("/api/v1/recipe-instances");
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 16);
+    assert!(
+        list.iter().all(|i| i["enabled"] == false),
+        "every instance was disabled by the one activation"
+    );
+}
+
+#[test]
+fn two_params_actions_on_one_instance_both_apply_in_order() {
+    let (mut rig, _files) = rig();
+    let g = rig.garage();
+    let instance = rig.garage_instance(&g, json!({}));
+    let other = rig.zone("Other");
+    let night = mode(&mut rig, "Night");
+    let params =
+        |part: Value| json!([{"type": "recipe_params", "instanceId": instance, "params": part}]);
+    put(
+        &mut rig,
+        &night,
+        &g.zone,
+        params(json!({"timeout": "1h", "luxThreshold": 10})),
+    );
+    put(
+        &mut rig,
+        &night,
+        &other,
+        params(json!({"luxThreshold": 50})),
+    );
+    activate(&mut rig, &night);
+    rig.settle();
+    let (_, list) = rig.get("/api/v1/recipe-instances");
+    let found = &list.as_array().unwrap()[0];
+    assert_eq!(
+        found["params"]["timeout"], "1h",
+        "the first action's key kept"
+    );
+    assert_eq!(
+        found["params"]["luxThreshold"], 50,
+        "the later action wins on a key"
+    );
+    assert_eq!(found["params"]["zone"], g.zone.as_str());
+}
+
+/// A mode whose impact on the garage zone turns the instance `enabled` or not.
+fn toggling_mode(rig: &mut Rig, name: &str, g: &Garage, instance: &str, enabled: bool) -> String {
+    let id = mode(rig, name);
+    let actions = json!([{"type": "recipe_toggle", "instanceId": instance, "enabled": enabled}]);
+    assert_eq!(put(rig, &id, &g.zone, actions).0, 200);
+    id
+}
+
+fn enabled(rig: &mut Rig) -> bool {
+    let (_, list) = rig.get("/api/v1/recipe-instances");
+    list[0]["enabled"].as_bool().unwrap()
+}
+
+#[test]
+fn away_then_home_then_away_again_while_the_task_is_behind_ends_in_away() {
+    let (mut rig, _files) = rig();
+    let g = rig.garage();
+    let instance = rig.garage_instance(&g, json!({}));
+    let away = toggling_mode(&mut rig, "Away", &g, &instance, false);
+    let home = toggling_mode(&mut rig, "Home", &g, &instance, true);
+    activate(&mut rig, &away);
+    activate(&mut rig, &home);
+    // Away again: off first (nothing runs), then on, the task still has not run anything.
+    assert_eq!(
+        rig.post(&format!("{MODES}/{away}/deactivate"), json!({})).0,
+        200
+    );
+    activate(&mut rig, &away);
+    rig.settle();
+    assert!(!enabled(&mut rig), "the latest activation, Away, wins");
+}
+
+#[test]
+fn a_zone_applied_after_another_modes_activation_is_the_last_word() {
+    let (mut rig, _files) = rig();
+    let g = rig.garage();
+    let instance = rig.garage_instance(&g, json!({}));
+    let away = toggling_mode(&mut rig, "Away", &g, &instance, false);
+    let home = toggling_mode(&mut rig, "Home", &g, &instance, true);
+    activate(&mut rig, &away);
+    activate(&mut rig, &home);
+    let path = format!("{MODES}/{away}/apply-to-zone/{}", g.zone);
+    assert_eq!(rig.post(&path, json!({})).0, 200);
+    rig.settle();
+    assert!(
+        !enabled(&mut rig),
+        "Away's zone, applied last, is not covered by its older activation"
     );
 }

@@ -14,8 +14,8 @@ use mem_storage::MemStorage;
 use serde_json::json;
 use solite_core::devices::lock;
 use solite_core::engine::{
-    self, Clocks, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, RECIPES_FILE, RETRY_MS, Saver,
-    ZONES_FILE, load_home,
+    self, Clocks, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, NoRecipes, RECIPES_FILE,
+    RETRY_MS, Saver, ZONES_FILE, load_home,
 };
 use solite_core::home::{Home, Phase};
 use solite_core::radio::{NetworkSettings, Radio, RadioTransport, TransportError};
@@ -166,6 +166,7 @@ fn run_engine(
         &mut bench.radio,
         home,
         saver,
+        &mut NoRecipes,
         &clocks(),
         &bench.stop,
         &mut random,
@@ -249,7 +250,7 @@ fn motion_through_the_loop_sends_the_lights_order_through_the_radio() {
     let mut rig = Rig::new();
     let garage = rig.garage();
     rig.garage_instance(&garage, json!({}));
-    rig.home.start_recipes(0, T0);
+    rig.start_recipes();
     // The sensor sees someone before the loop starts: the recipe orders the light on.
     rig.report(&motion(PIR, true));
     let mut bench = bench(vec![device(Kind::Relay, RELAY, 0x2001)]);
@@ -545,6 +546,7 @@ impl Window {
             &mut self.bench.radio,
             &self.home,
             &mut saver,
+            &mut NoRecipes,
             &clocks,
             &self.bench.stop,
             &mut random,
@@ -819,6 +821,7 @@ fn a_radio_error_in_a_poll_is_a_radio_run_error_with_the_text_of_before() {
         &mut radio,
         &home,
         &mut saver,
+        &mut NoRecipes,
         &clocks(),
         &stop,
         &mut scripted(),
@@ -906,6 +909,7 @@ fn a_wall_clock_that_jumps_forward_by_56_years_does_not_stop_the_engine() {
         &mut bench.radio,
         &home,
         &mut saver,
+        &mut NoRecipes,
         &clocks,
         &bench.stop,
         &mut scripted(),
@@ -1104,6 +1108,7 @@ fn a_device_heard_before_the_clock_is_set_gets_the_real_date_and_stays_online() 
         &mut bench.radio,
         &home,
         &mut saver,
+        &mut NoRecipes,
         &clocks,
         &bench.stop,
         &mut scripted(),
@@ -1162,6 +1167,7 @@ fn the_clock_set_between_two_runs_of_the_loop_shifts_the_dates_and_keeps_the_dev
             &mut bench.radio,
             &home,
             saver,
+            &mut NoRecipes,
             &clocks,
             &bench.stop,
             &mut scripted(),

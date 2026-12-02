@@ -80,6 +80,7 @@ fn the_only_light_deleted_disables_the_instance_with_its_reason() {
     saved(&mut rig.home);
     let (hub, c) = listening(&rig);
     let (status, _) = rig.delete(&format!("/api/v1/equipments/{}", g.light));
+    rig.settle();
     assert_eq!(status, 204);
     let instance = listed(&mut rig, &id);
     assert_eq!(instance["enabled"], false);
@@ -125,6 +126,7 @@ fn one_of_two_lights_deleted_restarts_the_instance_with_the_other() {
     let id = rig.garage_instance(&g, json!({"lights": [g.light, second]}));
     rig.sent();
     let (status, _) = rig.delete(&format!("/api/v1/equipments/{second}"));
+    rig.settle();
     assert_eq!(status, 204);
     let instance = listed(&mut rig, &id);
     assert_eq!(instance["enabled"], true);
@@ -157,6 +159,7 @@ fn a_disabled_instance_is_pruned_but_neither_validated_nor_told() {
     saved(&mut rig.home);
     let (hub, c) = listening(&rig);
     rig.delete(&format!("/api/v1/equipments/{}", g.light));
+    rig.settle();
     let instance = listed(&mut rig, &id);
     assert_eq!(instance["enabled"], false);
     assert_eq!(instance["params"]["lights"], json!([]));
@@ -184,8 +187,10 @@ fn a_deleted_button_leaves_the_buttons_and_the_instance_keeps_running() {
         &format!("/api/v1/equipments/{button}/data-bindings"),
         json!({"deviceDataId": data, "alias": "action"}),
     );
+    rig.settle();
     let id = rig.garage_instance(&g, json!({"buttons": [button]}));
     rig.delete(&format!("/api/v1/equipments/{button}"));
+    rig.settle();
     let instance = listed(&mut rig, &id);
     assert_eq!(instance["params"]["buttons"], json!([]));
     assert_eq!(instance["enabled"], true);
@@ -202,6 +207,7 @@ fn an_equipment_no_instance_names_changes_nothing() {
     saved(&mut rig.home);
     let (hub, c) = listening(&rig);
     rig.delete(&format!("/api/v1/equipments/{other}"));
+    rig.settle();
     assert_eq!(rig.messages(&id), before);
     assert!(saved(&mut rig.home).is_none());
     assert!(!types(&hub, c).iter().any(|t| t.starts_with("recipe.")));
@@ -217,6 +223,7 @@ fn a_light_moved_to_another_zone_disables_the_instance() {
         &format!("/api/v1/equipments/{}", g.light),
         json!({"zoneId": other}),
     );
+    rig.settle();
     assert_eq!(status, 200);
     assert_eq!(listed(&mut rig, &id)["enabled"], false);
     assert_eq!(
@@ -237,6 +244,7 @@ fn a_light_renamed_leaves_the_instance_untouched() {
         &format!("/api/v1/equipments/{}", g.light),
         json!({"name": "Workbench"}),
     );
+    rig.settle();
     assert_eq!(rig.messages(&id), before);
     assert!(rig.sent().is_empty(), "no restart, no sync");
     assert!(saved(&mut rig.home).is_none());
@@ -257,6 +265,7 @@ fn the_lights_state_order_binding_removed_disables_the_instance() {
         "/api/v1/equipments/{}/order-bindings/{binding}",
         g.light
     ));
+    rig.settle();
     assert_eq!(status, 204);
     assert_eq!(listed(&mut rig, &id)["enabled"], false);
     assert_eq!(
@@ -272,6 +281,7 @@ fn a_removed_relay_tells_its_equipment_then_disables_the_instance() {
     let id = rig.garage_instance(&g, json!({}));
     let (hub, c) = listening(&rig);
     let (status, _) = rig.delete(&format!("/api/v1/devices/{}", g.relay_device));
+    rig.settle();
     assert_eq!(status, 204);
     // The equipment's status follows (computed when it is read): not part of the order checked.
     let events: Vec<String> = types(&hub, c)
@@ -298,6 +308,7 @@ fn a_device_no_equipment_binds_is_removed_without_equipment_events() {
     let before = rig.messages(&id);
     let (hub, c) = listening(&rig);
     rig.delete(&format!("/api/v1/devices/{lone}"));
+    rig.settle();
     assert!(types(&hub, c).is_empty());
     assert_eq!(rig.messages(&id), before);
 }
@@ -309,10 +320,13 @@ fn the_instances_of_a_deleted_zone_are_deleted_with_their_log() {
     let id = rig.garage_instance(&g, json!({}));
     // The zone empties: its light goes (the instance is disabled), then its sensor.
     rig.delete(&format!("/api/v1/equipments/{}", g.light));
+    rig.settle();
     rig.delete(&format!("/api/v1/equipments/{}", g.motion_equipment));
+    rig.settle();
     saved(&mut rig.home);
     let (hub, c) = listening(&rig);
     let (status, body) = rig.delete(&format!("/api/v1/zones/{}", g.zone));
+    rig.settle();
     assert_eq!(status, 204, "{body}");
     assert_eq!(listed(&mut rig, &id), Value::Null);
     let (_, log) = rig.get(&format!("{BASE}/{id}/log"));
@@ -336,11 +350,12 @@ fn an_instance_that_failed_to_restore_is_disabled_at_the_next_change_and_the_req
         created_at: rig.now,
     };
     rig.home.load_recipes(vec![broken]);
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     let id = Id::from_random([7; 16]).to_string();
     assert!(not_running(&mut rig, &id));
     assert_eq!(listed(&mut rig, &id)["enabled"], true);
     let (status, _) = rig.delete(&format!("/api/v1/equipments/{other}"));
+    rig.settle();
     assert_eq!(status, 204);
     assert_eq!(listed(&mut rig, &id)["enabled"], false);
     assert_eq!(
@@ -355,6 +370,7 @@ fn enable_refuses_an_instance_that_no_longer_validates() {
     let g = rig.garage();
     let id = rig.garage_instance(&g, json!({}));
     rig.delete(&format!("/api/v1/equipments/{}", g.light));
+    rig.settle();
     saved(&mut rig.home);
     let before = rig.messages(&id);
     assert_eq!(
@@ -394,6 +410,7 @@ fn a_light_named_by_four_instances_of_sixteen_lights_is_pruned_from_all_in_one_c
         .map(|_| rig.garage_instance(&g, json!({"lights": lights})))
         .collect();
     let (status, _) = rig.delete(&format!("/api/v1/equipments/{}", lights[15]));
+    rig.settle();
     assert_eq!(status, 204);
     for id in &ids {
         let instance = listed(&mut rig, id);
@@ -418,6 +435,7 @@ fn action_button(rig: &mut Rig, zone: &str, name: &str, last: u8) -> (String, St
         &format!("/api/v1/equipments/{button}/data-bindings"),
         json!({"deviceDataId": data, "alias": "action"}),
     );
+    rig.settle();
     assert_eq!(status, 201, "{body}");
     let (_, details) = rig.get(&format!("/api/v1/equipments/{button}"));
     let binding = details["dataBindings"][0]["id"]
@@ -431,6 +449,7 @@ fn unbind(rig: &mut Rig, equipment: &str, binding: &str) {
     let (status, _) = rig.delete(&format!(
         "/api/v1/equipments/{equipment}/data-bindings/{binding}"
     ));
+    rig.settle();
     assert_eq!(status, 204);
 }
 
@@ -452,6 +471,7 @@ fn a_deleted_button_equipment_is_logged_once_by_the_deletion_and_does_not_restar
     let (button, _, _) = action_button(&mut rig, &g.zone, "Wall button", 0x60);
     let id = rig.garage_instance(&g, json!({"buttons": [button]}));
     rig.delete(&format!("/api/v1/equipments/{button}"));
+    rig.settle();
     let messages = rig.messages(&id);
     assert_eq!(
         count(&messages, "Equipment removed from settings: Wall button"),
@@ -565,6 +585,7 @@ fn a_motion_data_binding_added_to_an_equipment_of_the_zone_makes_it_a_source_wit
         &format!("/api/v1/equipments/{empty}/data-bindings"),
         json!({"deviceDataId": data, "alias": "occupancy"}),
     );
+    rig.settle();
     assert_eq!(status, 201, "{body}");
     rig.advance(SECOND);
     let before = failsafe(&mut rig, &id);
@@ -585,6 +606,7 @@ fn a_sensor_equipment_moved_out_of_the_zone_or_disabled_stops_counting() {
         &format!("/api/v1/equipments/{}", g.motion_equipment),
         json!({"zoneId": other}),
     );
+    rig.settle();
     assert_eq!(status, 200);
     rig.advance(SECOND);
     let before = failsafe(&mut rig, &id);
@@ -596,6 +618,7 @@ fn a_sensor_equipment_moved_out_of_the_zone_or_disabled_stops_counting() {
         &format!("/api/v1/equipments/{}", g.motion_equipment),
         json!({"zoneId": g.zone}),
     );
+    rig.settle();
     rig.advance(SECOND);
     let before = failsafe(&mut rig, &id);
     rig.advance(5 * SECOND);
@@ -607,6 +630,7 @@ fn a_sensor_equipment_moved_out_of_the_zone_or_disabled_stops_counting() {
         &format!("/api/v1/equipments/{}", g.motion_equipment),
         json!({"enabled": false}),
     );
+    rig.settle();
     rig.advance(SECOND);
     let back = failsafe(&mut rig, &id);
     rig.advance(5 * SECOND);
@@ -624,12 +648,14 @@ fn a_child_zone_moved_out_of_the_instance_zone_stops_counting_and_moved_back_cou
         &format!("/api/v1/zones/{shelf}"),
         json!({"parentId": g.zone}),
     );
+    rig.settle();
     assert_eq!(status, 200, "{body}");
     let second = rig.motion_sensor(0x62);
     rig.equipment("Shelf motion", "sensor", &shelf, &[&second]);
     let id = lit_garage(&mut rig, &g);
     // Moved out of the garage (under the root).
     let (status, body) = rig.put(&format!("/api/v1/zones/{shelf}"), json!({"parentId": ROOT}));
+    rig.settle();
     assert_eq!(status, 200, "{body}");
     // The zone's own aggregate may change with the move (the recipe's own rule); read after it.
     rig.advance(SECOND);
@@ -642,6 +668,7 @@ fn a_child_zone_moved_out_of_the_instance_zone_stops_counting_and_moved_back_cou
         &format!("/api/v1/zones/{shelf}"),
         json!({"parentId": g.zone}),
     );
+    rig.settle();
     rig.advance(SECOND);
     let before = failsafe(&mut rig, &id);
     rig.advance(5 * SECOND);

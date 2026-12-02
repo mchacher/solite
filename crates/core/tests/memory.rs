@@ -92,12 +92,14 @@ fn heap_line_shows_the_minimums_and_the_stack_in_kib() {
         psram_min: 1650 * 1024,
         psram_largest: 1500 * 1024,
         stack_unused: 20 * 1024,
-        stack_total: 32 * 1024,
+        stack_total: 16 * 1024,
         http_stack: None,
+        script_stack: None,
+        api_stack: None,
     };
     assert_eq!(
         heap_line(&stats),
-        "heap: internal 120 KB free (min 90 KB), largest block 60 KB, psram 1700 KB free (min 1650 KB), largest block 1500 KB, engine stack 20 KB unused of 32 KB"
+        "heap: internal 120 KB free (min 90 KB), largest block 60 KB, psram 1700 KB free (min 1650 KB), largest block 1500 KB, engine stack 20 KB unused of 16 KB"
     );
 }
 
@@ -113,10 +115,33 @@ fn heap_line_adds_the_http_workers_stack_when_there_is_one() {
         stack_unused: 27 * 1024,
         stack_total: 32 * 1024,
         http_stack: Some((6 * 1024, 10 * 1024)),
+        script_stack: None,
+        api_stack: None,
     };
     assert_eq!(
         heap_line(&stats),
         "heap: internal 120 KB free (min 90 KB), largest block 60 KB, psram 1700 KB free (min 1650 KB), largest block 1500 KB, engine stack 27 KB unused of 32 KB, http stack 6 KB unused of 10 KB"
+    );
+}
+
+#[test]
+fn heap_line_adds_the_script_and_api_threads_stacks_after_the_http_one() {
+    let stats = HeapStats {
+        internal_free: 120 * 1024,
+        internal_min: 90 * 1024,
+        internal_largest: 60 * 1024 + 100,
+        psram_free: 1700 * 1024,
+        psram_min: 1650 * 1024,
+        psram_largest: 1500 * 1024,
+        stack_unused: 9 * 1024,
+        stack_total: 16 * 1024,
+        http_stack: Some((6 * 1024, 10 * 1024)),
+        script_stack: Some((20 * 1024 + 7, 32 * 1024)),
+        api_stack: Some((10 * 1024, 16 * 1024)),
+    };
+    assert_eq!(
+        heap_line(&stats),
+        "heap: internal 120 KB free (min 90 KB), largest block 60 KB, psram 1700 KB free (min 1650 KB), largest block 1500 KB, engine stack 9 KB unused of 16 KB, http stack 6 KB unused of 10 KB, script stack 20 KB unused of 32 KB, api stack 10 KB unused of 16 KB"
     );
 }
 
@@ -132,6 +157,8 @@ fn heap_line_prints_zero_when_there_is_no_psram() {
         stack_unused: 20 * 1024,
         stack_total: 32 * 1024,
         http_stack: None,
+        script_stack: None,
+        api_stack: None,
     };
     assert!(heap_line(&stats).contains("psram 0 KB free (min 0 KB), largest block 0 KB, engine"));
 }
@@ -148,6 +175,8 @@ fn heap_line_keeps_the_prefix_the_scripts_parse() {
         stack_unused: 20 * 1024,
         stack_total: 32 * 1024,
         http_stack: None,
+        script_stack: None,
+        api_stack: None,
     };
     let line = heap_line(&stats);
     assert!(line.starts_with("heap: internal 120 KB free (min 90 KB)"));
@@ -192,9 +221,10 @@ fn the_script_phase_line_is_the_one_qemu_reads() {
         internal_min: 120 * 1024,
         engine_stack: (6000, 32768),
         script_stack: (3000, 24576),
+        api_stack: (5000, 16384),
     };
     assert_eq!(
         script_phase_line("motion-light", &phase),
-        "recipes: script motion-light 15 KB source; psram +60 KB (peak +70 KB); internal +1 KB (min 120 KB free); engine stack 6000 of 32768 unused; script thread stack 3000 of 24576 unused; heap peak 480 KB"
+        "recipes: script motion-light 15 KB source; psram +60 KB (peak +70 KB); internal +1 KB (min 120 KB free); engine stack 6000 of 32768 unused; script thread stack 3000 of 24576 unused; api thread stack 5000 of 16384 unused; heap peak 480 KB"
     );
 }

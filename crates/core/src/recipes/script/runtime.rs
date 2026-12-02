@@ -89,7 +89,7 @@ struct Instance {
     at_timers: Vec<(u32, u32, Option<u64>)>,
     /// The listen set is not kept here: the engine holds it, and a call that leaves it as it was
     /// says nothing of it. The book is locked per operation, never across a call into JavaScript.
-    book: Mutex<Book>,
+    book: Arc<Mutex<Book>>,
     /// What of the book is charged to the recipe's share now (`Book::heap_bytes` as last
     /// settled): the charge follows the book, and goes back in full when the instance does.
     charged: AtomicUsize,
@@ -731,7 +731,7 @@ impl ScriptRecipe {
             sensors: Vec::new(),
             next_mono: None,
             at_timers: Vec::new(),
-            book: Mutex::new(book),
+            book: Arc::new(Mutex::new(book)),
             charged: AtomicUsize::new(0),
         };
         instance.recharge_to(&self.slot, charge);
@@ -943,6 +943,13 @@ impl Recipe for ScriptRecipe {
             .iter()
             .find(|i| i.handle == handle)
             .map(|i| i.book().served())
+    }
+
+    fn state_source(&self, handle: u32) -> Option<solite_recipe_sdk::StateSource> {
+        let book = Arc::clone(&self.instances.iter().find(|i| i.handle == handle)?.book);
+        Some(Arc::new(move || {
+            Some(book.lock().unwrap_or_else(PoisonError::into_inner).served())
+        }))
     }
 
     fn stop(&mut self, handle: u32) {

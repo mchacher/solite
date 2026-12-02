@@ -831,7 +831,16 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
 
     // `motion-light` is a script recipe (spec 046): loaded as the boot loads an installed file.
     let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
+    let mut task = solite_core::recipes::task::RecipeTask::new(
+        solite_core::recipes::runners::RecipeRunners::for_engine(home.recipes()),
+        solite_core::recipes::task::TaskClocks {
+            wall: std::sync::Arc::new(|| T0 + 2000),
+            mono: std::sync::Arc::new(|| T0 + 2000),
+        },
+        None,
+    );
     home.load_script_recipe(
+        task.runners_mut(),
         include_str!("../../../recipes/scripts/motion-light.js"),
         std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
         clock,
@@ -850,7 +859,26 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
     let body = format!(
         r#"{{"recipeId":"motion-light","params":{{"zone":"{zone_id}","lights":["{equipment_id}"]}}}}"#
     );
-    let instance = call(&mut home, "POST", "/api/v1/recipe-instances", &body);
+    // An instance write is the recipes' task's: run here, on this thread.
+    let request = Request {
+        method: "POST",
+        path: "/api/v1/recipe-instances",
+        host: Some("127.0.0.1:8080"),
+        port: 8080,
+        reach: Reach::Loopback,
+        content_type: Some("application/json"),
+        authorization: None,
+        content_length: None,
+        body: body.as_bytes(),
+    };
+    let instance =
+        match solite_core::api::handle_stream(&mut home, &request, T0 + 2000, &mut counter()) {
+            solite_core::api::Reply::RecipeWrite(ticket) => task.serve_write(
+                &solite_core::recipes::locked_host::Exclusive::new(&mut home),
+                ticket,
+            ),
+            other => panic!("not a recipe write: {other:?}"),
+        };
     assert_eq!(instance.status, 201, "{:?}", instance.body);
     let instance = json(instance);
     add("RecipeInstance", &instance);

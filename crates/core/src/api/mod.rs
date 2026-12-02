@@ -40,6 +40,7 @@ use crate::failure::Failure;
 use crate::home::Home;
 use crate::orders::{OrderWait, ZoneOrderTicket};
 use crate::recipes::install::{Op, RecipeTicket};
+use crate::recipes::task::RecipeWriteTicket;
 use crate::supervisor::{Mode, Watched};
 use crate::update::release::ReleaseTicket;
 
@@ -238,6 +239,11 @@ pub enum Reply {
     /// `POST /plugins/store/refresh` with its gate passed (spec 042 R2.4): the caller runs
     /// `RecipeTicket::run`, as for a job.
     CatalogueRefresh(RecipeTicket),
+    /// A write of a recipe instance (create, change, delete, enable, disable), its gate passed and
+    /// its body read (spec 099, R6): the thread that received the request releases the home, hands
+    /// the ticket to the recipes' task (`TaskInbox::submit_write`) and answers what it gives back.
+    /// The recipes' task runs it, with no lock held while a recipe is called.
+    RecipeWrite(RecipeWriteTicket),
     /// `POST /backup` with its gate, content type, presence and pairing checks passed: the
     /// body is the archive, not read yet. The caller calls `BackupTicket::restore` with its
     /// reader, the lock being released. `wifi`: `?wifi=true` was given.
@@ -363,7 +369,15 @@ pub fn host_allowed(host: Option<&str>, port: u16, reach: Reach) -> bool {
 /// Answers a request; the long lists are drained into one body (tests, tools). The host streams
 /// them with `handle_stream`.
 pub fn handle(home: &mut Home, request: &Request, now: u64, random: Random) -> Response {
-    match dispatch(home, request, now, random, false) {
+    let reply = dispatch(home, request, now, random, false);
+    drain(home, reply)
+}
+
+/// A reply as the plain handler answers it: a list drained into one body, what needs a streaming
+/// caller, the recipes' task or the program refused (501, 404). The tests that run the recipes'
+/// task themselves take the `RecipeWrite` before this.
+pub fn drain(home: &mut Home, reply: Reply) -> Response {
+    match reply {
         Reply::Whole(response) => response,
         // Not reachable: without the streaming handler, an order is refused before it is queued.
         Reply::Order(_) | Reply::ZoneOrder(_) => error(501, ORDERS_NEED_STREAMING),
@@ -378,6 +392,7 @@ pub fn handle(home: &mut Home, request: &Request, now: u64, random: Random) -> R
         // Not reachable: only the gate returns it.
         Reply::Hang(_) => error(404, "Not found"),
         Reply::RecipeJob(_) | Reply::CatalogueRefresh(_) => error(501, RECIPES_NEED_STREAMING),
+        Reply::RecipeWrite(_) => error(501, RECIPE_WRITES_NEED_THE_TASK),
         Reply::BackupExport(_) | Reply::BackupRestore { .. } => error(501, BACKUPS_NEED_STREAMING),
         Reply::List(mut cursor) => {
             let mut body = String::new();
@@ -705,6 +720,8 @@ const RESTARTS_NEED_STREAMING: &str = "Restart needs the streaming handler";
 
 /// What the plain handlers answer to the recipe jobs: only the streaming handler takes the ticket.
 const RECIPES_NEED_STREAMING: &str = "Recipe installs need the streaming handler";
+/// A write of a recipe instance is run by the recipes' task, which the plain handler has not.
+const RECIPE_WRITES_NEED_THE_TASK: &str = "Recipe writes need the recipes task";
 
 /// The recipe job or refresh a path names (spec 042, at Sowel's `/plugins` since spec 059): `POST
 /// /plugins/install`, `/plugins/store/refresh`, `/plugins/:id/update` and `/plugins/:id/uninstall`,
@@ -974,7 +991,11 @@ fn dispatch(
         Some("equipments") => equipments::route(home, &segments, request, now, random),
         Some("integrations") => pairing::route(home, &segments, request),
         Some("recipes" | "recipe-instances") => {
-            recipes::route(home, &segments, request, now, random)
+            // A write of an instance is the recipes' task's (spec 099): a ticket, run with no lock.
+            if let Some(reply) = recipes::write(&segments, request, random, home) {
+                return reply;
+            }
+            recipes::route(home, &segments, request)
         }
         Some("plugins") => recipes::plugins(home, &segments, request),
         Some("backup") if segments.len() == 1 => method_not_allowed(),

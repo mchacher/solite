@@ -142,6 +142,7 @@ impl Server {
             | Reply::Hang(_)
             | Reply::RecipeJob(_)
             | Reply::CatalogueRefresh(_)
+            | Reply::RecipeWrite(_)
             | Reply::BackupExport(_)
             | Reply::BackupRestore { .. } => (202, Value::Null),
         }

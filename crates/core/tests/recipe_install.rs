@@ -35,9 +35,12 @@ use solite_core::recipes::install::{
     FETCH_STACK_BYTES, JobEnv, RECIPE_INTERNAL_MARGIN, RecipeInstalls, SCRIPT_PSRAM_RESERVE,
     ScriptThread,
 };
+use solite_core::recipes::runners::RecipeRunners;
+use solite_core::recipes::script::steps::{LoadAnswer, LoadStep, run_step};
 use solite_core::recipes::script::{
     NewRuntime, SYSTEM_MEMORY_LIMIT, ScriptRuntimes, SystemRuntimes,
 };
+use solite_core::recipes::task::{RecipeTask, TaskClocks};
 use solite_core::recipes::{MAX_SCRIPT_RECIPES, RecipeInstance, SCRIPT_ADMISSION_ROOM};
 use solite_core::supervisor::{Mode, Status};
 use solite_core::update::release::{Fetched, Fetcher, Limits};
@@ -295,18 +298,22 @@ impl ScriptRuntimes for Tight {
     }
 }
 
-/// Runs a job's steps on the script thread, remembering when it does.
+/// Runs a job's steps on the recipes' task, remembering when it does (the test is the thread that
+/// runs it, one step at a time).
 struct Hops {
     inside: Rc<Cell<bool>>,
     count: Cell<usize>,
+    task: Arc<Mutex<RecipeTask>>,
+    home: Arc<Mutex<Home>>,
 }
 
 impl ScriptThread for Hops {
-    fn run(&self, job: &mut dyn FnMut()) {
+    fn step(&self, step: LoadStep) -> Option<LoadAnswer> {
         self.inside.set(true);
         self.count.set(self.count.get() + 1);
-        job();
+        let answer = run_step(&mut self.task.lock().unwrap(), &*self.home, step);
         self.inside.set(false);
+        Some(answer)
     }
 }
 
@@ -364,7 +371,13 @@ const OCTET: &str = "application/octet-stream";
 const JSON: &str = "application/json";
 
 struct World {
-    home: Mutex<Home>,
+    home: Arc<Mutex<Home>>,
+    /// The recipes' task (spec 099): the runners of the scripts, run on this thread by `Hops`,
+    /// `start_recipes` and `step_all`.
+    task: Arc<Mutex<RecipeTask>>,
+    /// The clocks the task reads, moved with the world's before each use.
+    task_wall: Arc<AtomicU64>,
+    task_mono: Arc<AtomicU64>,
     random: Mutex<support::Random>,
     token: String,
     now: Cell<u64>,
@@ -434,8 +447,34 @@ impl World {
         let _ = line;
         let storage = MemStorage::default();
         home.set_script_files(Arc::new(storage.bytes.clone()));
+        let task_wall = Arc::new(AtomicU64::new(now));
+        let task_mono = Arc::new(AtomicU64::new(CLOCK_START));
+        let task = Arc::new(Mutex::new(RecipeTask::new(
+            RecipeRunners::for_engine(home.recipes()),
+            TaskClocks {
+                wall: {
+                    let wall = Arc::clone(&task_wall);
+                    Arc::new(move || wall.load(Ordering::SeqCst))
+                },
+                mono: {
+                    let mono = Arc::clone(&task_mono);
+                    Arc::new(move || mono.load(Ordering::SeqCst))
+                },
+            },
+            None,
+        )));
+        let home = Arc::new(Mutex::new(home));
         let mut world = World {
-            home: Mutex::new(home),
+            hops: Hops {
+                inside: Rc::new(Cell::new(false)),
+                count: Cell::new(0),
+                task: Arc::clone(&task),
+                home: Arc::clone(&home),
+            },
+            home,
+            task,
+            task_wall,
+            task_mono,
             random: Mutex::new(counter()),
             token: String::new(),
             now: Cell::new(now),
@@ -445,10 +484,6 @@ impl World {
             clock: Rc::new(Cell::new(CLOCK_START)),
             probe,
             runtimes: Arc::new(SystemRuntimes),
-            hops: Hops {
-                inside: Rc::new(Cell::new(false)),
-                count: Cell::new(0),
-            },
             script_now: Arc::new(AtomicU64::new(0)),
             script_step: Arc::new(AtomicU64::new(0)),
         };
@@ -464,6 +499,33 @@ impl World {
         self.home.lock().unwrap()
     }
 
+    /// The task's clocks move with the world's.
+    fn sync_clocks(&self) {
+        self.task_wall.store(
+            self.now.get() + (self.clock.get() - CLOCK_START),
+            Ordering::SeqCst,
+        );
+        self.task_mono.store(self.clock.get(), Ordering::SeqCst);
+    }
+
+    /// Starts the enabled instances, as the program's first unit of the recipes' task does.
+    fn start_recipes(&self) {
+        self.sync_clocks();
+        self.task.lock().unwrap().start_all(&*self.home);
+    }
+
+    /// Loads a script given by `--recipe-script` (built in): the runners' load, the home's list.
+    fn load_script(
+        &self,
+        source: &str,
+        runtimes: Arc<dyn ScriptRuntimes>,
+        clock: ScriptClock,
+    ) -> Result<solite_core::recipes::script::ScriptSummary, String> {
+        let mut task = self.task.lock().unwrap();
+        self.lock()
+            .load_script_recipe(task.runners_mut(), source, runtimes, clock)
+    }
+
     fn script_clock(&self) -> ScriptClock {
         let (now, step) = (Arc::clone(&self.script_now), Arc::clone(&self.script_step));
         Arc::new(move || now.fetch_add(step.load(Ordering::SeqCst), Ordering::SeqCst))
@@ -473,8 +535,9 @@ impl World {
     fn boot(&mut self) -> Vec<String> {
         let clock = self.script_clock();
         let runtimes = Arc::clone(&self.runtimes);
+        let mut task = self.task.lock().unwrap();
         self.lock()
-            .load_installed_scripts(&&self.storage, &runtimes, &clock)
+            .load_installed_scripts(task.runners_mut(), &&self.storage, &runtimes, &clock)
     }
 
     fn send(
@@ -486,6 +549,7 @@ impl World {
         body: &[u8],
         content_length: Option<u64>,
     ) -> Reply {
+        self.sync_clocks();
         let authorization = token.map(|t| format!("Bearer {t}"));
         let mut random = |buffer: &mut [u8]| (self.random.lock().unwrap())(buffer);
         handle_guarded(
@@ -557,6 +621,12 @@ impl World {
                     text.push_str(&chunk);
                 }
                 (200, serde_json::from_str(&text).unwrap())
+            }
+            // An instance write: the recipes' task runs it, as a worker hands it over.
+            Reply::RecipeWrite(ticket) => {
+                self.sync_clocks();
+                let response = self.task.lock().unwrap().serve_write(&*self.home, ticket);
+                parse(response.status, response.body)
             }
             other => whole(other),
         }
@@ -943,8 +1013,10 @@ fn the_ids_store_and_install_are_reserved_for_every_source() {
         refused(world.install_id(id), 400, &reason);
         // `--recipe-script`: the loader of the Mac's flag.
         let mut home = Home::new(T0);
+        let mut runners = RecipeRunners::for_engine(home.recipes());
         let error = home
             .load_script_recipe(
+                &mut runners,
                 &script(id, "1.0.0"),
                 Arc::new(SystemRuntimes),
                 Arc::new(|| 0),
@@ -1150,8 +1222,7 @@ fn installed_recipes_leave_the_store_for_get_plugins_and_a_refused_file_is_in_th
     // `motion-light` is the script given by `--recipe-script` (built in).
     let clock = world.script_clock();
     world
-        .lock()
-        .load_script_recipe(MOTION_LIGHT, Arc::new(SystemRuntimes), clock)
+        .load_script(MOTION_LIGHT, Arc::new(SystemRuntimes), clock)
         .unwrap();
     // `b` is on the flash but changed: refused at start.
     let mut changed = b.clone();
@@ -1668,8 +1739,7 @@ fn an_install_is_refused_for_a_script_the_program_carries_an_installed_or_unknow
     // A script given by `--recipe-script`.
     let clock = world.script_clock();
     world
-        .lock()
-        .load_script_recipe(&script("local", "1.0.0"), Arc::new(SystemRuntimes), clock)
+        .load_script(&script("local", "1.0.0"), Arc::new(SystemRuntimes), clock)
         .unwrap();
     refused(world.install_id("local"), 409, "local is built in");
     // The catalogue does not list it.
@@ -1780,7 +1850,7 @@ fn the_real_motion_light_installed_by_an_upload_starts_the_three_instances_a_nat
     ];
     rig.home
         .load_recipes(ids.iter().map(|id| kept_instance(id, &params)).collect());
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     let mut world = World::over(rig.home, T0);
     for id in ids {
         assert!(!world.running(id));
@@ -1844,7 +1914,7 @@ fn a_boot_by_day_with_the_installed_file_starts_with_the_daylight_before_any_agg
         "{lines:?}"
     );
     let now = JUNE_NOON + 1_000;
-    world.lock().start_recipes(now, now);
+    world.start_recipes();
     let mut sent = Vec::new();
     {
         let home = world.lock();
@@ -2109,8 +2179,7 @@ fn an_uninstall_of_a_recipe_script_or_nothing_is_refused() {
     let mut world = World::new();
     let clock = world.script_clock();
     world
-        .lock()
-        .load_script_recipe(&script("local", "1.0.0"), Arc::new(SystemRuntimes), clock)
+        .load_script(&script("local", "1.0.0"), Arc::new(SystemRuntimes), clock)
         .unwrap();
     refused(world.uninstall("local"), 409, "local is built in");
     refused(world.uninstall("nothing"), 404, "Recipe not found: nothing");
@@ -2285,7 +2354,7 @@ fn an_enabled_instance_of_an_installed_recipe_runs_after_the_restart() {
     // As the program starts: the instances are read, the files loaded, then the instances start.
     world.lock().load_recipes(vec![instance]);
     world.boot();
-    world.lock().start_recipes(T0, T0);
+    world.start_recipes();
     assert!(world.running("22222222-2222-4222-8222-222222222222"));
 }
 
@@ -2295,8 +2364,7 @@ fn an_installed_id_that_a_recipe_script_also_has_is_refused_at_boot_the_script_w
     let signing = world.signing.clone();
     let clock = world.script_clock();
     world
-        .lock()
-        .load_script_recipe(&script("a", "0.1.0"), Arc::new(SystemRuntimes), clock)
+        .load_script(&script("a", "0.1.0"), Arc::new(SystemRuntimes), clock)
         .unwrap();
     world
         .storage
@@ -2341,8 +2409,7 @@ fn the_motion_light_script_given_by_the_program_is_built_in_for_every_source() {
     let signing = world.signing.clone();
     let clock = world.script_clock();
     world
-        .lock()
-        .load_script_recipe(MOTION_LIGHT, Arc::new(SystemRuntimes), clock)
+        .load_script(MOTION_LIGHT, Arc::new(SystemRuntimes), clock)
         .unwrap();
     let file = signed_with(&signing, "1.1.2", MOTION_LIGHT);
     world.serve(&[("motion-light", "1.1.2", &file)]);
@@ -3255,8 +3322,7 @@ fn the_resources_of_a_platform_that_reads_no_memory_have_no_internal_and_no_psra
     let mut world = World::new();
     let clock = world.script_clock();
     world
-        .lock()
-        .load_script_recipe(&script("local", "0.1.0"), Arc::new(SystemRuntimes), clock)
+        .load_script(&script("local", "0.1.0"), Arc::new(SystemRuntimes), clock)
         .unwrap();
     let (status, body) = world.get("/api/v1/system/resources");
     assert_eq!(status, 200);

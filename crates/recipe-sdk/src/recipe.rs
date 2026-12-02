@@ -4,6 +4,8 @@
 //! unchanged, R2.5), so that readers never call the recipe, and the state text only when it changed
 //! (spec 098: the engine keeps no copy of the state, it asks the recipe: `Recipe::state`).
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -191,6 +193,11 @@ impl Deadline {
     }
 }
 
+/// Reads the state text of one running instance without calling its recipe (spec 099): the engine
+/// keeps it, so that the API and the saver read a state while the recipe is in a call on another
+/// thread. It answers what `Recipe::state` answers for the handle it was made for.
+pub type StateSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
 /// A recipe.
 pub trait Recipe {
     /// Sowel's `RecipeInfo` of the recipe.
@@ -229,6 +236,11 @@ pub trait Recipe {
     /// copy of a running instance's state: it asks here (spec 098). No default: a recipe that keeps
     /// no state answers `{}`.
     fn state(&self, handle: u32) -> Option<String>;
+    /// A reader of the state of the instance `handle` that does not need the recipe (spec 099): the
+    /// engine keeps it while the instance runs, and the API and the saver read the state through
+    /// it while the recipe is in a call on its own thread. It gives what `state(handle)` gives.
+    /// `None` for a handle the recipe does not know. No default: every recipe answers.
+    fn state_source(&self, handle: u32) -> Option<StateSource>;
     /// The instance is gone.
     fn stop(&mut self, handle: u32);
     /// An event the instance listens to. `Some` when its state changed.

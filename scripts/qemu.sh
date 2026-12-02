@@ -50,10 +50,11 @@
 # TLS handshake (which QEMU cannot run) at its deepest point.
 # The sim image is built with the scripts (`--features sim,scripts`, spec 041): after the `engine:`
 # line it loads the `motion-light` script, starts the realistic home's three kept `motion-light` instances and runs the scenario again, then a script recursing as deep
-# as its stack allows on the engine thread and on a `script` thread, and logs `recipes: script
+# as its stack allows, started through the router's create (the `api` thread, then the `script` thread, spec 099), and logs `recipes: script
 # motion-light <KB> KB source; psram ...` (R6.2); the run fails when that line is missing, the
 # three instances' peak passes 75 % of the script memory limit, the four instances' peak passes the limit, the internal RAM minimum is under
-# 64 KB, or either stack keeps less than 2 KB unused. The box's image is checked to carry no QuickJS.
+# 64 KB, the engine's stack keeps less than 4 KB unused, the `api` thread's less than 4 KB, or the
+# `script` thread's less than 2 KB (spec 099). The box's image is checked to carry no QuickJS.
 # QEMU is always stopped, also on Ctrl-C.
 # Installs QEMU into firmware/.embuild/ at the first run (a download, like ESP-IDF's).
 set -e

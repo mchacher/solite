@@ -456,6 +456,14 @@ impl Home {
                     error: error.map(str::to_string),
                 }
             },
+            recipe_queue: {
+                let figures = self.recipe_queue();
+                crate::memory::RecipeQueueResources {
+                    waiting: figures.waiting,
+                    dropped: figures.dropped,
+                    settles_merged: figures.settles_merged,
+                }
+            },
         }
     }
 

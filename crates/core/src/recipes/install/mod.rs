@@ -10,7 +10,7 @@ pub mod file;
 mod job;
 
 #[cfg(feature = "script-recipes")]
-pub use job::{Inline, JobEnv, ScriptThread, describe_script};
+pub use job::{JobEnv, Lend, ScriptThread, describe_script};
 
 use std::sync::Arc;
 

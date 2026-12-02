@@ -6,14 +6,20 @@
 pub mod backup_fake;
 pub mod update_fake;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use serde_json::{Value as Json, json};
-use solite_core::api::{Reach, Request, Response, handle};
+use solite_core::api::{Reach, Reply, Request, Response, drain, handle_stream};
 use solite_core::devices::{Devices, parse_list};
 use solite_core::home::Home;
 use solite_core::orders::DeviceCommand;
 use solite_core::radio::measures::{Measure, Value};
 use solite_core::radio::zcl::Command;
 use solite_core::radio::{MeasureEvent, Sender};
+use solite_core::recipes::locked_host::Exclusive;
+use solite_core::recipes::runners::RecipeRunners;
+use solite_core::recipes::task::{RecipeTask, TaskClocks};
 
 /// The `motion-light` script recipe, Sowel's 1.1.2 (spec 046).
 pub const MOTION_LIGHT: &str = include_str!("../../../../recipes/scripts/motion-light.js");
@@ -46,48 +52,130 @@ pub fn counter() -> Random {
     })
 }
 
-/// A home, the time, and a source of random bytes.
+/// A home, the time, a source of random bytes, and the recipes' task (spec 099): the test is the
+/// thread that runs it, one unit at a time (`step_all`), the home borrowed for each section.
 pub struct Rig {
     pub home: Home,
     pub now: u64,
     pub random: Random,
+    pub task: RecipeTask,
+    /// The clock the task reads (monotonic): `now`, copied before each use.
+    clock: Arc<AtomicU64>,
+    /// The wall clock the task reads: `now` as well, but for `step_all_at`.
+    wall: Arc<AtomicU64>,
+}
+
+/// A task for a home, reading `mono` for the monotonic clock and `wall` for the wall one.
+pub fn task_for(home: &Home, mono: &Arc<AtomicU64>, wall: &Arc<AtomicU64>) -> RecipeTask {
+    let (wall, mono) = (Arc::clone(wall), Arc::clone(mono));
+    RecipeTask::new(
+        RecipeRunners::for_engine(home.recipes()),
+        TaskClocks {
+            wall: Arc::new(move || wall.load(Ordering::SeqCst)),
+            mono: Arc::new(move || mono.load(Ordering::SeqCst)),
+        },
+        None,
+    )
 }
 
 impl Rig {
     pub fn new() -> Rig {
-        Rig {
-            home: Home::new(T0),
-            now: T0,
-            random: counter(),
-        }
+        Rig::of(Home::new(T0))
     }
 
     /// A home with these devices.
     pub fn with(devices: Devices) -> Rig {
+        Rig::of(Home::from_devices(devices, T0))
+    }
+
+    /// A rig around a home (and a new task for it).
+    pub fn of(home: Home) -> Rig {
+        let clock = Arc::new(AtomicU64::new(T0));
+        let wall = Arc::new(AtomicU64::new(T0));
         Rig {
-            home: Home::from_devices(devices, T0),
+            task: task_for(&home, &clock, &wall),
+            home,
             now: T0,
             random: counter(),
+            clock,
+            wall,
         }
     }
 
+    /// A new task for the home as it is now (a test that replaced `home` by another one).
+    pub fn attach_recipes(&mut self) {
+        self.task = task_for(&self.home, &self.clock, &self.wall);
+    }
+
+    /// Runs the recipes' units until the task is idle (the same thread as the test).
+    pub fn step_all(&mut self) {
+        self.step_all_at(self.now, self.now);
+    }
+
+    /// The same with the monotonic and the wall clocks apart.
+    pub fn step_all_at(&mut self, mono: u64, wall: u64) {
+        self.clock.store(mono, Ordering::SeqCst);
+        self.wall.store(wall, Ordering::SeqCst);
+        self.task.step_all(&Exclusive::new(&mut self.home));
+    }
+
+    /// Runs the settles waiting after a change of the home (a deletion, a binding removed), and
+    /// nothing else: the events waiting and the timers stay for the next turn.
+    pub fn settle(&mut self) {
+        self.clock.store(self.now, Ordering::SeqCst);
+        self.wall.store(self.now, Ordering::SeqCst);
+        for _ in 0..256 {
+            let waiting = self.home.recipes().settles_waiting() > 0
+                || self.home.recipes().writes_waiting() > 0
+                || self.task.settling();
+            if !waiting {
+                return;
+            }
+            self.task.step(&Exclusive::new(&mut self.home));
+        }
+    }
+
+    /// Starts the enabled instances, as the boot's first unit does.
+    pub fn start_recipes(&mut self) {
+        self.clock.store(self.now, Ordering::SeqCst);
+        self.wall.store(self.now, Ordering::SeqCst);
+        self.task.start_all(&Exclusive::new(&mut self.home));
+    }
+
+    /// Loads a script recipe (the task's runners, the home's description).
+    #[cfg(feature = "script-recipes")]
+    pub fn load_script(
+        &mut self,
+        source: &str,
+        runtimes: Arc<dyn solite_core::recipes::script::ScriptRuntimes>,
+        clock: solite_core::recipes::ScriptClock,
+    ) -> Result<solite_core::recipes::script::ScriptSummary, String> {
+        self.home
+            .load_script_recipe(self.task.runners_mut(), source, runtimes, clock)
+    }
+
     pub fn raw(&mut self, method: &str, path: &str, body: &str) -> Response {
-        handle(
-            &mut self.home,
-            &Request {
-                method,
-                path,
-                host: Some(HOST),
-                port: PORT,
-                reach: Reach::Loopback,
-                content_type: Some("application/json"),
-                authorization: None,
-                content_length: None,
-                body: body.as_bytes(),
-            },
-            self.now,
-            &mut *self.random,
-        )
+        self.clock.store(self.now, Ordering::SeqCst);
+        self.wall.store(self.now, Ordering::SeqCst);
+        let request = Request {
+            method,
+            path,
+            host: Some(HOST),
+            port: PORT,
+            reach: Reach::Loopback,
+            content_type: Some("application/json"),
+            authorization: None,
+            content_length: None,
+            body: body.as_bytes(),
+        };
+        match handle_stream(&mut self.home, &request, self.now, &mut *self.random) {
+            // An instance write: the task runs it at once, on this thread, as the recipes' thread
+            // does for a worker.
+            Reply::RecipeWrite(ticket) => self
+                .task
+                .serve_write(&Exclusive::new(&mut self.home), ticket),
+            other => drain(&mut self.home, other),
+        }
     }
 
     /// (status, body as JSON; `null` without a body).
@@ -435,7 +523,7 @@ impl Rig {
     /// the events waiting and their timers fire.
     pub fn turn(&mut self) {
         self.home.recompute(self.now);
-        self.home.run_recipes(self.now, self.now);
+        self.step_all();
     }
 
     /// Time passes (milliseconds), with a loop turn at the end.
@@ -478,13 +566,12 @@ impl Rig {
             return;
         }
         let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
-        self.home
-            .load_script_recipe(
-                MOTION_LIGHT,
-                std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
-                clock,
-            )
-            .unwrap();
+        self.load_script(
+            MOTION_LIGHT,
+            std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
+            clock,
+        )
+        .unwrap();
     }
 
     /// Creates an instance of `motion-light` (loading the script first if need be); (status, body).

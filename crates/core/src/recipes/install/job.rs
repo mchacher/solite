@@ -1,8 +1,9 @@
 //! The recipe job and the refresh (spec 042 R2.4, R3): what a `RecipeTicket` runs once the home's
 //! lock is let go. The download, the checks, the write and the removal happen here, on the thread
 //! the caller gives (the box's `recipe` thread, its stack in internal RAM); the steps on the
-//! engine (load, swap, unload, start) go through `ScriptThread`, which runs them where a script
-//! may run (the box's `script` thread, the caller's own on the Mac), each under the home's lock.
+//! engine (load, swap, unload, start) go through `ScriptThread`, which runs them on the recipes'
+//! task (spec 099: the box's `script` thread, a thread of the host's), with no lock held: the
+//! task takes the home's lock for the short sections that register the result.
 
 use std::sync::{Arc, Mutex};
 
@@ -15,21 +16,33 @@ use crate::engine::{Storage, script_file};
 use crate::failure::{Failure, Outcome};
 use crate::home::Home;
 use crate::recipes::ScriptClock;
+use crate::recipes::locked_host::HomeAccess;
+use crate::recipes::script::steps::{LoadAnswer, LoadStep, run_step};
 use crate::recipes::script::{ScriptRecipe, ScriptRuntimes, ScriptSummary};
+use crate::recipes::task::{RecipeTask, TaskInbox};
 use crate::update::release::{Fetcher, FileError, Limits, download_file, fetch_text};
 
-/// Where the steps on the engine run: a script may only run on a thread whose stack holds the
-/// script's (the box's `script` thread). `run` returns when `job` has run.
+/// Where the steps on the engine run: on the recipes' task, the only thing that calls a recipe or
+/// holds QuickJS (spec 099). `step` returns the answer of the step, `None` when the task is not
+/// running (the step has no result and the job answers 500).
 pub trait ScriptThread {
-    fn run(&self, job: &mut dyn FnMut());
+    fn step(&self, step: LoadStep) -> Option<LoadAnswer>;
 }
 
-/// The thread that calls: the Mac, whose threads all have a large stack.
-pub struct Inline;
+/// The recipes' task lent to the thread that calls, for a program or a test that drives the task
+/// itself: the step runs on the calling thread, the task locked for its length.
+pub struct Lend<'a, H: HomeAccess>(pub &'a Mutex<RecipeTask>, pub &'a H);
 
-impl ScriptThread for Inline {
-    fn run(&self, job: &mut dyn FnMut()) {
-        job();
+impl<H: HomeAccess> ScriptThread for Lend<'_, H> {
+    fn step(&self, step: LoadStep) -> Option<LoadAnswer> {
+        Some(run_step(&mut lock(self.0), self.1, step))
+    }
+}
+
+/// The task's thread, through its inbox (the box and the host's `--serve`).
+impl ScriptThread for TaskInbox {
+    fn step(&self, step: LoadStep) -> Option<LoadAnswer> {
+        self.run_step(step)
     }
 }
 
@@ -96,16 +109,11 @@ fn declared_id(source: &str) -> Option<String> {
     })
 }
 
-/// Runs `job` through the script thread and gives what it returned.
-fn hop<R>(env: &JobEnv<'_>, job: impl FnOnce() -> R) -> Outcome<R> {
-    let mut job = Some(job);
-    let mut out = None;
-    env.script_thread.run(&mut || {
-        if let Some(job) = job.take() {
-            out = Some(job());
-        }
-    });
-    out.ok_or_else(|| Failure::new(500, "Internal error"))
+/// Runs a step through the script thread and gives its answer.
+fn hop(env: &JobEnv<'_>, step: LoadStep) -> Outcome<LoadAnswer> {
+    env.script_thread
+        .step(step)
+        .ok_or_else(|| Failure::new(500, "Internal error"))
 }
 
 /// Sowel's answer of an install, an update or an uninstall of a recipe: `{"success": true}`.
@@ -329,13 +337,26 @@ impl RecipeTicket {
     ) -> Outcome<Response> {
         let (runtimes, clock, wall) =
             (Arc::clone(&env.runtimes), Arc::clone(&env.clock), self.wall);
-        let loaded = hop(env, || {
-            lock(home).install_load(id, &signed.source, signed.version, &runtimes, &clock)
-        });
+        let loaded = hop(
+            env,
+            LoadStep::InstallLoad {
+                id: id.to_string(),
+                source: signed.source.clone(),
+                version: signed.version,
+                runtimes: Arc::clone(&runtimes),
+                clock: Arc::clone(&clock),
+            },
+        );
         self.step("load");
-        let summary = loaded??;
+        let summary = loaded?.loaded()?;
         if summary.id != id {
-            hop(env, || lock(home).install_abort(&summary.id, wall))?;
+            hop(
+                env,
+                LoadStep::InstallAbort {
+                    id: summary.id.clone(),
+                    wall,
+                },
+            )?;
             return Err(Failure::new(
                 400,
                 format!("The recipe declares the id {}, not {id}", summary.id),
@@ -346,11 +367,23 @@ impl RecipeTicket {
         self.step("store");
         if let Err(reason) = written {
             log::error!("recipes: {id}: {reason}");
-            hop(env, || lock(home).install_abort(id, wall))?;
+            hop(
+                env,
+                LoadStep::InstallAbort {
+                    id: id.to_string(),
+                    wall,
+                },
+            )?;
             return Err(Failure::new(500, "Could not save the recipe"));
         }
         note_storage(home, env);
-        hop(env, || lock(home).install_commit(id, wall))?;
+        hop(
+            env,
+            LoadStep::InstallCommit {
+                id: id.to_string(),
+                wall,
+            },
+        )?;
         Ok(success())
     }
 
@@ -365,19 +398,33 @@ impl RecipeTicket {
     ) -> Outcome<Response> {
         let (runtimes, clock, wall) =
             (Arc::clone(&env.runtimes), Arc::clone(&env.clock), self.wall);
-        let swapped = hop(env, || {
-            lock(home).update_swap(id, &signed.source, signed.version, &runtimes, &clock, wall)
-        });
+        let swapped = hop(
+            env,
+            LoadStep::UpdateSwap {
+                id: id.to_string(),
+                source: signed.source.clone(),
+                version: signed.version,
+                runtimes: Arc::clone(&runtimes),
+                clock: Arc::clone(&clock),
+            },
+        );
         self.step("update load");
-        let replaced = swapped??;
+        let replaced = swapped?.replaced()?;
         let name = script_file(id);
         let written = env.storage.write_bytes(&name, bytes);
         self.step("update store");
         if let Err(reason) = written {
             log::error!("recipes: {id}: {reason}");
-            let restored = hop(env, || {
-                lock(home).update_abort(id, &replaced, &runtimes, &clock, wall)
-            })?;
+            let restored = hop(
+                env,
+                LoadStep::UpdateAbort {
+                    id: id.to_string(),
+                    replaced: replaced.clone(),
+                    runtimes: Arc::clone(&runtimes),
+                    clock: Arc::clone(&clock),
+                },
+            )?
+            .restored()?;
             return Err(match restored {
                 Ok(()) => Failure::new(500, "Could not save the recipe"),
                 Err(old) => Failure::new(
@@ -389,7 +436,13 @@ impl RecipeTicket {
             });
         }
         note_storage(home, env);
-        hop(env, || lock(home).update_commit(id, wall))?;
+        hop(
+            env,
+            LoadStep::UpdateCommit {
+                id: id.to_string(),
+                wall,
+            },
+        )?;
         Ok(success())
     }
 
@@ -428,7 +481,13 @@ impl RecipeTicket {
     /// Takes a recipe out and removes its file (R3.6).
     fn uninstall(&self, home: &Mutex<Home>, env: &mut JobEnv<'_>, id: &str) -> Outcome<Response> {
         let wall = self.wall;
-        hop(env, || lock(home).uninstall_step(id, wall))?;
+        hop(
+            env,
+            LoadStep::Uninstall {
+                id: id.to_string(),
+                wall,
+            },
+        )?;
         self.step("removal unloaded");
         let removed = env.storage.remove(&script_file(id));
         self.step("removal stored");

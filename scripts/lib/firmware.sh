@@ -286,8 +286,9 @@ fw_check_recipe_install() {
 
 # The script phase of the QEMU image (spec 041 R6.2, `firmware/src/script_phase.rs`), $1 the log:
 # the `recipes: script motion-light ...` line is there, the internal RAM's minimum is at
-# least INTERNAL_MIN_KB, the engine thread and the `script` thread keep at least SCRIPT_STACK_MARGIN
-# bytes of their stack unused, the home's heap with the realistic home's three instances running
+# least INTERNAL_MIN_KB, the engine thread keeps at least ENGINE_STACK_MARGIN bytes of its 16 KB
+# unused (it runs no script since spec 099), the `api` thread API_STACK_MARGIN of its 16 KB, the
+# `script` thread (the recipes' task) SCRIPT_STACK_MARGIN of its 32 KB, the home's heap with the realistic home's three instances running
 # (`heap peak <n> KB` of the line: free before the engine started minus the lowest free of the phase)
 # is at most SCRIPT_PHASE_HEAP_LIMIT_KB, the 32 KB script's instances (`script sizes: big-recipe`, spec 053) peak under the limit, the depth script called the engine at its deepest on both (and the
 # create on the script thread answered 201), the three instances' peak (`script sizes:` line, in bytes) is at
@@ -302,6 +303,10 @@ fw_check_recipe_install() {
 # 574 + 26 + 11 = 611, 612 rounded up (596 KB read).
 SCRIPT_PHASE_HEAP_LIMIT_KB=612
 SCRIPT_STACK_MARGIN=2048
+# The engine's 16 KB and the `api` thread's 16 KB (spec 099, D124): 4 KB unused at the most that
+# the realistic home's scenario and the deepest write (a body nested at the router's depth guard) leave.
+ENGINE_STACK_MARGIN=4096
+API_STACK_MARGIN=4096
 # What the runtime may hold beyond the empty context kept first once the eight scripts are unloaded
 # (spec 098): 7,688 bytes measured, 12 KB kept.
 RUNTIME_LEFT_AFTER_UNLOAD=12288
@@ -313,23 +318,25 @@ fw_check_script_phase() {
   [ "$min" -ge "$INTERNAL_MIN_KB" ] || { echo "the internal RAM minimum free is $min KB during the script phase, below the $INTERNAL_MIN_KB KB kept for the network."; return 1; }
   engine=$(echo "$line" | sed -n 's/.*engine stack \([0-9]*\) of [0-9]* unused.*/\1/p')
   script=$(echo "$line" | sed -n 's/.*script thread stack \([0-9]*\) of [0-9]* unused.*/\1/p')
-  [ -n "$engine" ] && [ -n "$script" ] || { echo "cannot read the stacks from the script line: $line"; return 1; }
+  api=$(echo "$line" | sed -n 's/.*api thread stack \([0-9]*\) of [0-9]* unused.*/\1/p')
+  [ -n "$engine" ] && [ -n "$script" ] && [ -n "$api" ] || { echo "cannot read the stacks from the script line: $line"; return 1; }
   heap=$(echo "$line" | sed -n 's/.*; heap peak \([0-9]*\) KB.*/\1/p')
   [ -n "$heap" ] || { echo "cannot read the heap peak from the script line: $line"; return 1; }
   [ "$heap" -le "$SCRIPT_PHASE_HEAP_LIMIT_KB" ] || { echo "the heap peaks at $heap KB with the home's instances running, above the $SCRIPT_PHASE_HEAP_LIMIT_KB KB of the script phase (spec 046)."; return 1; }
-  [ "$engine" -ge "$SCRIPT_STACK_MARGIN" ] || { echo "the engine thread keeps $engine bytes of its stack unused with a script recursing, below $SCRIPT_STACK_MARGIN."; return 1; }
+  [ "$engine" -ge "$ENGINE_STACK_MARGIN" ] || { echo "the engine thread keeps $engine bytes of its 16 KB stack unused, below $ENGINE_STACK_MARGIN."; return 1; }
   [ "$script" -ge "$SCRIPT_STACK_MARGIN" ] || { echo "the script thread keeps $script bytes of its stack unused, below $SCRIPT_STACK_MARGIN."; return 1; }
-  # The recursion reached the engine at its deepest on both threads, and the router's create on the
-  # `script` thread answered 201: a stack that is only "unused" because the script never got there
-  # would pass the margin for the wrong reason.
-  for who in engine script; do
-    depth_line=$(grep -a "script phase: $who thread, " "$1" | tail -n 1)
-    called=$(echo "$depth_line" | sed -n 's/.*engine called at \([0-9]*\).*/\1/p')
-    [ -n "$called" ] || { echo "cannot read where the depth script called the engine on the $who thread: $depth_line"; return 1; }
-    [ "$called" -gt 0 ] || { echo "the depth script never called the engine at its deepest on the $who thread (engine called at 0)."; return 1; }
-  done
+  [ "$api" -ge "$API_STACK_MARGIN" ] || { echo "the api thread keeps $api bytes of its stack unused with the deepest write (a body nested at the depth guard's limit), below $API_STACK_MARGIN."; return 1; }
+  # The recursion reached the engine at its deepest on the `script` thread (the router's create on
+  # the `api` thread, the start on the recipes' task) and the create answered 201: a stack that is
+  # only "unused" because the script never got there would pass the margin for the wrong reason.
+  depth_line=$(grep -a "script phase: script thread, " "$1" | tail -n 1)
+  called=$(echo "$depth_line" | sed -n 's/.*engine called at \([0-9]*\).*/\1/p')
+  [ -n "$called" ] || { echo "cannot read where the depth script called the engine on the script thread: $depth_line"; return 1; }
+  [ "$called" -gt 0 ] || { echo "the depth script never called the engine at its deepest on the script thread (engine called at 0)."; return 1; }
   post=$(grep -a 'script phase: script thread, POST status' "$1" | tail -n 1 | sed -n 's/.*POST status \([0-9]*\),.*/\1/p')
-  [ "$post" = 201 ] || { echo "the create of the depth script on the script thread answered ${post:-nothing}, not 201."; return 1; }
+  [ "$post" = 201 ] || { echo "the create of the depth script through the api thread and the script thread answered ${post:-nothing}, not 201."; return 1; }
+  api_line=$(grep -a 'script phase: api thread, POST status' "$1" | tail -n 1)
+  [ -n "$api_line" ] || { echo "the api thread's line (script phase: api thread, POST status ...) is missing."; return 1; }
   limit=$(sed -n 's/^pub const SCRIPT_MEMORY_LIMIT: usize = \([0-9]*\) \* 1024;/\1/p' "$ROOT/crates/core/src/recipes/script/limits.rs")
   [ -n "$limit" ] || { echo "cannot read SCRIPT_MEMORY_LIMIT from the core."; return 1; }
   sizes=$(grep -a 'script sizes: motion-light' "$1" | tail -n 1)

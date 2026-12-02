@@ -7,6 +7,9 @@ use peak_alloc::PeakAlloc;
 use solite_core::api::{Reach, Reply, Request, handle, handle_stream};
 use solite_core::devices::Devices;
 use solite_core::home::Home;
+use solite_core::recipes::locked_host::Exclusive;
+use solite_core::recipes::runners::RecipeRunners;
+use solite_core::recipes::task::{RecipeTask, TaskClocks};
 
 #[global_allocator]
 static ALLOCATOR: PeakAlloc = PeakAlloc;
@@ -50,6 +53,15 @@ fn sixteen_instances_with_2_kb_of_nested_params_keep_only_their_text() {
         .unwrap();
     let device = devices.list()[0].device.id.to_string();
     let mut home = Home::from_devices(devices, T0);
+    // The recipes' task owns the scripts (spec 099); the clocks are fixed at T0.
+    let mut task = RecipeTask::new(
+        RecipeRunners::for_engine(home.recipes()),
+        TaskClocks {
+            wall: std::sync::Arc::new(|| T0),
+            mono: std::sync::Arc::new(|| T0),
+        },
+        None,
+    );
     let zone = handle(
         &mut home,
         &request("POST", "/api/v1/zones", br#"{"name":"Garage"}"#),
@@ -95,6 +107,7 @@ fn sixteen_instances_with_2_kb_of_nested_params_keep_only_their_text() {
     for id in recipes {
         let clock: solite_core::recipes::ScriptClock = std::sync::Arc::new(|| 0);
         home.load_script_recipe(
+            task.runners_mut(),
             &script.replace("id: \"motion-light\"", &format!("id: \"{id}\"")),
             std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
             clock,
@@ -106,12 +119,15 @@ fn sixteen_instances_with_2_kb_of_nested_params_keep_only_their_text() {
     ALLOCATOR.reset_peak_usage();
     for n in 0..16 {
         let body = format!(r#"{{"recipeId":"{}","params":{params}}}"#, recipes[n / 4]);
-        let created = handle(
+        let created = match handle_stream(
             &mut home,
             &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
             T0,
             &mut random,
-        );
+        ) {
+            Reply::RecipeWrite(ticket) => task.serve_write(&Exclusive::new(&mut home), ticket),
+            other => panic!("not a recipe write: {other:?}"),
+        };
         assert_eq!(created.status, 201, "{created:?}");
     }
     let kept = ALLOCATOR.current_usage().saturating_sub(base);

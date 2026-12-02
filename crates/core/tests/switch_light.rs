@@ -36,8 +36,7 @@ impl World {
         rig.now = T0;
         let g = rig.garage();
         let clock: ScriptClock = Arc::new(|| 0);
-        rig.home
-            .load_script_recipe(SWITCH_LIGHT, Arc::new(SystemRuntimes), clock)
+        rig.load_script(SWITCH_LIGHT, Arc::new(SystemRuntimes), clock)
             .unwrap();
         let remote = rig.remote(0x70);
         let data = rig.home.devices.get(&remote).unwrap().data[0]

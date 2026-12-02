@@ -559,11 +559,17 @@ mod run {
             log::info!("probe: already running");
             return Ok(());
         }
-        job_thread::spawn(c"probe", STACK_BYTES, StackPlace::Internal, move || {
-            before();
-            write_loop();
-            RUNNING.store(false, Ordering::SeqCst);
-        })
+        job_thread::spawn(
+            c"probe",
+            STACK_BYTES,
+            StackPlace::Internal,
+            job_thread::Placement::CORE_0,
+            move || {
+                before();
+                write_loop();
+                RUNNING.store(false, Ordering::SeqCst);
+            },
+        )
         .inspect_err(|_| RUNNING.store(false, Ordering::SeqCst))
     }
 
