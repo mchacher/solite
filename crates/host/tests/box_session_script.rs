@@ -2125,6 +2125,54 @@ fn the_box_sessions_size_step_is_ko_above_the_ceiling_and_ok_below_it() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The impacts' storage check of the QEMU image (D128)
+// ---------------------------------------------------------------------------------------------
+
+/// `fw_check_impacts_leak` on a log made of `lines`: its exit status and what it printed.
+fn impacts_leak_check(lines: &str) -> (bool, String) {
+    let dir = TempDir::new("impacts-leak");
+    let log = dir.path().join("serial.log");
+    fs::write(&log, lines).unwrap();
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg(r#". "$1"; fw_check_impacts_leak "$2""#)
+        .arg("sh")
+        .arg(FIRMWARE_LIB)
+        .arg(&log)
+        .output()
+        .unwrap();
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).trim().to_string(),
+    )
+}
+
+fn impacts_line(lost: u32) -> String {
+    format!(
+        "I (10802) solite_firmware::impacts_check: impacts check: 200 calls, internal 352271 -> {} bytes free, {lost} lost\n",
+        352_271 - lost
+    )
+}
+
+#[test]
+fn the_impacts_check_fails_when_its_calls_lose_internal_ram() {
+    assert_eq!(impacts_leak_check(&impacts_line(0)), (true, String::new()));
+    assert!(impacts_leak_check(&impacts_line(512)).0);
+    // A thread started per call: 176 bytes each, as measured before the fix.
+    let (ok, reason) = impacts_leak_check(&impacts_line(35_224));
+    assert!(!ok);
+    assert!(reason.contains("lost 35224 bytes"), "{reason}");
+    let (ok, reason) = impacts_leak_check("I (1) other: line\n");
+    assert!(!ok);
+    assert!(reason.contains("impacts check's line"), "{reason}");
+    let (ok, reason) = impacts_leak_check(
+        "I (10802) solite_firmware::impacts_check: impacts check: 200 calls, garbled\n",
+    );
+    assert!(!ok);
+    assert!(reason.contains("went wrong"), "{reason}");
+}
+
+// ---------------------------------------------------------------------------------------------
 // The update's stack check of the QEMU image (D60)
 // ---------------------------------------------------------------------------------------------
 
@@ -2294,7 +2342,7 @@ fn sizes_line(peak3: u64) -> String {
 }
 
 /// The lines of the eight scripts in one runtime (spec 058).
-const EIGHT: &str = "I (9700) solite_firmware::simulated::script_phase: script phase: 8 scripts 8 loaded, runtime 595672 B of 798720 B, shares a=1 B (0 instances)\nI (9705) solite_firmware::simulated::script_phase: script phase: admission runtime - smallest share 540704 B, limit - 160 KB 634880 B\nI (9708) solite_firmware::simulated::script_phase: script phase: books of 16 instances at every bound internal RAM 80 KB free at the lowest (170 KB dip)\nI (9710) solite_firmware::simulated::script_phase: script phase: 8 scripts internal RAM 102 KB free at the lowest (153 KB dip)\n";
+const EIGHT: &str = "I (9700) solite_firmware::simulated::script_phase: script phase: 8 scripts 8 loaded, runtime 595672 B of 802816 B, shares a=1 B (0 instances)\nI (9705) solite_firmware::simulated::script_phase: script phase: admission runtime - smallest share 540704 B, limit - 160 KB 638976 B\nI (9708) solite_firmware::simulated::script_phase: script phase: books of 16 instances at every bound internal RAM 80 KB free at the lowest (170 KB dip)\nI (9710) solite_firmware::simulated::script_phase: script phase: 8 scripts internal RAM 102 KB free at the lowest (153 KB dip)\nI (9711) solite_firmware::simulated::script_phase: script phase: room above the 8 scripts 207220 B, honest before 173156 B\nI (9712) solite_firmware::simulated::script_phase: script phase: after unload runtime 26316 B, anchor 26316 B, books 0 B, foreign owners 0\nI (9713) solite_firmware::simulated::script_phase: engine study: next context heap drop 41180 B, counted 41180 B, blocks 488\nI (9714) solite_firmware::simulated::script_phase: engine study: header self-test ok\nI (9715) solite_firmware::simulated::script_phase: engine study: shim compiles under 12288 B: ok\n";
 
 #[test]
 fn the_script_phase_needs_its_line_the_internal_ram_and_both_stacks() {
@@ -2931,20 +2979,20 @@ fn the_script_phase_needs_the_eight_scripts_loaded_in_a_runtime_under_its_limit(
     assert!(reason.contains("eight scripts' line"), "{reason}");
     let fewer = fine.replace("8 scripts 8 loaded", "8 scripts 7 loaded");
     assert!(!script_phase_check(&fewer).0);
-    let over = fine.replace("runtime 595672 B", "runtime 798721 B");
+    let over = fine.replace("runtime 595672 B", "runtime 802817 B");
     let (ok, reason) = script_phase_check(&over);
     assert!(!ok);
-    assert!(reason.contains("above the 780 KB limit"), "{reason}");
+    assert!(reason.contains("above the 784 KB limit"), "{reason}");
     let low = fine.replace("internal RAM 102 KB", "internal RAM 63 KB");
     assert!(!script_phase_check(&low).0);
     // The install rule's criterion: the runtime less the smallest share at the limit less 160 KB,
     // then one byte over (the last of the eight would not have been admitted).
     let at = fine.replace(
-        "smallest share 540704 B, limit - 160 KB 634880 B",
-        "smallest share 634880 B, limit - 160 KB 634880 B",
+        "smallest share 540704 B, limit - 160 KB 638976 B",
+        "smallest share 638976 B, limit - 160 KB 638976 B",
     );
     assert!(script_phase_check(&at).0, "{}", script_phase_check(&at).1);
-    let late = fine.replace("smallest share 540704 B", "smallest share 634881 B");
+    let late = fine.replace("smallest share 540704 B", "smallest share 638977 B");
     let (ok, reason) = script_phase_check(&late);
     assert!(!ok);
     assert!(reason.contains("would not have been admitted"), "{reason}");
@@ -2962,10 +3010,99 @@ fn the_script_phase_needs_the_eight_scripts_loaded_in_a_runtime_under_its_limit(
     );
     assert!(!script_phase_check(&no_books).0);
     let no_line = fine.replace(
-        "script phase: admission runtime - smallest share 540704 B, limit - 160 KB 634880 B",
+        "script phase: admission runtime - smallest share 540704 B, limit - 160 KB 638976 B",
         "other",
     );
     let (ok, reason) = script_phase_check(&no_line);
     assert!(!ok);
     assert!(reason.contains("admission line"), "{reason}");
+}
+
+#[test]
+fn the_script_phase_needs_the_room_the_unload_the_owners_and_the_study_of_spec_098() {
+    let fine = phase_line(76, 5824, 8032) + &sizes_line(1);
+    assert!(
+        script_phase_check(&fine).0,
+        "{}",
+        script_phase_check(&fine).1
+    );
+    let refused = |text: String, reason: &str| {
+        let (ok, said) = script_phase_check(&text);
+        assert!(!ok, "{reason}");
+        assert!(said.contains(reason), "{said}");
+    };
+    // The room above the eight scripts never shrinks: equal passes, one byte less does not.
+    let equal = fine.replace(
+        "207220 B, honest before 173156 B",
+        "173156 B, honest before 173156 B",
+    );
+    assert!(
+        script_phase_check(&equal).0,
+        "{}",
+        script_phase_check(&equal).1
+    );
+    refused(
+        fine.replace(
+            "207220 B, honest before 173156 B",
+            "173155 B, honest before 173156 B",
+        ),
+        "the room above the eight scripts is 173155 bytes",
+    );
+    refused(
+        fine.replace(
+            "script phase: room above the 8 scripts",
+            "script phase: room",
+        ),
+        "the room line",
+    );
+    // The runtime returns to the empty context's bytes, no book stays, no block under an unknown
+    // owner.
+    // The runtime keeps up to 12,288 bytes of its own beyond the empty context's, not one more.
+    let kept = fine.replace(
+        "after unload runtime 26316 B",
+        "after unload runtime 38604 B",
+    );
+    assert!(
+        script_phase_check(&kept).0,
+        "{}",
+        script_phase_check(&kept).1
+    );
+    refused(
+        fine.replace(
+            "after unload runtime 26316 B",
+            "after unload runtime 38605 B",
+        ),
+        "after the eight scripts are unloaded",
+    );
+    refused(
+        fine.replace("books 0 B", "books 12 B"),
+        "of books are still charged",
+    );
+    refused(
+        fine.replace("foreign owners 0", "foreign owners 1"),
+        "freed under an owner nobody was given",
+    );
+    refused(
+        fine.replace("script phase: after unload", "script phase: unloaded"),
+        "the line after the unload",
+    );
+    // The engine study: the heap's drop is counted, the patch's test and the 12 KB compile pass.
+    refused(
+        fine.replace(
+            "heap drop 41180 B, counted 41180 B",
+            "heap drop 41181 B, counted 41180 B",
+        ),
+        "HEAP_BLOCK_OVERHEAD is too small",
+    );
+    refused(
+        fine.replace("header self-test ok", "header self-test failed"),
+        "header self-test",
+    );
+    refused(
+        fine.replace(
+            "shim compiles under 12288 B: ok",
+            "shim compiles under 12288 B: failed",
+        ),
+        "does not compile under 12288 B",
+    );
 }

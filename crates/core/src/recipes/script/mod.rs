@@ -23,10 +23,11 @@ use std::sync::Arc;
 pub(crate) use files::SharedTrust;
 pub use files::{ScriptFiles, StorageFiles};
 pub use limits::{
-    HeldCounter, MAX_ALIAS_BYTES, MAX_INFO_BYTES, MAX_LOG_LINES_PER_CALL, MAX_SCRIPT_BYTES,
-    MAX_TIMERS, NewRuntime, Reason, RefusedFlag, SCRIPT_ADMISSION_ROOM, SCRIPT_CALL_LIMIT_MS,
-    SCRIPT_LOAD_LIMIT_MS, SCRIPT_MEMORY_LIMIT, SCRIPT_STACK_BYTES, SHARED_MEMORY_LIMIT,
-    SYSTEM_MEMORY_LIMIT, SYSTEM_SHARED_LIMIT, ScriptRuntimes, SystemRuntimes,
+    HeldCounter, MAX_ALIAS_BYTES, MAX_BOOK_STEP, MAX_INFO_BYTES, MAX_LOG_LINES_PER_CALL,
+    MAX_SCRIPT_BYTES, MAX_TIMERS, NewRuntime, RUNTIME_STACK_BYTES, Reason, RefusedFlag,
+    SCRIPT_ADMISSION_ROOM, SCRIPT_CALL_LIMIT_MS, SCRIPT_LOAD_LIMIT_MS, SCRIPT_MEMORY_LIMIT,
+    SCRIPT_STACK_BYTES, SHARED_MEMORY_LIMIT, SYSTEM_MEMORY_LIMIT, SYSTEM_SHARED_LIMIT,
+    ScriptRuntimes, SystemRuntimes,
 };
 #[doc(hidden)]
 pub use load::study_install;
@@ -83,6 +84,16 @@ impl RecipeEngine {
     /// What the empty context kept first in the engine's runtime takes, in bytes.
     pub fn script_anchor_bytes(&self) -> Option<usize> {
         self.script_runtime.as_ref().map(|s| s.anchor_bytes())
+    }
+
+    /// What the runtime holds beyond its own base, the books apart, the empty context's bytes, and
+    /// the books charged in all (spec 098, the QEMU phase's line after every recipe was unloaded):
+    /// `(blocks beyond the base, anchor, books)`. Nothing is held beyond the anchor once every
+    /// recipe is gone, and no book.
+    pub fn script_after_unload(&self) -> Option<(usize, usize, usize)> {
+        self.script_runtime
+            .as_ref()
+            .map(|s| (s.beyond_base(), s.anchor_bytes(), s.books_total()))
     }
 
     /// QuickJS's own accounting of the engine's runtime (the measures').

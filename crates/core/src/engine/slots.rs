@@ -69,6 +69,14 @@ pub const STATE_REGIONS: [Region; 2] = [
     },
 ];
 
+/// The energy counters' slot file (spec 096): one region of two slots of 2 sectors (8 KiB each, a
+/// payload of at most `MAX_ENERGY_FILE_BYTES`), 16 KiB in all, made at the first save.
+pub const ENERGY_SLOTS_FILE: &str = "energy.slots";
+pub const ENERGY_REGIONS: [Region; 1] = [Region {
+    name: super::ENERGY_FILE,
+    max_payload: crate::energy::MAX_ENERGY_FILE_BYTES,
+}];
+
 /// The probe's slot file (R4): one region of two slots of 3 sectors.
 pub const PROBE_SLOTS_FILE: &str = "probe.slots";
 pub const PROBE_REGIONS: [Region; 1] = [Region {

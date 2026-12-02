@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::storage::{
-    AUTH_FILE, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, MODES_FILE, RECIPE_STATE_FILE,
-    RECIPES_FILE, SETTINGS_FILE, SOWEL_FILE, Storage, ZONES_FILE,
+    AUTH_FILE, DEVICE_VALUES_FILE, DEVICES_FILE, ENERGY_FILE, EQUIPMENTS_FILE, MODES_FILE,
+    RECIPE_STATE_FILE, RECIPES_FILE, SETTINGS_FILE, SOWEL_FILE, Storage, ZONES_FILE,
 };
 use crate::backup::{BackupState, WriteMark};
 use crate::devices::{STATE_WRITE_INTERVAL_MS, WritePolicy, lock};
@@ -29,6 +29,12 @@ pub const DEFINITION_DELAY_MS: u64 = 2_000;
 /// write an hour, of at most 111 KB (decisions D93, D113). A stop or a flush writes at once.
 /// Bound: a power cut loses the state and log of the last 60 minutes.
 pub const RECIPE_STATE_INTERVAL_MS: u64 = 60 * 60 * 1000;
+
+/// The energy counters (`energy.json`, spec 096) are written at most this often, in milliseconds,
+/// when a meter moved: at most 48 writes a day of one 4 KB sector (decision D121), plus one for each
+/// stop, flush, restart for an update and meter placed (R4.2). Bound: a power cut moves at most
+/// the last 30 minutes of a meter's Wh into the period current at its next report, never loses one.
+pub const ENERGY_WRITE_INTERVAL_MS: u64 = 30 * 60 * 1000;
 
 /// The saves held and flushed from the box's serial console (spec 025 R1): two flags, in RAM only,
 /// so a restart starts with saves not held. One `static` of it is shared by the console and the
@@ -114,6 +120,9 @@ pub struct Saver<S: Storage> {
     gate: Option<Box<dyn Fn() -> bool + Send>>,
     /// When `recipe-state.json` was last written (or the saver made), for its own interval.
     kept_at: u64,
+    /// When `energy.json` was last written (or the saver made, or the gate opened), for its own
+    /// interval.
+    energy_at: u64,
     /// The hold and flush of the serial console; `None`: never held.
     control: Option<&'static SaveControl>,
     /// The definition delay, in milliseconds; 0: definitions written at the next turn.
@@ -145,6 +154,7 @@ impl<S: Storage> Saver<S> {
             pending_since: None,
             gate_was_closed: false,
             kept_at: now,
+            energy_at: now,
             feed: None,
         }
     }
@@ -219,6 +229,7 @@ impl<S: Storage> Saver<S> {
             self.gate_was_closed = false;
             self.policy.restart(now);
             self.kept_at = now;
+            self.energy_at = now;
         }
         let flush = !stopping && self.control.is_some_and(SaveControl::take_flush);
         if !stopping && !flush && self.control.is_some_and(SaveControl::is_held) {
@@ -436,6 +447,34 @@ impl<S: Storage> Saver<S> {
                 }
             }
         } else if kept_unsaved {
+            skipped = true;
+        }
+        // The energy counters: on their own interval, at the next turn when a meter took its place,
+        // at once on a stop or a flush. A failure is tried again at the next interval.
+        let energy_due = forced
+            || lock(home).energy_urgent()
+            || now.saturating_sub(self.energy_at) >= ENERGY_WRITE_INTERVAL_MS;
+        let energy_unsaved = energy_due && lock(home).energy_unsaved();
+        let energy_mark = if energy_unsaved {
+            write_mark(&state, stopping)
+        } else {
+            None
+        };
+        if energy_mark.is_some() {
+            let cursor = lock(home).take_energy_cursor();
+            if let Some(cursor) = cursor {
+                self.energy_at = now;
+                match self.write(home, cursor, ENERGY_FILE) {
+                    Ok(()) => written += 1,
+                    Err(message) if stopping => return Err(message),
+                    Err(message) => {
+                        failed = true;
+                        (self.sink)(&message);
+                        lock(home).mark_energy_unsaved();
+                    }
+                }
+            }
+        } else if energy_unsaved {
             skipped = true;
         }
         Ok((written, failed, skipped))

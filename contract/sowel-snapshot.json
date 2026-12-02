@@ -188,6 +188,13 @@
     ]
   },
   "interfaces": {
+    "ComputedDataEntry": [
+      "alias",
+      "category",
+      "lastUpdated",
+      "unit",
+      "value"
+    ],
     "DashboardWidget": [
       "config",
       "createdAt",

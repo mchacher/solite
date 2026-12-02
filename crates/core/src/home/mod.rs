@@ -7,6 +7,7 @@
 mod auth_ops;
 mod cursor;
 mod dashboard_ops;
+mod energy_ops;
 mod equipment_ops;
 pub mod events;
 mod impact_ops;
@@ -34,7 +35,8 @@ use serde::{Serialize, Serializer};
 
 use crate::auth::{Account, Attempts, PairingCode, Sessions, SowelLink};
 use crate::backup::BackupState;
-use crate::devices::{Device, Devices, Id, Random, ValueType, format_iso};
+use crate::devices::{Device, DeviceData, Devices, Id, Random, ValueType, format_iso};
+use crate::energy::{Meters, emit_group};
 use crate::equipments::{
     Alias, EquipmentType, Equipments, MAX_BINDINGS, MAX_EQUIPMENTS, StatusTracker, StoredEquipment,
     gate_state,
@@ -200,6 +202,8 @@ pub struct Home {
     /// The recipe installs (spec 042): the key, the catalogue held, the files refused, the storage
     /// figures, the files to remove.
     install: crate::recipes::install::InstallState,
+    /// The energy meters tracked and their counters (spec 096): at most `MAX_ENERGY_METERS`.
+    energy: Meters,
 }
 
 /// The statuses are looked at again after this long with no recompute (a reading goes stale
@@ -346,6 +350,7 @@ impl Home {
             supervision: Status::default(),
             update_status,
             install: crate::recipes::install::InstallState::default(),
+            energy: Meters::new(),
         }
     }
 
@@ -574,6 +579,7 @@ impl Home {
     /// that what goes stale with time alone is seen. The radio loop calls it on each turn.
     pub fn tick(&mut self, now: u64) {
         self.mark_pressed_gates();
+        self.tick_energy(now);
         if now.saturating_sub(self.recomputed_at) >= STATUS_CHECK_MS {
             self.recompute(now);
         }
@@ -624,6 +630,24 @@ impl Home {
         now: u64,
         random: Random,
     ) -> Result<(), String> {
+        self.updating(now, |devices, updated| {
+            devices.measures_with(event, now, random, updated)
+        })
+    }
+
+    /// The motion sensors of the table whose "motion" ran out (spec 097, R7), told as a measure
+    /// is: the same events. True when something changed.
+    pub fn expire_motion(&mut self, now: u64) -> bool {
+        self.updating(now, |devices, updated| devices.expire_motion(now, updated))
+    }
+
+    /// Runs `run` on the devices with the callback that turns each data it updates into the
+    /// events of the history, the clients and the recipes.
+    fn updating<R>(
+        &mut self,
+        now: u64,
+        run: impl FnOnce(&mut Devices, &mut dyn FnMut(&Device, &DeviceData, &serde_json::Value)) -> R,
+    ) -> R {
         let Home {
             devices,
             equipments,
@@ -632,13 +656,29 @@ impl Home {
             history,
             live,
             gate_pending,
+            energy,
+            settings,
             ..
         } = self;
+        let zone = settings.time_zone();
+        // A counter of a device none of whose data is a tracked meter's: its equipments are looked
+        // at once the message is applied, the device may just have got its `energy_total` (a
+        // device converted at this report, spec 096 R1.3).
+        let mut first_total = false;
         // The gates one of whose data bindings got a value in this message, one entry per binding
         // (at most `MAX_EQUIPMENTS`): each gets its derived `state` event once the whole message
         // is applied.
         let mut gates: Vec<Id> = Vec::new();
-        let result = devices.measures_with(event, now, random, &mut |device, data, previous| {
+        let result = run(devices, &mut |device, data, previous| {
+            // The energy counters (spec 096): the counter of a tracked meter's device is credited.
+            if data.key == "energy_total" {
+                first_total |= !energy.list().iter().any(|m| m.device() == device.id);
+                if let Some(kwh) = data.value.as_f64() {
+                    energy.credit(&device.id, kwh, now, &zone, equipments, &mut |m| {
+                        emit_group(live, m);
+                    });
+                }
+            }
             // The history (spec 067): a number of a recorded category, once a clock is set.
             if now >= CLOCK_SET_AFTER_MS
                 && data.value_type == ValueType::Number
@@ -752,6 +792,9 @@ impl Home {
                     });
             }
         }
+        if first_total {
+            self.reconcile_energy(now);
+        }
         result
     }
 
@@ -863,6 +906,8 @@ impl Home {
         for equipment in &touched {
             self.announce_equipment_updated(equipment);
         }
+        // The device's meters lose their place in the same call (spec 096 R1.3).
+        self.reconcile_energy(now);
         if !touched.is_empty() {
             self.settle_recipes(Settle::default(), now);
         }

@@ -26,7 +26,7 @@ pub use propose::{Proposal, propose, propose_all};
 pub use status::{EquipmentStatus, StatusReason, counts_virtual, is_stale, stale_window_ms};
 pub use status_tracker::{StatusTracker, Transition};
 pub use view::status_of;
-pub use view::{Details, cover_state, details, gate_state};
+pub use view::{ComputedDataEntry, Details, cover_state, details, gate_state};
 pub(crate) use view::{Index, status_with};
 
 /// Equipments kept; one past it is refused (400).

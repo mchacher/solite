@@ -233,6 +233,21 @@ fw_check_update_stack() {
   return 0
 }
 
+# The impacts' storage check of the sim image (D128, `firmware/src/impacts_check.rs`), $1 the log:
+# the `impacts check:` line is there and the calls lost at most IMPACTS_LOST_LIMIT bytes of the
+# internal RAM. A thread started and joined per call lost 160 to 176 bytes each for good (about 34 KB
+# for the 200 calls); the permanent `impacts` thread loses none. Prints the reason and returns 1
+# otherwise.
+IMPACTS_LOST_LIMIT=512
+fw_check_impacts_leak() {
+  line=$(grep -a 'impacts check: ' "$1" | tail -n 1)
+  [ -n "$line" ] || { echo "the impacts check's line (impacts check: ...) is missing."; return 1; }
+  lost=$(echo "$line" | sed -nE 's/.*bytes free, ([0-9]+) lost.*/\1/p')
+  [ -n "$lost" ] || { echo "the impacts check went wrong: ${line#*impacts check: }"; return 1; }
+  [ "$lost" -le "$IMPACTS_LOST_LIMIT" ] || { echo "the impacts' storage lost $lost bytes of internal RAM over its calls, above the $IMPACTS_LOST_LIMIT bytes allowed: a thread started per call leaks (D128)."; return 1; }
+  return 0
+}
+
 # QuickJS in an image (spec 041): true when the ELF $1 holds it (`JS_NewRuntime`, which the linker
 # keeps only when something calls it). The symbol table first (ESP-IDF's own `nm`, found beside its
 # compiler); the bytes of the file when no `nm` is there.
@@ -303,10 +318,15 @@ fw_check_recipe_install() {
 # returns 1 otherwise.
 # D27's 350 KB for the engine plus the 224 KB share of one recipe (spec 046 R8, D81) plus what the
 # engine's one runtime adds (spec 058, D88), measured in QEMU: the empty context kept first, 26,308
-# bytes (`script phase: runtime anchor`), and the 4-byte owner of each block, 9,413 blocks in 765 KB
-# (37,652 bytes), so about 11 KB for a share of 224 KB: 574 + 26 + 11 = 611, 612 rounded up (596 KB read).
+# bytes (`script phase: runtime anchor`), and the heap's header of the blocks of a share (the owner
+# of each block is in QuickJS's own header since spec 098, the 4-byte prefix of 9,413 blocks,
+# 37,652 bytes, is gone: the heap's real use only fell), so about 11 KB for a share of 224 KB:
+# 574 + 26 + 11 = 611, 612 rounded up (596 KB read).
 SCRIPT_PHASE_HEAP_LIMIT_KB=612
 SCRIPT_STACK_MARGIN=2048
+# What the runtime may hold beyond the empty context kept first once the eight scripts are unloaded
+# (spec 098): 7,688 bytes measured, 12 KB kept.
+RUNTIME_LEFT_AFTER_UNLOAD=12288
 fw_check_script_phase() {
   line=$(grep -a 'recipes: script motion-light .* KB source; psram' "$1" | tail -n 1)
   [ -n "$line" ] || { echo "the script phase's line (recipes: script motion-light ... KB source; psram ...) is missing."; return 1; }
@@ -369,6 +389,37 @@ fw_check_script_phase() {
   eight_min=$(grep -a 'script phase: 8 scripts internal RAM' "$1" | tail -n 1 | sed -n 's/.*RAM \([0-9]*\) KB free at the lowest.*/\1/p')
   [ -n "$eight_min" ] && [ "$eight_min" -ge "$INTERNAL_MIN_KB" ] || { echo "the internal RAM falls to ${eight_min:-?} KB with eight scripts, below the $INTERNAL_MIN_KB KB kept for the network."; return 1; }
   [ $((peak3 * 100)) -le $((limit * 1024 * 75)) ] || { echo "three motion-light instances peak at $peak3 bytes, above 75 % of the $limit KB script memory limit."; return 1; }
+  # Spec 098: the room above the eight scripts never shrinks (heap headers counted in both), the
+  # runtime returns to at most the empty context's bytes plus 12 KB when they are unloaded, no block is freed under an
+  # owner nobody was given, the heap's drop for a next context is counted, the patch's header
+  # test and the shim's compile under 12 KB pass on this build.
+  room=$(grep -a 'script phase: room above the 8 scripts ' "$1" | tail -n 1)
+  [ -n "$room" ] || { echo "the room line (script phase: room above the 8 scripts ...) is missing."; return 1; }
+  room_after=$(echo "$room" | sed -n 's/.*8 scripts \([0-9]*\) B, honest before.*/\1/p')
+  room_before=$(echo "$room" | sed -n 's/.*honest before \([0-9]*\) B.*/\1/p')
+  [ -n "$room_after" ] && [ -n "$room_before" ] || { echo "cannot read the room line: $room"; return 1; }
+  [ "$room_after" -ge "$room_before" ] || { echo "the room above the eight scripts is $room_after bytes, below the $room_before it was before spec 098 (heap headers counted in both)."; return 1; }
+  unload=$(grep -a 'script phase: after unload runtime ' "$1" | tail -n 1)
+  [ -n "$unload" ] || { echo "the line after the unload (script phase: after unload runtime ...) is missing."; return 1; }
+  un_runtime=$(echo "$unload" | sed -n 's/.*after unload runtime \([0-9]*\) B,.*/\1/p')
+  un_anchor=$(echo "$unload" | sed -n 's/.*anchor \([0-9]*\) B,.*/\1/p')
+  un_books=$(echo "$unload" | sed -n 's/.*books \([0-9]*\) B,.*/\1/p')
+  un_foreign=$(echo "$unload" | sed -n 's/.*foreign owners \([0-9]*\).*/\1/p')
+  [ -n "$un_runtime" ] && [ -n "$un_anchor" ] && [ -n "$un_books" ] && [ -n "$un_foreign" ] || { echo "cannot read the line after the unload: $unload"; return 1; }
+  # The runtime keeps a little of its own after eight contexts came and went (the atoms and the
+  # tables they grew, which QuickJS never shrinks): 7,688 bytes in QEMU (33,964 against the
+  # anchor's 26,276); a recipe's share left charged would be 50 KB or more.
+  [ "$un_runtime" -le $((un_anchor + RUNTIME_LEFT_AFTER_UNLOAD)) ] || { echo "the runtime holds $un_runtime bytes after the eight scripts are unloaded, more than the $un_anchor of the empty context kept first and the $RUNTIME_LEFT_AFTER_UNLOAD it keeps of its own: something stayed charged."; return 1; }
+  [ "$un_books" = 0 ] || { echo "$un_books bytes of books are still charged after the eight scripts are unloaded."; return 1; }
+  [ "$un_foreign" = 0 ] || { echo "$un_foreign blocks were freed under an owner nobody was given (a corrupt block header)."; return 1; }
+  study=$(grep -a 'engine study: next context heap drop ' "$1" | tail -n 1)
+  [ -n "$study" ] || { echo "the engine study's heap drop line (engine study: next context heap drop ...) is missing."; return 1; }
+  study_drop=$(echo "$study" | sed -n 's/.*heap drop \([0-9]*\) B,.*/\1/p')
+  study_counted=$(echo "$study" | sed -n 's/.*counted \([0-9]*\) B.*/\1/p')
+  [ -n "$study_drop" ] && [ -n "$study_counted" ] || { echo "cannot read the engine study's heap drop line: $study"; return 1; }
+  [ "$study_counted" -ge "$study_drop" ] || { echo "the allocator counted $study_counted bytes for a next context where the heap lost $study_drop: HEAP_BLOCK_OVERHEAD is too small."; return 1; }
+  grep -aq 'engine study: header self-test ok' "$1" || { echo "the vendored QuickJS's header self-test did not pass (engine study: header self-test ok is missing)."; return 1; }
+  grep -aq 'engine study: shim compiles under 12288 B: ok' "$1" || { echo "the shim does not compile under 12288 B of stack (engine study: shim compiles under 12288 B: ok is missing)."; return 1; }
   return 0
 }
 

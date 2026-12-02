@@ -105,6 +105,16 @@ var CASES = {
   "then-recursion": function (api) {
     Promise.resolve().then(function () { function f() { return 1 + f(); } f(); });
   },
+  // Spec 098: the instance's book is inside the share. `hold3k` keeps about 3 KB (run in the zone's
+  // motion handler as `on-hold3k`, once for each event); `hold3k-*` then asks the book for room (a
+  // new alias, a timer, a state key); `book-*` asks it with nothing held.
+  hold3k: function (api) { keep.push("x".repeat(2800)); },
+  "hold3k-on": function (api) { CASES.hold3k(api); api.on("lights", "newalias", function () {}); },
+  "hold3k-after": function (api) { CASES.hold3k(api); api.cancel(api.after(60000, function () {})); },
+  "hold3k-state": function (api) { CASES.hold3k(api); api.state.set("k", "v"); },
+  "book-on": function (api) { api.on("lights", "newalias", function () {}); api.log("book ok"); },
+  "book-after": function (api) { api.after(60000, function () {}); api.log("book ok"); },
+  "book-state": function (api) { api.state.set("k", "v"); api.log("book ok"); },
   "listen-motion": function (api) {
     api.onZone("motion", function (v) { api.log("motion " + v); });
   },

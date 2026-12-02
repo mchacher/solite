@@ -111,15 +111,20 @@ impl RecipeEngine {
         let Some(slot) = self.slots.iter().find(|slot| slot.instance.id == *id) else {
             return Ok(false);
         };
-        let state = slot
-            .running
-            .as_ref()
-            .map(|running| &*running.state)
-            .or(slot.restored.as_deref())
-            .unwrap_or(NO_STATE);
+        // A running instance's state is asked of its recipe, this one instance at a time (spec 098:
+        // the engine keeps no copy, and asking all of them at once would put them back in memory).
+        let running = slot.running.as_ref().and_then(|running| {
+            self.natives
+                .get(running.provider)
+                .and_then(|native| native.recipe.as_ref())
+                .and_then(|recipe| recipe.state(running.handle))
+        });
         let kept = Kept {
             id: *id,
-            state,
+            state: running
+                .as_deref()
+                .or(slot.restored.as_deref())
+                .unwrap_or(NO_STATE),
             log: &slot.log,
         };
         serde_json::to_writer(w, &kept).map_err(io::Error::from)?;

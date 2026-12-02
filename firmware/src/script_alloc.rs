@@ -6,10 +6,19 @@
 //! ESP-IDF's libc has no `malloc_usable_size`, so QuickJS's own accounting (what its memory limit
 //! counts) would see every block as 0 bytes: the allocator reports `heap_caps_get_allocated_size`,
 //! the size the heap really gave. QuickJS is given no limit of its own (`quickjs_limit` is 0): the
-//! allocator holds the engine's one runtime to `SHARED_MEMORY_LIMIT` and each recipe to its share
+//! allocator holds the engine's one runtime to `SHARED_MEMORY_LIMIT` (the instances' books, which
+//! the core charges to the owners, are inside it) and each recipe to its share
 //! (`SCRIPT_MEMORY_LIMIT`) itself, and every refusal, whether the
 //! script caught the out-of-memory error or not, sets the runtime's own flag (one per runtime),
 //! which the engine reads after each call and clears before each call and each load (R3.5).
+//!
+//! The owner of each block (spec 098): every block QuickJS asks of this allocator begins with
+//! QuickJS's own 8-byte `JSMallocBlockHeader`, whose first three bytes the vendored build leaves
+//! to the allocator (`vendor/rquickjs-sys/SOLITE.md`: QuickJS never reads nor writes them with
+//! its small-object arena off, and the `JSRuntime` block has the header too). The owner's number
+//! (24 bits, little-endian) is written there: the block QuickJS gets is the heap's own block, with
+//! no prefix of ours. A block is counted for what the heap really holds, its allocated size and
+//! the heap's own header, `HEAP_BLOCK_OVERHEAD`.
 //!
 //! This is the firmware's only `unsafe` for scripts (D11: none in the core): `unsafe` here is the
 //! calls into ESP-IDF's heap and the allocator trait itself, each with its `SAFETY` comment.
@@ -46,15 +55,32 @@ unsafe fn block_size(ptr: *mut u8) -> usize {
     unsafe { heap_caps_get_allocated_size(ptr.cast()) }
 }
 
-/// The owner's number, written in front of every block (spec 058): a header of 4 bytes, so the
-/// block QuickJS gets is 4 bytes in, as aligned as the heap's own blocks (4 bytes, see below). A
-/// side table (an address and an owner for each block) would cost 8 bytes or more for each block
-/// and a lookup for each allocation and each free; the header costs 4 bytes and none.
-const HEADER: usize = 4;
+/// What the heap holds for a block beyond the size `heap_caps_get_allocated_size` reports: its own
+/// block header (the allocator is ESP-IDF's TLSF: a size word in front of each block). Measured in
+/// QEMU at spec 098's plan step 1: the PSRAM free drop of a next context of the shim, 41,180 B,
+/// less what the allocator counted, 39,228 B, over its 488 blocks, is 4.0 bytes a block (a multiple
+/// of 4, at least 4). QEMU's engine study checks the count against the drop at each run
+/// (`engine study: next context heap drop`).
+pub const HEAP_BLOCK_OVERHEAD: usize = 4;
 
-/// One runtime's allocator: PSRAM blocks, counted with their real size (header included), each
+/// The bytes of a block's start the owner's number takes (24 bits).
+const OWNER_BYTES: usize = 3;
+
+/// Blocks freed under an owner nobody was ever given (a corrupt header): counted for the QEMU
+/// phase, which fails when there is one. Legitimate frees (the runtime's own blocks, a block that
+/// outlived its recipe) are not counted.
+static FOREIGN_OWNER_FREES: AtomicUsize = AtomicUsize::new(0);
+
+/// How many blocks were freed under an owner nobody was ever given.
+#[cfg(feature = "sim")]
+pub fn foreign_owner_frees() -> usize {
+    FOREIGN_OWNER_FREES.load(Ordering::Relaxed)
+}
+
+/// One runtime's allocator: PSRAM blocks, counted with their real size and the heap's header, each
 /// charged to the recipe that was running when it was allocated (`Owners::current`), refused above
-/// `limit` for the runtime or above the recipe's share. The counts are shared with the engine, which
+/// `limit` for the runtime (the books of the instances counted in it) or above the recipe's share
+/// (its books counted in it). The counts are shared with the engine, which
 /// reads them after each call (QuickJS's own accounting walks the whole heap, in PSRAM: slow).
 pub struct PsramAllocator {
     used: HeldCounter,
@@ -86,44 +112,63 @@ impl PsramAllocator {
         self.refused.store(true, Ordering::SeqCst);
     }
 
-    /// True when `total` more bytes (header included) fit the runtime and the current recipe's share.
+    /// True when `total` more bytes (the heap's header included) fit the runtime, the books of the
+    /// instances counted, and the current recipe's share.
     fn fits(&self, total: usize) -> bool {
-        self.used().saturating_add(total) <= self.limit
+        self.owners.runtime_fits(self.used(), total, self.limit)
             && self.owners.fits(self.owners.current(), total)
     }
 
-    /// A block the heap just gave (null checked by the caller): the owner is written in its header,
-    /// its real size is charged to the owner and the runtime. The pointer QuickJS gets.
+    /// A block the heap just gave (null checked by the caller): the owner is written in the first
+    /// three bytes of QuickJS's header, its real size is charged to the owner and the runtime.
     ///
     /// # Safety
     ///
-    /// `base` is a live non-null block of at least `HEADER` bytes, from the heap_caps functions.
+    /// `base` is a live non-null block of at least `OWNER_BYTES` bytes, from the heap_caps
+    /// functions (QuickJS asks for at least its 8-byte header).
     #[allow(unsafe_code)]
-    unsafe fn charge(&self, base: *mut u8) -> *mut u8 {
+    unsafe fn charge(&self, base: *mut u8) {
         let owner = self.owners.current();
-        // SAFETY: the caller's contract: `base` is live and holds at least the header.
+        let bytes = (owner as u32).to_le_bytes();
+        // SAFETY: the caller's contract: `base` is live and holds at least three bytes; they are
+        // written one by one (the fourth byte of the header is QuickJS's own bitfield).
         unsafe {
-            base.cast::<u32>().write(owner as u32);
+            for (i, byte) in bytes.iter().take(OWNER_BYTES).enumerate() {
+                base.add(i).write(*byte);
+            }
         }
         // SAFETY: as above.
-        let size = unsafe { block_size(base) };
+        let size = unsafe { block_size(base) } + HEAP_BLOCK_OVERHEAD;
         self.set_used(self.used() + size);
         self.owners.add(owner, size);
-        // SAFETY: the block is at least `HEADER` bytes long.
-        unsafe { base.add(HEADER) }
     }
 
-    /// Gives back what a block (its header's address) was charged, to the owner it names.
+    /// The owner a block names.
     ///
     /// # Safety
     ///
-    /// `base` is the header's address of a live block of this allocator.
+    /// `base` is a live block of this allocator, whose first three bytes `charge` wrote.
+    #[allow(unsafe_code)]
+    unsafe fn owner_of(base: *const u8) -> usize {
+        // SAFETY: the caller's contract: three readable bytes.
+        let (a, b, c) = unsafe { (base.read(), base.add(1).read(), base.add(2).read()) };
+        usize::from(a) | (usize::from(b) << 8) | (usize::from(c) << 16)
+    }
+
+    /// Gives back what a block was charged, to the owner it names.
+    ///
+    /// # Safety
+    ///
+    /// `base` is a live block of this allocator.
     #[allow(unsafe_code)]
     unsafe fn credit(&self, base: *mut u8) -> usize {
-        // SAFETY: the caller's contract: the header holds the owner, written by `charge`.
-        let owner = unsafe { base.cast::<u32>().read() } as usize;
+        // SAFETY: the caller's contract: the first bytes hold the owner, written by `charge`.
+        let owner = unsafe { Self::owner_of(base) };
+        if self.owners.never_claimed(owner) {
+            FOREIGN_OWNER_FREES.fetch_add(1, Ordering::Relaxed);
+        }
         // SAFETY: as above, a live block.
-        let size = unsafe { block_size(base) };
+        let size = unsafe { block_size(base) } + HEAP_BLOCK_OVERHEAD;
         self.set_used(self.used().saturating_sub(size));
         self.owners.sub(owner, size);
         size
@@ -132,61 +177,63 @@ impl PsramAllocator {
 
 // SAFETY: every block comes from `heap_caps_malloc`/`heap_caps_calloc`/`heap_caps_realloc` and goes
 // back through `free`, which ESP-IDF's heap accepts for any of them; the pointer QuickJS holds is
-// `HEADER` bytes into the block, and every function below gives the heap back the block's own
-// address; those return null or a block of at least the size asked plus the header; `usable_size`
-// is the heap's own size of the block less the header, which is the memory available after it.
+// the heap's own block (the owner lives in its first three bytes, QuickJS's header, with no prefix
+// of ours), and every function below gives the heap back that same address; those return null or
+// a block of at least the size asked; `usable_size` is the heap's own size of the block, which is
+// the memory available in it (QuickJS takes its own header off).
 // Alignment: `heap_caps_malloc` aligns to 4 bytes, not the 8 of QuickJS's 64-bit values (its NaN
 // boxing, on for 32-bit builds, makes a `JSValue` a `uint64_t`); harmless on Xtensa: it has no
 // 64-bit load or store instruction, the compiler reads and writes such a value as two 32-bit
-// accesses, which need 4-byte alignment only; a header of 4 bytes keeps exactly that guarantee.
+// accesses, which need 4-byte alignment only; the heap's own blocks keep exactly that guarantee.
 // (`heap_caps_aligned_alloc` has no `realloc` twin: moving to it would copy every grown block by
 // hand, for nothing.)
 #[allow(unsafe_code)]
 unsafe impl Allocator for PsramAllocator {
     fn alloc(&mut self, size: usize) -> *mut u8 {
-        let total = size.saturating_add(HEADER);
+        let total = size.saturating_add(HEAP_BLOCK_OVERHEAD);
         if !self.fits(total) {
             self.refuse();
             return std::ptr::null_mut();
         }
         // SAFETY: plain allocation call; the result is checked for null before use.
-        let base = unsafe { heap_caps_malloc(total, CAPS) }.cast::<u8>();
+        let base = unsafe { heap_caps_malloc(size, CAPS) }.cast::<u8>();
         if base.is_null() {
             self.refuse();
             return base;
         }
-        // SAFETY: `base` is the live non-null block `heap_caps_malloc` just returned.
-        unsafe { self.charge(base) }
+        // SAFETY: `base` is the live non-null block `heap_caps_malloc` just returned; QuickJS asks
+        // for blocks of at least its 8-byte header.
+        unsafe { self.charge(base) };
+        base
     }
 
     fn calloc(&mut self, count: usize, size: usize) -> *mut u8 {
-        let total = count.saturating_mul(size).saturating_add(HEADER);
+        let bytes = count.saturating_mul(size);
+        let total = bytes.saturating_add(HEAP_BLOCK_OVERHEAD);
         if !self.fits(total) {
             self.refuse();
             return std::ptr::null_mut();
         }
-        // SAFETY: plain allocation call; the result is checked for null before use. The header's
+        // SAFETY: plain allocation call; the result is checked for null before use. The owner's
         // bytes are zeroed too, and written by `charge`.
-        let base = unsafe { heap_caps_calloc(1, total, CAPS) }.cast::<u8>();
+        let base = unsafe { heap_caps_calloc(1, bytes, CAPS) }.cast::<u8>();
         if base.is_null() {
             self.refuse();
             return base;
         }
         // SAFETY: `base` is the live non-null block `heap_caps_calloc` just returned.
-        unsafe { self.charge(base) }
+        unsafe { self.charge(base) };
+        base
     }
 
     unsafe fn dealloc(&mut self, ptr: *mut u8) {
         if ptr.is_null() {
             return;
         }
-        // SAFETY: the trait's contract: `ptr` is a live block of this allocator, `HEADER` bytes
-        // after the heap's block.
-        let base = unsafe { ptr.sub(HEADER) };
-        // SAFETY: `base` is that live block.
-        unsafe { self.credit(base) };
+        // SAFETY: the trait's contract: `ptr` is a live block of this allocator, the heap's block.
+        unsafe { self.credit(ptr) };
         // SAFETY: freed once, with the address the heap gave.
-        unsafe { free(base.cast()) };
+        unsafe { free(ptr.cast()) };
     }
 
     unsafe fn realloc(&mut self, ptr: *mut u8, new_size: usize) -> *mut u8 {
@@ -194,17 +241,17 @@ unsafe impl Allocator for PsramAllocator {
             return self.alloc(new_size);
         }
         // SAFETY: the trait's contract: `ptr` is a live block of this allocator.
-        let base = unsafe { ptr.sub(HEADER) };
-        // SAFETY: `base` is that live block.
-        let old = unsafe { block_size(base) };
-        let total = new_size.saturating_add(HEADER);
-        // SAFETY: `base` is a live block with its header.
-        let owner = unsafe { base.cast::<u32>().read() } as usize;
+        let old = unsafe { block_size(ptr) } + HEAP_BLOCK_OVERHEAD;
+        let total = new_size.saturating_add(HEAP_BLOCK_OVERHEAD);
+        // SAFETY: `ptr` is a live block with the owner in its first bytes.
+        let owner = unsafe { Self::owner_of(ptr) };
         if total > old {
             // A block keeps the owner that allocated it, whoever grows it (a table of the runtime
             // grown in another recipe's call stays the first one's): the growth is charged to that
             // owner, and refused against its share only while it is the recipe that runs.
-            let fits = self.used().saturating_sub(old).saturating_add(total) <= self.limit
+            let fits = self
+                .owners
+                .runtime_fits(self.used().saturating_sub(old), total, self.limit)
                 && (owner != self.owners.current()
                     || self.owners.fits(owner, total.saturating_sub(old)));
             if !fits {
@@ -213,27 +260,26 @@ unsafe impl Allocator for PsramAllocator {
                 return std::ptr::null_mut();
             }
         }
-        // SAFETY: `base` is a block of this allocator; on a null result the old block is
+        // SAFETY: `ptr` is a block of this allocator; on a null result the old block is
         // untouched, which is handled below.
-        let next = unsafe { heap_caps_realloc(base.cast(), total, CAPS) }.cast::<u8>();
+        let next = unsafe { heap_caps_realloc(ptr.cast(), new_size, CAPS) }.cast::<u8>();
         if next.is_null() {
             self.refuse();
             return next;
         }
-        // The heap kept the header's bytes: the owner stays, and is charged the new size.
+        // The heap kept the block's first bytes: the owner stays, and is charged the new size.
         // SAFETY: `next` is the live block `heap_caps_realloc` returned.
-        let size = unsafe { block_size(next) };
+        let size = unsafe { block_size(next) } + HEAP_BLOCK_OVERHEAD;
         self.set_used(self.used().saturating_sub(old) + size);
         self.owners.sub(owner, old);
         self.owners.add(owner, size);
-        // SAFETY: the block is at least `HEADER` bytes long.
-        unsafe { next.add(HEADER) }
+        next
     }
 
     unsafe fn usable_size(ptr: *mut u8) -> usize {
-        // SAFETY: the trait's contract: `ptr` is a live block of an allocator of this kind, after
-        // its header.
-        unsafe { block_size(ptr.sub(HEADER)) }.saturating_sub(HEADER)
+        // SAFETY: the trait's contract: `ptr` is a live block of an allocator of this kind, the
+        // heap's block.
+        unsafe { block_size(ptr) }
     }
 }
 

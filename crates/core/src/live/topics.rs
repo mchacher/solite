@@ -107,8 +107,12 @@ impl TopicSet {
 /// The topics of a client message: `{"type":"subscribe","topics":[...]}` gives the set (replacing
 /// the client's), `system` always in it, unknown names and entries that are not strings ignored.
 /// Anything else (text that is not JSON, another `type`, `topics` not an array) is `None`: the
-/// message is ignored.
+/// message is ignored, as is a message nested beyond the API's JSON depth limit (refused before
+/// any parse: the frame is read on the HTTP server's small stack).
 pub fn parse_subscribe(text: &str) -> Option<TopicSet> {
+    if crate::api::json_too_deep(text.as_bytes()) {
+        return None;
+    }
     let message: Value = serde_json::from_str(text).ok()?;
     if message.get("type")?.as_str()? != "subscribe" {
         return None;

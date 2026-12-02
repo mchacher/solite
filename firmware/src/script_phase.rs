@@ -138,6 +138,101 @@ fn engine_study() {
         }
         Err(e) => log::warn!("engine study: shim cost failed: {e}"),
     }
+    match next_context_drop(&make) {
+        Ok(line) => log::info!("engine study: next context {line}"),
+        Err(e) => log::warn!("engine study: next context heap drop failed: {e}"),
+    }
+    // The vendored QuickJS's owner bytes (spec 098, R4): the patch's own self-test, on this build.
+    if rquickjs::qjs::solite_header_self_test() {
+        log::info!("engine study: header self-test ok");
+    } else {
+        log::warn!("engine study: header self-test failed");
+    }
+    // The shim's compile depth (spec 098, R5): the shim and an empty recipe load under three
+    // quarters of the box's 16 KB stack.
+    match compiles_under(&make, SHIM_COMPILE_BYTES) {
+        Ok(()) => log::info!("engine study: shim compiles under {SHIM_COMPILE_BYTES} B: ok"),
+        Err(e) => {
+            log::warn!("engine study: shim compiles under {SHIM_COMPILE_BYTES} B: failed: {e}")
+        }
+    }
+}
+
+/// Three quarters of the box's 16 KB script stack: what the shim's compile may need at most.
+const SHIM_COMPILE_BYTES: usize = 12 * 1024;
+
+/// Loads the shim and an empty recipe in a runtime held to `limit` bytes of stack.
+fn compiles_under(
+    make: &dyn Fn() -> Result<study::Made, String>,
+    limit: usize,
+) -> Result<(), String> {
+    use rquickjs::context::intrinsic::{Date, Eval, Json, MapSet, Promise};
+    let made = make()?;
+    made.runtime.set_max_stack_size(limit);
+    let ctx = rquickjs::Context::custom::<(Date, Eval, Json, MapSet, Promise)>(&made.runtime)
+        .map_err(|e| format!("no context: {e}"))?;
+    solite_core::recipes::script::study_install(&ctx)?;
+    ctx.with(|ctx| {
+        ctx.eval::<(), _>(
+            "recipe({ id: 'empty', api: 1, version: '1.0.0', name: 'Empty', description: 'Empty', slots: {}, start: function () {} });",
+        )
+        .map_err(|e| format!("{e}"))?;
+        ctx.eval::<String, _>("__solite_shim.def()")
+            .map(|_| ())
+            .map_err(|e| format!("{e}"))
+    })
+}
+
+/// The PSRAM the heap loses for a next context of the shim against what the allocator counts for
+/// it (spec 098, R4, R8): `heap drop <n> B, counted <m> B, blocks <b>`. The smallest drop of three
+/// contexts made and dropped (another thread allocating during a reading only adds to it). The
+/// heap's own header per block is what the drop holds beyond the count.
+fn next_context_drop(make: &dyn Fn() -> Result<study::Made, String>) -> Result<String, String> {
+    use rquickjs::context::intrinsic::{Date, Eval, Json, MapSet, Promise};
+    let made = make()?;
+    let psram = || memory::read().psram.map_or(0, |p| p.free);
+    let counted = |made: &study::Made| {
+        made.runtime.run_gc();
+        made.held
+            .as_ref()
+            .map_or(0, |h| h.load(std::sync::atomic::Ordering::Relaxed))
+    };
+    let new_context = || -> Result<rquickjs::Context, String> {
+        let ctx = rquickjs::Context::custom::<(Date, Eval, Json, MapSet, Promise)>(&made.runtime)
+            .map_err(|e| format!("no context: {e}"))?;
+        solite_core::recipes::script::study_install(&ctx)?;
+        Ok(ctx)
+    };
+    let first = new_context()?;
+    let mut best: Option<(usize, usize, i64)> = None;
+    for _ in 0..3 {
+        let before = (
+            psram(),
+            counted(&made),
+            made.runtime.memory_usage().malloc_count,
+        );
+        let ctx = new_context()?;
+        let after = (
+            psram(),
+            counted(&made),
+            made.runtime.memory_usage().malloc_count,
+        );
+        let drop_bytes = before.0.saturating_sub(after.0);
+        if best.is_none_or(|b| drop_bytes < b.0) {
+            best = Some((
+                drop_bytes,
+                after.1.saturating_sub(before.1),
+                after.2 - before.2,
+            ));
+        }
+        drop(ctx);
+        counted(&made);
+    }
+    drop(first);
+    let (drop_bytes, count, blocks) = best.ok_or("no reading")?;
+    Ok(format!(
+        "heap drop {drop_bytes} B, counted {count} B, blocks {blocks}"
+    ))
 }
 
 /// Plays the realistic scenario again on the home as it is, as the first run did (the radio is a
@@ -813,7 +908,8 @@ fn synthetic(
 
 /// The eight scripts of spec 058 loaded together in the home's runtime, each share and the runtime's
 /// total logged (`script phase: 8 scripts ...`), with the lowest free internal RAM while they load
-/// and run, and what the owner of each block costs (a header of 4 bytes against a side table).
+/// and run, the PSRAM they take, and the room they leave above them, against the room before spec
+/// 098 (R6).
 fn eight_scripts(
     home: &Mutex<Home>,
     clocks: &Clocks,
@@ -826,6 +922,11 @@ fn eight_scripts(
     measure::stop_local_minimum();
     measure::start_local_minimum();
     let internal_before = memory::read().internal_free;
+    let psram_before = memory::read().psram.map_or(0, |p| p.free);
+    let blocks_before = lock(home)
+        .recipes()
+        .script_runtime_usage()
+        .map_or(0, |u| u.malloc_count);
     for (name, source) in [
         ("motion-light.js", MOTION_SCRIPT_SOURCE),
         ("state-watch.js", STATE_WATCH_SOURCE),
@@ -958,19 +1059,35 @@ fn eight_scripts(
         internal_before.saturating_sub(lowest) / 1024
     );
     log::info!(
+        "script phase: 8 scripts psram free drop {} B, blocks {}",
+        psram_before.saturating_sub(memory::read().psram.map_or(0, |p| p.free)),
+        blocks - blocks_before
+    );
+    // The room above the 8 scripts, counted honestly (spec 098, R6): the heap's own block header
+    // is in the count now (`HEAP_BLOCK_OVERHEAD` a block) and the books are inside the limit.
+    // The room before is a constant measured at the spec's step 1, never recomputed from this run
+    // (a figure taken from the same run could not fail).
+    log::info!(
+        "script phase: room above the 8 scripts {} B, honest before {ROOM_BEFORE_SPEC_098} B",
+        limit.saturating_sub(total)
+    );
+    log::info!(
         "script phase: runtime anchor (the empty context kept first) {} B",
         guard.recipes().script_anchor_bytes().unwrap_or(0)
     );
     let ids: Vec<String> = stats.iter().map(|(id, _)| id.clone()).collect();
     drop(guard);
     books_at_every_bound(home, runtimes, clock, &ids)?;
-    log::info!(
-        "script phase: owner of a block: {blocks} blocks, a header of 4 bytes {} B, a side table of 8 bytes an entry at least {} B",
-        blocks * 4,
-        blocks * 8
-    );
     Ok(())
 }
+
+/// The room above the 8 scripts before spec 098, the heap's headers counted as they are now: the
+/// figure the room line of the QEMU log printed on 2026-12-02 at main's code (spec 098's plan step
+/// 1), 171,880 B. The parts that log gave (798,720 B of limit, 595,796 B of runtime, 7,442 blocks of
+/// 4 bytes) add up to 173,156 B: the 1,276 B between them are not explained, and the gate keeps the
+/// lower, measured figure (the stricter baseline would be the higher one; the gate's margin is
+/// larger than the gap).
+const ROOM_BEFORE_SPEC_098: usize = 171_880;
 
 /// The books of 16 instances at every bound of the script API (spec 088): the 8 scripts go, 8 copies
 /// of `book-bounds.js` take their places with 2 instances each, and the internal RAM's lowest is
@@ -985,6 +1102,17 @@ fn books_at_every_bound(
         delete_all(home, id);
         lock(home).unload_script_recipe(id);
     }
+    // Everything returned (spec 098, R8): once every recipe is unloaded, its instances stopped
+    // first, the runtime holds the empty context kept first and nothing more, no book is charged,
+    // and no block was freed under an owner nobody was given.
+    let (beyond, anchor, books) = lock(home)
+        .recipes()
+        .script_after_unload()
+        .ok_or("script phase: no runtime")?;
+    log::info!(
+        "script phase: after unload runtime {beyond} B, anchor {anchor} B, books {books} B, foreign owners {}",
+        crate::script_alloc::foreign_owner_frees()
+    );
     measure::stop_local_minimum();
     measure::start_local_minimum();
     let internal_before = memory::read().internal_free;

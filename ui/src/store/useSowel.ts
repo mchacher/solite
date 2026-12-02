@@ -1,8 +1,7 @@
-// Solite's own (spec 064, D91): whether the box is attached to a Sowel. While it is, the
-// interface reads only: the API client refuses the writes (`setReadOnly`).
+// Solite's own (spec 064, D91; spec 100, D125): whether the box is attached to a Sowel, for the
+// Settings card. Attached or not, the interface is the same: the box is the owner of its annex.
 import { create } from "zustand";
 import { detachSowel, getSowelLink, type SowelLink } from "../api/sowel";
-import { setReadOnly } from "../api/client";
 
 interface SowelState {
   link: SowelLink | null;
@@ -14,16 +13,13 @@ export const useSowel = create<SowelState>((set) => ({
   link: null,
   fetch: async () => {
     try {
-      const link = await getSowelLink();
-      setReadOnly(link.attached);
-      set({ link });
+      set({ link: await getSowelLink() });
     } catch {
-      // Not logged in yet, or an older box without the route: the interface stays editable.
+      // Not logged in yet, or an older box without the route: the card shows nothing.
     }
   },
   detach: async () => {
     await detachSowel();
-    setReadOnly(false);
     set({ link: { attached: false, name: null, url: null, attachedAt: null } });
   },
 }));
