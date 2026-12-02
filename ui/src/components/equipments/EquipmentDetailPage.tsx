@@ -1,7 +1,7 @@
 // Ported from Sowel ui/src/pages/EquipmentDetailPage.tsx (Sowel commit 5da84dc1, UI 1.87.0), with
 // its `DevicesSection` and `ChangeDeviceModal` (spec 030, R3 to R6, decision D50). Added: the 24 h
 // sparkline of the recorded measures (spec 067). Cut: the history
-// section, the panels of the other types (shutter, thermostat, gate, energy, timed command,
+// section, the panels of the other types (shutter, thermostat, gate, timed command,
 // family, button actions...), the type change on edit, the order outcome line, the admin test and
 // the router. The page takes the equipment from the store (`useEquipments`, live), not from its own
 // read; the back link goes to the equipment's room (Sowel's fallback: Solite has no router state);
@@ -11,12 +11,15 @@
 // Spec 084: the water heater and the water valve take the light's on/off control, the heater its
 // eco / comfort one (`HeaterControl`); the valve's irrigation settings and the water heater's day
 // energy are left out. Spec 091: the appliance has its panel (`AppliancePanel`: state and power);
-// the energy meters show their readings in the bindings list as stored; the pool pump takes the
+// the pool pump takes the
 // light's on/off control, the gate its `GateControl` (state and one button), the awning, the door
 // and the pool cover the shutter's control; the bindings list shows the gate's and the cover's
 // virtual binding as served (without a remove button, and left out of the devices and of the
 // bindings the "Change devices" dialog rewrites). Spec 094: the ventilation has its speed selector
-// (`VmcControl`, Off / V1 / V2, segmented).
+// (`VmcControl`, Off / V1 / V2, segmented). Spec 096: the Energy card (Sowel's, spec 196 of Sowel):
+// `EnergyDataPanel` (the box's four counters) and `ElectricalMeteringPanel`, on a main or production
+// meter and on a submeter (`isSubmeterEquipment`); Sowel's `ev_charger` exception is left out (the
+// box has no charger).
 // The Edit button and the Configuration card (enabled, bindings, delete) are the administrator's,
 // as Sowel's `isAdmin` (spec 077).
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -68,6 +71,9 @@ import { ShutterControl } from "./ShutterControl";
 import { MissingBindingsModal } from "./MissingBindingsModal";
 import { Sparkline } from "../history/Sparkline";
 import { SensorValues } from "./SensorValues";
+import { EnergyDataPanel } from "./EnergyDataPanel";
+import { ElectricalMeteringPanel } from "./ElectricalMeteringPanel";
+import { isSubmeterEquipment } from "../../lib/metering";
 import {
   applyBindingPlan,
   computeBindingPlan,
@@ -449,6 +455,31 @@ export function EquipmentDetailPage({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Energy (spec 096, Sowel's spec 196): the counters and the live electrical measures, one
+          card, hidden when neither section has anything to show. */}
+      {(equipment.type === "main_energy_meter" ||
+        equipment.type === "energy_production_meter" ||
+        isSubmeterEquipment(equipment)) && (
+        <div className="card p-4 mb-6 hidden has-[[data-energy-section]]:block">
+          <h3 className="text-body font-semibold text-text flex items-center gap-2 mb-3">
+            <Zap size={16} strokeWidth={1.5} className="text-text-tertiary" />
+            {t("equipments.energy")}
+          </h3>
+          <div className="space-y-4">
+            {equipment.computedData && (
+              <EnergyDataPanel
+                section
+                computedData={equipment.computedData}
+                status={equipment.status}
+                statusReason={equipment.statusReason}
+                isProduction={equipment.type === "energy_production_meter"}
+              />
+            )}
+            <ElectricalMeteringPanel section equipment={equipment} />
+          </div>
         </div>
       )}
 

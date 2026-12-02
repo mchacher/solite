@@ -33,7 +33,7 @@ it has the model from the Basic read.
 | `Known` | `{ ids: &'static [&'static str], z2m: &'static str, given: &'static [u16], zone: Option<u16>, setup: KnownSetup, endpoint: Option<u8>, battery_mv: Option<(u16, u16)>, reading: Reading }` | same | — |
 | `KnownSetup` | `Generic`, `None`, `Code { cluster: u16, code: u16 }` | same | — |
 | `Reading` | `Plain`, `EwelinkButton`, `LumiContact`, `LumiMotion`, `LumiButton` | same | — |
-| `DeviceWithDetails::known` | `Option<u8>`, the entry's index, not serialized | `devices/model.rs`, RAM | 1 byte per device (64 devices: 64 B; with padding at most 8 B each) |
+| (gone at the merge, see spec.md "Changed at the merge") | the entry looked up from the cleaned model text on use | no RAM per device |
 | `Setup::known` | `Option<u8>` | `radio/coordinator.rs`, during pairing only | one per device being set up (≤ 32) |
 | `Action::Named(&'static str)` | new variant | `radio/zcl.rs` | a static text of the table |
 | measure kinds `luminosity_raw`, `clicks`, `multistate` | `&'static str` | `radio/measures.rs` | hidden in `MeasureEvent::lines` (as `battery_low`) |

@@ -103,7 +103,7 @@ describe("live store", () => {
     expect(data.b.temperature).toBe(2);
   });
 
-  it("an attach or a detach by Sowel turns an open page read-only or editable at once (spec 064)", async () => {
+  it("an attach or a detach by Sowel updates the link the card shows, and writes go through either way (spec 100)", async () => {
     const link = {
       attached: true,
       name: "Sowel",
@@ -123,12 +123,12 @@ describe("live store", () => {
     connect();
     FakeWebSocket.last.open();
     await vi.advanceTimersByTimeAsync(0);
-    // The reconnection's read found the box attached: refused. Another tab attached it, the
-    // event only repeats it; then the detach lets the writes go through.
+    // The reconnection's read found the box attached: the writes go through. Another tab attached
+    // it, the event only repeats it; then the detach changes the card's state only.
     FakeWebSocket.last.receive({ type: "system.sowel.changed", attached: true });
     await vi.advanceTimersByTimeAsync(0);
     expect(useSowel.getState().link?.attached).toBe(true);
-    await expect(write()).rejects.toThrow(/attached to Sowel/);
+    await expect(write()).resolves.toBeDefined();
     FakeWebSocket.last.receive({ type: "system.sowel.changed", attached: false });
     await vi.advanceTimersByTimeAsync(0);
     expect(useSowel.getState().link?.attached).toBe(false);

@@ -23,6 +23,7 @@ pub use persist::{
     DeviceStore, MEASURE_WRITE_INTERVAL_MS, STATE_WRITE_INTERVAL_MS, VALUES_VERSION, WritePolicy,
     has_reading, lock, parse_list, stored_item, to_json, values_item,
 };
+pub(crate) use registry::MAX_DELTA_WH;
 pub(crate) use registry::json_number;
 pub use registry::{Devices, MAX_DATA, MAX_DEVICES, MAX_NAME_CHARS, MAX_ORDERS, Random};
 pub(crate) use time::{civil_from_days, days_from_civil};

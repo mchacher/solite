@@ -4,8 +4,8 @@
 use std::io;
 
 use solite_core::engine::slots::{
-    OldFiles, PROBE_REGIONS, Region, SLOT_SECTOR, STATE_REGIONS, SlotMedium, Slots, file_bytes,
-    first_sector_offsets, read_slotted, remove_slotted, save_slotted,
+    ENERGY_REGIONS, OldFiles, PROBE_REGIONS, Region, SLOT_SECTOR, STATE_REGIONS, SlotMedium, Slots,
+    file_bytes, first_sector_offsets, read_slotted, remove_slotted, save_slotted,
 };
 
 const SECTOR: usize = SLOT_SECTOR as usize;
@@ -724,4 +724,29 @@ fn describe_lines_say_the_sequence_the_slot_and_the_other() {
         s.describe(RECIPES),
         format!("{RECIPES}: seq 2 in slot B, the other seq 1")
     );
+}
+
+// ---- The energy counters' file (spec 096) ----
+
+#[test]
+fn energy_regions_are_a_16_kib_file_of_two_8_kib_slots() {
+    assert_eq!(file_bytes(&ENERGY_REGIONS), 16_384);
+    assert_eq!(ENERGY_REGIONS[0].slot_bytes(), 8_192);
+    assert_eq!(ENERGY_REGIONS[0].name, "energy.json");
+    assert_eq!(ENERGY_REGIONS[0].max_payload, 8_128);
+}
+
+#[test]
+fn a_2_kb_energy_payload_writes_one_sector_and_an_8129_byte_one_is_refused_with_nothing_written() {
+    let mut s = Slots::new(Mem::new(file_bytes(&ENERGY_REGIONS)), &ENERGY_REGIONS);
+    s.save("energy.json", &payload(2_000, 5)).unwrap();
+    assert_eq!(s.medium().writes.len(), 1, "the slot's first sector only");
+    s.medium_mut().writes.clear();
+    let err = s.save("energy.json", &payload(8_129, 6)).unwrap_err();
+    assert!(err.contains("8129 bytes, over its slot's 8128"), "{err}");
+    assert!(s.medium().writes.is_empty());
+    assert_eq!(s.load("energy.json").unwrap(), Some(payload(2_000, 5)));
+    // At the cap it is saved: two sectors.
+    s.save("energy.json", &payload(8_128, 7)).unwrap();
+    assert_eq!(s.medium().writes.len(), 2);
 }

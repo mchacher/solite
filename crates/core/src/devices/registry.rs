@@ -27,8 +27,9 @@ pub const MAX_DEVICES: usize = 64;
 pub const MAX_DATA: usize = 8;
 /// The most Wh one counter report may credit (Sowel's `MAX_DELTA_WH`, its Zigbee2MQTT plugin's
 /// `energy-counter.ts`): a bigger jump is a meter that was reset or replaced, and gives 0. Not a
-/// memory bound, so not `pub` (`memory_worst_case.rs` lists the `pub` ones).
-const MAX_DELTA_WH: f64 = 10_000.0;
+/// memory bound, so not `pub` (`memory_worst_case.rs` lists the `pub` ones); `pub(crate)` for the
+/// energy counters' credit (spec 096).
+pub(crate) const MAX_DELTA_WH: f64 = 10_000.0;
 /// The most Wh a counter may fall below the stored kWh value, at the conversion report only,
 /// without a warning: the old value was rounded to 10 Wh (spec 090, R2).
 const CONVERSION_GRACE_WH: f64 = 10.0;
@@ -99,9 +100,6 @@ pub(crate) fn json_number(value: f64) -> Value {
 pub struct Devices {
     /// At most `MAX_DEVICES`, in the order they were added.
     items: Vec<DeviceWithDetails>,
-    /// Beside each item, the index of its model in the table of known models (spec 097; one byte
-    /// per device, in RAM only, so no text is compared per frame). Always as long as `items`.
-    known: Vec<Option<u8>>,
     /// A device was added, renamed, removed, or got data or orders.
     definitions: bool,
     /// A data that is not a number changed value, or a status changed (spec 085): saved 10
@@ -177,10 +175,8 @@ impl Devices {
                 forgot |= unset(&mut data.last_changed);
             }
         }
-        let known = list.iter().map(known_at_load).collect();
         Devices {
             items: list,
-            known,
             measures: forgot,
             ..Devices::default()
         }
@@ -453,8 +449,6 @@ impl Devices {
             created_at: now,
             updated_at: now,
         };
-        self.known
-            .push(device.model.as_deref().and_then(known::find));
         self.items.push(DeviceWithDetails {
             device,
             data: Vec::new(),
@@ -507,12 +501,14 @@ impl Devices {
         }
         // A model of the table gets the data and orders its entry gives (spec 097, R1), as if
         // their reporting had been set up.
-        self.known[index] = self.items[index]
+        let listed = self.items[index]
             .device
             .model
             .as_deref()
-            .and_then(known::find);
-        if let Some(entry) = self.known_entry(index) {
+            .map(|m| m.trim_matches([' ', '\0']))
+            .and_then(known::find)
+            .and_then(known::entry);
+        if let Some(entry) = listed {
             self.add_given(index, entry, now, random)?;
         }
         self.mark_seen(index, now);
@@ -522,11 +518,8 @@ impl Devices {
 
     /// The entry of the table of known models the device at `index` has.
     fn known_entry(&self, index: usize) -> Option<&'static Known> {
-        self.known
-            .get(index)
-            .copied()
-            .flatten()
-            .and_then(known::entry)
+        // Looked up per use, no index kept (memory budget): a handful of short compares.
+        known::entry(known_at_load(self.items.get(index)?)?)
     }
 
     /// The data and orders a known model's entry gives (R1): its clusters', then its IAS zone
@@ -1374,9 +1367,6 @@ impl Devices {
             return false;
         };
         let removed = self.items.remove(index);
-        if index < self.known.len() {
-            self.known.remove(index);
-        }
         // A device paired again over the bound is said again.
         self.full_said
             .retain(|(d, _)| **d != *removed.device.source_device_id);

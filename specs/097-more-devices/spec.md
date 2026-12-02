@@ -432,3 +432,13 @@ the last; the mini switch and the SNZB-01 show `single`, `double`... as they are
 Legrand devices show their clean model; picking a room for each proposes the type of the acceptance
 criteria; the Wiser valve's setpoint can be changed and shows its battery; the Legrand shutter
 moves. With real devices: when the user has them, after the merge, on the box (no flash tonight).
+
+## Changed at the merge (2026-12-02)
+
+Merged after spec 096, the engine's worst case went 9 B over its 1 MiB ceiling. The per-device
+index of the table (one byte per device, R1 and architecture's `DeviceWithDetails::known`) is
+gone: the entry is looked up from the cleaned model text when it is used (a few string compares of
+the 9 entries, on identification, at load and per frame of a known device), which keeps the
+paired-before rule (`known_at_load`) unchanged. The worst case is 1,048,268 B (308 B under the
+ceiling); spec 098 gives room back. Where this file and `architecture.md` speak of the index, read
+this section.

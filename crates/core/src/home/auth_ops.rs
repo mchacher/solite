@@ -517,6 +517,7 @@ impl Home {
         self.remove_widgets_file();
         self.remove_users_file();
         self.remove_device_values_file();
+        self.reset_energy();
         let keys: Vec<String> = self.settings.to_map().keys().cloned().collect();
         if !keys.is_empty() {
             self.settings = Settings::default();

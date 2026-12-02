@@ -44,6 +44,8 @@ enum Kind {
     SavedSowel,
     /// `recipe-state.json` (spec 066): each instance's state and log.
     SavedRecipeState,
+    /// `energy.json` (spec 096): a JSON object whose `meters` array is the list, one meter a chunk.
+    SavedEnergy,
 }
 
 /// Where a streamed list stands. At most 64 ids (devices, equipments and zones are bounded, and
@@ -192,6 +194,12 @@ impl ListCursor {
         ListCursor::new(Kind::SavedSowel, Vec::new(), 0)
     }
 
+    /// `energy.json`: the meters, in the order they took their place, one chunk each.
+    pub fn saved_energy(home: &Home) -> Self {
+        let ids = home.energy().list().iter().map(|m| m.equipment()).collect();
+        ListCursor::new(Kind::SavedEnergy, ids, 0)
+    }
+
     fn new(kind: Kind, ids: Vec<Id>, now: u64) -> Self {
         ListCursor {
             kind,
@@ -227,11 +235,19 @@ impl ListCursor {
         if !self.opened {
             if self.kind == Kind::SavedValues {
                 write!(w, "{{\"version\":{VALUES_VERSION},\"devices\":[")?;
+            } else if self.kind == Kind::SavedEnergy {
+                w.write_all(crate::energy::Meters::FILE_START.as_bytes())?;
             } else {
                 w.write_all(b"[")?;
             }
         }
-        let end = (self.next + CHUNK_ITEMS).min(self.ids.len());
+        // The energy meters one at a time: a chunk of about 330 bytes (memory ceiling, spec 096).
+        let items = if self.kind == Kind::SavedEnergy {
+            1
+        } else {
+            CHUNK_ITEMS
+        };
+        let end = (self.next + items).min(self.ids.len());
         for id in &self.ids[self.next..end] {
             // The comma goes before an item that exists; a missing one writes nothing.
             if self.exists(home, id) {
@@ -245,10 +261,10 @@ impl ListCursor {
         let finished = end >= self.ids.len();
         if finished {
             // The values' list is the `devices` member of an object.
-            w.write_all(if self.kind == Kind::SavedValues {
-                b"]}"
-            } else {
-                b"]"
+            w.write_all(match self.kind {
+                Kind::SavedValues => b"]}",
+                Kind::SavedEnergy => crate::energy::Meters::FILE_END.as_bytes(),
+                _ => b"]",
             })?;
         }
         Ok((end, wrote_any, finished))
@@ -259,6 +275,7 @@ impl ListCursor {
             Kind::Devices | Kind::SavedDevices => home.devices.get_by_id(id).is_some(),
             Kind::SavedValues => home.devices.get_by_id(id).is_some_and(has_reading),
             Kind::SavedSettings | Kind::SavedAuth | Kind::SavedSowel => false,
+            Kind::SavedEnergy => home.energy().get(id).is_some(),
             Kind::SavedZones => home.zones().get(id).is_some(),
             Kind::SavedModes => home.modes().get(id).is_some(),
             Kind::RecipeInstances | Kind::SavedRecipes | Kind::SavedRecipeState => {
@@ -295,12 +312,22 @@ impl ListCursor {
             Kind::Equipments => match home.equipments().get(&id.to_string()) {
                 Some(item) => serde_json::to_writer(
                     &mut *w,
-                    &details(&home.devices, item, self.now, home.gate_pending()),
+                    &details(
+                        &home.devices,
+                        item,
+                        self.now,
+                        home.gate_pending(),
+                        home.computed_data(&item.equipment.id, self.now),
+                    ),
                 ),
                 None => return Ok(()),
             },
             Kind::SavedEquipments => match home.equipments().get(&id.to_string()) {
                 Some(item) => item.serialize(&mut serde_json::Serializer::new(&mut *w)),
+                None => return Ok(()),
+            },
+            Kind::SavedEnergy => match home.energy().meter_json(id) {
+                Some(text) => return w.write_all(text.as_bytes()),
                 None => return Ok(()),
             },
             Kind::SavedSettings | Kind::SavedAuth | Kind::SavedSowel => return Ok(()),
