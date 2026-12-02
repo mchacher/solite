@@ -5,7 +5,6 @@ mod support;
 
 use serde_json::json;
 use solite_core::devices::Id;
-use solite_core::home::Home;
 use solite_core::home::events::{Event, EventValue, MAX_EVENTS, MAX_TEXT_BYTES};
 use support::*;
 
@@ -209,25 +208,11 @@ fn the_first_recompute_after_a_start_gives_one_zone_event_per_zone_listened_to()
     rig.add_devices(Vec::new());
     rig.load_motion_light();
     assert!(events(&rig).is_empty());
-    let one = rig
-        .home
-        .create_recipe_instance(
-            "motion-light",
-            json!({"zone": g.zone, "lights": [g.light]}),
-            rig.now,
-            &mut *rig.random,
-        )
-        .unwrap();
-    let two = rig
-        .home
-        .create_recipe_instance(
-            "motion-light",
-            json!({"zone": ROOT, "lights": [root_light]}),
-            rig.now,
-            &mut *rig.random,
-        )
-        .unwrap();
-    assert_ne!(one.id, two.id);
+    let (status, one) = rig.instance(json!({"zone": g.zone, "lights": [g.light]}));
+    assert_eq!(status, 201, "{one}");
+    let (status, two) = rig.instance(json!({"zone": ROOT, "lights": [root_light]}));
+    assert_eq!(status, 201, "{two}");
+    assert_ne!(one["id"], two["id"]);
     // No previous aggregate: every zone listened to has changed.
     rig.home.recompute(rig.now);
     let zones: Vec<Id> = events(&rig)
@@ -247,8 +232,8 @@ fn the_first_recompute_after_a_start_gives_one_zone_event_per_zone_listened_to()
 
 #[test]
 fn a_home_with_no_instance_queues_nothing_and_the_recipes_loop_turn_costs_nothing() {
-    let mut home = Home::new(T0);
-    home.recompute(T0);
-    home.run_recipes(T0, T0);
-    assert!(home.events().is_empty());
+    let mut rig = Rig::new();
+    rig.home.recompute(T0);
+    rig.step_all();
+    assert!(rig.home.events().is_empty());
 }

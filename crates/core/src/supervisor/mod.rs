@@ -8,8 +8,8 @@
 mod watch;
 
 pub use watch::{
-    HealthFigures, LIVE_LIMIT, RECIPE_LIMIT, SCRIPT_LIMIT, SERVER_FAILURES, SERVER_SILENT_LIMIT,
-    Snapshot, Stuck, WORKERS_ALL_TAKEN, WORKERS_LIMIT, Watch, Watched,
+    API_LIMIT, HealthFigures, LIVE_LIMIT, RECIPE_LIMIT, SCRIPT_LIMIT, SERVER_FAILURES,
+    SERVER_SILENT_LIMIT, Snapshot, Stuck, WORKERS_ALL_TAKEN, WORKERS_LIMIT, Watch, Watched,
 };
 
 use std::collections::VecDeque;
@@ -68,6 +68,8 @@ pub enum Reason {
     LiveStuck = 13,
     WorkersStuck = 14,
     ServerStuck = 15,
+    /// The `api` thread (spec 099): the API's requests that change something.
+    ApiStuck = 16,
 }
 
 impl Reason {
@@ -94,6 +96,7 @@ impl Reason {
             13 => Reason::LiveStuck,
             14 => Reason::WorkersStuck,
             15 => Reason::ServerStuck,
+            16 => Reason::ApiStuck,
             _ => return None,
         })
     }
@@ -116,6 +119,7 @@ impl Reason {
             Reason::LiveStuck => "live-stuck",
             Reason::WorkersStuck => "workers-stuck",
             Reason::ServerStuck => "server-stuck",
+            Reason::ApiStuck => "api-stuck",
         }
     }
 

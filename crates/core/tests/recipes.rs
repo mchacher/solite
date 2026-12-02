@@ -234,7 +234,7 @@ fn the_seventeenth_instance_and_params_over_2_kb_are_refused() {
         .map(|n| instance(n, "nope", json!({"zone": g.zone})))
         .collect();
     rig.home.load_recipes(stored);
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     for _ in 0..3 {
         rig.garage_instance(&g, json!({}));
     }
@@ -291,7 +291,7 @@ fn nested_params(g: &Garage, levels: usize) -> Value {
 }
 
 #[test]
-fn params_nested_8_levels_deep_are_accepted_and_9_or_100_are_refused_before_validation() {
+fn params_nested_8_levels_deep_are_accepted_and_9_or_14_are_refused_before_validation() {
     let mut rig = Rig::new();
     let g = rig.garage();
     let too_deep = (400, "Invalid params: params nested too deeply".to_string());
@@ -304,8 +304,8 @@ fn params_nested_8_levels_deep_are_accepted_and_9_or_100_are_refused_before_vali
         json!({"params": nested_params(&g, 8)}),
     );
     assert_eq!(status, 200);
-    // 9 and 100 levels, 2 KB: refused, on a create and on an update, the instance untouched.
-    for levels in [9, 100] {
+    // 9 and 14 levels, 2 KB: refused, on a create and on an update, the instance untouched.
+    for levels in [9, 14] {
         assert_eq!(
             refused(&mut rig, nested_params(&g, levels)),
             too_deep,
@@ -321,6 +321,11 @@ fn params_nested_8_levels_deep_are_accepted_and_9_or_100_are_refused_before_vali
             "{levels}"
         );
     }
+    // 100 levels never reach the params' check: the router's depth guard refuses the body first.
+    assert_eq!(
+        refused(&mut rig, nested_params(&g, 100)),
+        (400, "JSON nested too deeply".to_string())
+    );
     let (_, list) = rig.get(&base());
     assert_eq!(list.as_array().unwrap().len(), 1);
     // The depth comes before the recipe's own checks: params with no zone at all say it too.
@@ -377,9 +382,9 @@ fn the_log_keeps_the_last_20_lines_newest_first_and_cuts_a_message_at_200_bytes(
     assert!(ids[19] > 11, "the first lines were dropped: {ids:?}");
     assert!(!log.iter().any(|e| e["message"] == "Instance created"));
 
-    // A message over 200 bytes: a light named with 64 characters, 3-byte ones, deleted (spec
-    // 024: its name goes to the warning line, 33 + 2 + 62 x 3 = 221 bytes, cut at 200 on a
-    // character boundary).
+    // A light named with 64 characters, 3-byte ones, deleted (spec 024: its name goes to the
+    // warning line). The settle waits for the recipes' task with the name cut at 64 bytes on a
+    // character boundary (spec 099): 33 + 2 + 20 x 3 = 95 bytes.
     let mut rig = Rig::new();
     let g = rig.garage();
     let relay = rig.relay(0x80);
@@ -388,10 +393,11 @@ fn the_log_keeps_the_last_20_lines_newest_first_and_cuts_a_message_at_200_bytes(
     let id = rig.garage_instance(&g, json!({"lights": [g.light, long_light]}));
     let (status, _) = rig.delete(&format!("/api/v1/equipments/{long_light}"));
     assert_eq!(status, 204);
+    rig.settle();
     let (_, log) = rig.get(&format!("{}/{id}/log?limit=2", base()));
     let long = log[1]["message"].as_str().unwrap();
     assert!(long.starts_with("Equipment removed from settings: ab€"));
-    assert_eq!(long.len(), 200, "cut at 200 bytes");
+    assert_eq!(long.len(), 95, "the name cut at 64 bytes, on a boundary");
     assert_eq!(
         log[0]["message"],
         "Recipe activated — no motion, lights off"
@@ -560,7 +566,7 @@ fn after_a_restart_the_instances_run_again_and_one_whose_light_is_gone_stays_sto
     restart(&mut rig);
     rig.load_motion_light();
     rig.home.load_recipes(serde_json::from_str(&text).unwrap());
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     // The first one started: its sync switched the light off, and its log starts here.
     assert_eq!(rig.sent(), [Command::Off]);
     assert_eq!(
@@ -631,7 +637,7 @@ fn what_recipes_json_holds_that_cannot_run_is_kept_stopped_dropped_or_refused_as
     rig.load_motion_light();
     rig.home.load_recipes(list);
     assert_eq!(rig.home.recipes().len(), 16, "16 kept");
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     let first = Id::from_random([1; 16]).to_string();
     let second = Id::from_random([2; 16]).to_string();
     let third = Id::from_random([3; 16]).to_string();

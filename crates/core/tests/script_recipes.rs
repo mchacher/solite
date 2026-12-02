@@ -59,8 +59,7 @@ fn load(
     source: &str,
 ) -> Result<solite_core::recipes::script::ScriptSummary, String> {
     let (clock, _) = ticking();
-    rig.home
-        .load_script_recipe(source, Arc::new(SystemRuntimes), clock)
+    rig.load_script(source, Arc::new(SystemRuntimes), clock)
 }
 
 fn loaded(source: &str) -> (Rig, Garage) {
@@ -375,7 +374,7 @@ fn on_restore_the_fifth_instance_of_a_script_fails_to_restore_and_stays_stopped_
         })
         .collect();
     rig.home.load_recipes(list);
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     for n in 0..MAX_INSTANCES_PER_SCRIPT as u8 {
         assert!(running(&rig, &Id::from_random([n + 1; 16]).to_string()));
     }
@@ -1397,19 +1396,19 @@ fn the_timers_are_cleared_when_the_instance_stops() {
 fn the_script_is_called_for_its_timers_only_when_one_is_due() {
     let mut rig = Rig::new();
     let (clock, reads) = ticking();
-    rig.home
-        .load_script_recipe(TIMERS, Arc::new(SystemRuntimes), clock)
+    rig.load_script(TIMERS, Arc::new(SystemRuntimes), clock)
         .unwrap();
     let id = created(&mut rig, "timers", json!({"zone": ROOT}));
     rig.advance(10);
-    // A turn with nothing due reads the clock once (the turn's budget); a call reads it more.
+    // A turn with nothing due makes no call into the script, so reads the clock not at all (the
+    // question "when is it next due" is the engine's own, answered from the book); a call reads it.
     let idle = reads.load(Ordering::SeqCst);
     for _ in 0..20 {
         rig.advance(10);
     }
-    assert_eq!(reads.load(Ordering::SeqCst) - idle, 20);
+    assert_eq!(reads.load(Ordering::SeqCst) - idle, 0);
     rig.advance(1000);
-    assert!(reads.load(Ordering::SeqCst) - idle > 21);
+    assert!(reads.load(Ordering::SeqCst) - idle > 0);
     assert!(running(&rig, &id));
 }
 
@@ -2075,6 +2074,7 @@ fn a_settle_while_the_recipe_is_failed_leaves_its_instances_alone() {
     // enabled (it is not checked against a runtime that is gone).
     let (status, _) = rig.delete(&format!("/api/v1/equipments/{spare}"));
     assert_eq!(status, 204);
+    rig.settle();
     assert!(enabled(&mut rig, &id));
     assert!(!running(&rig, &id));
     let (_, instances) = rig.get("/api/v1/recipe-instances");
@@ -2170,8 +2170,7 @@ fn a_turn_gives_scripts_300_ms_and_carries_the_rest_to_the_next_turn() {
     // A clock that moves 1 ms at each reading: one call of the script reads it about 60 times,
     // so 4 instances read 2 ms each time take about half a second, far over the 300 ms of a turn.
     let clock = ticking_by(2);
-    rig.home
-        .load_script_recipe(SPIN, Arc::new(SystemRuntimes), clock)
+    rig.load_script(SPIN, Arc::new(SystemRuntimes), clock)
         .unwrap();
     let ids: Vec<String> = (0..MAX_INSTANCES_PER_SCRIPT)
         .map(|_| created(&mut rig, "spin", json!({"zone": g.zone})))
@@ -2216,8 +2215,7 @@ fn the_starts_after_a_restart_stop_when_the_turns_budget_is_spent_and_go_on_next
     let g = rig.garage();
     // A clock that moves 2 ms at each reading: a start reads it about 60 times.
     let clock = ticking_by(2);
-    rig.home
-        .load_script_recipe(SLOW_START, Arc::new(SystemRuntimes), clock)
+    rig.load_script(SLOW_START, Arc::new(SystemRuntimes), clock)
         .unwrap();
     let mut ids = vec![created(
         &mut rig,
@@ -2550,7 +2548,7 @@ fn a_restored_fifth_instance_stays_stopped_when_the_recipe_restarts_by_itself() 
         })
         .collect();
     rig.home.load_recipes(list);
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     let fifth = ids[MAX_INSTANCES_PER_SCRIPT].to_string();
     assert!(!running(&rig, &fifth));
     // The recipe fails (the first instance loops on a motion change) and comes back a minute later.

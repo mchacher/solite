@@ -376,6 +376,8 @@ fn turning_a_mode_on_disables_an_instance_and_replaces_its_params_keeping_the_ot
     ]);
     put(&mut rig, &night, &g.zone, actions);
     activate(&mut rig, &night);
+    // The actions on an instance are the recipes' task's: they run a moment after the request.
+    rig.settle();
     let (_, list) = rig.get("/api/v1/recipe-instances");
     let found = list
         .as_array()
@@ -408,6 +410,8 @@ fn an_action_whose_equipment_is_gone_is_skipped_and_the_next_one_runs() {
     put(&mut rig, &night, &g.zone, actions);
     assert_eq!(rig.delete(&format!("/api/v1/equipments/{second}")).0, 204);
     activate(&mut rig, &night);
+    // The actions on an instance are the recipes' task's: they run a moment after the request.
+    rig.settle();
     // The toggle stops the instance, which switches its light off; then the last action's Off.
     let commands = queued(&mut rig);
     assert!(

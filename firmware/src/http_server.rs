@@ -41,7 +41,8 @@ use solite_core::api::{
 use solite_core::backup::{BackupTicket, CHUNK_BYTES};
 use solite_core::devices::lock;
 use solite_core::home::Home;
-use solite_core::recipes::install::{JobEnv, RecipeTicket, ScriptThread};
+use solite_core::recipes::install::{JobEnv, RecipeTicket};
+use solite_core::recipes::task::write_wait;
 use solite_core::supervisor::Watched;
 use solite_core::update::MAX_UPLOAD_BYTES;
 use solite_core::update::release::{Limits, ReleaseTicket};
@@ -50,13 +51,14 @@ use crate::backup_files::{BoxPacing, data_files};
 use crate::fetch::EspFetcher;
 use crate::health;
 use crate::job_thread::{
-    self, BACKUP_STACK_BYTES, FETCH_STACK_BYTES, StackPlace, UPDATE_STACK_BYTES, stack_unused,
+    self, BACKUP_STACK_BYTES, FETCH_STACK_BYTES, Placement, StackPlace, UPDATE_STACK_BYTES,
+    stack_unused,
 };
 use crate::live_ws;
 use crate::liveness;
 use crate::ota;
 use crate::radio_engine::{Shared, fill, wall_ms};
-use crate::scripts::SCRIPT_THREAD_STACK_BYTES;
+use crate::scripts::{API_THREAD_STACK_BYTES, inbox as recipes_inbox};
 use crate::storage::FatStorage;
 use crate::ui_files::UI_FILES;
 
@@ -89,12 +91,12 @@ static API: OnceLock<Api> = OnceLock::new();
 /// Set by the first restart asked through the API (spec 043): one restart, whatever the requests.
 static RESTARTING: AtomicBool = AtomicBool::new(false);
 
-/// Held by the worker whose request runs on the `script` thread: one request at a time.
-static SCRIPT_THREAD: Mutex<()> = Mutex::new(());
+/// Held by the worker whose request runs on the `api` thread: one request at a time.
+static API_THREAD: Mutex<()> = Mutex::new(());
 
-/// A request handed to the `script` thread: owned copies of what `Request` borrows (the worker's
+/// A request handed to the `api` thread: owned copies of what `Request` borrows (the worker's
 /// body buffer stays with the worker), and where the thread sends the reply.
-struct ScriptJob {
+struct ApiJob {
     method: String,
     path: String,
     host: Option<String>,
@@ -105,61 +107,25 @@ struct ScriptJob {
     reply: SyncSender<Reply>,
 }
 
-/// A step of a recipe job (spec 042): a closure the `recipe` thread lends to the `script` thread, which
-/// runs it and says so on `done`. Only the `recipe` thread's `on_script_thread` makes one.
-struct CallJob {
-    call: CallPointer,
-    done: SyncSender<()>,
-}
+/// The way to the `api` thread, set once it runs.
+static API_JOBS: OnceLock<SyncSender<ApiJob>> = OnceLock::new();
 
-/// The address of the lent closure, for the thread that runs it.
-struct CallPointer(*mut (dyn FnMut() + 'static));
+/// The `api` thread's unused stack at its last job, in bytes (its high-water mark: the least it
+/// has ever left), for the `heap:` line; `usize::MAX` before its first job.
+static API_STACK_UNUSED: AtomicUsize = AtomicUsize::new(usize::MAX);
 
-// SAFETY: the pointer is used by the `script` thread only, once, while the lending thread waits
-// for `done` (see `on_script_thread`): the closure it stands for outlives that use.
-#[allow(unsafe_code)]
-unsafe impl Send for CallPointer {}
-
-impl CallPointer {
-    /// Calls the closure (a method, so that a closure moves the whole pointer, not its field).
-    #[allow(unsafe_code)]
-    fn invoke(self) {
-        // SAFETY: see above; called once.
-        unsafe { (*self.0)() }
-    }
-}
-
-/// What the `script` thread is given: a request to route, or a step of a recipe job.
-enum Work {
-    Request(ScriptJob),
-    Call(CallJob),
-}
-
-/// The way to the `script` thread, set once it runs.
-static SCRIPT_JOBS: OnceLock<SyncSender<Work>> = OnceLock::new();
-
-/// The `script` thread's loop: one request at a time, as the router would answer it on a worker.
-/// The firmware is built with `panic = "abort"`: a panic reboots the chip (the supervisor reads
-/// it) instead of ending this thread, so the loop needs no `catch_unwind` and no restart; the
-/// thread ends only if its channel closes, which nothing does (`run_on_script_thread` then
-/// answers 503).
-fn script_loop(jobs: Receiver<Work>) {
+/// The `api` thread's loop: one request at a time, as the router would answer it on a worker (spec
+/// 099: what the `script` thread did before the recipes took it). The firmware is built with `panic
+/// = "abort"`: a panic reboots the chip (the supervisor reads it) instead of ending this thread, so
+/// the loop needs no `catch_unwind` and no restart; the thread ends only if its channel closes,
+/// which nothing does (`run_on_api_thread` then answers 503).
+fn api_loop(jobs: Receiver<ApiJob>) {
     let Some(api) = API.get() else {
         return;
     };
-    while let Ok(work) = jobs.recv() {
+    while let Ok(job) = jobs.recv() {
         // The test hook (`watch-hooks`): a hung thread parks at its next job.
-        liveness::park_if_hung(Watched::Script);
-        let job = match work {
-            Work::Request(job) => job,
-            // A step of a recipe job: a script's load, swap or unload, which needs this stack.
-            Work::Call(CallJob { call, done }) => {
-                call.invoke();
-                let _ = done.send(());
-                liveness::beat(Watched::Script);
-                continue;
-            }
-        };
+        liveness::park_if_hung(Watched::Api);
         let request = Request {
             method: &job.method,
             path: &job.path,
@@ -173,26 +139,30 @@ fn script_loop(jobs: Receiver<Work>) {
         };
         let mut random = |bytes: &mut [u8]| fill(bytes);
         let reply = handle_guarded(&api.home, &request, wall_ms(), &mut random);
+        API_STACK_UNUSED.store(stack_unused(), Ordering::Relaxed);
         // A worker that gave up waiting has dropped its end: nothing to tell.
         let _ = job.reply.send(reply);
-        liveness::beat(Watched::Script);
+        liveness::beat(Watched::Api);
     }
 }
 
-/// Starts the `script` thread, its stack in PSRAM (`job_thread::spawn`, spec 045 R1), for the
-/// whole run. In PSRAM because nothing it runs touches the flash, a read neither (D59, and
-/// `storage.rs` refuses such a call from a PSRAM stack).
-fn start_script_thread() -> Result<(), String> {
-    let (jobs, wait) = sync_channel::<Work>(0);
+/// Starts the `api` thread (core 0, its stack in PSRAM, `job_thread::spawn`) for the whole run. In
+/// PSRAM because nothing it runs touches the flash, a read neither (D59, and `storage.rs` refuses
+/// such a call from a PSRAM stack); 16 KB because the router's deepest write and a body nested to
+/// serde_json's limit are measured to fit (`script_phase.rs`, D124). Its channel holds one job: a
+/// zero-capacity channel livelocks between threads of different priorities on one core.
+fn start_api_thread() -> Result<(), String> {
+    let (jobs, wait) = sync_channel::<ApiJob>(1);
     job_thread::spawn(
-        c"script",
-        SCRIPT_THREAD_STACK_BYTES,
+        c"api",
+        API_THREAD_STACK_BYTES,
         StackPlace::Psram,
-        move || script_loop(wait),
+        Placement::CORE_0,
+        move || api_loop(wait),
     )?;
-    SCRIPT_JOBS
+    API_JOBS
         .set(jobs)
-        .map_err(|_| "the script thread is already started".to_string())
+        .map_err(|_| "the api thread is already started".to_string())
 }
 
 /// A recipe job or a catalogue refresh handed to the `recipe` thread: the request it answers on
@@ -250,11 +220,12 @@ pub fn start_recipe_thread() -> bool {
     if RECIPE_JOBS.get().is_some() {
         return true;
     }
-    let (jobs, wait) = sync_channel::<RecipeWork>(0);
+    let (jobs, wait) = sync_channel::<RecipeWork>(1);
     let started = job_thread::spawn(
         c"recipe",
         FETCH_STACK_BYTES,
         StackPlace::Internal,
+        Placement::CORE_0,
         move || recipe_loop(wait),
     );
     match started {
@@ -291,14 +262,14 @@ fn run_on_recipe_thread(
     Ok(wait.recv().ok())
 }
 
-/// Runs the request on the `script` thread and waits for its reply (one at a time). `None` when
-/// the thread is not there (it could not start, or it ended).
-fn run_on_script_thread(request: &Request<'_>) -> Option<Reply> {
-    let jobs = SCRIPT_JOBS.get()?;
-    let _waiting = liveness::waiting(Watched::Script);
-    let _one = SCRIPT_THREAD.lock().unwrap_or_else(PoisonError::into_inner);
+/// Runs the request on the `api` thread and waits for its reply (one at a time). `None` when the
+/// thread is not there (it could not start, or it ended).
+fn run_on_api_thread(request: &Request<'_>) -> Option<Reply> {
+    let jobs = API_JOBS.get()?;
+    let _waiting = liveness::waiting(Watched::Api);
+    let _one = API_THREAD.lock().unwrap_or_else(PoisonError::into_inner);
     let (reply, wait) = sync_channel(1);
-    let job = ScriptJob {
+    let job = ApiJob {
         method: request.method.to_string(),
         path: request.path.to_string(),
         host: request.host.map(str::to_string),
@@ -308,38 +279,14 @@ fn run_on_script_thread(request: &Request<'_>) -> Option<Reply> {
         body: request.body.to_vec(),
         reply,
     };
-    jobs.send(Work::Request(job)).ok()?;
+    jobs.send(job).ok()?;
     wait.recv().ok()
 }
 
-/// Runs `job` on the `script` thread and waits for it (one at a time with the requests): the
-/// recipe job's loads and unloads, whose JavaScript stack the `recipe` thread's 20 KB cannot hold.
-/// When the thread is not there, `job` does not run (the core answers 500).
-#[allow(unsafe_code)]
-fn on_script_thread(job: &mut dyn FnMut()) {
-    let Some(jobs) = SCRIPT_JOBS.get() else {
-        return;
-    };
-    let _waiting = liveness::waiting(Watched::Script);
-    let _one = SCRIPT_THREAD.lock().unwrap_or_else(PoisonError::into_inner);
-    let (done, wait) = sync_channel(1);
-    // SAFETY: only the lifetime of the trait object is erased: this function waits for `done`
-    // before it returns, so the closure outlives the `script` thread's one call of it.
-    let call = CallPointer(unsafe {
-        std::mem::transmute::<&mut dyn FnMut(), *mut (dyn FnMut() + 'static)>(job)
-    });
-    if jobs.send(Work::Call(CallJob { call, done })).is_ok() {
-        let _ = wait.recv();
-    }
-}
-
-/// The steps of a recipe job that run scripts, on the box.
-struct BoxScriptThread;
-
-impl ScriptThread for BoxScriptThread {
-    fn run(&self, job: &mut dyn FnMut()) {
-        on_script_thread(job);
-    }
+/// The `api` thread's least unused stack and its stack, once it has answered a request.
+pub fn api_stack() -> Option<(usize, usize)> {
+    let unused = API_STACK_UNUSED.load(Ordering::Relaxed);
+    (unused != usize::MAX).then_some((unused, API_THREAD_STACK_BYTES))
 }
 
 /// The smallest unused stack of each worker since it started, in bytes (`heap:` line, R9.2).
@@ -639,6 +586,7 @@ extern "C" fn static_entry(request: *mut httpd_req_t) -> esp_err_t {
             | Reply::Hang(_)
             | Reply::RecipeJob(_)
             | Reply::CatalogueRefresh(_)
+            | Reply::RecipeWrite(_)
             | Reply::BackupExport(_)
             | Reply::BackupRestore { .. },
         )
@@ -812,7 +760,7 @@ fn answer_recipe(raw: &Raw, ticket: RecipeTicket, home: &Arc<Mutex<Home>>) {
         storage: &storage,
         runtimes: crate::scripts::runtimes(),
         clock: crate::scripts::clock(),
-        script_thread: &BoxScriptThread,
+        script_thread: recipes_inbox(),
         check_limits: Limits::CHECK,
         download_limits: Limits::DOWNLOAD,
     };
@@ -998,25 +946,41 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
         let mut random = |bytes: &mut [u8]| fill(bytes);
         handle_guarded(&api.home, &request, wall_ms(), &mut random)
     };
-    // A request that changes something can start a script (an instance's start, a settle, a
-    // validation): its handler runs on the `script` thread, made at boot, its 32 KB stack in PSRAM
-    // and sized for the script's own (D83), never on this worker's 10 KB (spec 041 R3.4).
-    // One at a time: the home's lock serialises them anyway. A `GET` never reaches a script, nor
+    // A request that changes something goes to the `api` thread, made at boot, its 16 KB stack in
+    // PSRAM and sized for the router's deepest write (spec 099, D124): never on this worker's 10 KB
+    // (a body nested to serde_json's limit is not measured there). The write of a recipe instance
+    // comes back from it as a ticket, which this worker hands to the recipes' task (the `script`
+    // thread) and waits for, so that no other write queues behind a recipe call. One at a time on
+    // the `api` thread: the home's lock serialises them anyway. A `GET` stays on this worker, and so
     // do the account's routes (`/api/v1/auth/*`: the login's password hash must not hold every
-    // other write behind it); they stay on this worker, as they were before scripts.
-    let on_script_thread = head.method != "GET"
+    // other write behind it).
+    let on_api_thread = head.method != "GET"
         && head.uri.starts_with("/api/v1")
         && !head.uri.starts_with("/api/v1/auth/");
-    let reply = if on_script_thread {
-        match run_on_script_thread(&request) {
+    let reply = if on_api_thread {
+        match run_on_api_thread(&request) {
             Some(reply) => reply,
             None => {
-                log::warn!("script: the script thread is not running");
+                log::warn!("api: the api thread is not running");
                 Reply::Whole(error_body(503, "Busy"))
             }
         }
     } else {
         answer_it()
+    };
+    // A change may leave work for the recipes' task (a settle after a deletion): it is rung.
+    if on_api_thread {
+        recipes_inbox().ring();
+    }
+    // A write of an instance: the home is released, the recipes' task takes it within 5 s (else 503
+    // `Recipes busy`, nothing done) and the answer comes when it is done. Counted as waiting for
+    // the `script` thread until then (spec 081).
+    let reply = match reply {
+        Reply::RecipeWrite(ticket) => {
+            let _waiting = liveness::waiting(Watched::Script);
+            Reply::Whole(recipes_inbox().submit_write(ticket, write_wait()))
+        }
+        other => other,
     };
     // An order waits for the radio loop's answer, without the lock.
     let reply = match reply {
@@ -1094,7 +1058,7 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
             );
             restart = after_job_thread(&raw, "backup", ran).unwrap_or(false);
         }
-        Reply::Order(_) | Reply::ZoneOrder(_) | Reply::Static(_) => {
+        Reply::Order(_) | Reply::ZoneOrder(_) | Reply::Static(_) | Reply::RecipeWrite(_) => {
             raw.answer(&error_body(500, "Internal error"), &[]);
         }
         // The restart (spec 043): Sowel's answer, then as after an update, once whatever the number
@@ -1344,7 +1308,7 @@ pub fn start(shared: Shared, name: &'static str, port: u16) -> Result<Server, St
     };
     API.set(api)
         .map_err(|_| "the server is already started".to_string())?;
-    start_script_thread()?;
+    start_api_thread()?;
     start_workers(jobs)?;
     let handle = start_httpd(port)?;
     live_ws::register(handle, shared.hub, Arc::clone(&shared.home), name, port)?;

@@ -420,7 +420,7 @@ fn a_corrupt_record_is_ignored_and_the_boot_starts_a_fresh_one() {
     seal(&mut words);
     cases.push(("pending code", words));
     let mut words = good;
-    words[3] = 16;
+    words[3] = 17;
     seal(&mut words);
     cases.push(("last code", words));
     let mut words = good;
@@ -497,7 +497,7 @@ fn the_reasons_have_stable_codes_and_only_the_faults_count() {
         assert_eq!(reason.counts(), counts, "{text}");
     }
     assert_eq!(Reason::from_code(0), None);
-    assert_eq!(Reason::from_code(16), None);
+    assert_eq!(Reason::from_code(17), None);
 }
 
 // ---- The last rung ----
@@ -612,23 +612,24 @@ fn the_watchdog_timeout_is_over_five_times_the_longest_stall_and_over_a_read_sli
     assert_eq!((WATCHDOG_TIMEOUT_MS, LONGEST_STALL_MS), (20_000, 3_800));
 }
 
-const STUCK: [(Reason, u32, &str); 5] = [
+const STUCK: [(Reason, u32, &str); 6] = [
     (Reason::ScriptStuck, 11, "script-stuck"),
     (Reason::RecipeStuck, 12, "recipe-stuck"),
     (Reason::LiveStuck, 13, "live-stuck"),
     (Reason::WorkersStuck, 14, "workers-stuck"),
     (Reason::ServerStuck, 15, "server-stuck"),
+    (Reason::ApiStuck, 16, "api-stuck"),
 ];
 
 #[test]
-fn the_stuck_reasons_have_codes_11_to_15_texts_and_count_toward_the_safe_mode() {
+fn the_stuck_reasons_have_codes_11_to_16_texts_and_count_toward_the_safe_mode() {
     for (reason, code, text) in STUCK {
         assert_eq!(reason.code(), code, "{text}");
         assert_eq!(Reason::from_code(code), Some(reason), "{text}");
         assert_eq!(reason.text(), text);
         assert!(reason.counts(), "{text}");
     }
-    assert_eq!(Reason::from_code(16), None);
+    assert_eq!(Reason::from_code(17), None);
     // The old ones are unchanged.
     for (code, text) in [
         (1, "radio-stopped"),

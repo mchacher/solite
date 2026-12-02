@@ -1,7 +1,8 @@
 //! The steps a recipe job takes on the home (spec 042 R3): the ticket taken under the lock, the
 //! install, update and uninstall of a script recipe on the engine, and the boot load of the files.
 //! Each step is short and runs with the lock held; the download, the write and the removal, which
-//! are not the engine's, run between them without it (`recipes::install::job`).
+//! are not the engine's, run between them without it (`recipes::install::job`), and the recipes'
+//! task does the loads and swaps with no lock held (spec 099).
 
 use std::sync::Arc;
 
@@ -10,7 +11,8 @@ use crate::backup::Phase;
 use crate::engine::{SCRIPT_EXTENSION, SCRIPTS_DIR, Storage};
 use crate::failure::{Failure, Outcome};
 use crate::recipes::install::{CLOCK_NOT_SET, MAX_REFUSED, NOT_CONFIGURED, Op, RecipeTicket, file};
-use crate::recipes::script::{Replaced, ScriptRuntimes, ScriptSummary, UpdateFailure};
+use crate::recipes::runners::RecipeRunners;
+use crate::recipes::script::{ScriptRuntimes, ScriptSummary};
 use crate::recipes::{MAX_SCRIPT_RECIPES, ScriptClock, ScriptSource};
 use crate::supervisor::Mode;
 use crate::update::release::RecipeKind;
@@ -143,147 +145,33 @@ impl Home {
     }
 
     // ---- The steps ----
+    //
+    // The load, the swap, the unload and the start of the instances are the recipes' task's
+    // (`RecipeTask::install_load` and its siblings, spec 099): they run with no lock held and take
+    // it for the short sections below.
 
-    /// Loads a new installed recipe (R3.4): the memory rule (409), then the script's own checks
-    /// (400), and the version the signed header gives (400). Its instances are not started: the
-    /// file is written first.
-    pub(crate) fn install_load(
-        &mut self,
-        id: &str,
-        source: &str,
-        version: Version,
-        runtimes: &Arc<dyn ScriptRuntimes>,
-        clock: &ScriptClock,
-    ) -> Outcome<ScriptSummary> {
-        if let Some(reason) = self.memory_refusal(id, runtimes.memory_limit()) {
-            return Err(Failure::new(409, reason));
-        }
-        let loaded = self.recipes.load_script_as(
-            source,
-            Arc::clone(runtimes),
-            Arc::clone(clock),
-            ScriptSource::Installed { version },
-        );
-        self.interest = self.recipes.interest();
-        loaded.map_err(|reason| Failure::new(400, reason))
-    }
-
-    /// The file is written: the instances kept for the recipe start if they are enabled, a
-    /// refused file of that id is no more. The recipe's definition.
-    pub(crate) fn install_commit(&mut self, id: &str, wall: u64) -> Option<String> {
+    /// A file is written: a refused file of that id is no more, and the file is not one the saver
+    /// removes later.
+    pub(crate) fn install_registered(&mut self, id: &str, wall: u64) {
         self.install.refused.retain(|refused| refused.id != id);
         self.keep_file(id);
         self.note_installed(id, wall);
-        let mono = self.mono(wall);
-        self.with_engine(|engine, home| {
-            engine.start_recipe_instances(home, id, "Failed to start", wall, mono);
-        });
-        self.recipes.recipe_info_text(id)
     }
 
-    /// A file just written is not one the saver removes later (a factory reset queued it).
+    /// A file is not one the saver removes later (a factory reset queued it).
     fn keep_file(&mut self, id: &str) {
         let name = crate::engine::script_file(id);
         self.install.removals.retain(|queued| *queued != name);
     }
 
-    /// The file could not be written: the recipe is unloaded again.
-    pub(crate) fn install_abort(&mut self, id: &str, wall: u64) {
-        self.with_engine(|engine, _| engine.remove_script(id, wall, false));
-    }
-
-    /// Swaps the runtime of an installed recipe for a new file's (R3.5): the instances stop, the
-    /// old runtime goes, the memory rule (409), the new file loads (400). When it does not, the old
-    /// file is loaded again and its instances start; when the old one does not load either the
-    /// recipe is failed and the answer is 500 with both reasons.
-    pub(crate) fn update_swap(
-        &mut self,
-        id: &str,
-        source: &str,
-        version: Version,
-        runtimes: &Arc<dyn ScriptRuntimes>,
-        clock: &ScriptClock,
-        wall: u64,
-    ) -> Outcome<Replaced> {
-        let mono = self.mono(wall);
-        let limit = runtimes.memory_limit();
-        let result = self.with_engine(|engine, home| {
-            let mut admit = || match home.memory_refusal(id, limit) {
-                Some(reason) => Err(reason),
-                None => Ok(()),
-            };
-            engine.replace_script(id, source, version, runtimes, clock, wall, mono, &mut admit)
-        });
-        let restart_old = |home: &mut Home| {
-            home.with_engine(|engine, h| {
-                engine.start_recipe_instances(h, id, "Failed to restart", wall, mono);
-            });
-        };
-        match result {
-            Ok(replaced) => Ok(replaced),
-            Err(UpdateFailure::NotInstalled) => {
-                Err(Failure::new(404, format!("Recipe not found: {id}")))
-            }
-            Err(UpdateFailure::Refused { reason, old }) => match old {
-                Ok(()) => {
-                    restart_old(self);
-                    Err(Failure::new(409, reason))
-                }
-                Err(old_reason) => Err(Failure::new(
-                    500,
-                    format!("{reason}; the old version does not load again: {old_reason}"),
-                )),
-            },
-            Err(UpdateFailure::DoesNotLoad { reason, old }) => match old {
-                Ok(()) => {
-                    restart_old(self);
-                    Err(Failure::new(400, reason))
-                }
-                Err(old_reason) => Err(Failure::new(
-                    500,
-                    format!("{reason}; the old version does not load again: {old_reason}"),
-                )),
-            },
-        }
-    }
-
-    /// The new file is written: the instances start again with their settings.
-    pub(crate) fn update_commit(&mut self, id: &str, wall: u64) -> Option<String> {
+    /// The new file of an update is written.
+    pub(crate) fn update_registered(&mut self, id: &str, wall: u64) {
         self.keep_file(id);
         self.note_installed(id, wall);
-        let mono = self.mono(wall);
-        self.with_engine(|engine, home| {
-            engine.start_recipe_instances(home, id, "Failed to restart", wall, mono);
-        });
-        self.recipes.recipe_info_text(id)
     }
 
-    /// The new file could not be written: the new runtime is dropped and the old file loaded again,
-    /// its instances started. `Err` with the reason when the old file does not load again either.
-    pub(crate) fn update_abort(
-        &mut self,
-        id: &str,
-        replaced: &Replaced,
-        runtimes: &Arc<dyn ScriptRuntimes>,
-        clock: &ScriptClock,
-        wall: u64,
-    ) -> Result<(), String> {
-        let mono = self.mono(wall);
-        self.with_engine(|engine, home| {
-            let restored = engine.restore_old(id, replaced, runtimes, clock, wall, mono);
-            if restored.is_ok() {
-                engine.start_recipe_instances(home, id, "Failed to restart", wall, mono);
-            }
-            restored
-        })
-    }
-
-    /// An uninstall (R3.6): the runtime is dropped and the instances of the recipe stay, stopped,
-    /// with `Recipe not found: <id>` in their log (as Sowel's uninstall, which only unloads the
-    /// plugin and removes its files); a reinstall of the id starts them again. A refused file of
-    /// that id is forgotten. The file is the job's to remove.
-    pub(crate) fn uninstall_step(&mut self, id: &str, wall: u64) {
-        self.with_engine(|engine, _| engine.remove_script(id, wall, true));
+    /// An uninstall's part of the home: a refused file of that id is forgotten.
+    pub(crate) fn uninstall_registered(&mut self, id: &str) {
         self.install.refused.retain(|refused| refused.id != id);
         self.forget_installed(id);
     }
@@ -298,8 +186,9 @@ impl Home {
             .map(|(id, _)| id)
             .collect();
         for id in &ids {
-            self.with_engine(|engine, _| engine.remove_script(id, wall, false));
+            self.recipes.remove_script(id, wall, false);
         }
+        self.recipes_synced();
         self.install.installed_at.clear();
         let refused: Vec<String> = self
             .install
@@ -322,6 +211,7 @@ impl Home {
     /// print, one per file. Reads the storage figures last.
     pub fn load_installed_scripts(
         &mut self,
+        runners: &mut RecipeRunners,
         storage: &dyn Storage,
         runtimes: &Arc<dyn ScriptRuntimes>,
         clock: &ScriptClock,
@@ -375,9 +265,9 @@ impl Home {
                 if let Some(reason) = self.memory_refusal(id, runtimes.memory_limit()) {
                     return Err(reason);
                 }
-                let summary = self
-                    .recipes
+                let summary = runners
                     .load_script_as(
+                        &mut self.recipes,
                         &signed.source,
                         Arc::clone(runtimes),
                         Arc::clone(clock),
@@ -392,7 +282,7 @@ impl Home {
                             .to_string()
                     })?;
                 if summary.id != *id {
-                    self.recipes.remove_script(&summary.id, 0, false);
+                    runners.unload_script(&mut self.recipes, &summary.id, 0, false);
                     return Err(format!(
                         "the file is named {id} but the recipe is {}",
                         summary.id

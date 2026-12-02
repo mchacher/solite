@@ -47,8 +47,7 @@ impl World {
         rig.now = now;
         let g = rig.garage();
         let clock: ScriptClock = Arc::new(|| 0);
-        rig.home
-            .load_script_recipe(SCRIPT, Arc::new(SystemRuntimes), clock)
+        rig.load_script(SCRIPT, Arc::new(SystemRuntimes), clock)
             .unwrap();
         let mut settings = json!({"home.timezone": "Europe/Paris"});
         if located {

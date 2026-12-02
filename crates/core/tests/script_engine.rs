@@ -11,10 +11,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
+use solite_core::recipes::locked_host::Exclusive;
 use solite_core::recipes::script::{
     NewRuntime, SYSTEM_SHARED_LIMIT, ScriptRuntimes, SystemRuntimes,
 };
-use solite_core::recipes::{MAX_SCRIPT_RECIPES, RecipeEngine, ScriptClock, ScriptSource};
+use solite_core::recipes::{MAX_SCRIPT_RECIPES, ScriptClock};
 use solite_core::update::Version;
 use support::*;
 
@@ -66,8 +67,7 @@ fn load_all(rig: &mut Rig, count: usize) {
 fn load_all_in(rig: &mut Rig, count: usize, runtimes: Arc<dyn ScriptRuntimes>) {
     let clock = ticking();
     for n in 1..=count {
-        rig.home
-            .load_script_recipe(&source_of(n), Arc::clone(&runtimes), Arc::clone(&clock))
+        rig.load_script(&source_of(n), Arc::clone(&runtimes), Arc::clone(&clock))
             .unwrap_or_else(|e| panic!("recipe {n}: {e}"));
     }
 }
@@ -258,36 +258,34 @@ fn a_recipe_that_loops_is_stopped_at_200_ms_and_the_others_run() {
     }
 }
 
-fn installed(n: usize) -> ScriptSource {
-    let _ = n;
-    ScriptSource::Installed {
-        version: Version::new(1, 0, 0),
-    }
-}
-
-fn engine_with(count: usize) -> (RecipeEngine, Arc<dyn ScriptRuntimes>, ScriptClock) {
+fn engine_with(count: usize) -> (Rig, Arc<dyn ScriptRuntimes>, ScriptClock) {
     let runtimes: Arc<dyn ScriptRuntimes> = Arc::new(SystemRuntimes);
     let clock = ticking();
-    let mut engine = RecipeEngine::new();
+    let mut rig = Rig::new();
     for n in 1..=count {
-        engine
-            .load_script_as(
+        rig.home
+            .load_installed_script_recipe(
+                rig.task.runners_mut(),
                 &source_of(n),
+                Version::new(1, 0, 0),
                 Arc::clone(&runtimes),
                 Arc::clone(&clock),
-                installed(n),
             )
             .unwrap();
     }
-    (engine, runtimes, clock)
+    (rig, runtimes, clock)
 }
 
-fn malloc(engine: &RecipeEngine) -> i64 {
-    engine.script_runtime_usage().unwrap().malloc_size
+fn malloc(rig: &Rig) -> i64 {
+    rig.task
+        .runners()
+        .script_runtime_usage()
+        .unwrap()
+        .malloc_size
 }
 
-fn share_of(engine: &RecipeEngine, id: &str) -> Option<usize> {
-    engine
+fn share_of(rig: &Rig, id: &str) -> Option<usize> {
+    rig.home
         .script_stats()
         .into_iter()
         .find(|(name, _)| name == id)
@@ -303,7 +301,11 @@ fn removing_a_recipe_frees_its_context_and_its_share_the_first_one_too() {
     // The recipe loaded second, then the first: each frees about what it held.
     for n in [2, 1] {
         let before = malloc(&engine);
-        assert!(engine.remove_script(&id_of(n), 0, false));
+        assert!(
+            engine
+                .home
+                .unload_script_recipe(engine.task.runners_mut(), &id_of(n))
+        );
         let after = malloc(&engine);
         let freed = (before - after) as usize;
         assert!(
@@ -316,17 +318,23 @@ fn removing_a_recipe_frees_its_context_and_its_share_the_first_one_too() {
     let mut sizes = Vec::new();
     for _ in 0..5 {
         engine
-            .load_script_as(
+            .home
+            .load_installed_script_recipe(
+                engine.task.runners_mut(),
                 &source_of(1),
+                Version::new(1, 0, 0),
                 Arc::clone(&runtimes),
                 Arc::clone(&clock),
-                installed(1),
             )
             .unwrap();
         sizes.push(malloc(&engine));
         let held = share_of(&engine, &id_of(1)).unwrap();
         assert!(held.abs_diff(share) < share / 5, "{held} against {share}");
-        assert!(engine.remove_script(&id_of(1), 0, false));
+        assert!(
+            engine
+                .home
+                .unload_script_recipe(engine.task.runners_mut(), &id_of(1))
+        );
     }
     assert!(
         sizes.windows(2).all(|w| w[1].abs_diff(w[0]) < 2_000),
@@ -344,15 +352,14 @@ fn updating_a_recipe_drops_the_old_context_before_the_new_one_and_keeps_the_othe
     let other = share_of(&engine, &id_of(3)).unwrap();
     let source = source_of(2).replace("1.0.0", "1.0.1");
     let replaced = engine
+        .task
         .replace_script(
+            &Exclusive::new(&mut engine.home),
             &id_of(2),
             &source,
             Version::new(1, 0, 1),
             &runtimes,
             &clock,
-            0,
-            0,
-            &mut || Ok(()),
         )
         .unwrap();
     assert_eq!(replaced.old_version, Version::new(1, 0, 0));
@@ -380,8 +387,7 @@ fn a_job_queued_at_load_fails_that_load_and_never_runs_in_another_recipes_call()
         .map(|n| instance(&mut rig, &g, n, "listen-motion"))
         .collect();
     let refused = rig
-        .home
-        .load_script_recipe(JOB_AT_LOAD, Arc::new(SystemRuntimes), ticking())
+        .load_script(JOB_AT_LOAD, Arc::new(SystemRuntimes), ticking())
         .unwrap_err();
     assert!(
         refused.contains("took more than 1000 ms when loaded"),
@@ -478,13 +484,11 @@ fn a_definition_over_its_bound_is_refused_at_load_and_one_at_the_bound_loads() {
     };
     let mut rig = Rig::new();
     let refused = rig
-        .home
-        .load_script_recipe(&source(MAX_INFO_BYTES), Arc::new(SystemRuntimes), ticking())
+        .load_script(&source(MAX_INFO_BYTES), Arc::new(SystemRuntimes), ticking())
         .unwrap_err();
     assert!(refused.contains("definition too large"), "{refused}");
     let fits = MAX_INFO_BYTES - 200;
-    rig.home
-        .load_script_recipe(&source(fits), Arc::new(SystemRuntimes), ticking())
+    rig.load_script(&source(fits), Arc::new(SystemRuntimes), ticking())
         .unwrap();
 }
 
@@ -604,8 +608,8 @@ fn a_books_bytes_are_in_the_share_and_the_runtime_and_leave_at_the_stop_and_at_t
         let (_, runtime) = resources(rig);
         (
             runtime["held"].as_u64().unwrap() as usize,
-            rig.home
-                .recipes()
+            rig.task
+                .runners()
                 .script_runtime_usage()
                 .unwrap()
                 .malloc_size as usize,
@@ -635,7 +639,10 @@ fn a_books_bytes_are_in_the_share_and_the_runtime_and_leave_at_the_stop_and_at_t
     assert_eq!(total, blocks, "no book left in the runtime");
     // A new instance, then the recipe removed with it: nothing stays charged.
     instance(&mut rig, &g, 1, "book-on");
-    assert!(rig.home.unload_script_recipe(&id_of(1)));
+    assert!(
+        rig.home
+            .unload_script_recipe(rig.task.runners_mut(), &id_of(1))
+    );
     let (total, blocks) = blocks_only(&mut rig);
     assert_eq!(total, blocks, "a recipe removed leaves no book behind");
 }
@@ -652,6 +659,7 @@ fn sixteen_instances_at_every_bound_start_with_their_books_inside_the_limit() {
     for k in 0..MAX_SCRIPT_RECIPES {
         rig.home
             .load_installed_script_recipe(
+                rig.task.runners_mut(),
                 &bounds.replace("id: \"book-bounds\"", &format!("id: \"book-bounds-{k}\"")),
                 Version::new(1, 0, 0),
                 Arc::clone(&runtimes),
@@ -675,8 +683,8 @@ fn sixteen_instances_at_every_bound_start_with_their_books_inside_the_limit() {
     }
     let (total, limit) = rig.home.recipes().script_runtime_figures().unwrap();
     let blocks = rig
-        .home
-        .recipes()
+        .task
+        .runners()
         .script_runtime_usage()
         .unwrap()
         .malloc_size as usize;

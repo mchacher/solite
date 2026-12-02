@@ -381,6 +381,8 @@ Differences of value in the history (D94), no new name: `aggregation=raw` answer
 
 Difference of value in the health (D92), no new name: another method than `GET` on `/api/v1/health` answers 405, as every route of the box (Sowel's server answers 404); a request with a token is refused the extra fields while no account exists.
 
+Differences of value in a recipe instance's write (D124, spec 099), none a new name or shape: `POST`, `PUT`, `DELETE /api/v1/recipe-instances` and `POST .../enable` and `.../disable` answer `503 {"error": "Recipes busy"}` when the box's recipes have not taken the write within 5 seconds (nothing was done), which Sowel's routes never answer; and the settle after the deletion of an equipment or a zone (an instance's settings pruned, an instance disabled) is applied a few milliseconds after the answer, where Sowel's runs in the request.
+
 Differences of value in the restart (D79), none a new name or shape: `POST /api/v1/system/restart` is Sowel's
 route (it restarts Sowel's container through docker, answers `{success, message}` and refuses with 400, 403, 409 and 503
 of its own); Solite's restarts the box, answers the same shape, 200 `{"success": true, "message": "Restarting"}`, and refuses with 409 while an update, an

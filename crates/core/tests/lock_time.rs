@@ -1,8 +1,12 @@
-//! How long the engine holds the home lock for one batch of measures (spec 027, R5): the realistic
-//! home of decision D20, one WebSocket client listening to everything, and one turn of the
-//! engine's loop under the lock (`measures`, `recompute`, `tick`, `run_recipes`, as
-//! `engine::run` does) for a temperature report and for a motion report. A measurement, not a
-//! gate: run it in release on the Mac and copy the figures into `docs/memory-budget.md`.
+//! How long the engine holds the home lock for one batch of measures (spec 027, R5), and, since spec
+//! 099, how long the recipes' task works for it apart: the realistic home of decision D20, one
+//! WebSocket client listening to everything, one turn of the engine's loop under the lock
+//! (`measures`, `recompute`, `tick`, as `engine::run` does) for a temperature report and for a
+//! motion report, and then the recipes' units the turn left (`step_all`: the calls, run with no
+//! lock held, the lock taken for each plan, read and apply). Before spec 099 the engine's hold
+//! included the recipes' calls: the figures in `docs/memory-budget.md` of that time are the
+//! baseline. A measurement, not a gate: run it in release on the Mac and copy the figures into
+//! `docs/memory-budget.md`.
 //!
 //! ```text
 //! cargo test --release -p solite-core --features script-recipes --test lock_time -- --ignored --nocapture
@@ -10,7 +14,6 @@
 
 use std::time::Instant;
 
-use solite_core::home::Home;
 use solite_core::radio::measures::{Measure, Value as MeasureValue};
 use solite_core::radio::{MeasureEvent, Sender};
 
@@ -33,32 +36,53 @@ fn report(device: u8, kind: &'static str, value: MeasureValue, unit: &'static st
     }
 }
 
-/// The time of one turn under the lock, in microseconds: the mean and the longest of `TURNS`.
+/// The time of one turn under the lock (the engine's hold) and of the recipes' units that follow it
+/// (the task's work, the lock never held for a call), in microseconds: the mean and the longest of
+/// `TURNS`, for each.
+struct Figures {
+    engine: (f64, f64),
+    recipes: (f64, f64),
+}
+
 fn time_turns(
-    home: &mut Home,
+    built: &mut realistic::Realistic,
     client: solite_core::live::ClientId,
     make: impl Fn(usize) -> MeasureEvent,
     now: &mut u64,
-) -> (f64, f64) {
+) -> Figures {
     let mut random = realistic::random();
-    let hub = home.live();
-    let mut total = 0f64;
-    let mut longest = 0f64;
+    let hub = built.home.live();
+    let (mut total, mut longest) = (0f64, 0f64);
+    let (mut recipes_total, mut recipes_longest) = (0f64, 0f64);
     for turn in 0..TURNS {
         *now += 1000;
         let event = make(turn);
         let start = Instant::now();
-        home.measures(&event, *now, &mut random).unwrap();
-        home.recompute(*now);
-        home.tick(*now);
-        home.run_recipes(*now, *now);
+        built.home.measures(&event, *now, &mut random).unwrap();
+        built.home.recompute(*now);
+        built.home.tick(*now);
         let spent = start.elapsed().as_secs_f64() * 1e6;
         total += spent;
         longest = longest.max(spent);
+        let start = Instant::now();
+        realistic::run_recipes(&mut built.task, &built.clock, &mut built.home, *now);
+        let spent = start.elapsed().as_secs_f64() * 1e6;
+        recipes_total += spent;
+        recipes_longest = recipes_longest.max(spent);
         // The client reads its queue (outside the lock in the engine), so it never overflows.
         while hub.pop(client).is_some() {}
     }
-    (total / TURNS as f64, longest)
+    Figures {
+        engine: (total / TURNS as f64, longest),
+        recipes: (recipes_total / TURNS as f64, recipes_longest),
+    }
+}
+
+fn print(what: &str, figures: &Figures) {
+    println!(
+        "{what}: engine's turn mean {:.1} us, longest {:.1} us; recipes' units mean {:.1} us, longest {:.1} us",
+        figures.engine.0, figures.engine.1, figures.recipes.0, figures.recipes.1
+    );
 }
 
 #[test]
@@ -73,8 +97,8 @@ fn one_batch_of_measures_holds_the_home_lock() {
         r#"{"type":"subscribe","topics":["devices","equipments","zones","recipes"]}"#
     ));
     let mut now = T0;
-    let (mean, longest) = time_turns(
-        &mut built.home,
+    let figures = time_turns(
+        &mut built,
         client,
         |turn| {
             report(
@@ -86,9 +110,9 @@ fn one_batch_of_measures_holds_the_home_lock() {
         },
         &mut now,
     );
-    println!("lock per temperature batch: mean {mean:.1} us, longest {longest:.1} us");
-    let (mean, longest) = time_turns(
-        &mut built.home,
+    print("per temperature batch", &figures);
+    let figures = time_turns(
+        &mut built,
         client,
         |turn| {
             let sensor = [10u8, 20, 30][turn % 3];
@@ -96,7 +120,7 @@ fn one_batch_of_measures_holds_the_home_lock() {
         },
         &mut now,
     );
-    println!("lock per motion batch: mean {mean:.1} us, longest {longest:.1} us");
+    print("per motion batch", &figures);
 }
 
 // ---- Script instances (spec 041, R6.1; spec 046) ----
@@ -111,8 +135,9 @@ fn with_instances(count: usize) -> realistic::Realistic {
     let mut built = realistic::build(&mut random);
     for id in built.instance_ids.drain(..) {
         let path = format!("/api/v1/recipe-instances/{id}");
-        let gone = solite_core::api::handle(
+        let gone = realistic::answer(
             &mut built.home,
+            &mut built.task,
             &request("DELETE", &path, b""),
             T0,
             &mut random,
@@ -126,8 +151,9 @@ fn with_instances(count: usize) -> realistic::Realistic {
                        "timeout": "20s", "maxOnDuration": "5m"}
         })
         .to_string();
-        let created = solite_core::api::handle(
+        let created = realistic::answer(
             &mut built.home,
+            &mut built.task,
             &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
             T0,
             &mut random,
@@ -137,8 +163,8 @@ fn with_instances(count: usize) -> realistic::Realistic {
     built
 }
 
-fn motion_batches(home: &mut Home) -> (f64, f64) {
-    let hub = home.live();
+fn motion_batches(built: &mut realistic::Realistic) -> Figures {
+    let hub = built.home.live();
     let client = hub.connect().expect("a free slot");
     assert!(hub.subscribe(
         client,
@@ -146,7 +172,7 @@ fn motion_batches(home: &mut Home) -> (f64, f64) {
     ));
     let mut now = T0;
     time_turns(
-        home,
+        built,
         client,
         |turn| {
             let sensor = [10u8, 20, 30][turn % 3];
@@ -160,10 +186,8 @@ fn motion_batches(home: &mut Home) -> (f64, f64) {
 #[ignore = "slow: a measurement, run in release with --nocapture; figures in docs/memory-budget.md"]
 fn a_motion_event_through_the_script_with_three_instances() {
     let mut built = with_instances(3);
-    let (mean, longest) = motion_batches(&mut built.home);
-    println!(
-        "lock per motion batch, 3 instances of motion-light: mean {mean:.1} us, longest {longest:.1} us"
-    );
+    let figures = motion_batches(&mut built);
+    print("per motion batch, 3 instances of motion-light", &figures);
 }
 
 #[test]
@@ -172,9 +196,10 @@ fn one_motion_event_to_the_most_instances() {
     // A script recipe holds at most `MAX_INSTANCES_PER_SCRIPT` instances (4).
     let count = solite_core::recipes::MAX_INSTANCES_PER_SCRIPT;
     let mut built = with_instances(count);
-    let (mean, longest) = motion_batches(&mut built.home);
-    println!(
-        "lock per motion batch, {count} instances of motion-light: mean {mean:.1} us, longest {longest:.1} us"
+    let figures = motion_batches(&mut built);
+    print(
+        &format!("per motion batch, {count} instances of motion-light"),
+        &figures,
     );
 }
 
@@ -198,7 +223,7 @@ fn one_motion_event_wakes_the_sixteen_instances() {
     ];
     assert_eq!(ids.len(), solite_core::recipes::MAX_SCRIPT_RECIPES);
     for id in &ids[1..] {
-        realistic::install_motion_light_as(&mut built.home, id, 0);
+        realistic::install_motion_light_as(&mut built.home, built.task.runners_mut(), id, 0);
     }
     // 16 instances, 2 per recipe, all on the first zone and its lights.
     let mut random = realistic::random();
@@ -210,8 +235,9 @@ fn one_motion_event_wakes_the_sixteen_instances() {
                            "timeout": "20s", "maxOnDuration": "5m"}
             })
             .to_string();
-            let created = solite_core::api::handle(
+            let created = realistic::answer(
                 &mut built.home,
+                &mut built.task,
                 &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
                 T0,
                 &mut random,
@@ -233,7 +259,7 @@ fn one_motion_event_wakes_the_sixteen_instances() {
         .unwrap();
     built.home.recompute(now);
     built.home.tick(now);
-    built.home.run_recipes(now, now);
+    realistic::run_recipes(&mut built.task, &built.clock, &mut built.home, now);
     let queued = built.home.orders().unattended_len();
     let cap = solite_core::orders::MAX_UNATTENDED;
     println!("orders queued by the first wake: {queued} of {cap} ({})", {
@@ -244,7 +270,7 @@ fn one_motion_event_wakes_the_sixteen_instances() {
         }
     });
     now += 1000;
-    let (mean, longest) = {
+    let figures = {
         let hub = built.home.live();
         let client = hub.connect().expect("a free slot");
         assert!(hub.subscribe(
@@ -252,7 +278,7 @@ fn one_motion_event_wakes_the_sixteen_instances() {
             r#"{"type":"subscribe","topics":["devices","equipments","zones","recipes"]}"#
         ));
         time_turns(
-            &mut built.home,
+            &mut built,
             client,
             |turn| {
                 let sensor = [10u8, 20, 30][turn % 3];
@@ -261,7 +287,5 @@ fn one_motion_event_wakes_the_sixteen_instances() {
             &mut now,
         )
     };
-    println!(
-        "lock per motion batch, 16 instances of 8 recipes: mean {mean:.1} us, longest {longest:.1} us"
-    );
+    print("per motion batch, 16 instances of 8 recipes", &figures);
 }

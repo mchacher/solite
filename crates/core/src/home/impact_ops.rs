@@ -321,7 +321,7 @@ impl Home {
             }
             Kind::RecipeToggle => {
                 let instance = action.instance_id.as_deref().unwrap_or("");
-                self.set_recipe_enabled(instance, action.enabled.unwrap_or(false), now)
+                self.queue_recipe_enabled(instance, action.enabled.unwrap_or(false))
             }
             Kind::RecipeParams => {
                 let instance = action.instance_id.as_deref().unwrap_or("");
@@ -338,8 +338,7 @@ impl Home {
                 {
                     merged.extend(given);
                 }
-                self.update_recipe_instance(instance, Value::Object(merged), now)
-                    .map(|_| ())
+                self.queue_recipe_params(instance, Value::Object(merged))
             }
         }
     }

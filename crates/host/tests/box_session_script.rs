@@ -2232,23 +2232,24 @@ fn script_phase_check(lines: &str) -> (bool, String) {
     )
 }
 
-/// The phase's line, and the two lines of the depth script before it (the engine thread's, and the
-/// router's create on the `script` thread), with the depth the engine was called at.
+/// The phase's line, and the two lines of the depth script before it (the router's create through
+/// the `api` thread and the start on the `script` thread, with the depth the engine was called at,
+/// and the `api` thread's own, with the bytes the deepest write used), spec 099.
 fn phase_with_depth(
     internal_min: u32,
     engine: u32,
     script: u32,
-    called: (u32, u32),
+    api: u32,
+    called: u32,
     post: u32,
 ) -> String {
     format!(
-        "I (8000) solite_firmware::simulated::script_phase: script phase: engine thread, depth 600, engine called at {}\nI (8500) solite_firmware::simulated::script_phase: script phase: script thread, POST status {post}, depth 600, engine called at {}\nI (9000) solite_firmware::simulated::script_phase: recipes: script motion-light 14 KB source; psram +250 KB (peak +300 KB); internal +50 KB (min {internal_min} KB free); engine stack {engine} of 32768 unused; script thread stack {script} of 32768 unused; heap peak 480 KB\n",
-        called.0, called.1
+        "I (8500) solite_firmware::simulated::script_phase: script phase: script thread, POST status {post}, depth 600, engine called at {called}\nI (8800) solite_firmware::simulated::script_phase: script phase: api thread, POST status {post}, nested body status 400, create used 4096 bytes, nested body 12000 bytes, of the 20480 of the box's stack {api} unused\nI (9000) solite_firmware::simulated::script_phase: recipes: script motion-light 14 KB source; psram +250 KB (peak +300 KB); internal +50 KB (min {internal_min} KB free); engine stack {engine} of 24576 unused; script thread stack {script} of 32768 unused; api thread stack {api} of 20480 unused; heap peak 480 KB\n"
     )
 }
 
 fn phase_line(internal_min: u32, engine: u32, script: u32) -> String {
-    phase_with_depth(internal_min, engine, script, (592, 592), 201)
+    phase_with_depth(internal_min, engine, script, 8000, 592, 201)
 }
 
 fn sizes_line(peak3: u64) -> String {
@@ -2300,14 +2301,21 @@ fn the_script_phase_needs_its_line_the_internal_ram_and_both_stacks() {
         reason.contains("internal RAM minimum free is 63 KB"),
         "{reason}"
     );
-    // Each stack at its margin, one byte below.
-    assert!(script_phase_check(&(phase_line(64, 2048, 2048) + &sizes_line(1))).0);
-    let (ok, reason) = script_phase_check(&(phase_line(76, 2047, 8032) + &sizes_line(1)));
+    // Each stack at its margin, one byte below (the engine's and the `api` thread's 4 KB, the
+    // `script` thread's 2 KB: spec 099).
+    assert!(
+        script_phase_check(&(phase_with_depth(64, 4096, 2048, 4096, 592, 201) + &sizes_line(1))).0
+    );
+    let (ok, reason) = script_phase_check(&(phase_line(76, 4095, 8032) + &sizes_line(1)));
     assert!(!ok);
-    assert!(reason.contains("engine thread keeps 2047"), "{reason}");
+    assert!(reason.contains("engine thread keeps 4095"), "{reason}");
     let (ok, reason) = script_phase_check(&(phase_line(76, 5824, 2047) + &sizes_line(1)));
     assert!(!ok);
     assert!(reason.contains("script thread keeps 2047"), "{reason}");
+    let (ok, reason) =
+        script_phase_check(&(phase_with_depth(76, 5824, 8032, 4095, 592, 201) + &sizes_line(1)));
+    assert!(!ok);
+    assert!(reason.contains("api thread keeps 4095"), "{reason}");
 }
 
 #[test]
@@ -2326,26 +2334,19 @@ fn the_script_phase_needs_its_heap_peak_at_most_612_kb_with_the_instances_runnin
 }
 
 #[test]
-fn the_script_phase_needs_the_depth_script_to_reach_the_engine_on_both_threads_and_a_201() {
+fn the_script_phase_needs_the_depth_script_to_reach_the_engine_on_the_script_thread_and_a_201() {
     let sizes = sizes_line(1);
     // A stack that is unused because the recursion never got to call the engine proves nothing.
     let (ok, reason) =
-        script_phase_check(&(phase_with_depth(76, 5824, 8032, (0, 592), 201) + &sizes));
-    assert!(!ok);
-    assert!(
-        reason.contains("engine called at 0") && reason.contains("engine thread"),
-        "{reason}"
-    );
-    let (ok, reason) =
-        script_phase_check(&(phase_with_depth(76, 5824, 8032, (592, 0), 201) + &sizes));
+        script_phase_check(&(phase_with_depth(76, 5824, 8032, 8000, 0, 201) + &sizes));
     assert!(!ok);
     assert!(
         reason.contains("engine called at 0") && reason.contains("script thread"),
         "{reason}"
     );
-    // The router's create on the script thread did not answer 201.
+    // The router's create through the `api` and `script` threads did not answer 201.
     let (ok, reason) =
-        script_phase_check(&(phase_with_depth(76, 5824, 8032, (592, 592), 500) + &sizes));
+        script_phase_check(&(phase_with_depth(76, 5824, 8032, 8000, 592, 500) + &sizes));
     assert!(!ok);
     assert!(reason.contains("answered 500, not 201"), "{reason}");
     // The lines missing.

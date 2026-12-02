@@ -12,23 +12,32 @@ use std::time::Duration;
 
 use solite_core::supervisor::{Snapshot, Watched};
 
-/// Index of a watched thread in the tables below: `Script`, `Recipe`, `Live`, `Workers`, the
+/// Index of a watched thread in the tables below: `Script`, `Api`, `Recipe`, `Live`, `Workers`, the
 /// order of `Watch::check`. `Server` has no table: the health call watches it.
 fn index(watched: Watched) -> Option<usize> {
     match watched {
         Watched::Script => Some(0),
-        Watched::Recipe => Some(1),
-        Watched::Live => Some(2),
-        Watched::Workers => Some(3),
+        Watched::Api => Some(1),
+        Watched::Recipe => Some(2),
+        Watched::Live => Some(3),
+        Watched::Workers => Some(4),
         Watched::Server => None,
     }
 }
 
 /// Jobs finished (turns made) by each thread; wraps, which the watch tolerates.
-static BEATS: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
-/// Callers waiting for the script and recipe threads (the workers' and the live thread's are read
-/// where they live: the core's slots, the sessions).
-static WAITING: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+static BEATS: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
+/// Callers waiting for the script, api and recipe threads (the workers' and the live thread's are
+/// read where they live: the core's slots, the sessions).
+static WAITING: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+/// 1 while the `script` thread (the recipes' task) has a unit to do or is doing one, 0 when it
+/// waits for work: with the callers waiting for it, the work waiting the watch reads (spec 099).
+static SCRIPT_BUSY: AtomicU32 = AtomicU32::new(0);
+
+/// The `script` thread says whether it has work waiting (a unit to run) at the start of its turn.
+pub fn script_busy(busy: bool) {
+    SCRIPT_BUSY.store(u32::from(busy), Ordering::SeqCst);
+}
 
 /// Says that `watched` finished a job or made a turn.
 pub fn beat(watched: Watched) {
@@ -37,12 +46,13 @@ pub fn beat(watched: Watched) {
     }
 }
 
-/// A caller waiting for the `script` or `recipe` thread, counted from before it takes the
+/// A caller waiting for the `script`, `api` or `recipe` thread, counted from before it takes the
 /// thread's lock until its answer came or its send failed (the drop).
 #[must_use = "the caller counts as waiting only while this guard lives"]
 pub struct Waiting(usize);
 
-/// Counts a caller as waiting for `watched` (`Script` or `Recipe`; another thread counts nothing).
+/// Counts a caller as waiting for `watched` (`Script`, `Api` or `Recipe`; another thread counts
+/// nothing).
 pub fn waiting(watched: Watched) -> Waiting {
     let slot = index(watched).filter(|i| *i < WAITING.len());
     if let Some(i) = slot {
@@ -62,14 +72,14 @@ impl Drop for Waiting {
     }
 }
 
-/// The four snapshots the watch takes each second, in its order.
-pub fn snapshot() -> [Snapshot; 4] {
+/// The five snapshots the watch takes each second, in its order.
+pub fn snapshot() -> [Snapshot; 5] {
     let beats = |i: usize| BEATS[i].load(Ordering::Relaxed);
     let waiting = |i: usize| WAITING[i].load(Ordering::SeqCst);
     [
         Snapshot {
             beats: beats(0),
-            waiting: waiting(0),
+            waiting: waiting(0) + SCRIPT_BUSY.load(Ordering::SeqCst),
         },
         Snapshot {
             beats: beats(1),
@@ -77,31 +87,35 @@ pub fn snapshot() -> [Snapshot; 4] {
         },
         Snapshot {
             beats: beats(2),
-            waiting: crate::live_ws::clients(),
+            waiting: waiting(2),
         },
         Snapshot {
             beats: beats(3),
+            waiting: crate::live_ws::clients(),
+        },
+        Snapshot {
+            beats: beats(4),
             waiting: crate::http_server::workers_taken(),
         },
     ]
 }
 
 #[cfg(feature = "watch-hooks")]
-static HANG: [std::sync::atomic::AtomicBool; 5] =
-    [const { std::sync::atomic::AtomicBool::new(false) }; 5];
+static HANG: [std::sync::atomic::AtomicBool; 6] =
+    [const { std::sync::atomic::AtomicBool::new(false) }; 6];
 
 /// The test hook: `watched` hangs at its next job (the server: its health call goes to a closed
 /// port). Only the build with `watch-hooks` has it.
 #[cfg(feature = "watch-hooks")]
 pub fn hang(watched: Watched) {
-    let slot = index(watched).unwrap_or(4);
+    let slot = index(watched).unwrap_or(5);
     HANG[slot].store(true, Ordering::SeqCst);
 }
 
 /// True when the hook asked `watched` to hang.
 #[cfg(feature = "watch-hooks")]
 pub fn hung(watched: Watched) -> bool {
-    HANG[index(watched).unwrap_or(4)].load(Ordering::SeqCst)
+    HANG[index(watched).unwrap_or(5)].load(Ordering::SeqCst)
 }
 
 /// Without the hook nothing is ever asked to hang.

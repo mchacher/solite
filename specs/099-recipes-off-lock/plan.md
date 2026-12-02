@@ -10,7 +10,7 @@ threaded test with its own timeout (docs/agents.md, "No hang").
 
 ## Steps
 
-- [ ] 1. **Read and confirm** (no code): list every path that reaches a `Recipe` or the runtime
+- [x] 1. **Read and confirm** (no code): list every path that reaches a `Recipe` or the runtime
       (`natives`, `recipe.`, `script_runtime`, `with_engine`, `engine_reads_home`, `ScriptThread`,
       `start_recipes`) into the plan's notes; confirm ESP-IDF's default thread priority (5) and
       `CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1`, and that `pthread_mutex` is a FreeRTOS mutex with
@@ -18,28 +18,28 @@ threaded test with its own timeout (docs/agents.md, "No hang").
       that QuickJS measures its stack limit from the calling thread at each call
       (`JS_UpdateStackTop`, `limits.rs:272`), else the task updates it before each call; measure the baseline (Mac: `lock_time` and
       `engine_load` with 16 instances; QEMU: the script phase's stacks) and write it in D124.
-- [ ] 2. **Living spec, D124, memory budget, architecture**: the delta of spec.md applied first.
-- [ ] 3. **SDK**: `StateSource`, `Recipe::state_source` (no default); every implementor (scripts,
+- [x] 2. **Living spec, D124, memory budget, architecture**: the delta of spec.md applied first.
+- [x] 3. **SDK**: `StateSource`, `Recipe::state_source` (no default); every implementor (scripts,
       the core's test recipes).
-- [ ] 4. **Core, the split** (R2, R5): `RecipeRunners` and `RunnerFigures`; `RecipeEngine` without
+- [x] 4. **Core, the split** (R2, R5): `RecipeRunners` and `RunnerFigures`; `RecipeEngine` without
       `Recipe` objects; the books as `Arc<Mutex<Book>>`, the state sources, `state_of` and
       `write_kept` through them; `RecipeRig` in the tests' support and the existing tests moved to
       it (R7's list), `lock_time.rs` rewritten.
-- [ ] 5. **Core, `LockedHost` and the call context** (R4): `NativeHost`'s code run inside a short
+- [x] 5. **Core, `LockedHost` and the call context** (R4): `NativeHost`'s code run inside a short
       lock per method; `book.fire` and `next_at` on the context's time zone.
-- [ ] 6. **Core, `RecipeTask`** (R3): units, plan/call/apply, the order (a)-(e), the burst yield,
+- [x] 6. **Core, `RecipeTask`** (R3): units, plan/call/apply, the order (a)-(e), the burst yield,
       `Idle { until }`; the `TaskInbox`; `LoopRecipes` (`Inline` capped at 64 units, `Doorbell`) in `run_metered`, `run_recipes`
       removed; the counters; the two `LoadMeter` maxima and the `load:` line.
-- [ ] 7. **Core, the API** (R6): `Reply::RecipeWrite` for the instance writes (and the Sowel routes
+- [x] 7. **Core, the API** (R6): `Reply::RecipeWrite` for the instance writes (and the Sowel routes
       that make or change one); settles queued with the merge; `recipeQueue` in
       `/system/resources`; `Reason::ApiStuck` (code 16).
-- [ ] 8. **Core, jobs and boot** (R7): the load steps as units, the boot load building the
+- [x] 8. **Core, jobs and boot** (R7): the load steps as units, the boot load building the
       runners, the first unit starting the instances.
-- [ ] 9. **Host** (`crates/host/src/serve.rs`): the `recipes` thread with `Doorbell` under
+- [x] 9. **Host** (`crates/host/src/serve.rs`): the `recipes` thread with `Doorbell` under
       `--serve`, its wait divided by `--speed`, the write handed through the inbox (5 s to be
       taken), the recipe jobs' `ScriptThread` through the inbox (`:463`), `Inline` without `--serve`; the test scripts
       `slow-190.js`, `loop-200.js`.
-- [ ] 10. **Firmware** (R8, R9, R7): `job_thread::spawn` with core and priority; the `script` thread
+- [x] 10. **Firmware** (R8, R9, R7): `job_thread::spawn` with core and priority; the `script` thread
       as the recipes task (core 1, priority 2, PSRAM 32 KB); the `api` thread (core 0, PSRAM
       16 KB) with the old `script_loop`; `Watched::Api`; the engine's 16 KB; `ScriptFiles` over
       `JobStorage`; the `heap:` line's stacks; the QEMU image (`simulated.rs`, `script_phase.rs`)
@@ -48,9 +48,9 @@ threaded test with its own timeout (docs/agents.md, "No hang").
       the deepest write and a body nested 128 levels; `script` ≥ 2,048 B with `depth-host`. A gate
       that fails: the engine 24 KB, the `api` thread 20 KB (its cap); the figure in D124 and the
       memory budget; the `api` gate failing at 20 KB stops before the merge (spec R8, R11).
-- [ ] 12. **Search and correct** what the change makes false (feature skill 3.4): the names of the
+- [x] 12. **Search and correct** what the change makes false (feature skill 3.4): the names of the
       spec's "No longer true", plus the code's doc comments.
-- [ ] 13. **Validate**: `sh scripts/validate.sh --changed` while building, `--pre-merge` before the
+- [ ] 13. **Validate** (2026-12-02: after the JSON depth guard, see spec.md, Build notes): `sh scripts/validate.sh --changed` while building, `--pre-merge` before the
       pull request; QEMU (`sh scripts/quiet.sh sh scripts/qemu.sh`).
 - [ ] 14. **Box check with the user** (flash only on their yes): one pass of the interface and a
       motion; the `load:`, `heap:` lines and the supervisor's reason; the result written in

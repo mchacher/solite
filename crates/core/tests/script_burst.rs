@@ -29,8 +29,7 @@ fn a_burst_of_events_on_sixteen_instances_takes_the_same_time_as_before() {
             r#"id: "cases","#,
             &format!(r#"id: "cases-{n}", version: "1.0.0","#),
         );
-        rig.home
-            .load_script_recipe(&source, Arc::new(SystemRuntimes), Arc::clone(&clock))
+        rig.load_script(&source, Arc::new(SystemRuntimes), Arc::clone(&clock))
             .unwrap();
         for _ in 0..2 {
             let (status, body) = rig.post(

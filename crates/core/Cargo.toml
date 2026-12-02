@@ -144,6 +144,10 @@ name = "lock_time"
 required-features = ["script-recipes"]
 
 [[test]]
+name = "recipes_off_lock"
+required-features = ["script-recipes"]
+
+[[test]]
 name = "memory_ceiling"
 required-features = ["script-recipes"]
 

@@ -23,7 +23,8 @@
 //!
 //! `scripts/qemu.sh` fails when the line is missing, the three instances' peak (the `scripts:`
 //! line's) passes 75 % of the script memory limit, the four instances' peak passes that limit, the
-//! internal RAM's minimum is under 64 KB, or either stack keeps less than 2 KB unused.
+//! internal RAM's minimum is under 64 KB, the engine's stack keeps less than 4 KB unused, the `api`
+//! thread's less than 4 KB, or the `script` thread's less than 2 KB.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -34,15 +35,19 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use ed25519_dalek::{Signer, SigningKey};
-use solite_core::api::{Reach, Reply, Request, handle_stream};
+use solite_core::api::{MAX_JSON_DEPTH, Reach, Reply, Request, handle_stream};
 use solite_core::backup::Pacing;
 use solite_core::devices::lock;
-use solite_core::engine::{self, Clocks, Saver, Storage};
+use solite_core::engine::{self, Clocks, Doorbell, Saver, Storage};
 use solite_core::home::Home;
 use solite_core::radio::Radio;
+use solite_core::recipes::ScriptSource;
 use solite_core::recipes::install::catalogue::DEFAULT_CATALOGUE_URL;
 use solite_core::recipes::install::file::{digest, signed_bytes};
-use solite_core::recipes::install::{JobEnv, Op, RecipeInstalls, ScriptThread};
+use solite_core::recipes::install::{JobEnv, Op, RecipeInstalls};
+use solite_core::recipes::runners::RecipeRunners;
+use solite_core::recipes::script::steps::{LoadAnswer, LoadStep};
+use solite_core::recipes::task::{RecipeTask, TaskClocks, TaskInbox, serve, write_wait};
 use solite_core::script_phase_line;
 use solite_core::update::release::{Fetched, Fetcher, Limits};
 use solite_core::update::{HEADER_BYTES, Version};
@@ -58,7 +63,7 @@ use super::{
 };
 use crate::job_thread::{self, FETCH_STACK_BYTES, StackPlace};
 use crate::script_alloc::StudyRuntimes;
-use crate::scripts::{self, SCRIPT_THREAD_STACK_BYTES};
+use crate::scripts::{self, API_THREAD_STACK_BYTES, SCRIPT_THREAD_STACK_BYTES};
 
 /// QEMU's emulated CPU runs the engine far slower than the box's (the first load of a script, which
 /// takes a few ms on the box, passes 100 ms there): the scripts' time limits read a clock running
@@ -276,6 +281,7 @@ fn replay(home: &Mutex<Home>, clocks: &Clocks, start: Instant) -> Result<(), Str
         &mut radio,
         home,
         &mut saver,
+        &mut Doorbell(scripts::inbox().clone()),
         clocks,
         &stop,
         &mut fill,
@@ -305,15 +311,118 @@ fn motion_light_instances(home: &Mutex<Home>) -> Vec<(String, String)> {
         .collect()
 }
 
-fn create(home: &Mutex<Home>, recipe: &str, params: &str) -> Result<String, String> {
-    let value: serde_json::Value = serde_json::from_str(params).map_err(|e| e.to_string())?;
-    lock(home)
-        .create_recipe_instance(recipe, value, wall_ms(), &mut fill)
-        .map(|i| i.id.to_string())
-        .map_err(|f| format!("script phase: {recipe}: {} {}", f.status, f.message))
+/// QuickJS's count `(blocks, bytes)`.
+type Usage = (i64, i64);
+/// What a runtime holds after every recipe was unloaded: `(beyond the base, anchor, books)`.
+type AfterUnload = (usize, usize, usize);
+
+/// The recipes' task of the phase (spec 099): its `script` thread runs from `run`'s start, and the
+/// phase hands it what a program hands it: the router's tickets and the steps of a load.
+struct Task {
+    inbox: &'static TaskInbox,
 }
 
-fn delete_all(home: &Mutex<Home>, recipe: &str) {
+impl Task {
+    /// Loads a script given by `--recipe-script` (built in): logs its line, or why it was refused
+    /// (a script that does not load is not the firmware's failure).
+    fn load_one(
+        &self,
+        name: &str,
+        source: &str,
+        runtimes: &Arc<dyn solite_core::recipes::script::ScriptRuntimes>,
+        clock: &ScriptClock,
+    ) -> Option<solite_core::recipes::script::ScriptSummary> {
+        let step = LoadStep::Load {
+            source: source.to_string(),
+            runtimes: Arc::clone(runtimes),
+            clock: Arc::clone(clock),
+            origin: ScriptSource::BuiltIn,
+        };
+        match self.inbox.run_step(step).map(LoadAnswer::script) {
+            Some(Ok(summary)) => {
+                log::info!(
+                    "recipes: script {} {} from built in ({:.1} KB of source, {:.1} KB in its runtime)",
+                    summary.id,
+                    summary.version.as_deref().unwrap_or("-"),
+                    summary.source_bytes as f64 / 1024.0,
+                    summary.runtime_bytes as f64 / 1024.0,
+                );
+                Some(summary)
+            }
+            Some(Err(reason)) => {
+                log::error!("recipes: script {name}: {reason}");
+                None
+            }
+            None => {
+                log::error!("recipes: script {name}: the recipes' task is not running");
+                None
+            }
+        }
+    }
+
+    /// Takes a script out of the runtime, its instances stopped and kept.
+    fn unload(&self, id: &str) -> bool {
+        self.inbox
+            .run_step(LoadStep::Unload { id: id.to_string() })
+            .is_some_and(LoadAnswer::removed)
+    }
+
+    /// The enabled instances start (the boot's first unit).
+    fn start_all(&self) {
+        let _ = self.inbox.run_step(LoadStep::StartAll);
+    }
+
+    /// QuickJS's own count of the runtime, `(blocks, bytes)`, and what is left after every recipe was
+    /// unloaded: read by the `script` thread.
+    fn measure(&self) -> (Option<Usage>, Option<AfterUnload>) {
+        match self.inbox.run_step(LoadStep::Measure) {
+            Some(LoadAnswer::Measured {
+                usage,
+                after_unload,
+            }) => (usage, after_unload),
+            _ => (None, None),
+        }
+    }
+
+    /// A write of the router, as a worker of the box does it: the router's answer, and when it is a
+    /// ticket for an instance, the recipes' task's (5 s to be taken). (status, body)
+    fn write(&self, home: &Mutex<Home>, method: &str, path: &str, body: &str) -> (u16, String) {
+        let mut random = |bytes: &mut [u8]| fill(bytes);
+        let request = Request {
+            method,
+            path,
+            host: Some("localhost:80"),
+            port: 80,
+            reach: Reach::Lan { name: "solite" },
+            content_type: Some("application/json"),
+            authorization: None,
+            content_length: Some(body.len() as u64),
+            body: body.as_bytes(),
+        };
+        let reply = handle_stream(&mut lock(home), &request, wall_ms(), &mut random);
+        let response = match reply {
+            Reply::RecipeWrite(ticket) => self.inbox.submit_write(ticket, write_wait()),
+            Reply::Whole(response) => response,
+            _ => return (0, String::new()),
+        };
+        (response.status, response.body.unwrap_or_default())
+    }
+}
+
+fn create(task: &Task, home: &Mutex<Home>, recipe: &str, params: &str) -> Result<String, String> {
+    let body = format!(r#"{{"recipeId":"{recipe}","params":{params}}}"#);
+    let (status, answer) = task.write(home, "POST", "/api/v1/recipe-instances", &body);
+    if status != 201 {
+        return Err(format!("script phase: {recipe}: {status} {answer}"));
+    }
+    let value: serde_json::Value = serde_json::from_str(&answer).map_err(|e| e.to_string())?;
+    value["id"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| format!("script phase: {recipe}: no id"))
+}
+
+fn delete_all(task: &Task, home: &Mutex<Home>, recipe: &str) {
     let ids: Vec<String> = lock(home)
         .recipes()
         .instances()
@@ -321,8 +430,14 @@ fn delete_all(home: &Mutex<Home>, recipe: &str) {
         .map(|i| i.id.to_string())
         .collect();
     for id in ids {
-        if let Err(f) = lock(home).delete_recipe_instance(&id) {
-            log::warn!("script phase: delete {id}: {}", f.message);
+        let (status, answer) = task.write(
+            home,
+            "DELETE",
+            &format!("/api/v1/recipe-instances/{id}"),
+            "",
+        );
+        if status != 204 {
+            log::warn!("script phase: delete {id}: {status} {answer}");
         }
     }
 }
@@ -451,20 +566,6 @@ impl Pacing for StepPacing {
     }
 }
 
-/// A recipe job's script steps, on a `script` job thread (32 KB, PSRAM) as the box runs
-/// them: the `recipe` thread's 20 KB cannot hold a script's stack.
-struct ScriptJobThread;
-
-impl ScriptThread for ScriptJobThread {
-    fn run(&self, job: &mut dyn FnMut()) {
-        if let Err(e) =
-            job_thread::run_borrowed(c"script", SCRIPT_THREAD_STACK_BYTES, StackPlace::Psram, job)
-        {
-            log::error!("script phase: {e}");
-        }
-    }
-}
-
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -496,7 +597,7 @@ fn job(
                 storage: files,
                 runtimes,
                 clock: scripts::clock(),
-                script_thread: &ScriptJobThread,
+                script_thread: scripts::inbox(),
                 check_limits: Limits::CHECK,
                 download_limits: Limits::DOWNLOAD,
             };
@@ -588,14 +689,28 @@ fn install_step(home: &Mutex<Home>) -> Result<(), String> {
             free_before.saturating_sub(lowest) / 1024
         );
         // As at start: the files read, checked again and loaded, into a home of no use.
-        let loaded = {
-            let mut scratch = Home::new(INSTALL_WALL_MS);
-            scratch.set_recipe_installs(installs.clone());
-            let lines = scratch.load_installed_scripts(&files, &runtimes, &scripts::clock());
-            lines
-                .iter()
-                .any(|l| l.starts_with(&format!("recipes: script {id} {version} installed")))
-        };
+        // On a `script`-sized thread: the engine's own stack no longer holds a script's load
+        // (spec 099), and a load runs QuickJS's parser.
+        let loaded = job_thread::run(
+            c"script",
+            SCRIPT_THREAD_STACK_BYTES,
+            StackPlace::Psram,
+            || {
+                let mut scratch = Home::new(INSTALL_WALL_MS);
+                scratch.set_recipe_installs(installs.clone());
+                let mut runners = RecipeRunners::for_engine(scratch.recipes());
+                let lines = scratch.load_installed_scripts(
+                    &mut runners,
+                    &files,
+                    &runtimes,
+                    &scripts::clock(),
+                );
+                lines
+                    .iter()
+                    .any(|l| l.starts_with(&format!("recipes: script {id} {version} installed")))
+            },
+        )?
+        .unwrap_or(false);
         let gone = job(
             home,
             Op::Uninstall { id: id.to_string() },
@@ -632,8 +747,81 @@ fn install_step(home: &Mutex<Home>) -> Result<(), String> {
     Ok(())
 }
 
+/// Starts the `script` thread, the recipes' task, as the radio image does (spec 099, D124): core 1
+/// below the engine, 32 KB of PSRAM. Returns once its first unit ran.
+fn start_task(home: &Arc<Mutex<Home>>, clocks: &Clocks) -> Result<Task, String> {
+    let runners = RecipeRunners::for_engine(lock(home).recipes());
+    let mut recipes = RecipeTask::new(
+        runners,
+        TaskClocks {
+            wall: Arc::new(wall_ms),
+            mono: Arc::clone(&clocks.monotonic),
+        },
+        None,
+    );
+    let shared = Arc::clone(home);
+    job_thread::spawn(
+        c"script",
+        SCRIPT_THREAD_STACK_BYTES,
+        StackPlace::Psram,
+        scripts::SCRIPT_PLACEMENT,
+        move || {
+            serve(
+                &mut recipes,
+                &*shared,
+                scripts::inbox(),
+                1,
+                scripts::BURST_REST,
+                &mut |_| scripts::note_stack(),
+            );
+        },
+    )?;
+    if !scripts::inbox().wait_started(std::time::Duration::from_secs(60)) {
+        return Err("script phase: the recipes' task did not start".into());
+    }
+    Ok(Task {
+        inbox: scripts::inbox(),
+    })
+}
+
+/// A body nested to the depth guard's limit: the recipe's id, then `params` of `depth` levels.
+fn nested_body(depth: usize) -> String {
+    let mut params = String::new();
+    for _ in 0..depth {
+        params.push_str(r#"{"a":"#);
+    }
+    params.push('1');
+    for _ in 0..depth {
+        params.push('}');
+    }
+    format!(r#"{{"recipeId":"depth-host","params":{params}}}"#)
+}
+
+/// A probe stack for the `api` thread's measures: the stack a request needs is the same on any
+/// stack, so the router's deepest write is measured on one that cannot overflow, and the gate is
+/// read against the box's `api` stack (`API_THREAD_STACK_BYTES`): what it would have left.
+const API_PROBE_STACK_BYTES: usize = 96 * 1024;
+
+/// The router's handler for a request on an `api` thread (core 0, PSRAM, as the box's, on a probe
+/// stack): the answer, and the bytes of stack the request used, the most the thread ever used.
+fn on_api_thread<T: Send>(job: impl FnOnce() -> T + Send) -> Result<(T, usize), String> {
+    let ran = job_thread::run(
+        c"api",
+        API_PROBE_STACK_BYTES,
+        StackPlace::Psram,
+        move || {
+            let answer = job();
+            (
+                answer,
+                API_PROBE_STACK_BYTES.saturating_sub(job_thread::stack_unused()),
+            )
+        },
+    )?;
+    ran.ok_or_else(|| "script phase: the api thread panicked".to_string())
+}
+
 pub fn run(
-    home: &Mutex<Home>,
+    home: &Arc<Mutex<Home>>,
     clocks: &Clocks,
     start: Instant,
     engine_before: usize,
@@ -642,6 +830,9 @@ pub fn run(
         "script phase: engine stack {} of {STACK_BYTES} bytes unused before it",
         job_thread::stack_unused()
     );
+    // The recipes' task runs from here to the end of the phase: the home's recipes are its.
+    let task = start_task(home, clocks)?;
+    let task = &task;
     // The install step's uninstall deletes the recipe's instances (spec 042): the home's kept ones
     // are noted first and made again once the recipe is loaded.
     let kept_before = motion_light_instances(home);
@@ -658,14 +849,9 @@ pub fn run(
 
     let file = format!("{MOTION_SCRIPT}.js");
     let began = Instant::now();
-    let summary = scripts::load_one(
-        &mut lock(home),
-        &file,
-        MOTION_SCRIPT_SOURCE,
-        &runtimes,
-        &clock,
-    )
-    .ok_or("script phase: motion-light did not load")?;
+    let summary = task
+        .load_one(&file, MOTION_SCRIPT_SOURCE, &runtimes, &clock)
+        .ok_or("script phase: motion-light did not load")?;
     log::info!(
         "script phase: loaded in {} ms of QEMU's time",
         began.elapsed().as_millis()
@@ -676,14 +862,14 @@ pub fn run(
     let mut originals = motion_light_instances(home);
     if originals.is_empty() {
         for (_, params) in &kept_before {
-            create(home, MOTION_SCRIPT, params)?;
+            create(task, home, MOTION_SCRIPT, params)?;
         }
         originals = motion_light_instances(home);
     }
     if originals.is_empty() {
         return Err("script phase: the home has no motion-light instance".into());
     }
-    lock(home).start_recipes((clocks.monotonic)(), wall_ms());
+    task.start_all();
     let stopped: Vec<String> = {
         let guard = lock(home);
         guard
@@ -714,47 +900,43 @@ pub fn run(
         log::info!("{line}");
     }
 
-    // 2. The deep recursion, on this thread and on a `script` job thread.
+    // 2. The deep recursion, as the box runs a create (spec 099): the router on an `api` thread
+    // gives back the ticket of the write, the recipes' task (the `script` thread) starts the
+    // instance, the script recursing to the stack limit and calling the engine at its deepest.
     let depth_params = format!(r#"{{"zone":"{ZONE}","lights":["{LIGHT}"]}}"#);
-    scripts::load_one(
-        &mut lock(home),
-        "depth-host.js",
-        DEPTH_SCRIPT,
-        &runtimes,
-        &clock,
-    )
-    .ok_or("script phase: depth-host did not load")?;
-    let id = create(home, "depth-host", &depth_params)?;
-    log::info!("script phase: engine thread, {}", last_log(home, &id));
-    let engine_unused = job_thread::stack_unused();
-    delete_all(home, "depth-host");
+    task.load_one("depth-host.js", DEPTH_SCRIPT, &runtimes, &clock)
+        .ok_or("script phase: depth-host did not load")?;
     let body = format!(r#"{{"recipeId":"depth-host","params":{depth_params}}}"#);
-    let ran = job_thread::run(
-        c"script",
-        SCRIPT_THREAD_STACK_BYTES,
-        StackPlace::Psram,
-        || {
-            let mut random = |bytes: &mut [u8]| fill(bytes);
-            let request = Request {
-                method: "POST",
-                path: "/api/v1/recipe-instances",
-                host: Some("localhost:80"),
-                port: 80,
-                reach: Reach::Lan { name: "solite" },
-                content_type: Some("application/json"),
-                authorization: None,
-                content_length: Some(body.len() as u64),
-                body: body.as_bytes(),
-            };
-            let reply = handle_stream(&mut lock(home), &request, wall_ms(), &mut random);
-            let status = match reply {
-                Reply::Whole(response) => response.status,
-                _ => 0,
-            };
-            (status, job_thread::stack_unused())
-        },
-    )?;
-    let (status, script_unused) = ran.ok_or("script phase: the script thread panicked")?;
+    let request = |body: &str| -> (String, usize) { (body.to_string(), body.len()) };
+    let (text, length) = request(&body);
+    let (reply, api_create_used) = on_api_thread(|| {
+        let mut random = |bytes: &mut [u8]| fill(bytes);
+        let request = Request {
+            method: "POST",
+            path: "/api/v1/recipe-instances",
+            host: Some("localhost:80"),
+            port: 80,
+            reach: Reach::Lan { name: "solite" },
+            content_type: Some("application/json"),
+            authorization: None,
+            content_length: Some(length as u64),
+            body: text.as_bytes(),
+        };
+        handle_stream(&mut lock(home), &request, wall_ms(), &mut random)
+    })?;
+    let status = match reply {
+        Reply::RecipeWrite(ticket) => task.inbox.submit_write(ticket, write_wait()).status,
+        Reply::Whole(response) => response.status,
+        _ => 0,
+    };
+    // A second round trip: the `script` thread's loop turns once more, recording its stack.
+    let _ = task.write(
+        home,
+        "DELETE",
+        "/api/v1/recipe-instances/00000000-0000-4000-8000-000000000000",
+        "",
+    );
+    let script_unused = scripts::script_stack().map_or(0, |(unused, _)| unused);
     let id = lock(home)
         .recipes()
         .instances()
@@ -765,7 +947,40 @@ pub fn run(
         "script phase: script thread, POST status {status}, {}",
         last_log(home, &id)
     );
-    delete_all(home, "depth-host");
+    delete_all(task, home, "depth-host");
+    // The deepest body the router admits (the depth guard's limit, spec 099), on the `api` thread: the
+    // parse and the drop of the tree both recurse. The outer object is one level of the limit.
+    let nested = nested_body(MAX_JSON_DEPTH - 1);
+    let (nested_status, api_nested_used) = on_api_thread(|| {
+        let mut random = |bytes: &mut [u8]| fill(bytes);
+        let request = Request {
+            method: "POST",
+            path: "/api/v1/recipe-instances",
+            host: Some("localhost:80"),
+            port: 80,
+            reach: Reach::Lan { name: "solite" },
+            content_type: Some("application/json"),
+            authorization: None,
+            content_length: Some(nested.len() as u64),
+            body: nested.as_bytes(),
+        };
+        match handle_stream(&mut lock(home), &request, wall_ms(), &mut random) {
+            Reply::RecipeWrite(ticket) => {
+                drop(ticket);
+                202
+            }
+            Reply::Whole(response) => response.status,
+            _ => 0,
+        }
+    })?;
+    // What the box's `api` stack would have left after the deepest of the two.
+    let api_used = api_create_used.max(api_nested_used);
+    let api_unused = API_THREAD_STACK_BYTES.saturating_sub(api_used);
+    log::info!(
+        "script phase: api thread, POST status {status}, nested body status {nested_status}, create used {api_create_used} bytes, nested body {api_nested_used} bytes, of the {API_THREAD_STACK_BYTES} of the box's stack {api_unused} unused"
+    );
+    // The engine thread ran the realistic scenario and the replays, no script: its stack's mark.
+    let engine_unused = job_thread::stack_unused();
 
     // 3. The line.
     lows.mark();
@@ -779,6 +994,7 @@ pub fn run(
         internal_min: lows.internal,
         engine_stack: (engine_unused, STACK_BYTES),
         script_stack: (script_unused, SCRIPT_THREAD_STACK_BYTES),
+        api_stack: (api_unused, API_THREAD_STACK_BYTES),
     };
     log::info!("{}", script_phase_line(MOTION_SCRIPT, &phase));
 
@@ -797,22 +1013,17 @@ pub fn run(
     // `motion-light` instances, and a script at the source bound (32 KB) with as many, a third
     // script recipe beside `motion-light` and the depth script. Each share is counted to its own
     // recipe, so the two read as they did apart; `qemu.sh` holds both under the share.
-    delete_all(home, MOTION_SCRIPT);
+    delete_all(task, home, MOTION_SCRIPT);
     for i in 0..MAX_INSTANCES_PER_SCRIPT {
         let (_, params) = &originals[i % originals.len()];
-        create(home, MOTION_SCRIPT, params)?;
+        create(task, home, MOTION_SCRIPT, params)?;
     }
-    let big = scripts::load_one(
-        &mut lock(home),
-        "big-recipe.js",
-        BIG_SCRIPT,
-        &runtimes,
-        &clock,
-    )
-    .ok_or("script phase: big-recipe did not load")?;
+    let big = task
+        .load_one("big-recipe.js", BIG_SCRIPT, &runtimes, &clock)
+        .ok_or("script phase: big-recipe did not load")?;
     for i in 0..MAX_INSTANCES_PER_SCRIPT {
         let (_, params) = &originals[i % originals.len()];
-        create(home, "big-recipe", params)?;
+        create(task, home, "big-recipe", params)?;
     }
     replay(home, clocks, start)?;
     let (held_max, peak_max) = stats_of(home, MOTION_SCRIPT).ok_or("script phase: no counters")?;
@@ -832,8 +1043,8 @@ pub fn run(
 
     // 5. Eight scripts in the engine's one runtime (spec 058): seven of the catalogue's eight and the
     // 32 KB script, the 32 KB script with its 4 instances and `motion-light` with 1 (its four are gone).
-    delete_all(home, MOTION_SCRIPT);
-    eight_scripts(home, clocks, start, &runtimes, &clock, &originals)
+    delete_all(task, home, MOTION_SCRIPT);
+    eight_scripts(task, home, clocks, start, &runtimes, &clock, &originals)
 }
 
 /// A device announced, identified and configured as a radio would, and an equipment of `kind` made
@@ -907,6 +1118,7 @@ fn synthetic(
 /// and run, the PSRAM they take, and the room they leave above them, against the room before spec
 /// 098 (R6).
 fn eight_scripts(
+    task: &Task,
     home: &Mutex<Home>,
     clocks: &Clocks,
     start: Instant,
@@ -914,15 +1126,12 @@ fn eight_scripts(
     clock: &ScriptClock,
     originals: &[(String, String)],
 ) -> Result<(), String> {
-    lock(home).unload_script_recipe("depth-host");
+    task.unload("depth-host");
     measure::stop_local_minimum();
     measure::start_local_minimum();
     let internal_before = memory::read().internal_free;
     let psram_before = memory::read().psram.map_or(0, |p| p.free);
-    let blocks_before = lock(home)
-        .recipes()
-        .script_runtime_usage()
-        .map_or(0, |u| u.malloc_count);
+    let blocks_before = task.measure().0.map_or(0, |(blocks, _)| blocks);
     for (name, source) in [
         ("motion-light.js", MOTION_SCRIPT_SOURCE),
         ("state-watch.js", STATE_WATCH_SOURCE),
@@ -940,7 +1149,7 @@ fn eight_scripts(
         {
             continue;
         }
-        scripts::load_one(&mut lock(home), name, source, runtimes, clock)
+        task.load_one(name, source, runtimes, clock)
             .ok_or_else(|| format!("script phase: {name} did not load"))?;
     }
     // One instance of each of the other recipes, on synthetic equipments made here (a gate, a
@@ -1017,20 +1226,20 @@ fn eight_scripts(
         ),
     ];
     for (recipe, params) in &instances {
-        create(home, recipe, params)?;
+        create(task, home, recipe, params)?;
     }
     replay(home, clocks, start)?;
     let (lowest, _) = measure::local_minimums();
+    // Read on the `script` thread before the home is held: the task needs the lock for each unit,
+    // and a step the phase waits for under the lock would wait for it for good.
+    let (usage, _) = task.measure();
     let guard = lock(home);
     let stats = guard.script_stats();
     let (total, limit) = guard
         .recipes()
         .script_runtime_figures()
         .ok_or("script phase: no runtime")?;
-    let blocks = guard
-        .recipes()
-        .script_runtime_usage()
-        .map_or(0, |u| u.malloc_count);
+    let blocks = usage.map_or(0, |(blocks, _)| blocks);
     let shares: Vec<String> = stats
         .iter()
         .map(|(id, s)| format!("{id}={} B ({} instances)", s.held, s.instances))
@@ -1073,7 +1282,7 @@ fn eight_scripts(
     );
     let ids: Vec<String> = stats.iter().map(|(id, _)| id.clone()).collect();
     drop(guard);
-    books_at_every_bound(home, runtimes, clock, &ids)?;
+    books_at_every_bound(task, home, runtimes, clock, &ids)?;
     Ok(())
 }
 
@@ -1089,22 +1298,20 @@ const ROOM_BEFORE_SPEC_098: usize = 171_880;
 /// of `book-bounds.js` take their places with 2 instances each, and the internal RAM's lowest is
 /// read with the books full (their blocks of 512 bytes or less are internal RAM).
 fn books_at_every_bound(
+    task: &Task,
     home: &Mutex<Home>,
     runtimes: &Arc<dyn solite_core::recipes::script::ScriptRuntimes>,
     clock: &ScriptClock,
     ids: &[String],
 ) -> Result<(), String> {
     for id in ids {
-        delete_all(home, id);
-        lock(home).unload_script_recipe(id);
+        delete_all(task, home, id);
+        task.unload(id);
     }
     // Everything returned (spec 098, R8): once every recipe is unloaded, its instances stopped
     // first, the runtime holds the empty context kept first and nothing more, no book is charged,
     // and no block was freed under an owner nobody was given.
-    let (beyond, anchor, books) = lock(home)
-        .recipes()
-        .script_after_unload()
-        .ok_or("script phase: no runtime")?;
+    let (beyond, anchor, books) = task.measure().1.ok_or("script phase: no runtime")?;
     log::info!(
         "script phase: after unload runtime {beyond} B, anchor {anchor} B, books {books} B, foreign owners {}",
         crate::script_alloc::foreign_owner_frees()
@@ -1116,16 +1323,10 @@ fn books_at_every_bound(
     for k in 0..8 {
         let id = format!("book-bounds-{k}");
         let source = BOOK_BOUNDS_SOURCE.replace("id: \"book-bounds\"", &format!("id: \"{id}\""));
-        scripts::load_one(
-            &mut lock(home),
-            &format!("{id}.js"),
-            &source,
-            runtimes,
-            clock,
-        )
-        .ok_or_else(|| format!("script phase: {id} did not load"))?;
+        task.load_one(&format!("{id}.js"), &source, runtimes, clock)
+            .ok_or_else(|| format!("script phase: {id} did not load"))?;
         for _ in 0..2 {
-            create(home, &id, &params)?;
+            create(task, home, &id, &params)?;
         }
     }
     let (lowest, _) = measure::local_minimums();

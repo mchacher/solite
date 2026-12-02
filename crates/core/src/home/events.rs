@@ -104,6 +104,12 @@ impl Interest {
         Interest::default()
     }
 
+    /// How many zones are listened to (the tests).
+    #[cfg(test)]
+    pub(crate) fn zones_len(&self) -> usize {
+        self.zones.len()
+    }
+
     pub fn add_zone(&mut self, zone: Id) {
         if !self.zones.contains(&zone) {
             self.zones.push(zone);
@@ -159,6 +165,9 @@ impl Interest {
 #[derive(Debug, Default)]
 pub struct EventQueue {
     events: VecDeque<Event>,
+    /// Events dropped for want of room since the boot (spec 099): counted, never reset;
+    /// saturating.
+    dropped: u32,
 }
 
 impl EventQueue {
@@ -167,6 +176,7 @@ impl EventQueue {
         if self.events.len() >= MAX_EVENTS
             && let Some(dropped) = self.events.pop_front()
         {
+            self.dropped = self.dropped.saturating_add(1);
             log::warn!(
                 "recipe events: queue full ({MAX_EVENTS}), the oldest ({}) dropped",
                 dropped.name()
@@ -186,6 +196,11 @@ impl EventQueue {
 
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
+    }
+
+    /// The events dropped for want of room since the boot.
+    pub fn dropped(&self) -> u32 {
+        self.dropped
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Event> {

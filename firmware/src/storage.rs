@@ -599,6 +599,7 @@ pub fn start_impacts_thread() -> bool {
         c"impacts",
         IMPACTS_STACK_BYTES,
         StackPlace::Internal,
+        job_thread::Placement::CORE_0,
         move || impacts_loop(wait),
     );
     match started {

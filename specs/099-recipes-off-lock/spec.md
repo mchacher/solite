@@ -377,8 +377,7 @@ already ran on core 1). Watched, not stressed (D39, no flash-ageing loops):
 No copy of the home is made: each host call copies only what it answers, as `NativeHost` does today.
 The PSRAM sum of `docs/memory-budget.md` gains the `api` thread's 16 KB, and the two PSRAM stacks it
 left out until now (the `script` thread's 32 KB since spec 045, the `health` thread's 6 KB since
-spec 081): with 098's +58 KB the worst-case margin becomes 58 − 16 − 32 − 6 = **+4 KB** (0 KB with
-the `api` stack at its 20 KB cap). This corrects the figure 098 writes (`scripts 784 = 1990 KB,
+spec 081): with 098's +58 KB the worst-case margin becomes 58 − 16 − 32 − 6 = **+4 KB** (the build kept 16 KB). This corrects the figure 098 writes (`scripts 784 = 1990 KB,
 margin +58 KB`): the sum line is rewritten with the three stacks, and 098's +58 KB is kept in the
 text as the margin before them. The engine's worst case (1 MiB ceiling) also counts the pending
 settles and the state sources; if it goes over, `MAX_PENDING_SETTLES` falls to 8.
@@ -670,3 +669,49 @@ QuickJS's 16 KB limit (34,136 B used in a probe), writing over a mutex next to t
 spec moves QuickJS to the `script` thread and lowers the engine's stack to 16 KB: the build measures
 the high-water mark of the `engine` and `script` stacks in QEMU with fat LTO and a script at its depth
 limit, and keeps at least 4 KB unused on each, or raises the stack and says so in the memory budget.
+
+## Build notes (2026-12-02)
+
+What the build did differently from the text above, and why (the living spec and D124 hold the
+final figures):
+
+- **The job steps are messages, not closures.** `ScriptThread::step(LoadStep) -> Option<LoadAnswer>`
+  replaces `run(&mut dyn FnMut(&mut RecipeRunners))`: the core forbids `unsafe`, and a closure
+  that borrows the caller's locals cannot cross to the task's thread without it. A `LoadStep` owns
+  its data (the script's source, at most 32 KB, in one buffer); the tests lend the task with
+  `Lend`, the programs go through the `TaskInbox`.
+- **The engine's stack is 24 KB, not 16 KB.** In QEMU the loop and the realistic home's load use
+  12.5 KB of it: 16 KB left 3,832 bytes unused, 300 under the gate of 4,096. The internal saving
+  is 8 KB, not 16 KB (`docs/memory-budget.md`).
+- **A JSON depth guard (decided 2026-12-02, after the `api` gate failed at its 20 KB cap).** A body
+  of a recipe write nested 127 levels needed about 64 KB of stack in the router (65,232 bytes
+  measured on a probe stack of 96 KB, QEMU); the same body overflowed the old 32 KB `script`
+  thread, so this was not new. The router now refuses with 400 `JSON nested too deeply`, before any
+  parse, a body declared JSON nested beyond `MAX_JSON_DEPTH` = 16 (one pass over the bytes counting
+  `[` and `{` outside strings, no allocation), on every route that reads a JSON body: the public
+  routes (`/auth/*`, `/system/sowel/pair`), the accounts', the recipe jobs' install by repository,
+  and the general dispatch (`body_refusal`). Sowel's real bodies stay under 8 levels (a mode's
+  actions, a recipe's parameters with a list of schedules): 16 is a margin of two. Tests:
+  `crates/core/tests/json_depth.rs` (at the limit passes, one over is 400 with no parse, brackets
+  in a string not counted, one route of each kind). Measured in QEMU with a body at the limit: the
+  router needs 10,128 bytes (the create alone 4,048): the 10 KB workers would keep nothing, so the
+  writes **stay on the `api` thread**, which goes back to **16 KB** as the spec first said
+  (6,256 bytes unused, gate 4,096); the PSRAM worst-case margin is +4 KB again, not 0.
+- **`MAX_PENDING_SETTLES` is 8**, the spec's own fallback: with 16 the engine's worst case
+  (`memory_worst_case.rs`, which now queues the settles at their bound) went over its 1 MiB
+  ceiling. It is 555 bytes under it.
+- **A settle keeps the equipment's name to 64 bytes** (as written), which shortens the log line
+  `Equipment removed from settings: <name>` for a name of multi-byte letters over 64 bytes (it was
+  cut at 200 bytes).
+- **A mode's actions on an instance** (`recipe_toggle`, `recipe_params`) are queued for the task
+  (`InternalWrite`, 8 at most) instead of run in the request; the spec did not name them.
+- **The host's `--speed` scales the simulated radio only** (its clocks are real), so the host
+  passes 1 to the task; `serve` divides the waits by the speed it is given, and the test gives it
+  a clock that runs 10 times faster.
+- **`Date` is pinned inside a call**, so `slow-190.js` and `reads-190.js` spend their time by
+  counting, the test replacing `ITERATIONS` and `READS` by the count that takes 60 ms (15 ms for
+  the reads) on its machine: calls of 190 ms failed the recipe on a machine busy with other work
+  (the engine stops a call at 200 ms). The assertions read `recipe call` ≥ 40 ms.
+- **`RecipeRig` is `Rig`'s task** (`rig.task`, `rig.step_all()`, `rig.settle()`, `rig.start_recipes()`);
+  the settle tests call `rig.settle()` (the settle alone) where the spec says `step_all()`, so that
+  the events and timers keep waiting for the next turn as they did.

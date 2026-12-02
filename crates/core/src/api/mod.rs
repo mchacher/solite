@@ -40,6 +40,7 @@ use crate::failure::Failure;
 use crate::home::Home;
 use crate::orders::{OrderWait, ZoneOrderTicket};
 use crate::recipes::install::{Op, RecipeTicket};
+use crate::recipes::task::RecipeWriteTicket;
 use crate::supervisor::{Mode, Watched};
 use crate::update::release::ReleaseTicket;
 
@@ -238,6 +239,11 @@ pub enum Reply {
     /// `POST /plugins/store/refresh` with its gate passed (spec 042 R2.4): the caller runs
     /// `RecipeTicket::run`, as for a job.
     CatalogueRefresh(RecipeTicket),
+    /// A write of a recipe instance (create, change, delete, enable, disable), its gate passed and
+    /// its body read (spec 099, R6): the thread that received the request releases the home, hands
+    /// the ticket to the recipes' task (`TaskInbox::submit_write`) and answers what it gives back.
+    /// The recipes' task runs it, with no lock held while a recipe is called.
+    RecipeWrite(RecipeWriteTicket),
     /// `POST /backup` with its gate, content type, presence and pairing checks passed: the
     /// body is the archive, not read yet. The caller calls `BackupTicket::restore` with its
     /// reader, the lock being released. `wifi`: `?wifi=true` was given.
@@ -363,7 +369,15 @@ pub fn host_allowed(host: Option<&str>, port: u16, reach: Reach) -> bool {
 /// Answers a request; the long lists are drained into one body (tests, tools). The host streams
 /// them with `handle_stream`.
 pub fn handle(home: &mut Home, request: &Request, now: u64, random: Random) -> Response {
-    match dispatch(home, request, now, random, false) {
+    let reply = dispatch(home, request, now, random, false);
+    drain(home, reply)
+}
+
+/// A reply as the plain handler answers it: a list drained into one body, what needs a streaming
+/// caller, the recipes' task or the program refused (501, 404). The tests that run the recipes'
+/// task themselves take the `RecipeWrite` before this.
+pub fn drain(home: &mut Home, reply: Reply) -> Response {
+    match reply {
         Reply::Whole(response) => response,
         // Not reachable: without the streaming handler, an order is refused before it is queued.
         Reply::Order(_) | Reply::ZoneOrder(_) => error(501, ORDERS_NEED_STREAMING),
@@ -378,6 +392,7 @@ pub fn handle(home: &mut Home, request: &Request, now: u64, random: Random) -> R
         // Not reachable: only the gate returns it.
         Reply::Hang(_) => error(404, "Not found"),
         Reply::RecipeJob(_) | Reply::CatalogueRefresh(_) => error(501, RECIPES_NEED_STREAMING),
+        Reply::RecipeWrite(_) => error(501, RECIPE_WRITES_NEED_THE_TASK),
         Reply::BackupExport(_) | Reply::BackupRestore { .. } => error(501, BACKUPS_NEED_STREAMING),
         Reply::List(mut cursor) => {
             let mut body = String::new();
@@ -433,6 +448,9 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
         if request.method == "POST" && !json_content_type(request.content_type) {
             return Reply::Whole(error(415, "Unsupported Media Type"));
         }
+        if let Some(refusal) = depth_refusal(request) {
+            return Reply::Whole(refusal);
+        }
         return Reply::Whole(auth::route(
             &mut auth::Access::Shared(home),
             &segments,
@@ -448,6 +466,9 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
         }
         if request.method == "POST" && !json_content_type(request.content_type) {
             return Reply::Whole(error(415, "Unsupported Media Type"));
+        }
+        if let Some(refusal) = depth_refusal(request) {
+            return Reply::Whole(refusal);
         }
         let mut guard = lock(home);
         if let Some(refusal) = safe_mode_refusal(&guard, request) {
@@ -699,6 +720,8 @@ const RESTARTS_NEED_STREAMING: &str = "Restart needs the streaming handler";
 
 /// What the plain handlers answer to the recipe jobs: only the streaming handler takes the ticket.
 const RECIPES_NEED_STREAMING: &str = "Recipe installs need the streaming handler";
+/// A write of a recipe instance is run by the recipes' task, which the plain handler has not.
+const RECIPE_WRITES_NEED_THE_TASK: &str = "Recipe writes need the recipes task";
 
 /// The recipe job or refresh a path names (spec 042, at Sowel's `/plugins` since spec 059): `POST
 /// /plugins/install`, `/plugins/store/refresh`, `/plugins/:id/update` and `/plugins/:id/uninstall`,
@@ -736,6 +759,9 @@ fn recipe_job_reply(home: &Home, request: &Request, now: u64) -> Option<Reply> {
                     bytes: request.body.to_vec(),
                 }
             } else if json_content_type(request.content_type) {
+                if let Some(refusal) = depth_refusal(request) {
+                    return Some(Reply::Whole(refusal));
+                }
                 // Sowel's body: `{repo, confirmed?, expectedSha256?}`; the last two are ignored.
                 let repo = serde_json::from_slice::<Value>(request.body)
                     .ok()
@@ -815,7 +841,51 @@ fn body_refusal(request: &Request) -> Option<Response> {
     if matches!(request.method, "POST" | "PUT") && !json_content_type(request.content_type) {
         return Some(error(415, "Unsupported Media Type"));
     }
-    None
+    depth_refusal(request)
+}
+
+/// The deepest nesting of arrays and objects a JSON body may have (spec 099, D124). Sowel's real
+/// bodies stay under 8 levels (a mode's actions, a recipe's parameters with a list of schedules);
+/// 16 leaves a margin of more than two. The parser (serde_json) recurses once per level, on the
+/// stack of the thread that serves the request (about 0.5 KB a level in the router): a limit keeps
+/// that stack bounded, a body of 32 KB nested 127 levels no longer reaches the parser.
+pub const MAX_JSON_DEPTH: usize = 16;
+
+/// True when `body` nests `[` or `{` deeper than `MAX_JSON_DEPTH`: one pass over the bytes, no
+/// allocation, brackets inside a string (and its escapes) not counted. Not a validator: a body
+/// that is not JSON is the parser's 400 to give.
+pub(crate) fn json_too_deep(body: &[u8]) -> bool {
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    for &byte in body {
+        if in_string {
+            match (escaped, byte) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > MAX_JSON_DEPTH {
+                    return true;
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The 400 of a JSON body nested beyond `MAX_JSON_DEPTH`, before any parse. Only a body declared
+/// JSON is looked at (the others are 415 or ignored).
+pub(crate) fn depth_refusal(request: &Request) -> Option<Response> {
+    (json_content_type(request.content_type) && json_too_deep(request.body))
+        .then(|| error(400, "JSON nested too deeply"))
 }
 
 fn dispatch(
@@ -919,7 +989,11 @@ fn dispatch(
         Some("equipments") => equipments::route(home, &segments, request, now, random),
         Some("integrations") => pairing::route(home, &segments, request),
         Some("recipes" | "recipe-instances") => {
-            recipes::route(home, &segments, request, now, random)
+            // A write of an instance is the recipes' task's (spec 099): a ticket, run with no lock.
+            if let Some(reply) = recipes::write(&segments, request, random, home) {
+                return reply;
+            }
+            recipes::route(home, &segments, request)
         }
         Some("plugins") => recipes::plugins(home, &segments, request),
         Some("backup") if segments.len() == 1 => method_not_allowed(),

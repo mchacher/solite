@@ -36,8 +36,8 @@ use solite_core::auth::BootPresence;
 use solite_core::backup::{BackupFiles, Pacing};
 use solite_core::devices::lock;
 use solite_core::engine::{
-    self, Clocks, DEFINITION_DELAY_MS, LoadMeter, LoopSaves, RunError, SaveControl, Saver, Storage,
-    load_home, load_line,
+    self, Clocks, DEFINITION_DELAY_MS, Doorbell, LoadMeter, LoopSaves, RunError, SaveControl,
+    Saver, Storage, load_home, load_line,
 };
 use solite_core::heap_line;
 use solite_core::home::Home;
@@ -66,8 +66,10 @@ use crate::storage::{self, BASE, FatStorage};
 use crate::supervisor;
 use crate::wifi::{CLOCK_SET, Event, WIFI_STARTED};
 
-/// The engine thread's stack, in bytes, in internal RAM (spec 021 R1.2).
-pub const STACK_BYTES: usize = 32 * 1024;
+/// The engine thread's stack, in bytes, in internal RAM (spec 021 R1.2; 24 KB since spec 099, D124: no
+/// script runs on it any more, but the QEMU image's gate (4 KB unused) failed at 16 KB by about 300
+/// bytes: the loop and the realistic home's load use 12.5 KB).
+pub const STACK_BYTES: usize = 24 * 1024;
 /// The Zigbee backup, in the host's format.
 const BACKUP_FILE: &str = "zigbee.json";
 /// Set by the console's `pair` line: the engine opens the pairing window for the same time as at a
@@ -149,6 +151,8 @@ fn heap_stats() -> HeapStats {
         stack_unused: stack_unused as usize,
         stack_total: STACK_BYTES,
         http_stack: http_server::http_stack(),
+        script_stack: crate::scripts::script_stack(),
+        api_stack: http_server::api_stack(),
     }
 }
 
@@ -377,7 +381,7 @@ fn run(events: Option<&Sender<Event>>, home_sent: &mut bool) -> Result<(), Failu
         load_home(&FatStorage::new(), wall_ms())
             .map_err(|e| Failure::new(Reason::EngineError, e))?,
     ));
-    {
+    let runners = {
         // The recipes' timers and the orders' deadlines run on the same monotonic clock from the
         // first moment, API calls included (as `crates/host/src/serve.rs` does).
         let mut guard = lock(&home);
@@ -392,9 +396,11 @@ fn run(events: Option<&Sender<Event>>, home_sent: &mut bool) -> Result<(), Failu
         crate::ota::share_status(&mut guard);
         // The installed script recipes are checked and loaded before the instances start (spec
         // 042 R3.7); no script is built into the image.
-        crate::scripts::load_installed(&mut guard);
-        guard.start_recipes(mono(), wall_ms());
-    }
+        crate::scripts::load_installed(&mut guard)
+    };
+    // The recipes' task: its thread owns the scripts and starts the enabled instances as its first
+    // unit; the engine's loop starts after it (spec 099).
+    crate::scripts::start_task(&home, runners, Arc::new(wall_ms), Arc::new(mono), &LOAD);
     supervisor::watch_home(&home);
     crate::scripts::watch_home(&home);
     if let Some(events) = events {
@@ -521,6 +527,7 @@ fn drive(
             radio,
             home,
             &mut saves,
+            &mut Doorbell(crate::scripts::inbox().clone()),
             &clocks,
             stop,
             &mut fill,
@@ -536,6 +543,9 @@ fn drive(
                 if let Some(thread) = writer.take() {
                     thread.stop();
                 }
+                // The recipes' task ends after its unit in progress, before the last save of the
+                // instances' state.
+                crate::scripts::stop_task();
                 return match with_saver(saver, |saver| saver.tick(home, wall_ms(), true)) {
                     Ok(saved) => saved.map_err(|e| Failure::new(Reason::EngineError, e)),
                     Err(busy) => {
@@ -629,6 +639,7 @@ fn start_pair_watch(home: &Arc<Mutex<Home>>) {
                             c"update-check",
                             FETCH_STACK_BYTES,
                             StackPlace::Internal,
+                            job_thread::Placement::CORE_0,
                             move || {
                                 ticket.check_auto(&mut EspFetcher, &mut BoxPacing, Limits::CHECK);
                             },

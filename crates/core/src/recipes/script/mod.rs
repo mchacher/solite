@@ -16,6 +16,7 @@ mod load;
 mod runtime;
 mod shared;
 mod slots;
+pub mod steps;
 mod swap;
 
 use std::sync::Arc;
@@ -37,26 +38,11 @@ pub use shared::{OWNER_SLOTS, Owners, SharedRuntime};
 pub use slots::{MAX_SLOT_EQUIPMENTS, SlotDef, SlotKind};
 pub use swap::{Replaced, UpdateFailure};
 
+use super::runners::RecipeRunners;
 use super::{RecipeEngine, ScriptClock, ScriptOrigin, ScriptSource};
 use load::Rules;
 
 impl RecipeEngine {
-    /// The engine's one runtime (spec 058), made at the first script: every script recipe has a
-    /// context of its own in it.
-    pub(crate) fn shared_runtime(
-        &mut self,
-        runtimes: &Arc<dyn ScriptRuntimes>,
-        clock: &ScriptClock,
-    ) -> Result<Arc<SharedRuntime>, String> {
-        if let Some(shared) = &self.script_runtime {
-            return Ok(Arc::clone(shared));
-        }
-        let shared = SharedRuntime::new(runtimes.as_ref(), clock)
-            .map_err(|e| format!("Script recipe invalid: {e}"))?;
-        self.script_runtime = Some(Arc::clone(&shared));
-        Ok(shared)
-    }
-
     /// Where the installed scripts' files are read again (a rebuild, an update's rollback).
     pub fn set_script_files(&mut self, files: Arc<dyn ScriptFiles>) {
         self.script_trust
@@ -73,17 +59,56 @@ impl RecipeEngine {
             .key = key;
     }
 
-    /// The runtime's total and limit, when there is one (`GET /system/resources`, the install's
-    /// admission rule).
+    /// The runtime's total and limit, when there is one, as the task last published them
+    /// (`GET /system/resources`, the install's admission rule).
     pub fn script_runtime_figures(&self) -> Option<(usize, usize)> {
-        self.script_runtime
-            .as_ref()
-            .map(|shared| (shared.total_held(), shared.limit()))
+        self.figures().runtime
     }
 
-    /// What the empty context kept first in the engine's runtime takes, in bytes.
+    /// What the empty context kept first in the engine's runtime takes, in bytes, as published.
     pub fn script_anchor_bytes(&self) -> Option<usize> {
-        self.script_runtime.as_ref().map(|s| s.anchor_bytes())
+        self.figures().anchor
+    }
+}
+
+/// A script recipe the runners made, not yet known to the engine: the recipe, what the host
+/// prints of it, how to make it again, and what the engine keeps of where it came from.
+pub(crate) struct MadeScript {
+    recipe: ScriptRecipe,
+    summary: ScriptSummary,
+    rebuild: super::Rebuild,
+    kept: ScriptOrigin,
+}
+
+impl MadeScript {
+    /// The engine takes the recipe's description and the runners the recipe, at the same index.
+    pub(crate) fn register(
+        self,
+        engine: &mut RecipeEngine,
+        runners: &mut RecipeRunners,
+    ) -> Result<ScriptSummary, String> {
+        let invalid = |reason: String| format!("Script recipe invalid: {reason}");
+        engine.add_script(self.kept).map_err(invalid)?;
+        runners.push(Box::new(self.recipe), Some(self.rebuild));
+        Ok(self.summary)
+    }
+}
+
+impl RecipeRunners {
+    /// The one runtime (spec 058), made at the first script: every script recipe has a context of
+    /// its own in it.
+    pub(crate) fn shared_runtime(
+        &mut self,
+        runtimes: &Arc<dyn ScriptRuntimes>,
+        clock: &ScriptClock,
+    ) -> Result<Arc<SharedRuntime>, String> {
+        if let Some(shared) = &self.shared {
+            return Ok(Arc::clone(shared));
+        }
+        let shared = SharedRuntime::new(runtimes.as_ref(), clock)
+            .map_err(|e| format!("Script recipe invalid: {e}"))?;
+        self.shared = Some(Arc::clone(&shared));
+        Ok(shared)
     }
 
     /// What the runtime holds beyond its own base, the books apart, the empty context's bytes, and
@@ -91,41 +116,41 @@ impl RecipeEngine {
     /// `(blocks beyond the base, anchor, books)`. Nothing is held beyond the anchor once every
     /// recipe is gone, and no book.
     pub fn script_after_unload(&self) -> Option<(usize, usize, usize)> {
-        self.script_runtime
+        self.shared
             .as_ref()
             .map(|s| (s.beyond_base(), s.anchor_bytes(), s.books_total()))
     }
 
-    /// QuickJS's own accounting of the engine's runtime (the measures').
+    /// QuickJS's own accounting of the runtime (the measures').
     pub fn script_runtime_usage(&self) -> Option<rquickjs::qjs::JSMemoryUsage> {
-        self.script_runtime.as_ref().map(|s| s.memory_usage())
+        self.shared.as_ref().map(|s| s.memory_usage())
     }
 
-    /// Loads a script recipe from its source (spec 041, R1, R3.8): a context is made in the
-    /// engine's runtime, the script run once, its definition checked. After that `GET /recipes` lists it, after the built-in
-    /// recipes and the scripts loaded before it. The error is `Script recipe invalid: <reason>`.
-    /// `clock` is the monotonic clock, in milliseconds, of the time limits.
-    pub fn load_script(
-        &mut self,
-        source: &str,
-        runtimes: Arc<dyn ScriptRuntimes>,
-        clock: ScriptClock,
-    ) -> Result<ScriptSummary, String> {
-        self.load_script_as(source, runtimes, clock, ScriptSource::BuiltIn)
+    /// What the empty context kept first in the runtime takes, in bytes.
+    pub fn script_anchor_bytes(&self) -> Option<usize> {
+        self.shared.as_ref().map(|s| s.anchor_bytes())
     }
 
-    /// The same for an installed script (spec 042): the stricter rules of R1.3 and R1.4, and its
-    /// `version` must be the signed header's (`version differs from the signed one`).
-    pub fn load_script_as(
+    /// The runtime's total and limit, when there is one.
+    pub fn script_runtime_figures(&self) -> Option<(usize, usize)> {
+        self.shared.as_ref().map(|s| (s.total_held(), s.limit()))
+    }
+
+    /// Makes a script recipe from its source (spec 041, R1, R3.8): a context in the runtime, the
+    /// script run once, its definition checked. No lock is needed: nothing of the home is read. The
+    /// error is `Script recipe invalid: <reason>`. `clock` is the monotonic clock, in
+    /// milliseconds, of the time limits.
+    pub(crate) fn make_script(
         &mut self,
         source: &str,
         runtimes: Arc<dyn ScriptRuntimes>,
         clock: ScriptClock,
         origin: ScriptSource,
-    ) -> Result<ScriptSummary, String> {
+    ) -> Result<MadeScript, String> {
         let invalid = |reason: String| format!("Script recipe invalid: {reason}");
         let rules = rules_of(origin);
         let shared = self.shared_runtime(&runtimes, &clock).map_err(invalid)?;
+        self.clock = Some(Arc::clone(&clock));
         let (recipe, summary) = load::load(source, &shared, rules).map_err(invalid)?;
         if let ScriptSource::Installed { version } = origin
             && summary
@@ -144,7 +169,7 @@ impl RecipeEngine {
                 let version =
                     crate::update::Version::parse(summary.version.as_deref().unwrap_or(""))
                         .ok_or_else(|| invalid("version must be x.y.z".to_string()))?;
-                rebuild_installed(&summary.id, version, &self.script_trust, &shared)
+                rebuild_installed(&summary.id, version, &self.trust, &shared)
             }
         };
         let kept = ScriptOrigin {
@@ -153,9 +178,53 @@ impl RecipeEngine {
             limit,
             declared: summary.version.clone(),
         };
-        self.add_script(Box::new(recipe), rebuild, clock, kept)
-            .map_err(invalid)?;
+        Ok(MadeScript {
+            recipe,
+            summary,
+            rebuild,
+            kept,
+        })
+    }
+
+    /// Loads a script recipe and registers it with an engine that no thread shares (the boot's load,
+    /// the tests): made, then known to both sides.
+    pub fn load_script_as(
+        &mut self,
+        engine: &mut RecipeEngine,
+        source: &str,
+        runtimes: Arc<dyn ScriptRuntimes>,
+        clock: ScriptClock,
+        origin: ScriptSource,
+    ) -> Result<ScriptSummary, String> {
+        let made = self.make_script(source, runtimes, clock, origin)?;
+        let summary = made.register(engine, self)?;
+        self.publish();
         Ok(summary)
+    }
+
+    /// The same for a script given by `--recipe-script` (the built-in rules).
+    pub fn load_script(
+        &mut self,
+        engine: &mut RecipeEngine,
+        source: &str,
+        runtimes: Arc<dyn ScriptRuntimes>,
+        clock: ScriptClock,
+    ) -> Result<ScriptSummary, String> {
+        self.load_script_as(engine, source, runtimes, clock, ScriptSource::BuiltIn)
+    }
+
+    /// Takes a script out (an engine no thread shares): its instances stop and stay, its context
+    /// goes. False when no script has that id.
+    pub fn unload_script(
+        &mut self,
+        engine: &mut RecipeEngine,
+        id: &str,
+        wall: u64,
+        log: bool,
+    ) -> bool {
+        let removed = engine.remove_script(id, wall, log);
+        self.run_cmds(engine.take_cmds());
+        removed
     }
 }
 
