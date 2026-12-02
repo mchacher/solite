@@ -2755,6 +2755,34 @@ for them, at most once a minute per meter and at each hour.
   with an unknown file, and the box's export reads no slotted name: decided again with the
   half-hour log, 086c); a write every hour (086's increment table, before the user's 30 minutes).
 
+## D122: Brand-specific parts live in a table of known models in the core, beside the generic recognition (spec 097)
+
+2026-12-02. Eighteen devices of Sonoff, Aqara, Schneider Electric and Legrand work out of the box.
+Each was read in `zigbee-herdsman-converters` 26.135.0 (its `fromZigbee`, `toZigbee`, `configure` and
+`meta`) and compared with Solite's recognition by clusters: ten needed nothing but a test, eight a
+brand-specific part (the Aqara sensors, the Sonoff SNZB-01 and the Aqara mini switch's button names,
+the Odace dimmer's endpoint, the Wiser valve's battery, the Legrand shutter's setup).
+
+- **Decided**: a constant table in the core (`devices/known.rs`), one entry per model that needs a
+  part (9 entries, 12 model ids), keyed by the exact model id the device sends, with Zigbee2MQTT's
+  model name. An entry says which clusters and zone type the device is given at identification, how
+  its reporting is set up (as the clusters say, none, or with a manufacturer code), its main
+  endpoint, its battery range in millivolts and how its frames are read. The registry reads the
+  model's frames before the generic application; a device that is not in the table is recognised,
+  set up, read and ordered as before. The model and manufacturer texts lose their surrounding
+  spaces, for every device (Legrand sends ` Connected outlet`). The radio reads Lumi's structure
+  (the battery voltage only).
+- **Why**: the clusters cover most devices, so an entry exists only where Zigbee2MQTT's definition
+  does something the clusters do not (an Aqara door sensor's contact is an On/Off report, an Aqara
+  motion sensor never says "no motion", a Legrand shutter refuses a Configure Reporting without its
+  code). One place knows models; the radio and the coordinator stay generic.
+- **Alternatives**: a generated export of Zigbee2MQTT's definitions (out of the roadmap's scope: no
+  Tuya datapoints, no brand libraries); a branch per brand in the radio's decoding (models known in
+  the radio, the registry blind to them).
+- **Consequences**: a device of the table paired before this version keeps its data, read as before,
+  until it is deleted and paired again (as for the earlier recognition changes). The 90 s of an Aqara
+  motion sensor is the engine's clock, not the scenario's: `--speed` does not shorten it.
+
 ## D123: The books inside the scripts' limit, the state kept once, the owner in QuickJS's block header (spec 098; amends D115's formula and D88's owner header)
 
 2026-12-02 (autonomous run). D115 left the scripts' line at 816 KB = `SHARED_MEMORY_LIMIT` 780 KB + the

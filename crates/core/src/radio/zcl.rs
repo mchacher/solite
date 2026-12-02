@@ -369,12 +369,14 @@ pub fn parse_read_attributes_response(frame: &[u8]) -> Result<ReadResponse, ZclE
     Ok(ReadResponse { tsn, records })
 }
 
-/// A string as the device sends it: trailing 0x00 bytes removed, read lossily if not UTF-8. An
+/// A string as the device sends it: trailing 0x00 bytes removed, read lossily if not UTF-8, then
+/// the surrounding ASCII spaces removed (Legrand sends ` Connected outlet` and NULs, spec 097). An
 /// empty string is `None`.
 fn text(bytes: &[u8]) -> Option<String> {
-    let end = bytes.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
-    let value = String::from_utf8_lossy(&bytes[..end]).into_owned();
-    (!value.is_empty()).then_some(value)
+    let value = String::from_utf8_lossy(bytes);
+    // NULs and spaces at both ends: a text of nothing else is no text.
+    let value = value.trim_matches([' ', '\0']);
+    (!value.is_empty()).then(|| value.to_string())
 }
 
 /// What kind of command a ZCL frame carries.
@@ -451,7 +453,7 @@ pub struct AttributeReport {
 /// The size in bytes of a value of this ZCL data type, or `None` when it is not known (arrays,
 /// structures, sets, bags, and the types this code does not know). Strings are sized by their
 /// length prefix, not here.
-fn fixed_size(data_type: u8) -> Option<usize> {
+pub(crate) fn fixed_size(data_type: u8) -> Option<usize> {
     Some(match data_type {
         0x00 => 0,
         0x08..=0x0F => usize::from(data_type - 0x07), // data8 .. data64
@@ -555,6 +557,8 @@ pub const CLUSTER_SCENES: u16 = 0x0005;
 /// What a remote's command means, in Zigbee2MQTT's generic names (spec 049).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    /// A name the table of known models gives (spec 097): `single`, `double`, `long`...
+    Named(&'static str),
     Off,
     On,
     Toggle,
@@ -570,6 +574,7 @@ impl Action {
     /// The `action` value: `toggle`, `brightness_move_up`, `recall_7`...
     pub fn name(self) -> String {
         match self {
+            Action::Named(name) => name.into(),
             Action::Off => "off".into(),
             Action::On => "on".into(),
             Action::Toggle => "toggle".into(),
@@ -636,7 +641,31 @@ pub struct ReportingRecord {
 /// reportable change in the attribute's own type and size (one byte for an 8-bit type, two for a
 /// 16-bit one), left out for discrete types.
 pub fn configure_reporting_request(tsn: u8, records: &[ReportingRecord]) -> Vec<u8> {
-    let mut frame = vec![0x10, tsn, COMMAND_CONFIGURE_REPORTING];
+    configure_reporting_request_with(tsn, records, None)
+}
+
+/// A Configure Reporting request with a manufacturer code when `manufacturer` is `Some`: frame
+/// control 0x04 (manufacturer-specific, a Default Response asked for) and the two code bytes
+/// before the transaction number, as Legrand's shutter wants (0x1021, spec 097). With `None`: the
+/// bytes of `configure_reporting_request`.
+pub fn configure_reporting_request_with(
+    tsn: u8,
+    records: &[ReportingRecord],
+    manufacturer: Option<u16>,
+) -> Vec<u8> {
+    let mut frame = match manufacturer {
+        Some(code) => {
+            let code = code.to_le_bytes();
+            vec![
+                MANUFACTURER_SPECIFIC,
+                code[0],
+                code[1],
+                tsn,
+                COMMAND_CONFIGURE_REPORTING,
+            ]
+        }
+        None => vec![0x10, tsn, COMMAND_CONFIGURE_REPORTING],
+    };
     for record in records {
         frame.push(0x00); // direction: the device reports
         frame.extend_from_slice(&record.attribute.to_le_bytes());
