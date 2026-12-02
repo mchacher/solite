@@ -28,7 +28,16 @@ pub fn route(
         (["equipments"], "POST") => create(home, request.body, now, random),
         (["equipments"], _) => method_not_allowed(),
         (["equipments", id], "GET") => match home.equipments().get(id) {
-            Some(item) => json(200, &details(&home.devices, item, now, home.gate_pending())),
+            Some(item) => json(
+                200,
+                &details(
+                    &home.devices,
+                    item,
+                    now,
+                    home.gate_pending(),
+                    home.computed_data(&item.equipment.id, now),
+                ),
+            ),
             None => error(404, "Equipment not found"),
         },
         (["equipments", id], "PUT") => update(home, id, request.body, now),
@@ -96,7 +105,13 @@ fn create(home: &mut Home, body: &[u8], now: u64, random: Random) -> Response {
     match result {
         Ok(item) => json(
             201,
-            &details(&home.devices, &item, now, home.gate_pending()),
+            &details(
+                &home.devices,
+                &item,
+                now,
+                home.gate_pending(),
+                home.computed_data(&item.equipment.id, now),
+            ),
         ),
         Err(e) => failure(&e),
     }

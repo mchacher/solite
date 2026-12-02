@@ -26,8 +26,9 @@ pub const MAX_DEVICES: usize = 64;
 pub const MAX_DATA: usize = 8;
 /// The most Wh one counter report may credit (Sowel's `MAX_DELTA_WH`, its Zigbee2MQTT plugin's
 /// `energy-counter.ts`): a bigger jump is a meter that was reset or replaced, and gives 0. Not a
-/// memory bound, so not `pub` (`memory_worst_case.rs` lists the `pub` ones).
-const MAX_DELTA_WH: f64 = 10_000.0;
+/// memory bound, so not `pub` (`memory_worst_case.rs` lists the `pub` ones); `pub(crate)` for the
+/// energy counters' credit (spec 096).
+pub(crate) const MAX_DELTA_WH: f64 = 10_000.0;
 /// The most Wh a counter may fall below the stored kWh value, at the conversion report only,
 /// without a warning: the old value was rounded to 10 Wh (spec 090, R2).
 const CONVERSION_GRACE_WH: f64 = 10.0;
