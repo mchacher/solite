@@ -205,20 +205,20 @@ Found by searching `attached`, `read-only`, `reads only`, `read only`, `master`,
 
 ## Acceptance criteria
 
-- [ ] Attached, an administrator opens the pairing window, makes an equipment and a zone, and
+- [x] Attached, an administrator opens the pairing window, makes an equipment and a zone, and
       installs a recipe from the interface; no banner is shown on any page.
-- [ ] Attached, an administrator edits the dashboard's tiles (the Edit button is there).
-- [ ] With Sowel's token: the lists are read (devices, zones, equipments, recipes,
+- [x] Attached, an administrator edits the dashboard's tiles (the Edit button is there).
+- [x] With Sowel's token: the lists are read (devices, zones, equipments, recipes,
       recipe-instances, modes, health), a light is ordered, a zone order is accepted; a zone's
       deletion, a creation, a setting, a backup restore, the factory reset and the pairing window
       answer 403 `Admin access required`; `GET /users`, `/backup` and `/settings` answer 403.
-- [ ] With Sowel's token, `DELETE /system/sowel` answers 204 and the token is refused (401) at
+- [x] With Sowel's token, `DELETE /system/sowel` answers 204 and the token is refused (401) at
       once after.
-- [ ] A session of the local administrator is unchanged while attached; a session of a standard
+- [x] A session of the local administrator is unchanged while attached; a session of a standard
       account is unchanged (its own `DELETE /system/sowel` is still 403).
-- [ ] The card shows the page's address with the code, and the new text; the detach works.
-- [ ] A detached box refuses the old token (401).
-- [ ] `sh scripts/validate.sh --pre-merge` is green.
+- [x] The card shows the page's address with the code, and the new text; the detach works.
+- [x] A detached box refuses the old token (401).
+- [x] `sh scripts/validate.sh --pre-merge` is green.
 
 ## Edge cases
 

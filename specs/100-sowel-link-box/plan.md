@@ -63,5 +63,5 @@ the security review points of `spec.md` (docs/agents.md, effort by risk).
 ## Validation
 
 - [x] Validate command green (`--pre-merge`)
-- [ ] Agent review done (Opus, on the security review points), blocking findings fixed
-- [ ] Demo seen and approved by the user (the Mac demo of `spec.md`, then the box session)
+- [x] Agent review done (Opus, on the security review points), blocking findings fixed (none blocking; five fixed)
+- [ ] Demo seen and approved by the user (the Mac demo of `spec.md`, then the box session): the Mac demo ran on 2026-12-02 in the night run the user delegated (merge granted); the user sees it and the box session at their next box session

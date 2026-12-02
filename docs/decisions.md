@@ -1914,6 +1914,10 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   detached. A `sowel.json` that is missing, unreadable or invalid is "not attached", logged, never a
   failure to start. Four Solite-only routes (`docs/sowel-subset.md`).
 
+- **Superseded in part by D125**: the "Attached" bullet (the interface reads only, the API keeps the
+  administrator's writes by convention) and "Sowel is the master by convention"; the token is a
+  standard session plus its detach.
+
 ## D92: Monitoring finishes: Sowel's `/health`, the update events, a supervisor card (spec 065)
 
 - **Date**: 2026-11-29. The user was asleep: the session decided, each point with its reason.
@@ -2285,6 +2289,8 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Not done**: a live event for widget changes (Sowel has none); recipe tiles, timed tiles and
   unserved types wait in the roadmap's inbox.
 
+- **Superseded in part by D125**: the "Attached to Sowel" bullet (the guard stays in the client).
+
 ## D105: Local users as Sowel's: two roles, the first account fixed, the others in a file never held in RAM (spec 077)
 
 - **Date**: 2026-11-29. The user asked for it (roadmap milestone U, placed right after the
@@ -2332,6 +2338,8 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   ceiling); the aggregation's `Index` (data by id, rebuilt on every recompute and on `GET
   /zones/aggregation`) is now sized once instead of growing by doubling, which held two tables
   at once: 4,104 bytes freed, 1,045,501 bytes, 3,075 under the ceiling (not raised).
+
+- **Superseded in part by D125**: the "Attached to Sowel" bullet (the client lets `/me` through).
 
 ## D106: The language picker as Sowel's: the theme kept in the browser, the language applied at login (spec 078)
 

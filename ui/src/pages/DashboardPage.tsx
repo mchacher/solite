@@ -1,7 +1,7 @@
 // Ported from Sowel ui/src/pages/DashboardPage.tsx (commit e706a146), the classes and the layout
 // unchanged. Changes (spec 075): the stores are already live over Solite's one WebSocket (the home
-// opens it), so the page reads them and fetches only its widgets; no role check (the box's one
-// account is the administrator, milestone U adds the role); the Add
+// opens it), so the page reads them and fetches only its widgets; only an administrator edits (Sowel's
+// `isAdmin`, spec 077); the Add
 // widget window is the lazy chunk's (AddWidgetModal.tsx); the Recipe tab and `handleAddRecipe`
 // (no recipe of the box declares a tile) and the timed tile are cut; a refused order is
 // swallowed as the zone tiles' are (the live events tell the outcome), a refused write (a full

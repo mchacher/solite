@@ -317,7 +317,7 @@ pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119, D125).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -397,7 +397,8 @@ roles, a `standard` session passing only Sowel's allow-list cut to the routes th
 order, a zone order, a mode on, off or applied to a zone, a recipe action, `PUT /me`,
 `/me/preferences`, `/me/password`, the logout), the admin-only reads (`/users`, `/backup`, `GET
 /settings`), the revocation (a role or `enabled` that changes, a deletion and a password change end
-the account's sessions), Sowel's token keeping its rights (D91). Differences of value (D105): at
+the account's sessions), Sowel's token passing the same allow-list plus its own
+`DELETE /system/sowel` (D125). Differences of value (D105): at
 most 8 accounts (409 `Too many users`, also when the file would pass its cap) and a `users.json` of
 at most 4 KiB, read when a request needs it, never held in RAM, and not in the archive of `/backup`;
 the first account (`auth.json`) is always an enabled administrator (400 `Cannot change the first

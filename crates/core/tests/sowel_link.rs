@@ -707,10 +707,30 @@ fn refused_writes(l: &Linked) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The admin writes that act on the box itself (update, restart, recipes, users): refused for the
+/// token only here, since an administrator's call would really run them.
+fn refused_box_writes() -> Vec<(&'static str, String)> {
+    let id = GHOST;
+    vec![
+        ("POST", "/api/v1/system/update".into()),
+        ("POST", "/api/v1/system/version/check".into()),
+        ("POST", "/api/v1/system/restart".into()),
+        ("POST", "/api/v1/plugins/install".into()),
+        ("POST", format!("/api/v1/plugins/{id}/uninstall")),
+        ("POST", "/api/v1/plugins/store/refresh".into()),
+        ("POST", "/api/v1/users".into()),
+        ("PUT", format!("/api/v1/users/{id}")),
+        ("POST", "/api/v1/dashboard/widgets".into()),
+        ("POST", "/api/v1/modes".into()),
+    ]
+}
+
 #[test]
 fn sowels_token_is_403_on_every_other_write_before_the_body_is_read() {
     let l = linked();
-    for (method, path) in refused_writes(&l) {
+    let mut writes = refused_writes(&l);
+    writes.extend(refused_box_writes());
+    for (method, path) in writes {
         let (status, body) = refused(&l.server, method, &path, &l.token, "{}");
         assert_eq!(
             (status, body["error"].as_str()),
@@ -722,6 +742,7 @@ fn sowels_token_is_403_on_every_other_write_before_the_body_is_read() {
             (Some("application/json"), "not json {".to_string()),
             (Some("application/json"), "x".repeat(2_000_000)),
             (Some("text/plain"), "{}".to_string()),
+            (Some("application/octet-stream"), "x".repeat(4096)),
             (None, "{}".to_string()),
         ] {
             let (status, body) = l.server.call(method, &path, Some(&l.token), ct, &text);
