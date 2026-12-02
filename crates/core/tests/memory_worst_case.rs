@@ -154,6 +154,9 @@
 //! - `live/mod.rs::MAX_QUEUED_EVENTS`: a count of 256 events; the bytes bound below is reached
 //!   first (an event is far larger than 32 bytes), so the count is never the limit.
 //! - `live/mod.rs::MAX_QUEUED_BYTES`: each client's queue full, and one batch in flight.
+//! - `api/mod.rs::MAX_JSON_DEPTH`: the nesting of a JSON body, 16 levels; it bounds the parser's
+//!   stack, not a collection: nothing is held, the body is refused before any parse
+//!   (`json_depth.rs`).
 //! - `api/mod.rs::MAX_BODY_BYTES`: one request body of this size held for each of 4 HTTP workers
 //!   (the worker count is the host's, 4, as `orders/queue.rs` says).
 //! - `radio/measures.rs::MAX_MEASURES_PER_FRAME`: each button press carries 16 measures.

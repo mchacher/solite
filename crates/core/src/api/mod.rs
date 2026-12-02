@@ -433,6 +433,9 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
         if request.method == "POST" && !json_content_type(request.content_type) {
             return Reply::Whole(error(415, "Unsupported Media Type"));
         }
+        if let Some(refusal) = depth_refusal(request) {
+            return Reply::Whole(refusal);
+        }
         return Reply::Whole(auth::route(
             &mut auth::Access::Shared(home),
             &segments,
@@ -448,6 +451,9 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
         }
         if request.method == "POST" && !json_content_type(request.content_type) {
             return Reply::Whole(error(415, "Unsupported Media Type"));
+        }
+        if let Some(refusal) = depth_refusal(request) {
+            return Reply::Whole(refusal);
         }
         let mut guard = lock(home);
         if let Some(refusal) = safe_mode_refusal(&guard, request) {
@@ -736,6 +742,9 @@ fn recipe_job_reply(home: &Home, request: &Request, now: u64) -> Option<Reply> {
                     bytes: request.body.to_vec(),
                 }
             } else if json_content_type(request.content_type) {
+                if let Some(refusal) = depth_refusal(request) {
+                    return Some(Reply::Whole(refusal));
+                }
                 // Sowel's body: `{repo, confirmed?, expectedSha256?}`; the last two are ignored.
                 let repo = serde_json::from_slice::<Value>(request.body)
                     .ok()
@@ -815,7 +824,52 @@ fn body_refusal(request: &Request) -> Option<Response> {
     if matches!(request.method, "POST" | "PUT") && !json_content_type(request.content_type) {
         return Some(error(415, "Unsupported Media Type"));
     }
-    None
+    depth_refusal(request)
+}
+
+/// The deepest nesting of arrays and objects a JSON body may have (spec 099, D124). Sowel's real
+/// bodies stay under 8 levels (a mode's actions, a recipe's parameters with a list of schedules);
+/// 16 leaves a margin of more than two. The parser (serde_json) recurses once per level, on the
+/// stack of the thread that serves the request (about 0.5 KB a level in the router): a limit keeps
+/// that stack bounded, a body of 32 KB nested 127 levels no longer reaches the parser.
+pub const MAX_JSON_DEPTH: usize = 16;
+
+/// True when `body` nests `[` or `{` deeper than `MAX_JSON_DEPTH`: one pass over the bytes, no
+/// allocation, brackets inside a string (and its escapes) not counted. Not a validator: a body
+/// that is not JSON is the parser's 400 to give.
+pub(crate) fn json_too_deep(body: &[u8]) -> bool {
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    for &byte in body {
+        if in_string {
+            match (escaped, byte) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > MAX_JSON_DEPTH {
+                    return true;
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The 400 of a body nested beyond `MAX_JSON_DEPTH`, before any parse. Whatever the method and
+/// the declared content type: a PATCH, or a body sent as `text/plain`, still reaches serde_json.
+/// Called only where a JSON body is read; the binary bodies (update, backup restore, recipe
+/// upload) never pass through it.
+pub(crate) fn depth_refusal(request: &Request) -> Option<Response> {
+    json_too_deep(request.body).then(|| error(400, "JSON nested too deeply"))
 }
 
 fn dispatch(
