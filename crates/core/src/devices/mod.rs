@@ -3,6 +3,7 @@
 //! date from the radio's events, and the rules for writing them to storage.
 
 pub mod catalog;
+pub mod known;
 mod model;
 mod persist;
 mod registry;

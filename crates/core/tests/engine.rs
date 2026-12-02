@@ -1363,3 +1363,70 @@ fn an_offline_mains_device_that_answers_the_ping_comes_back_online() {
         solite_core::devices::DeviceStatus::Online
     );
 }
+
+// ---- The Aqara motion sensor's 90 s (spec 097) ----
+
+#[test]
+fn an_aqara_motion_sensors_motion_runs_out_in_the_loop_with_an_event_for_the_live_clients() {
+    let mut devices = solite_core::devices::Devices::new();
+    let mut random = scripted();
+    devices
+        .identified(
+            eui(0x30),
+            Some("LUMI"),
+            Some("lumi.sensor_motion.aq2"),
+            T0,
+            &mut random,
+        )
+        .unwrap();
+    devices
+        .measures(
+            &solite_core::radio::MeasureEvent {
+                sender: solite_core::radio::Sender::Eui64(eui(0x30)),
+                endpoint: 1,
+                measures: vec![solite_core::radio::measures::Measure {
+                    kind: "motion",
+                    value: solite_core::radio::measures::Value::Bool(true),
+                    unit: "",
+                    device_value: None,
+                }],
+            },
+            T0,
+            &mut random,
+        )
+        .unwrap();
+    let mut window = Window::on(serving_bench(Vec::new()), Home::from_devices(devices, T0));
+    let (hub, client) = listen_to_devices(&window.home);
+    let updates = |batch: Option<String>| -> usize {
+        batch.map_or(0, |text| {
+            serde_json::from_str::<serde_json::Value>(&text)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| {
+                    e["type"] == "device.data.updated"
+                        && e["key"] == "occupancy"
+                        && e["value"] == json!(false)
+                })
+                .count()
+        })
+    };
+    // 89 s after the report: still motion.
+    window.run(89_000, &[]);
+    assert_eq!(updates(hub.take_batch(client)), 0);
+    let value = |window: &Window| {
+        lock(&window.home).devices.list()[0]
+            .data
+            .iter()
+            .find(|d| d.key == "occupancy")
+            .unwrap()
+            .value
+            .clone()
+    };
+    assert_eq!(value(&window), json!(true));
+    // A second after 90 s: false, with its event.
+    window.run(92_000, &[]);
+    assert_eq!(value(&window), json!(false));
+    assert_eq!(updates(hub.take_batch(client)), 1);
+}

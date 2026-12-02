@@ -8,9 +8,11 @@ use std::collections::VecDeque;
 use std::fmt;
 
 use super::backup::RestoredNetwork;
+use super::lumi;
 use super::measures::{self, Measure, Scale};
 use super::{Radio, RadioError, RadioTransport};
 use super::{ezsp, zcl, zdo};
+use crate::devices::known::{self, Known, KnownSetup};
 use ezsp::{ApsFrame, Callback, IncomingMessage, NetworkParameters, StackStatus, TrustCenterJoin};
 
 /// Wait for the stack to report the network up, in milliseconds.
@@ -209,6 +211,13 @@ pub enum PairingEvent {
         failed_outputs: Vec<u8>,
         main_endpoint: u8,
     },
+    /// A device whose model reports by itself (spec 097, `KnownSetup::None`) was identified: no
+    /// reporting was set up (no bind, no Configure Reporting); the enrollment of an IAS zone
+    /// device is told as for any device (`None` for any other).
+    ReportsByItself {
+        eui64: [u8; 8],
+        enrollment: Option<Enrollment>,
+    },
     /// A device sent measures.
     Measures(MeasureEvent),
 }
@@ -252,13 +261,17 @@ pub struct MeasureEvent {
     pub measures: Vec<Measure>,
 }
 
+/// The measure kinds `--listen` does not show.
+const HIDDEN_KINDS: [&str; 4] = ["battery_low", "luminosity_raw", "clicks", "multistate"];
+
 impl MeasureEvent {
     /// The lines the host prints: `0x00124B0012345678 temperature 19.52 °C`, one per measure
-    /// (`battery_low` is data of the device registry only, not shown).
+    /// (`battery_low` and the hidden kinds the model's reading uses, spec 097, are data of the
+    /// device registry only, not shown).
     pub fn lines(&self) -> Vec<String> {
         self.measures
             .iter()
-            .filter(|m| m.kind != "battery_low")
+            .filter(|m| !HIDDEN_KINDS.contains(&m.kind))
             .map(|m| format!("{} {m}", self.sender))
             .collect()
     }
@@ -332,6 +345,17 @@ impl PairingEvent {
                     }
                 }
                 if let (false, Some(enrollment)) = (*no_descriptor, enrollment) {
+                    line.push_str(", ");
+                    line.push_str(&enrollment.text());
+                }
+                line
+            }
+            PairingEvent::ReportsByItself { eui64, enrollment } => {
+                let mut line = format!(
+                    "reporting: 0x{} none (the device reports by itself)",
+                    hex(eui64)
+                );
+                if let Some(enrollment) = enrollment {
                     line.push_str(", ");
                     line.push_str(&enrollment.text());
                 }
@@ -637,9 +661,16 @@ struct Device {
     retry: Vec<(u8, u16)>,
     /// The enrollment failed or was unconfirmed: tried once more at the next message too.
     retry_enroll: bool,
+    /// The index of the device's model in the table of known models (spec 097), once read.
+    known: Option<u8>,
 }
 
 impl Device {
+    /// The entry of the table the device's model has.
+    fn known_entry(&self) -> Option<&'static Known> {
+        self.known.and_then(known::entry)
+    }
+
     /// The first endpoint the device listed, endpoint 1 when it gave none.
     fn main_endpoint(&self) -> u8 {
         self.endpoints.first().copied().unwrap_or(1)
@@ -1380,6 +1411,9 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
         };
         let (eui64, endpoints) = (device.eui64, device.endpoints.clone());
         let main = device.main_endpoint();
+        let reports_by_itself = device
+            .known_entry()
+            .is_some_and(|k| k.setup == KnownSetup::None);
         let Some(setup) = device.setup.as_mut() else {
             return;
         };
@@ -1423,6 +1457,12 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                 setup.remote_tail = remote.len();
                 setup.todo.extend(remote.into_iter().map(|c| (main, c)));
                 setup.ias = descriptor.input_clusters.contains(&zcl::CLUSTER_IAS_ZONE);
+                if reports_by_itself {
+                    // No binding and no Configure Reporting (spec 097, R4); an IAS zone is still
+                    // enrolled.
+                    setup.todo.clear();
+                    setup.remote_tail = 0;
+                }
                 // The other endpoints are asked only of a relay: the main endpoint has On/Off and
                 // is one of the keys of an output. Any other device's traffic is unchanged.
                 if descriptor.input_clusters.contains(&zcl::CLUSTER_ON_OFF)
@@ -1497,7 +1537,15 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
         self.report_finished_at(message.sender, events);
 
         let scale_cluster = measures::scale_attributes(cluster).is_some();
-        let measured = if let Ok(action) = zcl::parse_remote_command(cluster, frame) {
+        // Lumi's structure (the battery voltage of Aqara devices, spec 097).
+        let lumi = if cluster == zcl::CLUSTER_BASIC || cluster == lumi::CLUSTER_LUMI {
+            lumi::measures(cluster, frame)
+        } else {
+            Vec::new()
+        };
+        let measured = if !lumi.is_empty() {
+            lumi
+        } else if let Ok(action) = zcl::parse_remote_command(cluster, frame) {
             vec![measures::from_remote_command(action)]
         } else if cluster == zcl::CLUSTER_IAS_ZONE {
             match zcl::parse_zone_status_change(frame) {
@@ -1564,6 +1612,17 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
         device.step = Step::Done;
         // The device is awake: its reporting is set up right now.
         device.setup = Some(Setup::new(now));
+        // A model of the table (spec 097) may pin its main endpoint: moved first before the
+        // descriptor is asked.
+        device.known = response
+            .string(zcl::ATTRIBUTE_MODEL_IDENTIFIER)
+            .and_then(known::find);
+        if let Some(endpoint) = device.known_entry().and_then(|k| k.endpoint)
+            && let Some(at) = device.endpoints.iter().position(|e| *e == endpoint)
+        {
+            let endpoint = device.endpoints.remove(at);
+            device.endpoints.insert(0, endpoint);
+        }
         events.push(PairingEvent::Identified {
             eui64: device.eui64,
             manufacturer: response
@@ -1943,6 +2002,7 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
             setup: None,
             retry: Vec::new(),
             retry_enroll: false,
+            known: None,
         });
         events.push(PairingEvent::Joined { eui64, nwk });
     }
@@ -2100,6 +2160,18 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                     EnrollmentOutcome::Failed | EnrollmentOutcome::Unconfirmed
                 )
             });
+        }
+        // A model that reports by itself has set up nothing (spec 097, R4).
+        if !setup.no_descriptor
+            && device
+                .known_entry()
+                .is_some_and(|k| k.setup == KnownSetup::None)
+        {
+            events.push(PairingEvent::ReportsByItself {
+                eui64: device.eui64,
+                enrollment: setup.enrollment,
+            });
+            return;
         }
         // The On/Off of a multi-output device is told by output, not as a cluster.
         let split = |pairs: &[(u8, u16)]| {
@@ -2259,6 +2331,10 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
         let now = (self.now)();
         let device = &mut self.pairing.devices[index];
         let (nwk, eui64, main) = (device.nwk, device.eui64, device.main_endpoint());
+        let setup_code = device.known_entry().and_then(|k| match k.setup {
+            KnownSetup::Code { cluster, code } => Some((cluster, code)),
+            _ => None,
+        });
         let Some(setup) = device.setup.as_mut() else {
             return Ok(());
         };
@@ -2363,7 +2439,13 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                                 group_id: 0,
                                 sequence: 0,
                             },
-                            zcl::configure_reporting_request(tsn, attributes),
+                            zcl::configure_reporting_request_with(
+                                tsn,
+                                attributes,
+                                setup_code
+                                    .filter(|(c, _)| *c == cluster)
+                                    .map(|(_, code)| code),
+                            ),
                             ANSWER_TIMEOUT_MS,
                         )
                     }

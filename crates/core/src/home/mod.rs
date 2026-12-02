@@ -35,7 +35,7 @@ use serde::{Serialize, Serializer};
 
 use crate::auth::{Account, Attempts, PairingCode, Sessions, SowelLink};
 use crate::backup::BackupState;
-use crate::devices::{Device, Devices, Id, Random, ValueType, format_iso};
+use crate::devices::{Device, DeviceData, Devices, Id, Random, ValueType, format_iso};
 use crate::energy::{Meters, emit_group};
 use crate::equipments::{
     Alias, EquipmentType, Equipments, MAX_BINDINGS, MAX_EQUIPMENTS, StatusTracker, StoredEquipment,
@@ -630,6 +630,24 @@ impl Home {
         now: u64,
         random: Random,
     ) -> Result<(), String> {
+        self.updating(now, |devices, updated| {
+            devices.measures_with(event, now, random, updated)
+        })
+    }
+
+    /// The motion sensors of the table whose "motion" ran out (spec 097, R7), told as a measure
+    /// is: the same events. True when something changed.
+    pub fn expire_motion(&mut self, now: u64) -> bool {
+        self.updating(now, |devices, updated| devices.expire_motion(now, updated))
+    }
+
+    /// Runs `run` on the devices with the callback that turns each data it updates into the
+    /// events of the history, the clients and the recipes.
+    fn updating<R>(
+        &mut self,
+        now: u64,
+        run: impl FnOnce(&mut Devices, &mut dyn FnMut(&Device, &DeviceData, &serde_json::Value)) -> R,
+    ) -> R {
         let Home {
             devices,
             equipments,
@@ -651,7 +669,7 @@ impl Home {
         // (at most `MAX_EQUIPMENTS`): each gets its derived `state` event once the whole message
         // is applied.
         let mut gates: Vec<Id> = Vec::new();
-        let result = devices.measures_with(event, now, random, &mut |device, data, previous| {
+        let result = run(devices, &mut |device, data, previous| {
             // The energy counters (spec 096): the counter of a tracked meter's device is credited.
             if data.key == "energy_total" {
                 first_total |= !energy.list().iter().any(|m| m.device() == device.id);
