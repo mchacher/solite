@@ -134,7 +134,7 @@ fn pair(home: &mut Home, request: &Request, now: u64, random: Random) -> Respons
     match home.pair_sowel(&code, &name, url.as_deref(), now, random) {
         Ok(token) => {
             let box_name = match request.reach {
-                super::Reach::Lan { name } => name,
+                super::Reach::Lan { name } | super::Reach::Setup { name } => name,
                 super::Reach::Loopback => "solite",
             };
             json(

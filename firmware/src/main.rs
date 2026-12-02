@@ -8,6 +8,8 @@
 mod app_desc;
 mod backup_files;
 #[cfg(feature = "radio")]
+mod captive_dns;
+#[cfg(feature = "radio")]
 mod console;
 #[cfg(feature = "radio")]
 mod fetch;
@@ -213,29 +215,46 @@ fn run_radio() {
     if let Err(e) = ota::start() {
         log::error!("{e}");
     }
-    let settings = match choose(parse(text.as_deref()).0, false) {
+    let link = choose(parse(text.as_deref()).0, false);
+    let settings = match link {
         Link::Wifi => wifi_settings(),
         Link::Ethernet => None,
     };
+    // The setup hotspot (spec 101): decided once, from the choice, the settings and the boot.
+    let opening = solite_core::portal::opening(
+        link,
+        settings.is_some(),
+        radio_engine::reset_reason() == solite_core::radio::serial::ResetReason::PowerOn,
+    );
+    if let solite_core::portal::Opening::Never(reason) = opening
+        && let Some(line) = solite_core::portal::never_line(reason, settings.is_some())
+    {
+        log::warn!("{line}");
+    }
+    let wifi_wanted = settings.is_some()
+        || (link == Link::Wifi && !matches!(opening, solite_core::portal::Opening::Never(_)));
     let (sender, events) = std::sync::mpsc::channel();
-    let station = settings.and_then(|settings| {
-        let modem = match esp_idf_svc::hal::peripherals::Peripherals::take() {
-            Ok(peripherals) => peripherals.modem,
-            Err(e) => {
-                log::error!("wifi: {e}, no link started");
-                return None;
+    let station = wifi_wanted
+        .then(|| {
+            let modem = match esp_idf_svc::hal::peripherals::Peripherals::take() {
+                Ok(peripherals) => peripherals.modem,
+                Err(e) => {
+                    log::error!("wifi: {e}, no link started");
+                    return None;
+                }
+            };
+            match wifi::start(modem, settings.as_ref(), opening, &sender) {
+                Ok(station) => Some(station),
+                Err(e) => {
+                    log::error!("{e}, no link started");
+                    None
+                }
             }
-        };
-        match wifi::start(modem, &settings, &sender) {
-            Ok(station) => Some(station),
-            Err(e) => {
-                log::error!("{e}, no link started");
-                None
-            }
-        }
-    });
-    if station.is_none() {
-        // Nothing to wait for: the saves are never held without Wi-Fi.
+        })
+        .flatten();
+    if settings.is_none() || station.is_none() {
+        // Nothing to wait for: the saves are never held without a network to join (a box with the
+        // hotspot only has the clock once a phone's choice is joined).
         wifi::CLOCK_SET.store(true, Ordering::SeqCst);
     }
     if mode != Mode::Normal {

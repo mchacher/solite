@@ -59,14 +59,16 @@ Each of the three programs starts and says which tool it is, with its version:
   which also puts the UART interrupt in internal RAM, turns on the WebSocket, sets the server's
   limits and the lwIP socket table, puts the workers' stacks and buffers in PSRAM and sets lwIP's core and
   SNTP's settings); the other images keep theirs. After the `network:` line the radio image reads
-  `/data/wifi.json`, starts the Wi-Fi station (or logs why not) and SNTP, then starts one thread,
+  `/data/wifi.json`, starts the Wi-Fi station (or logs why not) and SNTP; at a power-on boot with
+  no usable settings, or when its network is not joined within 2 minutes, it opens its setup
+  hotspot (see "Joins Wi-Fi from a phone"), then starts one thread,
   `engine`, on core 1 with 32 KB of stack, which resets the radio, finds its serial speed, starts
   the radio's network and runs the engine's loop with the home read from `/data` (radio, network
   and the power-on pairing window at once; the engine's saves are held until the clock is set, 20 s
   at most), showing the measures and the pairing lines on the serial log. Once the home is loaded it
   serves Sowel's API, `/ws` and the interface on port 80 (see "Serves Sowel's API from the box").
-  New lines: `solite-ui <n> files, <KB> KB`, `console: ready`, `wifi: ...`, `clock: ...`,
-  `serving: ...`, `memory-network: ...`. A boot
+  New lines: `solite-ui <n> files, <KB> KB`, `console: ready`, `wifi: ...`, `wifi-setup: ...`,
+  `clock: ...`, `serving: ...`, `memory-network: ...`. A boot
   with a power-on reset opens pairing for 180 seconds, and so does the serial console's `pair` line
   at any time (see "Pairs a device"). Every 240 seconds it
   logs `serial: <baud> baud, rx buffer 4096 B, highest <n> B, full <k> times` and `heap: internal
@@ -224,10 +226,82 @@ setting a missing, empty, over-long (more than 256 bytes), invalid or unknown on
 with a one-line reason for the log, for example `network: setting unknown "WiFi", auto`. With
 `auto`, a cable at boot means Ethernet, else Wi-Fi; `wifi` and `ethernet` hold whatever the
 cable says. The choice is made once and holds until the next start. The core makes this choice
-(`solite_core::network`). The radio image starts the Wi-Fi link when the choice is Wi-Fi and
-`/data/wifi.json` is valid; the choice `ethernet` starts no link in this image, and the other
-images start none. The Wi-Fi settings are a name and a password (bounded), the connection is
+(`solite_core::network`). The radio image starts the Wi-Fi link when the choice is Wi-Fi; with
+valid settings in `/data/wifi.json` it joins that network, and at a power-on boot without them, or
+without joining them within 2 minutes, it opens its setup hotspot (see "Joins Wi-Fi from a
+phone"); the choice `ethernet` starts no link in this image, and the other images start none. The Wi-Fi settings are a name and a password (bounded), the connection is
 retried forever (1 s doubling to 60 s), and each failure names its reason.
+
+### Joins Wi-Fi from a phone
+
+A box with no network, or whose network is gone, gives itself one from a phone, with no computer
+(spec 101, decision D127). The radio image, when the network choice is Wi-Fi, opens its own
+**setup hotspot**, an open Wi-Fi network named `Solite-<6 hex>` (the digits of the box's name:
+`solite-ab12cd` gives `Solite-ab12cd`), only inside the 10 minutes after a power-on boot (the first
+account's window; a software restart, a crash or a watchdog never opens it, and a box with no
+usable settings then logs `wifi-setup: no hotspot (not a power-on: unplug the box and plug it back
+in)`):
+
+- **When it opens.** At once (within 5 s of the `network:` line) when `/data/wifi.json` is missing,
+  refused or unreadable; 120 s after the station starts when the stored network has not been joined
+  (the router changed, or is slow to come back), for the rest of the 10 minutes, the stored network
+  being retried meanwhile (its retries pause while a phone is on the hotspot or a join runs). A box
+  that joined its stored network since the boot never opens it afterwards. The choice `ethernet`
+  opens nothing; the safe mode keeps it.
+- **When it closes.** Two minutes after a network is joined (so the phone reads the address), as
+  soon as the stored network is joined, or when the 10 minutes end (a join that has begun is let
+  finish, 30 s at most). A box left with no network runs on as a box without Wi-Fi does; the next
+  power-on opens a new window. The lines are `wifi-setup: hotspot Solite-<6 hex> open, closes in
+  <s> s`, `wifi-setup: a phone joined`, `wifi-setup: the phone left`, `wifi-setup: settings
+  saved` and `wifi-setup: hotspot closed (joined|stored network joined|time)`; none names the
+  home's network or a password.
+- **The hotspot.** Address `172.31.255.1/24`, channel 1 until the station picks another, one phone
+  at a time, its DHCP server giving the phone that address as its DNS. A DNS server on UDP port 53
+  answers every `A` query with `172.31.255.1` (TTL 0), an `AAAA` or any other type with no record,
+  and nothing to a malformed query, so the phone's sign-in page opens by itself; when its socket
+  cannot be made the line `wifi-setup: no captive DNS (<error>), the page is at
+  http://172.31.255.1/` says so.
+- **What it serves.** A request that came in through the hotspot (its peer in `172.31.255.0/24`, or
+  its local address `172.31.255.1`: either is enough; an IPv4 client seen as an IPv4-mapped IPv6 address is read as IPv4, and a
+  real IPv6 address or one that cannot be read counts as the hotspot: the box has no IPv6 address of its own, no link-local and no autoconfiguration, so the home always reaches it over IPv4) is served by the hotspot's rules only: any `Host`; `GET /wifi.html` and `/assets/<file>`
+  (gzip; `wifi.html` is `no-cache`); a `GET` of any other page on another host, or of `/` or
+  `/index.html`, answers 302 to the box's own page address, `http://172.31.255.1/wifi.html` (never taken from the request's `Host`; the Mac host's simulation uses its listen address); any other method on another host,
+  and every other `/api/v1/...` path (the home, the first account's setup, the backup, the factory
+  reset), whatever the token, answers 403 `{"error": "Wi-Fi setup only"}`; any other path is 404;
+  `/ws` is closed with 4003. A request on the hotspot whose body has not arrived within 5 seconds answers 408. The hotspot never takes the home's lock.
+- **Three routes**, Solite's own, only in that reach (404 everywhere else, behind the gate):
+  `GET /api/v1/system/wifi` answers `{state: open|joining|joined|failed, error: null|wrongPassword|
+  notFound|noAddress|failed, name, address, saved, closesIn, windowLeft}` (seconds, because the
+  clock is not set before a network is joined); `GET /api/v1/system/wifi/networks` answers
+  `{networks: [{ssid, signal 0..4, secure}], scanning}`: at most 20, strongest first then by name,
+  one per name, hidden or non-UTF-8 names left out, a new scan with `?refresh=true` at most once
+  per 10 s; `POST /api/v1/system/wifi` `{ssid, password}` answers 202 with the status, checked with
+  the console's `wifi-set` rules (400 `Invalid field: ssid|password`, `Missing field`, `Unknown
+  field`, `Invalid JSON`; 415; 413 over 1 KB; 409 `Join in progress` or `Already joined`).
+- **The join.** It succeeds at the first address and fails after the second disconnection or 30 s,
+  with `wrongPassword` (reasons 15, 202, 204), `notFound` (201, 210 to 212), `noAddress` or
+  `failed`. Only on success the settings are written to `/data/wifi.json` (as the console does),
+  the station keeps the link **without restarting** (so the first account can still be made within
+  the same 10 minutes) and the clock starts; a write that fails leaves the box joined with `saved`
+  false. A failure writes nothing and the stored network's retries resume. A home network inside
+  `172.31.255.0/24` saves, then closes the hotspot at once.
+- **The page**, `wifi.html`, the second page of the interface (see "Shows the home in the
+  browser"): the networks with their bars and a lock, a name for a hidden network, a password
+  field with show and hide, the states joining, joined (the address, a link, the minutes left to
+  create the account), each failure in words and the closed state (the hotspot gone: look for the
+  box's name in the router, or `http://solite-ab12cd.lan/`), polling every 2 s and surviving the
+  phone dropping off for 120 s. French or English by the browser's language.
+- **What is accepted.** The hotspot is open (no password): the password typed travels unencrypted,
+  and someone within range in those minutes could join first and point the box at a network of their
+  own, then make the first account of a box that has none (the page says "This hotspot is open: set
+  the box up at home, it closes by itself"). Whoever wants neither keeps `sh scripts/box.sh wifi`
+  over USB.
+- **The Mac host**: `--sim <scenario> --serve --wifi-setup` serves every request in the setup
+  reach with a simulated Wi-Fi: `Home-Test` (-50 dBm, joins with `solite-test`, a `127.0.0.1`
+  address), `Neighbour` (-72, any password fails), `Cafe-Open` (-80, open, joins), `Far-Away` (-88,
+  `notFound`); a wrong password fails with `wrongPassword` after 3 s, a typed unknown name with
+  `notFound`; nothing is written. Without `--serve` the flag is refused (`--wifi-setup needs
+  --serve`); without the flag the three routes answer 404.
 
 ### Talks to the radio
 
@@ -636,7 +710,7 @@ another value: usage error. The routes:
 | `POST /api/v1/equipments/:id/orders/:alias` `{"value": ...}` | sends the order to the bound devices (see "Organises the home") |
 | `POST /api/v1/zones/:id/orders/:orderKey` `{"value"?: ...}` | sends a zone order to the equipments of the zone and its sub-zones (see "Organises the home") |
 | `GET /ws` (WebSocket) | live events (see "Live events" below) |
-| `GET /`, `GET /assets/<file>` | the interface (see "Shows the home in the browser") |
+| `GET /`, `GET /wifi.html`, `GET /assets/<file>` | the interface (see "Shows the home in the browser") |
 | `/api/v1/recipes`, `/api/v1/recipe-instances` | the recipe and its instances (see "Runs the motion-light recipe") |
 | `GET /api/v1/plugins`, `GET /api/v1/plugins/store`, `POST /api/v1/plugins/store/refresh`, `POST /api/v1/plugins/install`, `POST /api/v1/plugins/:id/update`, `POST /api/v1/plugins/:id/uninstall` | Sowel's plugin routes, for the script recipes: the installed ones, the catalogue, their install, update and removal (see "Runs script recipes") |
 | `GET /api/v1/system/resources` | the memories, the storage and the script recipes' rows (see "Shows its resources") |
@@ -691,9 +765,12 @@ connection (`Connection: close`).
 The radio image serves on port 80 of the local network, over IPv4. The box is kept on the home's
 own network (not a guest network) with no router port forwarded to it (decided by the user,
 2026-11-22, decision D33). The `Host` rule accepts private IPv4 addresses, the box's name
-(`solite-<6 hex digits>`) and its suffixes. The routes and errors are those of the Mac host,
+(`solite-<6 hex digits>`) and its suffixes, except through the setup hotspot, which accepts any
+(see "Joins Wi-Fi from a phone"). The routes and errors are those of the Mac host,
 except:
 
+- A request that comes in through the setup hotspot is served by the hotspot's rules (see "Joins
+  Wi-Fi from a phone"): any `Host`, the Wi-Fi page and its three routes only.
 - `GET` and `POST /api/v1/integrations/solite/permit-join` answer as on the Mac, behind the token
   (decision D49); pairing also opens at a power-on boot or from the serial console's `pair` line,
   over the USB cable (decision D36).
@@ -782,7 +859,10 @@ and a person at the box confirms (decisions D47 to D49).
   pairing window), never after a software restart or a crash; the refusal says "Unplug the box and
   plug it back in, then try again within 10 minutes". A button adapter (confirms 120 s after a
   press: "Press the button on the box, then try again") is in the core, not yet wired. A refusal is
-  403 `{"error": "<what to do>", "confirmRequired": true}`; nothing is written.
+  403 `{"error": "<what to do>", "confirmRequired": true}`; nothing is written. The setup hotspot
+  does not restart the box when it joins a network: the 10 minutes after the power-on still run,
+  so the first account can be made from the home's network right after. The hotspot itself never
+  serves `/auth/setup` (403 `Wi-Fi setup only`).
 - **Sowel's routes**, mirrored from `src/api/routes/auth.ts`. `GET /api/v1/auth/status` →
   `{"setupRequired": <bool>}`. `POST /api/v1/auth/setup` `{username, password, displayName,
   language?}` → 201 with Sowel's `AuthTokens` (`accessToken`, `refreshToken`, `expiresIn` 900,
@@ -1923,7 +2003,10 @@ a room's Equipments panel), sets the recipes (a room's Behaviours panel) and the
 as showing them. It also shows an equipment's page (its values, devices and bindings, completed or
 changed one by one, enabled or disabled) and a device's page (its data and orders). The interface also opens at
 `http://<box address>/` or `http://solite-xxxxxx/` (when the router resolves DHCP names), from the
-copy embedded in the radio image at build time.
+copy embedded in the radio image at build time. A second page, `wifi.html`, is the setup hotspot's
+(its own bundle, under 25 KB gzip, French or English by the browser's language; see "Joins Wi-Fi
+from a phone"); it is served in every reach, and `/wifi.html` is served beside `/` and
+`/assets/<file>`.
 
 - **First start and login**: the interface first reads `GET /auth/status`. With no account it shows
   the **first-start screen** (Sowel's setup page): the Solite mark, "Create the first administrator account to get started.", user
@@ -2956,7 +3039,9 @@ Python environment in `firmware/.embuild/`. The port is `--port`, or the only US
   <s>), not in this image, no link started`), without `no link started` when Wi-Fi is the choice;
   after it, a `wifi:` line (none is required when the choice is `ethernet`), and, once `wifi:
   connected` shows, a `serving: http://` line; it prints the last `wifi:`, `clock:`, `serving:` and
-  `memory-network:` lines. A box with no Wi-Fi settings passes. The box and sim images' checks
+  `memory-network:` lines. A box with no Wi-Fi settings passes (it opens its setup hotspot, whose
+  `wifi-setup:` lines are not failures: every command that opens the serial port resets the box as a
+  power-on). The box and sim images' checks
   still require `no link started`.
 - `flash --image radio --keep-storage` erases `nvs` and `otadata` only and keeps
   `storage` (the home, the network's backup and the Wi-Fi settings); its plan says `keep storage
@@ -2969,6 +3054,8 @@ Python environment in `firmware/.embuild/`. The port is `--port`, or the only US
   another radio while the box runs`: one network, one coordinator at a time. The same holds for a
   full backup (see "Backs up and restores the whole box"): never restore one onto a second box
   while the first one still runs.
+- A box can also be given its network from a phone, through its setup hotspot, within 10 minutes of
+  a power-on (see "Joins Wi-Fi from a phone"); `wifi [--forget]` stays.
 - `wifi [--forget]` asks on the terminal (`/dev/tty`, never standard input; no terminal: `box: no
   terminal to ask for the Wi-Fi settings, nothing done`, exit 1) for the network's name (shown as
   typed) and its password (echo off, restored on any exit, Ctrl-C included, nothing sent then). It
@@ -3083,8 +3170,9 @@ Without it nothing is flashed and nothing is written through the API: preflight,
   checks on lines of their own, then `box-session: <k> OK, <m> KO, <s> skipped; log: <path>`;
   every command's output is in `session.log` of the run folder (`$TMPDIR/solite-box-session/<date>`,
   0700, refused inside the repository). Exit 0 with no KO, 1 with one, 2 for a usage error.
-- **Gestures**: eleven checks that need a person (a power cut, a hand in front of the sensor, the
-  access point off, the relay unplugged, the browser, an unplug during an update, a colour bulb)
+- **Gestures**: twelve checks that need a person (a power cut, a hand in front of the sensor, the
+  access point off, the relay unplugged, the browser, an unplug during an update, a colour bulb,
+  the setup hotspot joined from a phone)
   are `skipped (needs a person: <what>)`, or, with `--with-gestures`, asked one by one on the
   terminal after the automatic steps (`y` OK, `n` KO, `s` skipped).
 - `--api-only <address>[:<port>]` runs the same groups and `measure-api.sh` against the Mac host's
@@ -3142,6 +3230,10 @@ its own `heap:` line (the minimums since boot, the largest free block of each me
 fragmentation's indicator, the engine stack's and the workers' stack's high-water marks) and, once, `memory-network:` (a snapshot with the server idle, for information),
 and `box.sh
 log --image radio` fails when its internal RAM minimum is below the 64 KB reserve.
+The setup hotspot adds 9 to 13 KB of internal RAM while it is open, and up to 10 KB more for a
+moment at a scan, all returned when it closes: the lowest is estimated at 65 to 75 KB, and about 61 KB
+during the 2 minutes after a join if the home's page loads then (estimates until the box measures
+them; `docs/memory-budget.md`).
 `docs/memory-budget.md` has a row for the internal RAM with Wi-Fi up (the `memory-network:`
 snapshot measured on the box; the network's cost as a difference of two `heap:` minima and the
 projection for the realistic home are not computed) and one for the 17 requests' time on the box,

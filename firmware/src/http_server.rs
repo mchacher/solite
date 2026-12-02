@@ -22,25 +22,28 @@ use std::time::Instant;
 use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::hal::task::thread::{MallocCap, ThreadSpawnConfiguration};
 use esp_idf_svc::sys::{
-    ESP_FAIL, ESP_OK, HTTPD_SOCK_ERR_TIMEOUT, MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL,
-    MALLOC_CAP_SPIRAM, esp_err_t, heap_caps_malloc, http_method_HTTP_DELETE, http_method_HTTP_GET,
-    http_method_HTTP_HEAD, http_method_HTTP_PATCH, http_method_HTTP_POST, http_method_HTTP_PUT,
-    httpd_config_t, httpd_handle_t, httpd_register_uri_handler, httpd_req_async_handler_begin,
-    httpd_req_async_handler_complete, httpd_req_get_hdr_value_len, httpd_req_get_hdr_value_str,
-    httpd_req_recv, httpd_req_t, httpd_req_to_sockfd, httpd_resp_send, httpd_resp_send_chunk,
-    httpd_resp_set_hdr, httpd_resp_set_status, httpd_resp_set_type, httpd_sess_trigger_close,
-    httpd_start, httpd_stop, httpd_uri_match_wildcard, httpd_uri_t,
+    AF_INET, AF_INET6, ESP_FAIL, ESP_OK, HTTPD_SOCK_ERR_TIMEOUT, MALLOC_CAP_8BIT,
+    MALLOC_CAP_INTERNAL, MALLOC_CAP_SPIRAM, esp_err_t, heap_caps_malloc, http_method_HTTP_DELETE,
+    http_method_HTTP_GET, http_method_HTTP_HEAD, http_method_HTTP_PATCH, http_method_HTTP_POST,
+    http_method_HTTP_PUT, httpd_config_t, httpd_handle_t, httpd_register_uri_handler,
+    httpd_req_async_handler_begin, httpd_req_async_handler_complete, httpd_req_get_hdr_value_len,
+    httpd_req_get_hdr_value_str, httpd_req_recv, httpd_req_t, httpd_req_to_sockfd, httpd_resp_send,
+    httpd_resp_send_chunk, httpd_resp_set_hdr, httpd_resp_set_status, httpd_resp_set_type,
+    httpd_sess_trigger_close, httpd_start, httpd_stop, httpd_uri_match_wildcard, httpd_uri_t,
+    lwip_getpeername, lwip_getsockname, sockaddr, sockaddr_in, sockaddr_in6, sockaddr_storage,
+    socklen_t,
 };
 use solite_core::api::drain::{DRAIN_LIMIT_MS, drain_body};
 use solite_core::api::static_files::{STATIC_HEADERS, cache_control, find};
 use solite_core::api::{
-    HTTPD_RECV_WAIT_SECS, MAX_BODY_BYTES, MAX_WORKERS, Reach, Reply, Request, Response, SlotGuard,
-    Slots, handle_guarded, is_streamed_request, is_update_request, order_response, static_reply,
-    zone_order_response,
+    HTTPD_RECV_WAIT_SECS, MAX_BODY_BYTES, MAX_WORKERS, Reach, Reply, Request, Response, SetupReply,
+    SlotGuard, Slots, handle_guarded, handle_setup, is_streamed_request, is_update_request,
+    order_response, static_reply, zone_order_response,
 };
 use solite_core::backup::{BackupTicket, CHUNK_BYTES};
 use solite_core::devices::lock;
 use solite_core::home::Home;
+use solite_core::portal::{self, Portal};
 use solite_core::recipes::install::{JobEnv, RecipeTicket, ScriptThread};
 use solite_core::supervisor::Watched;
 use solite_core::update::MAX_UPLOAD_BYTES;
@@ -79,6 +82,8 @@ const BUSY: &str = r#"{"error":"Busy"}"#;
 /// What the server's handlers and the workers share.
 struct Api {
     home: Arc<Mutex<Home>>,
+    /// The setup hotspot's state (spec 101): the only thing a request through the hotspot reaches.
+    portal: Arc<Mutex<Portal>>,
     name: &'static str,
     port: u16,
     slots: Slots,
@@ -558,6 +563,7 @@ fn reason(status: u16) -> &'static str {
         200 => "OK",
         201 => "Created",
         204 => "No Content",
+        302 => "Found",
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
@@ -588,6 +594,142 @@ fn json_error(message: &str) -> String {
     format!(r#"{{"error":"{message}"}}"#)
 }
 
+// ---- The setup hotspot's reach (spec 101) ----
+
+/// True when the connection of the file descriptor `fd` came in through the setup hotspot
+/// (`portal::reach_of`, tested on the Mac). The server's sockets are dual-stack: lwIP gives an
+/// IPv4 client as `::ffff:a.b.c.d`, which the core reads as the IPv4 address. An address that
+/// cannot be read is the setup reach: it fails closed, and the setup reach never touches the home.
+#[allow(unsafe_code)]
+pub fn setup_reach(fd: i32) -> bool {
+    fn address(
+        fd: i32,
+        read: unsafe extern "C" fn(i32, *mut sockaddr, *mut socklen_t) -> i32,
+    ) -> Option<std::net::IpAddr> {
+        // SAFETY: a zeroed `sockaddr_storage` is a valid value and holds any address family;
+        // `length` says how much room it has, and lwIP writes at most that many bytes. The
+        // family says which of the two layouts the bytes have, both smaller than the storage.
+        unsafe {
+            let mut found: sockaddr_storage = std::mem::zeroed();
+            let mut length = std::mem::size_of::<sockaddr_storage>() as socklen_t;
+            if read(fd, std::ptr::from_mut(&mut found).cast(), &mut length) != 0 {
+                return None;
+            }
+            let family = u32::from(found.ss_family);
+            if family == AF_INET {
+                let v4 = &*std::ptr::from_ref(&found).cast::<sockaddr_in>();
+                Some(std::net::Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr)).into())
+            } else if family == AF_INET6 {
+                let v6 = &*std::ptr::from_ref(&found).cast::<sockaddr_in6>();
+                Some(std::net::Ipv6Addr::from(v6.sin6_addr.un.u8_addr).into())
+            } else {
+                None
+            }
+        }
+    }
+    match (address(fd, lwip_getsockname), address(fd, lwip_getpeername)) {
+        (Some(local), Some(peer)) => portal::reach_of(local, peer),
+        _ => true,
+    }
+}
+
+impl Raw {
+    /// True when this request came in through the setup hotspot.
+    #[allow(unsafe_code)]
+    fn in_setup_reach(&self) -> bool {
+        // SAFETY: the request is valid; reads its socket.
+        setup_reach(unsafe { httpd_req_to_sockfd(self.0) })
+    }
+
+    /// A 302 to `location`, empty.
+    fn redirect(&self, location: &str) {
+        let Ok(_kept) = self.set_head(302, JSON, &[("Location", location)]) else {
+            return;
+        };
+        let _ = self.send(b"");
+    }
+}
+
+/// The longest a hotspot request's body may take to arrive.
+const SETUP_BODY_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// A request that came in through the setup hotspot, answered on the server's task: the portal's
+/// rules only (`handle_setup`), the portal's lock only, never the home's, so nothing waits. The
+/// body is read here (at most `portal::MAX_BODY_BYTES`: a longer one is refused with 413 and the
+/// connection closed). Returns what the handler returns.
+fn answer_setup(raw: &Raw, api: &Api) -> esp_err_t {
+    let uri = raw.uri();
+    let length = raw.content_length();
+    let chunked = raw.header(c"Transfer-Encoding").is_some();
+    let mut body = [0u8; portal::MAX_BODY_BYTES + 1];
+    let mut received = 0;
+    let mut refusal = None;
+    if chunked {
+        refusal = Some(error_body(411, "Length required"));
+    } else if length > portal::MAX_BODY_BYTES {
+        refusal = Some(error_body(413, "Body too large"));
+    } else {
+        let started = Instant::now();
+        while received < length {
+            // A phone that sends a byte every second holds the server's one task: a deadline
+            // for the whole body.
+            let count = if started.elapsed() > SETUP_BODY_LIMIT {
+                HTTPD_SOCK_ERR_TIMEOUT
+            } else {
+                raw.receive(&mut body[received..length])
+            };
+            if count <= 0 {
+                if count == HTTPD_SOCK_ERR_TIMEOUT {
+                    raw.answer(&error_body(408, "Request timeout"), &[]);
+                }
+                raw.close_after();
+                return ESP_OK;
+            }
+            received += count as usize;
+        }
+    }
+    if let Some(response) = refusal {
+        raw.answer(&response, &[]);
+        raw.close_after();
+        return ESP_OK;
+    }
+    let host = raw.header(c"Host");
+    let content_type = raw.header(c"Content-Type");
+    let request = Request {
+        method: raw.method(),
+        path: &uri,
+        host: host.as_deref(),
+        port: api.port,
+        reach: Reach::Setup { name: api.name },
+        content_type: content_type.as_deref(),
+        authorization: None,
+        content_length: Some(length as u64),
+        body: &body[..received],
+    };
+    match handle_setup(&api.portal, &request, wall_ms()) {
+        SetupReply::Redirect(location) => raw.redirect(&location),
+        SetupReply::Reply(Reply::Static(file)) => match find(UI_FILES, &file.path) {
+            Some(bytes) => {
+                let mut headers = vec![
+                    ("Content-Encoding", "gzip"),
+                    ("Vary", "Accept-Encoding"),
+                    ("Cache-Control", cache_control(&file)),
+                ];
+                headers.extend_from_slice(&STATIC_HEADERS);
+                if let Ok(_kept) = raw.set_head(200, file.content_type, &headers) {
+                    let _ = raw.send(bytes);
+                }
+            }
+            None => raw.answer(&error_body(404, "Not found"), &STATIC_HEADERS),
+        },
+        SetupReply::Reply(Reply::StaticError(response)) => raw.answer(&response, &STATIC_HEADERS),
+        SetupReply::Reply(Reply::Whole(response)) => raw.answer(&response, &[]),
+        // Not reachable: the hotspot's router returns nothing else.
+        SetupReply::Reply(_) => raw.answer(&error_body(403, "Wi-Fi setup only"), &[]),
+    }
+    ESP_OK
+}
+
 // ---- The interface, on the server's task ----
 
 /// `/` and `/assets/*`, every method: the core's `static_reply` decides, the file comes from the
@@ -598,6 +740,10 @@ extern "C" fn static_entry(request: *mut httpd_req_t) -> esp_err_t {
         return ESP_FAIL;
     };
     let raw = Raw(request);
+    // Through the hotspot: its own rules, whatever the path (spec 101).
+    if raw.in_setup_reach() {
+        return answer_setup(&raw, api);
+    }
     let uri = raw.uri();
     let host = raw.header(c"Host");
     let reply = static_reply(&Request {
@@ -659,6 +805,11 @@ extern "C" fn api_entry(request: *mut httpd_req_t) -> esp_err_t {
         return ESP_FAIL;
     };
     let raw = Raw(request);
+    // Through the hotspot: answered here by the portal's rules, never handed to a worker, never
+    // near the home (spec 101).
+    if raw.in_setup_reach() {
+        return answer_setup(&raw, api);
+    }
     let Some(slot) = api.slots.try_take() else {
         if let Ok(_kept) = raw.set_head(503, JSON, &[]) {
             let _ = raw.send(BUSY.as_bytes());
@@ -1333,10 +1484,16 @@ fn start_httpd(port: u16) -> Result<httpd_handle_t, String> {
 
 /// Starts the server for the shared home: `/ws`, the interface, then the API on every other
 /// path (ESP-IDF tries the handlers in the order they were registered).
-pub fn start(shared: Shared, name: &'static str, port: u16) -> Result<Server, String> {
+pub fn start(
+    shared: Shared,
+    name: &'static str,
+    port: u16,
+    portal: Arc<Mutex<Portal>>,
+) -> Result<Server, String> {
     let (queue, jobs) = sync_channel(MAX_WORKERS);
     let api = Api {
         home: Arc::clone(&shared.home),
+        portal,
         name,
         port,
         slots: Slots::new(MAX_WORKERS),
@@ -1355,6 +1512,7 @@ pub fn start(shared: Shared, name: &'static str, port: u16) -> Result<Server, St
         http_method_HTTP_DELETE,
     ] {
         register(handle, c"/", method, static_entry)?;
+        register(handle, c"/wifi.html", method, static_entry)?;
         register(handle, c"/assets/*", method, static_entry)?;
     }
     for method in [

@@ -236,6 +236,11 @@
 //! - `update/mod.rs::MAX_UPLOAD_BYTES`: the longest update file an upload may declare; it is
 //!   streamed through one 4096-byte buffer, never held (`update_memory.rs` measures a 1 MB
 //!   installation under 32 KB), so the worst case does not drive it.
+//! - `portal/mod.rs::MAX_NETWORKS`, `portal/mod.rs::MAX_SCAN_RECORDS`,
+//!   `portal/mod.rs::MAX_BODY_BYTES` (spec 101): the setup hotspot's list of 20 networks (about 1 KB),
+//!   the 40 records one scan reads and the 1 KB body of its join, in the portal's own state, held
+//!   only while the hotspot is open: not held by the engine, so the worst case does not drive them
+//!   (`tests/portal.rs` tests the bounds).
 //! - `supervisor/mod.rs::MAX_KEPT`: six restart times (48 bytes) in the supervisor's record, which
 //!   lives in RTC memory (96 bytes in all), not in the heap: nothing to drive here.
 

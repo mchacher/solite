@@ -264,6 +264,13 @@ pub fn wifi_settings(text: &str) -> Result<WifiSettings, WifiRefusal> {
     if !object.is_empty() {
         return Err(WifiRefusal::Invalid);
     }
+    wifi_settings_from(ssid, password)
+}
+
+/// The same checks on a name and a passphrase already read (the setup hotspot's body, spec 101):
+/// an SSID of 1 to 32 bytes, a password empty, of 8 to 63 printable ASCII characters, or 64
+/// hexadecimal digits.
+pub fn wifi_settings_from(ssid: String, password: String) -> Result<WifiSettings, WifiRefusal> {
     if ssid.is_empty() || ssid.len() > MAX_SSID_BYTES {
         return Err(WifiRefusal::InvalidSsid);
     }
@@ -271,6 +278,52 @@ pub fn wifi_settings(text: &str) -> Result<WifiSettings, WifiRefusal> {
         return Err(WifiRefusal::InvalidPassword);
     }
     Ok(WifiSettings { ssid, password })
+}
+
+// ---------------------------------------------------------------------------------------------
+// The setup hotspot's join (spec 101)
+// ---------------------------------------------------------------------------------------------
+
+/// Why a join of the chosen network failed, in the four words the page speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinError {
+    WrongPassword,
+    NotFound,
+    /// Associated, but no address from the network's DHCP.
+    NoAddress,
+    Failed,
+}
+
+impl JoinError {
+    /// The word of the status JSON.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            JoinError::WrongPassword => "wrongPassword",
+            JoinError::NotFound => "notFound",
+            JoinError::NoAddress => "noAddress",
+            JoinError::Failed => "failed",
+        }
+    }
+}
+
+/// ESP-IDF's disconnection reason, as a join's error: 15 (4-way handshake timeout), 202 (auth
+/// fail) and 204 (handshake timeout) are a wrong password; 201 (no AP found) and 210 to 212
+/// (no AP found by security, authmode or RSSI) a network that is not there; anything else (8,
+/// the box's own leave, included) a failure.
+pub fn join_error(code: u16) -> JoinError {
+    match code {
+        15 | 202 | 204 => JoinError::WrongPassword,
+        201 | 210..=212 => JoinError::NotFound,
+        _ => JoinError::Failed,
+    }
+}
+
+/// The setup hotspot's name from the box's host name: `solite-ab12cd` gives `Solite-ab12cd`.
+pub fn ap_ssid(host_name: &str) -> String {
+    format!(
+        "Solite-{}",
+        host_name.strip_prefix("solite-").unwrap_or(host_name)
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
