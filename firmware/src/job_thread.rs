@@ -1,7 +1,8 @@
 //! The threads a heavy request runs on (D59, D60): started for the job, their stack in internal
 //! RAM, or in PSRAM where the caller says so (`StackPlace`: the `script` threads, D83), pinned to core 0 with the API
 //! workers, ended with the job. The worker that took the request
-//! lends it and waits. An API worker's stack is 10 KB in PSRAM: a job that touches the flash (the
+//! lends it and waits. A thread started and joined loses 160 to 176 bytes of internal RAM for
+//! good on ESP-IDF (D128): a job that runs more than about once a day goes to a permanent thread. An API worker's stack is 10 KB in PSRAM: a job that touches the flash (the
 //! backup's) or that needs more stack than a worker has left (the update's signature check) runs
 //! here. Each thread logs `<name>: thread stack <n> of <m> bytes never used` at its end.
 
@@ -142,9 +143,10 @@ pub fn run_borrowed(
 }
 
 /// Starts `job` on a thread named `name` (stack in `place`, core 0) and does not wait for it
-/// (the automatic check, spec 039 R6): it logs the same `thread stack` line at its end. `Err`
+/// (the automatic check, spec 039 R6; the permanent `script`, `recipe`, `impacts` and `health`
+/// threads): it logs the same `thread stack` line at its end. `Err`
 /// when the thread cannot start: `job` did not run (and is dropped, with what it holds).
-#[cfg(any(feature = "radio", feature = "power-cut-probe"))]
+#[cfg(any(feature = "radio", feature = "sim", feature = "power-cut-probe"))]
 pub fn spawn(
     name: &'static CStr,
     stack_bytes: usize,
