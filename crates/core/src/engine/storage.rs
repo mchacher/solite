@@ -23,6 +23,9 @@ pub const DEVICE_VALUES_FILE: &str = "device-values.json";
 /// The most `device-values.json` is read at, in bytes: 64 devices of 8 data at their longest
 /// values take about 44 KB (measured by `memory_worst_case.rs`); a longer file is not one this build wrote and is ignored.
 pub const MAX_VALUES_FILE_BYTES: usize = 128 * 1024;
+/// The energy meters' counters (spec 096), a JSON object of at most `MAX_ENERGY_FILE_BYTES`, written
+/// at most every 30 minutes; on the box kept in the A/B slots of `energy.slots`. Not in the backup.
+pub const ENERGY_FILE: &str = "energy.json";
 /// The zones.
 pub const ZONES_FILE: &str = "zones.json";
 /// The equipments with their bindings.
@@ -327,6 +330,25 @@ pub fn load_auth(storage: &dyn Storage) -> Result<Option<Account>, String> {
     crate::auth::parse_file(&text).map_err(|e| cannot_read(storage, "auth", AUTH_FILE, e))
 }
 
+/// The text of `energy.json` (spec 096); none when there is no file, and none, logged, when it
+/// cannot be read or is over its cap: every meter starts at 0, the box is never stopped by it.
+pub fn load_energy(storage: &dyn Storage) -> Option<String> {
+    let max = crate::energy::MAX_ENERGY_FILE_BYTES;
+    match storage.read_capped(ENERGY_FILE, max) {
+        Ok(Some(text)) => Some(text),
+        Ok(None) => {
+            if storage.over_cap(ENERGY_FILE, max).unwrap_or(false) {
+                log::warn!("energy: file ignored: over {max} bytes");
+            }
+            None
+        }
+        Err(e) => {
+            log::warn!("energy: file ignored: {e}");
+            None
+        }
+    }
+}
+
 /// The state and logs of the recipe instances (spec 066), a file an older release never reads.
 pub const RECIPE_STATE_FILE: &str = "recipe-state.json";
 
@@ -412,6 +434,7 @@ pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
     home.load_settings(settings, repaired);
     home.load_auth(load_auth(storage)?);
     home.load_sowel_link(load_sowel_link(storage));
+    home.load_energy(load_energy(storage).as_deref(), now);
     drop_foreign_users(storage, home.account().map(|a| &a.id));
     Ok(home)
 }

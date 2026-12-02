@@ -21,6 +21,8 @@
 //   `controls.door*` and `controls.gate.*` (state, command and the three press words; the
 //   confirmation and slide texts are cut with the confirmation): Sowel's texts;
 // - `equipments.type.vmc` and `equipments.vmc.*` (spec 094): Sowel's texts;
+// - `equipments.energy`, `category.power|voltage|current`, `reading.outdated` and `energy.*`
+//   (spec 096): Sowel's texts, unchanged;
 // - punctuation: no middle dot, no em dash and no ellipsis character in displayed text.
 
 export type Messages = Record<string, string>;
@@ -312,6 +314,21 @@ export const en: Messages = {
   "equipments.vmc.off": "Off",
   "equipments.vmc.v1": "V1",
   "equipments.vmc.v2": "V2",
+  "equipments.energy": "Energy",
+  "category.power": "Power",
+  "category.voltage": "Voltage",
+  "category.current": "Current",
+  "reading.outdated": "reading outdated",
+  "energy.cumuls": "Energy consumption",
+  "energy.cumulsProduction": "Energy produced",
+  "energy.powerFactor": "Power factor",
+  "energy.electricalMetering": "Electrical metering",
+  "energy.cumul.hour": "Current hour",
+  "energy.cumul.day": "Today",
+  "energy.cumul.month": "This month",
+  "energy.cumul.year": "This year",
+  "energy.cumul.lastLive": "Last live datapoint {{when}} ago",
+  "energy.cumul.offlineSince": "Meter offline for {{when}}",
   "common.running": "Running",
   "common.paused": "Paused",
   "appliance.state.ready": "Ready",
@@ -1007,6 +1024,21 @@ export const fr: Messages = {
   "equipments.vmc.off": "Arrêt",
   "equipments.vmc.v1": "V1",
   "equipments.vmc.v2": "V2",
+  "equipments.energy": "Énergie",
+  "category.power": "Puissance",
+  "category.voltage": "Tension",
+  "category.current": "Courant",
+  "reading.outdated": "mesure ancienne",
+  "energy.cumuls": "Consommation énergie",
+  "energy.cumulsProduction": "Production d'énergie",
+  "energy.powerFactor": "Facteur de puissance",
+  "energy.electricalMetering": "Mesures électriques",
+  "energy.cumul.hour": "Heure en cours",
+  "energy.cumul.day": "Aujourd'hui",
+  "energy.cumul.month": "Ce mois",
+  "energy.cumul.year": "Cette année",
+  "energy.cumul.lastLive": "Dernière donnée en direct il y a {{when}}",
+  "energy.cumul.offlineSince": "Compteur hors ligne depuis {{when}}",
   "common.running": "En cours",
   "common.paused": "En pause",
   "appliance.state.ready": "Prêt",

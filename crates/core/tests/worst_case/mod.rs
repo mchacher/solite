@@ -13,6 +13,14 @@ use solite_core::devices::{
 
 pub const T0: u64 = 1_795_252_323_120;
 
+/// The devices that are energy meters in the worst case (spec 096): the first device of each of
+/// the first `MAX_ENERGY_METERS` groups of four that the equipments 32 and after bind.
+pub fn is_meter_device(index: usize) -> bool {
+    index >= 32
+        && (index - 32).is_multiple_of(4)
+        && (index - 32) / 4 < solite_core::energy::MAX_ENERGY_METERS
+}
+
 pub fn request<'a>(method: &'a str, path: &'a str, body: &'a [u8]) -> Request<'a> {
     Request {
         method,
@@ -52,7 +60,15 @@ pub fn device(index: usize, counter: &mut u32) -> DeviceWithDetails {
             // eight it keeps. Its key must be the catalog's, so it is shorter than the 32
             // characters of the others; `memory_worst_case.rs` adds back what that saves.
             let temperature = rank == 1 && (16..25).contains(&index);
-            let name = if rank == 0 && index < 32 {
+            // Spec 096: a meter device has the catalog's `energy` (Wh) and `energy_total` (kWh).
+            let meter_key = match (is_meter_device(index), rank) {
+                (true, 1) => Some("energy"),
+                (true, 2) => Some("energy_total"),
+                _ => None,
+            };
+            let name = if let Some(meter_key) = meter_key {
+                Cow::Borrowed(meter_key)
+            } else if rank == 0 && index < 32 {
                 Cow::Borrowed("voltage")
             } else if temperature {
                 Cow::Borrowed("temperature")
@@ -74,6 +90,8 @@ pub fn device(index: usize, counter: &mut u32) -> DeviceWithDetails {
                 },
                 category: Cow::Borrowed(if colour {
                     "light_color"
+                } else if meter_key == Some("energy") {
+                    "energy"
                 } else if temperature {
                     "temperature"
                 } else {
@@ -84,7 +102,11 @@ pub fn device(index: usize, counter: &mut u32) -> DeviceWithDetails {
                 } else {
                     json!(3000)
                 },
-                unit: (!colour).then_some(Cow::Borrowed("mV")),
+                unit: (!colour).then_some(Cow::Borrowed(match meter_key {
+                    Some("energy") => "Wh",
+                    Some(_) => "kWh",
+                    None => "mV",
+                })),
                 last_updated: Some(T0),
                 last_changed: Some(T0),
             }

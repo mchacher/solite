@@ -26,6 +26,7 @@ pub mod auth;
 pub mod backup;
 pub mod dashboard;
 pub mod devices;
+pub mod energy;
 pub mod engine;
 pub mod equipments;
 pub mod failure;

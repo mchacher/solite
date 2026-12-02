@@ -80,9 +80,10 @@ fn try_mount(format_if_mount_failed: bool) -> Result<(), String> {
     let label = CString::new(LABEL).map_err(|e| e.to_string())?;
     let config = esp_vfs_fat_mount_config_t {
         format_if_mount_failed,
-        // 6: the kept `state.slots`, the probe's `probe.slots` while it runs (spec 089), and the
-        // four of before (a save's `.tmp`, an API read, a backup's staging and its source).
-        max_files: 6,
+        // 7: the kept `state.slots` and `energy.slots`, the probe's `probe.slots` while it runs
+        // (spec 089, 096), and the four of before (a save's `.tmp`, an API read, a backup's
+        // staging and its source).
+        max_files: 7,
         // 0: one allocation unit is one sector of the wear-levelling layer.
         allocation_unit_size: 0,
         disk_status_check_enable: false,
