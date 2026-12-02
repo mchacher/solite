@@ -7,6 +7,7 @@
 //! chooses the handlers and the timers a call runs, and builds the end of the call itself.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rquickjs::function::Rest;
@@ -23,8 +24,8 @@ use solite_recipe_sdk::{
 
 use super::book::{Book, NewTimer, Refusal, ZONE_ALIASES};
 use super::limits::{
-    self, Gate, MAX_ALIAS_BYTES, MAX_END_LINE_BYTES, MAX_LOG_LINES_PER_CALL, MAX_TIMERS,
-    SCRIPT_CALL_LIMIT_MS, ScriptRuntimes,
+    self, Gate, MAX_ALIAS_BYTES, MAX_BOOK_STEP, MAX_END_LINE_BYTES, MAX_LOG_LINES_PER_CALL,
+    MAX_TIMERS, SCRIPT_CALL_LIMIT_MS, ScriptRuntimes,
 };
 use super::shared::{Entered, SharedRuntime, Slot};
 use super::slots::{self, SlotDef, SlotIds, SlotKind};
@@ -37,6 +38,9 @@ use crate::recipes::ScriptClock;
 struct CallCx<'a> {
     host: &'a dyn Host,
     instances: &'a [Instance],
+    /// The recipe's place in the runtime: a book operation is checked against its share and
+    /// charged to it (spec 098).
+    slot: &'a Slot,
     gate: &'a Gate,
     /// The equipments and zones `validate` may read the facts of: the ones the params it is given
     /// name, as the host resolved them. Empty outside `validate`.
@@ -86,9 +90,22 @@ struct Instance {
     /// The listen set is not kept here: the engine holds it, and a call that leaves it as it was
     /// says nothing of it. The book is locked per operation, never across a call into JavaScript.
     book: Mutex<Book>,
+    /// What of the book is charged to the recipe's share now (`Book::heap_bytes` as last
+    /// settled): the charge follows the book, and goes back in full when the instance does.
+    charged: AtomicUsize,
 }
 
 impl Instance {
+    /// Brings the share's charge of this book to `now` bytes (the book's `heap_bytes`).
+    fn recharge_to(&self, slot: &Slot, now: usize) {
+        let before = self.charged.swap(now, Ordering::Relaxed);
+        if now >= before {
+            slot.add_books(now - before);
+        } else {
+            slot.sub_books(before - now);
+        }
+    }
+
     fn slot(&self, name: &str) -> Option<&SlotIds> {
         self.slots.iter().find(|s| s.name == name)
     }
@@ -392,6 +409,26 @@ impl ScriptRecipe {
         self.instances.iter().map(|i| i.book().heap_bytes()).sum()
     }
 
+    /// What is left of this recipe's share and of the runtime's limit, in bytes (the test of a
+    /// start refused for want of room). Not part of the engine.
+    #[doc(hidden)]
+    pub fn room_for_test(&self) -> (usize, usize) {
+        let shared = self.slot.shared();
+        (
+            shared.share_limit().saturating_sub(self.slot.held()),
+            shared.limit().saturating_sub(shared.total_held()),
+        )
+    }
+
+    /// Charges `bytes` of book to this recipe with no instance behind them: the Mac fails a recipe
+    /// left within a tenth of its share by the load or the call that took it there, so the room a
+    /// start needs is taken from the share this way. Not part of the engine.
+    #[doc(hidden)]
+    pub fn charge_books_for_test(&self, bytes: usize) {
+        self.slot.add_books(bytes);
+        self.refresh_held();
+    }
+
     /// Instances running in this recipe.
     pub fn instance_count(&self) -> usize {
         self.instances.len()
@@ -436,6 +473,7 @@ impl ScriptRecipe {
         CallCx {
             host,
             instances: &self.instances,
+            slot: &self.slot,
             gate: self.gate(),
             named,
             mono: clock.mono,
@@ -550,8 +588,16 @@ impl ScriptRecipe {
         match status.split_once(':') {
             None => Ok(end),
             Some(("f", reason)) => Err(RecipeError::recipe(reason)),
-            Some(("e", message)) => Err(RecipeError::instance(format!("Script error: {message}"))),
-            Some(_) => Err(RecipeError::instance("Script error: bad answer")),
+            // The engine gets no update of a call that failed: what it carried (a state the script
+            // set before it threw) is given again by the next one.
+            Some(("e", message)) => {
+                self.unsend(handle);
+                Err(RecipeError::instance(format!("Script error: {message}")))
+            }
+            Some(_) => {
+                self.unsend(handle);
+                Err(RecipeError::instance("Script error: bad answer"))
+            }
         }
     }
 
@@ -568,6 +614,8 @@ impl ScriptRecipe {
             logs.push((1, "Log lines dropped".to_string()));
         }
         let mut book = instance.book();
+        // The charge follows what the call did to the book (a shrink included).
+        instance.recharge_to(&self.slot, book.heap_bytes());
         Ok(End {
             g: (!logs.is_empty()).then_some(logs),
             s: book.state_changed(),
@@ -646,15 +694,74 @@ impl ScriptRecipe {
             listened = Some(entries);
             changed = true;
         }
-        changed.then(|| Update {
-            state: instance.book().served(),
+        // The state travels only when it changed since the engine was last given it (the book's
+        // `sent` hash, already in `end.s`), or when the call is a start or a refresh: the engine
+        // keeps no copy of it (spec 098), a start's is `Some` because the book is new.
+        changed.then_some(Update {
+            state: end.s,
             listen: listened,
         })
     }
 
+    /// The new instance of a start: its book is checked and charged like a growing operation (spec
+    /// 098, R2), the empty book and the state it is given back (at most `MAX_STATE_BYTES`), and the
+    /// instance joins the table. Its own function: the locals of the book and the instance do not
+    /// stay in the frame of `start_with_state` while the script runs, deeper on the same stack.
+    #[inline(never)]
+    fn admit(
+        &mut self,
+        slots: Vec<SlotIds>,
+        handle: u32,
+        generation: u32,
+        state: &str,
+    ) -> Result<(), RecipeError> {
+        let book = Book::new(generation);
+        let charge = book.heap_bytes();
+        let need = charge + state.len().min(MAX_STATE_BYTES);
+        if !self.slot.book_fits(need, None) {
+            self.refresh_held();
+            return Err(RecipeError::recipe(format!(
+                "out of memory (limit {} KB)",
+                self.limit() / 1024
+            )));
+        }
+        let instance = Instance {
+            handle,
+            slots,
+            sensors: Vec::new(),
+            next_mono: None,
+            at_timers: Vec::new(),
+            book: Mutex::new(book),
+            charged: AtomicUsize::new(0),
+        };
+        instance.recharge_to(&self.slot, charge);
+        self.instances.push(instance);
+        Ok(())
+    }
+
+    /// The held bytes the counters report follow the share now (an instance gone gives its book
+    /// back at once).
+    fn refresh_held(&self) {
+        let mut counters = self.counters.lock().unwrap_or_else(PoisonError::into_inner);
+        counters.held = self.slot.held();
+    }
+
+    /// The state the instance's last end of call carried is not known to the engine (the call
+    /// failed after it): the next end of a call gives it again.
+    fn unsend(&self, handle: u32) {
+        if let Some(instance) = self.instances.iter().find(|i| i.handle == handle) {
+            instance.book().unsend();
+        }
+    }
+
     /// The instance is forgotten, here and in the context.
     fn drop_instance(&mut self, handle: u32, in_context: bool) {
+        // The book's charge goes back to the share before the book drops.
+        if let Some(instance) = self.instances.iter().find(|i| i.handle == handle) {
+            instance.recharge_to(&self.slot, 0);
+        }
         self.instances.retain(|i| i.handle != handle);
+        self.refresh_held();
         if !in_context {
             return;
         }
@@ -806,14 +913,7 @@ impl Recipe for ScriptRecipe {
         let params_text = parsed.to_string();
         self.next_gen = self.next_gen.wrapping_add(1);
         let generation = self.next_gen;
-        self.instances.push(Instance {
-            handle,
-            slots,
-            sensors: Vec::new(),
-            next_mono: None,
-            at_timers: Vec::new(),
-            book: Mutex::new(Book::new(generation)),
-        });
+        self.admit(slots, handle, generation, state)?;
         let op = Op::Start {
             params: &params_text,
             state,
@@ -836,6 +936,13 @@ impl Recipe for ScriptRecipe {
                 Err(error)
             }
         }
+    }
+
+    fn state(&self, handle: u32) -> Option<String> {
+        self.instances
+            .iter()
+            .find(|i| i.handle == handle)
+            .map(|i| i.book().served())
     }
 
     fn stop(&mut self, handle: u32) {
@@ -888,12 +995,27 @@ impl Recipe for ScriptRecipe {
         };
         let mut update: Option<Update> = None;
         for op in calls {
-            let end = self.call(host, handle, op, clock)?;
+            let end = match self.call(host, handle, op, clock) {
+                Ok(end) => end,
+                Err(error) => {
+                    // An earlier call's update is lost with the error: its state is sent again by
+                    // the next one.
+                    if update.is_some() {
+                        self.unsend(handle);
+                    }
+                    return Err(error);
+                }
+            };
             if let Some(mut next) = self.apply(host, handle, end, false) {
-                // A later call that left the listen set as it was does not undo an earlier one's
-                // change: the engine still has to hear of it.
-                if next.listen.is_none() {
-                    next.listen = update.and_then(|u| u.listen);
+                // A later call that left the listen set or the state as it was does not undo an
+                // earlier one's change: the engine still has to hear of it.
+                if let Some(earlier) = update {
+                    if next.listen.is_none() {
+                        next.listen = earlier.listen;
+                    }
+                    if next.state.is_none() {
+                        next.state = earlier.state;
+                    }
                 }
                 update = Some(next);
             }

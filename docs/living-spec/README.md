@@ -93,22 +93,27 @@ Each of the three programs starts and says which tool it is, with its version:
   when one changed (a value received again equal changes nothing), the **measures** (a number:
   temperature, power, battery, position; and the last seen) every 60 minutes when unsaved, and
   everything at a stop; a write carries all the readings. In steady running with nothing changing
-  state the box makes about 2 saves an hour (the readings and `recipe-state.json`), and
+  state the box makes about 2 saves an hour (the readings and `recipe-state.json`), and 2 more
+  when an energy meter moved (`energy.json`, see "Counts energy"), and
   `devices.json` only when a definition changed, or at a stop when one is unsaved (it still
   carries the readings of its write, so an older release reads a whole home). A power cut loses at
   most the definitions of those last 2 seconds (and one loop turn), the devices' state changes of
   the last 10 minutes, their measures and last-seen times of the last 60 minutes (they come back
-  with the devices' next reports) and the recipes' state and logs of the last 60 minutes
-  (decisions D40, D113). On the box (spec 089, D116), the readings (`device-values.json`) and the
+  with the devices' next reports) and the recipes' state and logs of the last 60 minutes, and moves at most the last 30 minutes of a
+  meter's Wh into the hour or day current at its next report (never a Wh lost, see "Counts
+  energy") (decisions D40, D113, D121). On the box (spec 089, D116), the readings (`device-values.json`) and the
   recipes' state (`recipe-state.json`) are not files of their own: each is kept in two slots of
   `state.slots`, a file of 528 KB reserved once and kept open, written in turn, each slot with a
-  sequence number and a check (CRC). A save rewrites only the sectors of the slot it writes, never
+  sequence number and a check (CRC); the energy counters (`energy.json`, spec 096) are kept the
+  same way in two slots of `energy.slots`, a file of 16 KB of its own, made at its first save and
+  kept open. A save rewrites only the sectors of the slot it writes, never
   the partition's directory or allocation table, so a power cut during it loses that save only
   (the other slot, the previous save, is read at the next start) and never another file; the
   names stay the names of that content, and the Mac host keeps them as files. A
-  `device-values.json` or `recipe-state.json` file found on the box (an older release's) is read
-  first, then removed after the next save of its slots. If `state.slots` cannot be made (a full
-  partition), the box logs `slots: <reason>, saving as files` once and saves them as files. The
+  `device-values.json`, `recipe-state.json` or `energy.json` file found on the box (an older
+  release's) is read first, then removed after the next save of its slots. If `state.slots` or
+  `energy.slots` cannot be made (a full partition), the box logs `slots: <reason>, saving as
+  files` once and saves them as files. The
   first read of each at a start logs `slots: <name>: seq <n> in slot A|B, the other <seq m|invalid>`
   or `slots: <name>: empty`. Its
   serial console also reads three lines (never from the network): `panic` (logs `console: panic asked`,
@@ -119,7 +124,7 @@ Each of the three programs starts and says which tool it is, with its version:
   write and `probe: done, <k> writes` at the end, or `probe: already running`; it is there to
   unplug the box during a write; at every start, when `probe.slots` exists, the box logs `probe:
   seq <n> valid in slot A|B, the other <seq m|invalid>` and `probe: files <count>, <bytes> bytes`,
-  the files of `/data` but the two slot files), `saves hold` (logs `saves: held,
+  the files of `/data` but the slot files), `saves hold` (logs `saves: held,
   nothing is written until saves flush or a restart`; from then on nothing is written, every change
   stays in RAM, and a restart, the serial port being opened included, forgets the hold) and `saves
   flush` (logs `saves: flush asked`; at the saver's next tick, once the clock is set, it writes each
@@ -171,15 +176,23 @@ Each of the three programs starts and says which tool it is, with its version:
   memory limit, the internal RAM minimum is under 64 KB, either stack keeps less than 2 KB unused,
   or the heap peak passes 612 KB. The two gates measure two things: the `engine:` line's 350 KB is
   the engine with the home's three instances stopped (the engine runs with no script loaded); the script
-  phase's 612 KB (350 KB for the engine, 224 KB, the share of one recipe, and 38 KB for the engine's one runtime: its empty context, 26 KB, and the owner of each block, 11 KB) is the
+  phase's 612 KB (350 KB for the engine, 224 KB, the share of one recipe, and 38 KB for the engine's one runtime: its empty context, 26 KB, and the heap's headers of a share's blocks, about 11 KB: the owner of each block is in QuickJS's own header since spec 098) is the
   whole heap (internal RAM and PSRAM), free before the engine started minus the lowest free seen
   until the home's scenario has played again with the `motion-light` runtime loaded and the three
   instances running (the depth script comes after it). At its end the phase loads eight scripts
   together in the home's runtime (`motion-light`, six others of the catalogue's eight, `switch-light`
   being left out, and the 32 KB `big-recipe` with its 4 instances) and logs `script phase: 8 scripts 8 loaded, runtime <n> B of
   <n> B, shares ...`, `script phase: 8 scripts internal RAM <KB> KB free at the lowest` and the
-  count of blocks with what their owner costs; the run fails when fewer than eight load, the
-  runtime holds more than `SHARED_MEMORY_LIMIT` KB (780 KB), or the runtime less the smallest share is above the limit less
+  count of blocks, the PSRAM they take (`script phase: 8 scripts psram free drop <n> B, blocks <n>`),
+  the room above the eight scripts against the room before spec 098, the heap's headers counted in both
+  (`script phase: room above the 8 scripts <n> B, honest before <n> B`), and what the runtime holds after they
+  are unloaded against the empty context kept first (`script phase: after unload runtime <n> B, anchor <n> B,
+  books <n> B, foreign owners <n>`); the run fails when fewer than eight load, the
+  room is below the room before, the runtime after the unload holds more than the empty context's bytes and 12 KB of its own, a book is still
+  charged, a block is freed under an owner it was not charged to, the allocator's count for a next context
+  of the shim is below what the heap lost for it (`engine study: next context heap drop <n> B, counted <n> B`),
+  the vendored QuickJS's header test or the shim's compile under 12 KB of stack fails, the
+  runtime holds more than `SHARED_MEMORY_LIMIT` KB (784 KB), or the runtime less the smallest share is above the limit less
   160 KB (it logs `script phase: admission runtime - smallest share <n> B, limit - 160 KB <n> B`: the last of
   the eight would not have been admitted), or the internal RAM falls under 64 KB. The phase also logs the
   shim's cost in the first context and in each other one, the Rust-side bytes included (`engine study: shim ...`).
@@ -274,8 +287,9 @@ box (`radio-stopped`). A radio that answers at no speed in a restart restarts th
 - after that, the radio **resumes** its network; a coordinator network another program made is
   used as it is, never destroyed, and named so; the one exception is a restore (next
   paragraph);
-- a device that joins is shown with its address, then with the manufacturer and model it sends
-  (an original Sonoff SNZB-02 sends `eWeLink TH01`); `device: <address> unknown unknown` when it
+- a device that joins is shown with its address, then with the manufacturer and model it sends,
+  without trailing NUL bytes and surrounding spaces (an original Sonoff SNZB-02 sends `eWeLink
+  TH01`; Legrand sends ` Connected outlet` and 14 NULs: `Connected outlet`); `device: <address> unknown unknown` when it
   does not answer, `device: <address> not identified (radio busy)` when the radio stays busy;
   beyond 32 devices in one session, `pairing: too many devices, <address> ignored`; a device
   already in the network that announces itself again is shown again;
@@ -292,6 +306,11 @@ box (`radio-stopped`). A radio that answers at no speed in a restart restarts th
   `reporting: <address> none` when the device has none of them); a failed setup is tried once more when the device
   next speaks, except when the device gave no description of its clusters (`reporting: <address>
   failed: no descriptor`: pair it again); then the measures it sends are shown;
+- a model of the table of known devices (see "Works out of the box with these devices") may change
+  the setup: the Aqara sensors get no binding and no Configure Reporting (`reporting: <address>
+  none (the device reports by itself)`, then the enrollment's part for the leak sensor); the
+  Legrand shutter's Window Covering is configured with Legrand's manufacturer code 0x1021; the
+  Odace dimmer is set up on its endpoint 3 whatever the place of 3 in the list it sends;
 - a relay whose first endpoint has the on/off cluster also has its other endpoints 1 to 8 asked for
   their clusters; when two or more of them carry on/off (a two-output relay such as the Sonoff
   MINI DUO) each is an **output**, at most 4 (a fifth is ignored, `pairing: <address> has more than
@@ -373,7 +392,10 @@ listening
 0x00124B0012345678 battery 100 %
 ```
 
-Measures are read from the standard Zigbee clusters, without a device definition, and named as
+Measures are read from the standard Zigbee clusters, without a device definition, and from
+Lumi's structure (the battery voltage of Aqara devices, tag 0x01 of Basic 0xFF01, Basic 0x00F7 or
+0xFCC0 0x00F7, with or without Lumi's manufacturer code 0x115F, shown `0x00158D0001234567 voltage
+2.95 V`; any other manufacturer-specific frame is ignored), and named as
 in Sowel: `temperature` (°C), `humidity` (%), `pressure` (hPa), `luminosity` (lx), `motion`,
 `light_state`, `light_brightness` (%), `light_color_temp` (mired), the parts of a colour
 `color_x`, `color_y` (0 to 1, four decimals), `color_hue` (°), `color_saturation` (%), `battery`
@@ -385,15 +407,20 @@ Invalid values and
 implausible ones (temperature outside −50 to 150 °C, humidity outside 0 to 100 %, a colour
 temperature of 0 or above 1000 mireds, X or Y above `0xFEFF`, a hue or saturation of 255, a mains
 voltage of 0xFFFF or above 500 V, a power factor of 0x80 or beyond ±100) are not shown.
+`--listen` shows what the radio reads, before the model's reading: an Aqara door sensor
+shows `light_state on` when it opens, and its device data (below) say `contact false`; the click
+count and the multistate value of an Aqara mini switch and the raw illuminance of an Aqara motion
+sensor are read but not shown.
 A device is shown by its 64-bit address, or by its network address when the radio does not know
-it. The host answers each report as Zigbee requires (a default response). A sensor reports at most
+it. The host answers each report as Zigbee requires (a default response; none for a frame that
+asks for none, as Lumi's). A sensor reports at most
 every 30 s and at least every hour; its battery every few hours.
 
 ### Keeps devices, in Sowel's format
 
 A paired device becomes a Sowel device (`Device` of Sowel's `types.ts`): `id` (UUID), `name`
 (`TH01 5678` by default: the model and the end of the address; `Zigbee 5678` without a model),
-`manufacturer` and `model` as sent, `ieeeAddress` and `sourceDeviceId` (`0x` + 16 lowercase hex
+`manufacturer` and `model` as sent, without trailing NULs and surrounding spaces, `ieeeAddress` and `sourceDeviceId` (`0x` + 16 lowercase hex
 digits), `source` and `integrationId` `solite`, `zoneId` (`null`; an API client may set it, nothing reads it), `powerSource` (`mains`,
 `battery` or `unknown`, from the device's announce), `status` (`online`; `offline` after 10
 minutes of silence for a mains device, 25 hours otherwise; `unknown` before any message). As
@@ -452,7 +479,9 @@ old reporting pace and no `voltage` until it is paired again; a device with 8 da
 turned into `energy_total` and no Wh `energy`. A meter's power is reported at least every 60 s, its
 current and voltage every 150 s, its power factor every 600 s and its counter every 300 s, on a
 change of 1 unit (5 for the power factor), at most every 10 s (60 s for the voltage, the power
-factor and the counter); a device paired earlier keeps its settings until paired again.
+factor and the counter); a device paired earlier keeps its settings until paired again. An
+equipment that binds a meter's `energy` counts its hour, day, month and year from the counter: see
+"Counts energy".
 
 A remote (an endpoint with On/Off, Level or Scenes among its output clusters and
 On/Off not among its input clusters) is bound at pairing, on each of those output clusters, and
@@ -460,7 +489,7 @@ gets `action` (category `action`, type `text`): the generic name of the command 
 `off`, `toggle`, `brightness_move_up`, `brightness_move_down`, `brightness_step_up`,
 `brightness_step_down`, `brightness_stop` or `recall_<scene>`; every command is a
 `device.data.updated` event, even the same one twice. The names of a model's own buttons
-(`single`, `double`...) are not known. A shutter (Window Covering `0x0102`) gets `position`
+are known for the models of the table (below); for any other remote they are not. A shutter (Window Covering `0x0102`) gets `position`
 (shutter_position, %, 100 open, 0 closed: `100 - CurrentPositionLiftPercentage`; a lift above 100
 is dropped), reported at most every 1 s, at least every 300 s, on a change of 1. A thermostat
 (Thermostat `0x0201`) gets `local_temperature` (category temperature, °C: LocalTemperature, 0.01 °C
@@ -488,6 +517,17 @@ zone: `occupancy` (motion), `contact` (contact_door, true when closed), `water_l
 `tamper` and `battery_low` (generic) once the device first reports them. Alarm devices paired
 before this was possible keep only their battery data until paired again.
 
+A device of the table gets, when it is identified, the data and orders its entry gives (see
+"Works out of the box with these devices"); a device of the table paired before this version, that
+lacks the data its entry gives, keeps its data and is read as before (a mini switch kept as a light
+keeps its `state`, a motion sensor keeps the ZCL's illuminance and never expires), until it is
+deleted and paired again; the table's reading applies from the update to a stored device that has
+those data, and its names to the SNZB-01 and the Odace dimmer's endpoint, which give no data of
+their own (pairing it again without deleting
+it adds the table's data next to the old ones: a door sensor kept as a light then has `state` and
+`contact`, both following its reports, and stays proposed as a light while its order is there: delete
+it and pair it again).
+
 The host keeps them in `devices.json` in its data folder (owner-only): a device paired, renamed
 or deleted is written within 2 seconds under `--serve` (a burst of changes gives one write) and at
 once with `--pair`; the devices' readings (status, last seen, each data's value and times) are in
@@ -507,6 +547,60 @@ entries of a device or a data that is gone (counted in one line); the boot goes 
 rewrites `devices.json` for it. Times before the clock was ever set are dropped. At most 64 devices, 8 data and 4 orders each (a stored device over the bound keeps its first 8 data, logged once, `devices: <name>: <n> data, <n - 8> not kept (at most 8)`); beyond: `pairing: device store
 full (64), <address> ignored`. A `devices.json` that cannot be read stops the host
 (`devices: <file>: cannot read: <reason>`), never overwritten. One host at a time per data folder.
+
+### Works out of the box with these devices
+
+Eighteen devices, each checked against its Zigbee2MQTT definition (`zigbee-herdsman-converters`
+26.135.0): what it reads, what it is ordered, how its reporting is set up. Each gets the data and
+orders Zigbee2MQTT gives, named as Sowel's Zigbee2MQTT plugin names them, and the proposal of its
+equipment type.
+
+| Brand | Model (id it sends) | Data and orders | Proposal |
+| ----- | ------------------- | --------------- | -------- |
+| Sonoff | SNZB-01 button (`WB01`, `WB-01`, `SNZB-01`) | `action` `single` (Toggle), `double` (On), `long` (Off), battery | button |
+| Sonoff | SNZB-02 (`TH01`), SNZB-03 (`MS01`), SNZB-04 (`DS01`) | temperature and humidity; occupancy; contact; battery | sensor |
+| Sonoff | ZBMINIL2 (`ZBMINIL2`), S26R2ZB plug (`S26R2ZB`) | `state` and its order | light_onoff |
+| Aqara | WSDCGQ11LM (`lumi.weather`) | temperature, humidity, pressure, battery | sensor |
+| Aqara | MCCGQ11LM door and window (`lumi.sensor_magnet.aq2`) | `contact` (true closed), battery; no order | sensor |
+| Aqara | RTCGQ11LM motion and light (`lumi.sensor_motion.aq2`) | `occupancy`, `illuminance` (lux), battery | sensor |
+| Aqara | SJCGQ11LM water leak (`lumi.sensor_wleak.aq1`) | `water_leak`, battery | sensor |
+| Aqara | WXKG11LM mini switch (`lumi.sensor_switch.aq2`, `lumi.remote.b1acn01`) | `action`, battery | button |
+| Schneider | Wiser smart plug (`SMARTPLUG/1`), Odace relay (`NHPB/SWITCH/1`) | `state` and its order (the plug: power, energy) | light_onoff |
+| Schneider | Odace push-button dimmer (`NHPB/UNIDIM/1`) | `state`, `brightness` and their orders, on endpoint 3 | light_dimmable |
+| Schneider | Wiser radiator valve (`iTRV`) | `local_temperature`, `setpoint` and its order, battery | thermostat |
+| Legrand | Netatmo outlet (`Connected outlet`), dimmer without neutral (`Dimmer switch w/o neutral`) | `state`, `brightness` for the dimmer, power for the outlet | light_onoff, light_dimmable |
+| Legrand | Netatmo shutter switch (`Shutter switch with neutral`) | `position` and the `state` and `position` orders | shutter |
+
+The brand-specific parts live in a table of known models (9 models, 12 model ids, constant data in
+the program), looked up by the exact model id the device sends (after the cleaning of its text);
+a device that is not in the table is recognised by its standard clusters, as described above.
+The table gives:
+
+- **Aqara sensors** (weather, door, motion, leak, mini switch): the device reports by itself, so no
+  binding and no Configure Reporting is sent; its data come from the table when it is identified
+  (an IAS zone is still enrolled; the leak sensor's `water_leak` is there even if the enrollment
+  fails). Its battery percentage is computed from the voltage of Lumi's structure, as Zigbee2MQTT
+  does: 2850 mV is 0 %, 3000 mV is 100 %, linear between (2950 mV is 67 %); the percentage a device
+  reports is ignored.
+- **The door sensor's contact** is its On/Off attribute (0 closed, 1 open), not a light: it has no
+  `state` and no order.
+- **The motion sensor** reports only "motion": `occupancy` turns false 90 s after the last report
+  that set it true (Zigbee2MQTT's default `occupancy_timeout`; the engine's clock, whatever the
+  simulator's `--speed`, checked once a second, so at most one second late; after a restart a
+  stored `true` older than 90 s turns false at the first check); its illuminance is read as lux as
+  it is, not by the ZCL's logarithm, and a report of it also means motion.
+- **The mini switch** gives `action` `single`, `double`, `triple`, `quadruple` (click count) for the
+  `lumi.sensor_switch.aq2`, and `hold`, `single`, `double`, `triple`, `release` for the
+  `lumi.remote.b1acn01` (Multistate Input). The Sonoff SNZB-01 gives `single`, `double` and `long`.
+- **The Wiser valve's battery** is computed from its Power Configuration voltage, 2500 mV (0 %) to
+  3200 mV (100 %), and its battery data are given by the table at identification.
+- **The Odace dimmer** is set up on its endpoint 3 (its definition binds it there), whatever the
+  place of 3 in the endpoints it lists, and its orders go to endpoint 3.
+- **The Legrand shutter**'s Window Covering Configure Reporting carries Legrand's manufacturer code
+  0x1021; its `position` data and its two orders are given by the table at identification, so it can
+  be ordered even if the setup is refused (its position is then shown when it reports one).
+
+Any other device is recognised by its standard clusters, as described above.
 
 ### Serves Sowel's device API
 
@@ -676,7 +770,8 @@ and a person at the box confirms (decisions D47 to D49).
   before its body is read. Every read is open to both roles but `/users`, `/backup` and `GET
   /settings` (Sowel's admin-only reads) and the box's own `GET /system/resources`, `GET
   /system/supervisor` and `GET /integrations/solite/permit-join` (403). `GET /system/sowel` stays
-  open, so everyone sees the link's banner. Sowel's own token keeps its rights.
+  open, so everyone sees the link's card. Sowel's own token has this list too, plus the detach of
+  its own link.
 - **The confirmation at the box.** The core asks an adapter, `Presence`, whether a person at the
   box confirmed. The Mac host (loopback only) confirms always. The box, until its button is wired,
   confirms during the 10 minutes after a power-on boot (power-on, external reset or USB, as the
@@ -734,8 +829,9 @@ and a person at the box confirms (decisions D47 to D49).
 
 ### Attaches to Sowel
 
-A box becomes an annex of a Sowel: Sowel is then its master and the box's own interface reads only
-(decision D91). The box needs to know nothing of Sowel but the pairing.
+A box becomes an annex of a Sowel: the box stays the owner of its annex and its interface is the
+same attached or not; Sowel shows and operates it (decision D125, which replaces D91's read-only
+part). The box needs to know nothing of Sowel but the pairing.
 
 - **The pairing code**: `POST /api/v1/system/sowel/pairing-code` (Solite's, behind the gate, an
   empty body or `{}`) answers 201 `{code, expiresAt}`: 6 digits, valid 5 minutes, one at a time (a
@@ -748,11 +844,16 @@ A box becomes an annex of a Sowel: Sowel is then its master and the box's own in
   without an account; 409 while attached; 429 `Rate limit exceeded, retry in 1 minute` after 10
   attempts in a minute (the window is the code's own: it never blocks the login, and the login
   never blocks it).
-- **The token** opens the API and `/ws` as an access token does, with no end date, until a detach.
+- **The token** opens `/ws` and the API with the rights of a `standard` session (Sowel's allow-list
+  of spec 077) plus its own detach (`DELETE /system/sowel`), with no end date, until a detach:
+  every other write is 403 `Admin access required` before its body is read, and the reads a
+  standard session is refused stay refused (`/users`, `/backup`, `GET /settings`, the resources,
+  the supervisor, the pairing window). The `/me` routes answer it 401 `Not authenticated` (no
+  account behind it).
   A detach (or a factory reset) closes at once every live connection opened with it: close code
   4001 `Invalid token`, within a second, on the host and on the box; the other connections stay.
   Attach and detach are the live event `system.sowel.changed` `{attached}` (topic `system`, Solite's
-  own), which turns an open page read-only or editable without a reload.
+  own), which makes an open page's card follow an attach made from Sowel's side.
   The box keeps its SHA-256 only, in `sowel.json` (`tokenHash`, `name`, `url`, `attachedAt`),
   apart from `auth.json`, which keeps its shape, and bound to the account it was made under
   (`accountId`; a link of another account, from a reset made by an older build, is dropped, the
@@ -763,16 +864,92 @@ A box becomes an annex of a Sowel: Sowel is then its master and the box's own in
 - **The state**: `GET /api/v1/system/sowel` answers `{attached, name, url, attachedAt}`.
   `DELETE /api/v1/system/sowel` detaches (204, the token is revoked at once; 404 `Not attached to
   Sowel` when it is not).
-- **The box's own admin keeps its writes through the API**: only the interface reads only, so a box
-  whose Sowel is gone stays recoverable by a script.
 - **The interface** (the Sowel page, "Link with Sowel"): "Attach to Sowel" shows the code and its
-  remaining time; attached, the card names the Sowel and the date and offers "Detach" (with a
-  confirmation). While attached, a banner under the top bar says so, and the interface's client
-  refuses every write but the orders (an equipment's and a zone's), the recipe actions, the login,
-  a person's own account (`/me`, its preferences and password, spec 077), the detach, the update, its check and the restart (the dashboard's tiles are edited on Sowel's
-  side then, not here), with the text "This box is attached to Sowel: change it there, or detach
-  it first".
-- mDNS is not announced: Sowel is given the box's address.
+  remaining time and, under it, the address of the page (`window.location.origin`) to type in Sowel
+  with the code; attached, the card names the Sowel, its address and the date and offers "Detach"
+  (with a confirmation). Attached or not, no banner and no write refused: every page behaves as
+  detached.
+- mDNS is not announced: the card shows the address to type in Sowel with the code.
+
+### Counts energy
+
+An energy meter (spec 096, increment 086b of the energy design, decision D121) shows what it used
+this hour, today, this month and this year, in Sowel's names, kept across a restart and a power cut.
+
+- **Tracked meters.** A tracked meter is an equipment with a data binding whose alias is `energy`
+  and whose category is `energy` (Sowel's test), bound to a device that has an `energy_total` data.
+  At most 5 are tracked (a main meter and four others). The meters tracked keep their place; when
+  one is free, the equipments that qualify and have none take it in the equipments' order
+  (creation order). When the 5 are taken, a sixth is not tracked and the box logs `energy:
+  <name>: not counted, 5 meters already counted` once per change of the equipments that leaves it
+  out; except a `main_energy_meter`, which takes the place of the meter that took its place last
+  among those that are neither a main nor a production meter (`energy: <name> counted in place of
+  <other>`; the other's counters are dropped, and it takes a free place later at 0). When every
+  place holds a main or a production meter, a new main meter is not counted. The places are
+  checked at the start, after every change of the equipments (created, updated, deleted, a binding
+  added or removed), after a device is deleted, and when a device gets its first `energy_total`
+  (a meter bound before its plug's first counter report is tracked from that report, which sets
+  the value it counts from and credits 0), in the same call. A meter whose equipment is gone, or
+  no longer qualifies, loses its place and its counters, so a later meter starts at 0. A change of
+  type keeps the place while the binding qualifies, and a disabled equipment keeps counting. Two
+  equipments on one device are two meters crediting the same Wh.
+- **The four counters.** `energy_hour`, `energy_day`, `energy_month` and `energy_year` are the Wh
+  used since the start of the current local hour, day, month and year in the home's time zone
+  (`home.timezone`, UTC when unset), whole Wh. The credit is the device's counter difference,
+  never a sum of events: each meter keeps the counter value it has accounted for (`energy_total`
+  in Wh, `round(kWh x 1000)`), and a report credits `counter - accounted`, with the rules of the
+  device's own `energy`: no accounted value yet gives 0 and sets it; a counter that went back, or
+  a credit above 10,000 Wh, gives 0, sets it again and logs `energy: <name>: counter went back` or
+  `counter jumped by <n> Wh, nothing credited`; a credit of 0 changes nothing. A meter that takes
+  a place starts at 0 and counts from its device's current counter. Each counter carries the
+  period it counts; before a credit and at each turn of the engine one whose period is not the
+  current one starts again at 0, so a period that ended while the box was off is closed at the
+  first turn after the start and the first report's credit lands in the current periods. A day of
+  23 or 25 local hours counts its Wh in one day; the two 02:00 hours of an autumn night are two
+  hours. A change of time zone keeps the counters whose period is the same in the new zone (the
+  day when the local date is the same, the hour when it starts at the same instant) and starts
+  the others again. Before the clock is set (a boot without network) nothing is credited and no
+  period changes; at the first turn with the clock set the ended periods are closed, then each
+  meter whose device's counter is above its accounted value is credited at once (the Wh held in the
+  device's counter), with the cap of 10,000 Wh (above it: 0 and a log line). A clock set back
+  starts again the counters whose period changed and credits nothing twice.
+- **What is served.** `GET /api/v1/equipments` and `GET /api/v1/equipments/:id` give a tracked
+  meter Sowel's `computedData`: four entries in the order hour, day, month, year,
+  `{alias, value (Wh, a whole number), unit "Wh", category "energy", lastUpdated}`, `lastUpdated`
+  being now, and `null` while the clock is not set. An equipment that is not tracked has no
+  `computedData` field. `/ws` sends `equipment.data.changed` with `previous: null` for each of the
+  four aliases, in that order: after a credit, at most once a minute per meter (a credit within a
+  minute of the last send is sent when the minute is over); at each change of local hour for every
+  tracked meter, credited or not (while the clock is set); when a meter takes a place (its zeros);
+  and at the first turn with the clock set after a start or the clock's wait, for every meter.
+  The events are built only when a client listens.
+- **Kept.** `energy.json`, `{"version": 1, "meters": [...]}` (an `equipmentId`, a `deviceId`, the
+  accounted value and each counter with its period; about 330 bytes a meter, at most 8,128 bytes),
+  is written by the saver every 30 minutes when something changed (a credit, a period closed, a
+  place taken or freed), and at a stop, a flush (`saves flush`) and before an update's restart;
+  never before the clock is set but at a stop. A meter that takes a place (or gets its first
+  accounted value) makes the content due at the next turn, so a cut in its first 30 minutes never
+  loses its starting point. It is written a meter at a time. On the box it is a slotted name of
+  `energy.slots` (see "Keeps devices, in Sowel's format"): one write is one 4 KB sector, in
+  place, no write of the directory or the allocation table, `flash: <n> writes since boot
+  (energy.json, <ms> ms: write <a>, sync 0, names 0)`; at most 48 writes a day plus a few for
+  stops and meters placed, about 91 erases of a sector in 10 years. The Mac host keeps it as a
+  plain file. At the start (after the devices and the equipments) it is read and never fails the
+  start: a file missing, unreadable, of another version or over its cap is logged once (`energy:
+  file ignored: <reason>`) and every meter starts at 0 from its device's counter; an entry whose
+  equipment is gone or no longer qualifies, past the fifth, or a duplicate, is skipped (one line
+  with the count). A power cut or a restart costs no Wh once a meter's first write is done: the
+  counters and the accounted value are written together and the first report after the start
+  credits `counter - accounted`, so the counters come back to the device's figures whatever was
+  written last; what a cut moves is where up to 30 minutes of Wh are counted (the period current
+  at that report).
+- **Reset and restore.** A factory reset removes `energy.json` (on the box its slots are emptied)
+  and empties the meters. A restore neither brings nor removes it (it is not in the archive): at
+  the next start the entries of equipments that are not in the restored home are skipped, and a
+  home restored onto its own box keeps its counters.
+- **Limits.** The counters have no history: the half-hour log, the Energy page, peak and
+  off-peak hours and prices, meters that report power only, and the timed action are not in the
+  box (the roadmap's Energy row).
 
 ### Organises the home in zones and equipments
 
@@ -841,8 +1018,9 @@ enabled and disabled (see "Shows the home in the browser").
   factory reset deletes them. Kept in `dashboard-widgets.json` (at most 16, 4 KiB), in the backup
   archive, and **never held in RAM**, as the impacts. No live event: another browser sees a change
   when it reads the list again.
-- **Equipments**: a device removed takes its bindings away from the equipments, each of which then
-  gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
+- **Equipments**: a tracked energy meter's answer has Sowel's `computedData` (see "Counts
+  energy"); no other equipment has the field. A device removed takes its bindings away from the
+  equipments, each of which then gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
   by (`GET /api/v1/equipments?type=`); twenty-one have Sowel's binding rules (`light_onoff`,
   `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`, `thermostat`, `button`,
   `water_heater`, `heater`, `water_valve`, `energy_meter`, `main_energy_meter`,
@@ -1083,7 +1261,9 @@ token:
   recipe file: a restore on the same box leaves the files of `scripts/`, so the restored instances
   start; on another box they stay stopped (`Failed to restore: Recipe not found: <id>`) until the
   recipe is installed.
-- **What it holds**: `devices.json`, `zones.json`, `equipments.json`, `modes.json`,
+- **What it holds** (the energy counters, `energy.json`, are not in the archive: a restore keeps
+  the box's counters of the equipments the restored home still has, with the same ids, and drops
+  the others; a factory reset removes them; see "Counts energy"): `devices.json`, `zones.json`, `equipments.json`, `modes.json`,
   `mode-impacts.json`, `dashboard-widgets.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
   network file and `wifi.json` (the box only), **encrypted**. Its `devices.json` is a whole home,
   readings included, as the export streams them from RAM. Never in it: `device-values.json` (a
@@ -1176,7 +1356,8 @@ missing in Solite or one Sowel does not have; a Sowel equipment field Solite doe
 or order category, data type, status, power source, family, event, settings key, route or JSON
 field of a device, zone, aggregation, equipment, binding or recipe that Sowel does not have and
 that `docs/sowel-subset.md` does not list as a deviation; a deviation row that is stale or whose
-decision does not exist; a table of `docs/sowel-subset.md` that differs from the code. Its last
+decision does not exist; a table of `docs/sowel-subset.md` that differs from the code. The
+interfaces checked include `ComputedDataEntry` (the energy counters' `computedData`, spec 096). Its last
 line: `sowel contract: OK (...)`, naming what it was checked against.
 
 ### Runs the motion-light recipe
@@ -1611,17 +1792,21 @@ same routes and from a room's page, with the same log, state and events.
   on another box the restored instances stay stopped until the recipe is installed.
 - **Bounds**: 8 scripts of at most 32 KB, at most 4 instances of each and 16 in all (a fifth is
   refused: 400 `Too many instances of <recipe id> (max 4)`; on restore the fifth and later fail to
-  restore with that text and stay stopped); all run in one QuickJS runtime of at most `SHARED_MEMORY_LIMIT` (780 KB) on the
+  restore with that text and stay stopped); all run in one QuickJS runtime of at most `SHARED_MEMORY_LIMIT` (784 KB, the instances' bookkeeping
+  included) on the
   box (twice that on the Mac, whose pointers are twice as large), each in a context of its own, shared by
   its instances. Each recipe has a share of at most 224 KB (448 KB on the Mac): the bytes allocated
   while its code runs (its load, its calls, its timers), less those freed then, are counted to it
-  (on the box the allocator remembers the owner of each block in a 4-byte header, a block that
-  grows keeping its first owner, owner numbers never given twice, and refuses an allocation past the
+  (on the box the allocator remembers the owner of each block in three bytes of QuickJS's own block
+  header, counts each block with the heap's own header, a block that grows keeping its first owner,
+  owner numbers of 24 bits given again only after 16,777,215 claims, and refuses an allocation past the
   share; on the Mac the core counts what the runtime gained around each call and holds QuickJS's own
   limit to the share for the call, which makes the count approximate there: a collection inside one
   recipe's call frees another's garbage and is subtracted from the caller only), and a recipe that goes past its share, or
   finds the runtime full, fails alone (`Script recipe failed: out of memory (limit 224 KB)`), the
-  others run on. An installed script's source is not kept in RAM: a rebuild after a failure and an
+  others run on. Each recipe's share also holds its instances' bookkeeping (handlers, timers, state): an
+  API call that would take it past the share, or the runtime past its limit, fails the recipe alone with the
+  same `out of memory (limit 224 KB)`. An installed script's source is not kept in RAM: a rebuild after a failure and an
   update's rollback read its file again (`scripts/<id>.srs`), checked as at the boot load (the
   recipe key's signature, and the version that was loaded: otherwise the recipe stays failed with
   `the script's file: <reason>` or `the script's file is version <v>, not <w>`); a recipe's
@@ -1637,7 +1822,7 @@ same routes and from a room's page, with the same log, state and events.
   the runtime or the recipe's share over 85 % of its limit, or the runtime 32 KB more than the last
   collection left, is followed by a garbage collection (one also runs inside a call once the recipe
   has used three quarters of its room, before it is failed for its share). The engine keeps each instance's handlers, timers and state, and
-  each call's log lines, itself, and holds their bounds at each call of the API (the state a JSON
+  each call's log lines, itself, once (the state an instance serves and saves is the one its calls keep), and holds their bounds at each call of the API (the state a JSON
   object of at most 512 bytes, at most 16 timers, 32 handlers, aliases of at most 64 bytes and 512 bytes in all (a ninth distinct alias of 64 bytes answers `Too many alias bytes (at most 512)`), at most 21 log lines).
   A script reaches what the engine keeps only through the API. A call that leaves its nearest
   monotonic timer due past 2^53 ms fails the recipe. A call into the engine made with less than 1.5 KB of the script's stack left (the box's build) fails the recipe as a stack overflow, as a deep JavaScript call does. A fifth instance never runs, whichever way it
@@ -1710,8 +1895,8 @@ sparkline of each recorded measure. The history is counted in the memory budget'
 "installed", "state": "ready" | "failed" | "refused", "reason" | null, "held", "limit",
 "instances", "calls", "averageUs", "maxUs"}], "runtime": {"held", "limit", "recipes"}, "catalogue": {"readAt"
 (ISO 8601) | null, "error" | null}}`, bytes and microseconds as numbers. A script's `held` is its share
-as counted and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
-what the engine's one runtime holds in all, its limit and `recipes`, the number of script recipes the engine holds at most (8); `catalogue` is when the recipe catalogue
+as counted, its instances' bookkeeping included, and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
+what the engine's one runtime holds in all (the instances' bookkeeping included), its limit and `recipes`, the number of script recipes the engine holds at most (8); `catalogue` is when the recipe catalogue
 was last read and why the last read failed (they were in the store's answer before D89). `builtIn` is a
 script given by `--recipe-script`; a refused file has `held` 0. The Mac answers `internal` and
 `psram` `null` and `storage.total` `null` (`used`: the files of its data folder). The storage
@@ -1795,7 +1980,7 @@ copy embedded in the radio image at build time.
   thermostat (temperature, setpoint stepper), a sensor or a button (its values or its last
   action, or the ones chosen; a low battery drawn), a plug (on or off), an energy meter (its live
   power in W or kW, a dash and the age when the reading is stale or missing, green for the
-  production meter, and never an energy figure: no surface reads `energy`), an appliance (off, or
+  production meter, and never an energy figure: the counters are on the equipment's page), an appliance (off, or
   its state and its power: on from 1 W up, or the word of a `state` binding), a ventilation (a fan,
   its speed Off, V1 or V2 and one button per speed, Off and On with one relay; the clicked speed
   stays lit until the relays report it; both relays reported on read V2); the mode of the recipes
@@ -1813,8 +1998,7 @@ copy embedded in the radio image at build time.
   reorder (or the keyboard), rename it in place, change its icon, choose a sensor's shown values,
   remove it (a refused change is shown above the grid); "Add a widget" opens Sowel's window with two tabs, Equipment (a room, then its
   equipments of the twenty-one types with rules) and Zone (a room and one of the four families). The
-  edit mode, its window and the phone's sheet load on first use. Attached to Sowel the page has no
-  edit button; its tiles still act.
+  edit mode, its window and the phone's sheet load on first use.
 - **The room** (spec 069, as Sowel's zone page): the room's name as the title from `lg` (below it the top
   bar names the room) and Sowel's lights line ("1 light on") from `sm`; Sowel's pills (temperature,
   humidity, luminosity, motion, lights, and for a room with shutters "<open>/<total>, <position>"
@@ -1845,7 +2029,7 @@ copy embedded in the radio image at build time.
   and, from `sm`, a position slider that sends once on release. A **thermostat** shows the inside
   temperature and a setpoint stepper that sends one `set_setpoint` order after a pause between
   clicks (no power button). An **energy meter** (sub, main or production) shows its live power in W or kW, or a dash and the
-  age when the reading is stale or missing (green for the production meter), never an energy; an
+  age when the reading is stale or missing (green for the production meter), never an energy figure (the counters are on the equipment's page); an
   **appliance** shows Off, or its state word and its power; neither has a control. An **awning**,
   a **door** and a **pool cover** have the shutter's pill (deployed and retracted for the awning,
   the door's word for the door) and buttons (retract and extend, open and close, left and right
@@ -1974,7 +2158,13 @@ copy embedded in the radio image at build time.
   on/off order is bound has its power button (`ON`/`OFF`; a refusal shows its text for 5 s); an
   equipment with sensor data shows the values the room's row shows, also when disabled; an
   appliance shows a panel with its state and its power (off, or the state word, and the watts); a
-  gate shows its state and its button; an awning, a door and a pool cover the shutter's control. The
+  gate shows its state and its button; an awning, a door and a pool cover the shutter's control. An
+  energy meter (main, production, or a submeter: an `energy_meter`, or any other type with a numeric
+  `power` or `energy` binding) has Sowel's **Energy** card: its counters (current hour, today, this
+  month, this year, in Wh or kWh; "Production" on a production meter), shown when it is tracked, and
+  its live power, voltage, current and power factor (each when bound; a dash, "outdated" and the age
+  when the power is stale); the card is hidden when neither has anything to show, and the counters
+  follow the live events. The
   **Configuration** card, in this order:
   - **Activation**: "Enabled" or "Disabled", and, opened, a switch that sends `enabled` to the host
     and waits for its answer; a refusal shows the host's text in the row and the switch goes
@@ -2154,12 +2344,23 @@ pairing is open) and `report` (measures by Sowel category, allowed per kind), at
 | `shutter` | TEST SHT01 (synthetic shutter, mains) | answers Up, Down, Stop and Go To Lift Percentage by moving 10 points a second towards its target (1 s of scenario time, shortened by `--speed`), reporting each step; starts closed; a report takes `position` (0 to 100, 100 open) and puts it there at once |
 | `thermostat` | TEST THM01 (synthetic thermostat, mains) | answers the read of its temperature and setpoint and the Write Attributes of the setpoint (the write is answered, then reported); a report takes `temperature` (the measured one) and `setpoint` (5 to 30 °C) |
 | `relay-duo` | SONOFF MINI-ZB2GS (Sonoff MINI DUO, two outputs on endpoints 1 and 2) | light_state on / off of the output an On, Off or Toggle was sent to, from its endpoint; a report takes light_state and endpoint (1 or 2, 1 by default) |
+| `lumi-weather` | LUMI lumi.weather (Aqara WSDCGQ11LM) | temperature, humidity and pressure reports; `battery` is in millivolts and goes as Lumi's structure (Basic 0xFF01, frame control 0x1C, code 0x115F, the tags of a real sensor); refuses a Bind and a Configure Reporting (counted, none is sent by the host) |
+| `lumi-contact` | LUMI lumi.sensor_magnet.aq2 (Aqara MCCGQ11LM) | `contact` as an On/Off report (0 closed, 1 open); `battery` in millivolts as above |
+| `lumi-motion` | LUMI lumi.sensor_motion.aq2 (Aqara RTCGQ11LM) | `motion` as an Occupancy report with the bit set (never "no motion": only `true` is allowed), `illuminance` (lux as it is) as an Illuminance report; `battery` in millivolts |
+| `lumi-leak` | LUMI lumi.sensor_wleak.aq1 (Aqara SJCGQ11LM) | enrolled at pairing (zone type 0x002A); `water_leak` as a zone notification, enrolled or not; `battery` in millivolts |
+| `lumi-button` | LUMI lumi.sensor_switch.aq2 (Aqara WXKG11LM); `"model": "lumi.remote.b1acn01"` for the other | `action`: On/Off reports (`single`) and click counts (`double`, `triple`, `quadruple`) for the aq2, Multistate Input values (`single`, `double`, `triple`, `hold`, `release`) for the b1acn01; `battery` in millivolts |
+| `radiator-valve` | Schneider Electric iTRV (Wiser valve, mains) | the thermostat's frames and writes; `battery` in millivolts as a Power Configuration voltage (100 mV), refusing the percentage in its Configure Reporting |
+| `odace-dimmer` | Schneider Electric NHPB/UNIDIM/1 | lists endpoints 21 then 3; the dimmer's answers come from endpoint 3 |
+| `legrand-shutter` | Legrand ` Shutter switch with neutral` and 3 NULs | the shutter's moves; refuses the Window Covering Configure Reporting without Legrand's code 0x1021, accepts it with the code |
 | `plug` | TEST PLG01 (synthetic metering plug, mains) | `light_state` after its commands; answers the reads of the scale (power and voltage divisor 10, current and energy divisor 1000, multipliers 1); a report takes `light_state`, `power` (W), `current` (A), `voltage` (V, 0 to 500), `power_factor` (−1 to 1) and `energy` (kWh, the counter) |
 
 The simulated radio keeps its network and its devices in `solite-data/sim/` (or `--data`),
 apart from the real dongle's backup, so a second run resumes. Shipped scenarios:
 `scenarios/snzb02.json` (one sensor), `scenarios/garage.json` (a sensor, a motion sensor, a
-relay), `scenarios/relay-duo.json` (one two-output relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug), `scenarios/plug-restart.json` (the same plug, its counter above `plug.json`'s last, for the restart's credit, spec 090), `scenarios/shutter.json` (one shutter) and `scenarios/thermostat.json` (one thermostat).
+relay), `scenarios/relay-duo.json` (one two-output relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug), `scenarios/plug-restart.json` (the same plug, its counter above `plug.json`'s last, for the restart's credit, spec 090), `scenarios/energy-meter.json` (the same plug, a counter report every 5 simulated minutes for 2 hours, 10 Wh each, for the energy meter's counters, spec 096), `scenarios/energy-meter-restart.json` (its counter above that file's, for the restart's and the power cut's credit), `scenarios/shutter.json` (one shutter), `scenarios/thermostat.json` (one thermostat) and
+`scenarios/brands.json` (the eighteen devices of "Works out of the box with these devices": the
+Aqara and Schneider kinds above, the others under their real identities, Legrand's with their NUL
+bytes; with `--serve`, pair them in the interface, the Aqara motion sensor's 90 s is real time).
 
 `SOLITE_PASSWORD=<password> sh scripts/demo-garage.sh [<port> | <address>[:<port>]]` sets the garage up through the API (the two scripts read the password from `SOLITE_PASSWORD`, never from an argument, and the user name from `SOLITE_USER`, `admin` when unset: they ask `/auth/status`, set the account up when it is required (display name = user name), else log in, and send the token on every request; without `SOLITE_PASSWORD`: `<script>: set SOLITE_PASSWORD (the password of the box)`, exit 2; a refused login or setup prints the host's text, exit 1; the password is never printed): a
 number alone is a port on `127.0.0.1`, anything else an address (port 80 by default); nothing
@@ -2921,9 +3122,10 @@ In the emulated ESP32 it stays under 350 KB for the realistic home with the fixt
 playing on the simulated radio inside the image (no network, no HTTP client, logs as the scenario
 fills them). The same image pulls a release from an in-memory fetch adapter on a thread of 20 KB
 and must leave 8 KB of that stack unused, the room for the TLS handshake the box runs. Script
-recipes have a ceiling of their own, 816 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 780 KB, 8 recipes of at most 224 KB each, and the instances' bookkeeping, 36 KB at its bounds), counted beside the
+recipes have a ceiling of their own, 784 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 8 recipes of at most 224 KB each, their instances' bookkeeping and the heap's block headers included), counted beside the
 engine's in both the realistic home and the worst case. It stays
-under 1 MB with every bound of the core at its maximum (64 devices of 8 data, 32 zones, 64
+under 1 MB with every bound of the core at its maximum (64 devices of 8 data, 5 energy meters
+and `energy.json` at its largest, 32 zones, 64
 equipments of 8 bindings and 8192 bytes of Sowel's optional equipment fields, 16 recipe instances of 16 lights and 16 buttons, 4 live clients with
 full queues, the orders queues full). Both are checked by tests on the Mac, whose 64-bit figures
 are upper estimates of the ESP32's; a test fails when a bound is added to the core without being
@@ -3001,3 +3203,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 075 | The dashboard as Sowel's: the home page's grid of equipment and zone tiles with their controls, its edit mode, Sowel's `/dashboard/widgets` routes, the widgets in `dashboard-widgets.json` never held in RAM; the zone orders allowed while attached |
 | 077 | Local users as Sowel's: up to 8 accounts (the first in `auth.json`, the others in `users.json`, never held in RAM), the admin and standard roles with Sowel's allow-list, the `/users` and `/me` routes, the Users page and My account, what a standard user sees |
 | 078 | The language picker as Sowel's: My account's Preferences card (language, theme), the language kept in the account and applied at login in any browser, the theme kept in the browser, `theme` accepted and ignored by `PUT /me/preferences` |
+| 100 | The link with Sowel, increment 110a: attached, the box's interface stays editable (no read-only rule, no banner), Sowel's token has a standard session's rights plus its own detach instead of an administrator's, and the card shows the page's address with the pairing code |

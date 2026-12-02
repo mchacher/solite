@@ -68,6 +68,18 @@ name = "script_memory"
 required-features = ["script-recipes"]
 
 [[test]]
+name = "recipe_state_peak"
+required-features = ["script-recipes"]
+
+[[test]]
+name = "quickjs_header"
+required-features = ["script-recipes"]
+
+[[test]]
+name = "shim_compile_depth"
+required-features = ["script-recipes"]
+
+[[test]]
 name = "script_engine"
 required-features = ["script-recipes"]
 

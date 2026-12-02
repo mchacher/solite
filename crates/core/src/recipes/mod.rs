@@ -58,20 +58,19 @@ pub const MAX_PARAMS_BYTES: usize = 2048;
 // (2 MB); a home of a few instances holds a few KB.
 
 /// Script recipes loaded at once (spec 041, R3.3, spec 058). Worst case: 8 contexts in one runtime
-/// of at most `SHARED_MEMORY_LIMIT` (780 KB), each held to `SCRIPT_MEMORY_LIMIT` (224 KB) by the
-/// allocator's count of its share; with the instances' books (`BOOK_BYTES`, Rust heap beside it)
-/// they are the scripts' line of the memory budget, 816 KB (spec 088, D115).
+/// of at most `SHARED_MEMORY_LIMIT` (784 KB), each held to `SCRIPT_MEMORY_LIMIT` (224 KB) by the
+/// allocator's count of its share, the instances' books and the heap's block headers included:
+/// the scripts' line of the memory budget (spec 098, D123; 816 KB before, with the books beside
+/// the limit).
 pub const MAX_SCRIPT_RECIPES: usize = 8;
-/// What the books of 16 instances cost at every bound of the script API (`book.rs`: 16 timers, 32
-/// handlers on aliases of 512 bytes in all, a state of 512 bytes): the engine's peak with them less the
-/// same instances with empty books, measured on the Mac by `memory_worst_case.rs`, rounded up to
-/// 4 KB (spec 088, R7, R8).
-pub const BOOK_BYTES: usize = 36 * 1024;
 /// The memory limit of the engine's one runtime on the box (spec 058, D88): the allocator's
 /// (`PsramAllocator` counts the size of each block and refuses past it; QuickJS itself is given no
-/// limit there). On the Mac QuickJS's own limit holds, `SYSTEM_SHARED_LIMIT` below. It is the
-/// scripts' line, 816 KB, less the books' `BOOK_BYTES` (spec 088, D115; 896 KB before).
-pub const SHARED_MEMORY_LIMIT: usize = 780 * 1024;
+/// limit there). On the Mac QuickJS's own limit holds, `SYSTEM_SHARED_LIMIT` below. It is the whole
+/// scripts' line: 896 KB less `L`, spec 088's measured saving (`G` = 128,320 B) rounded down to
+/// 16 bytes, 112 KB (D123, D115's formula); the books of the instances (at their bounds, 16
+/// instances: 27,632 B on the Mac, `memory_worst_case.rs`) are inside it, charged to their
+/// recipe's share.
+pub const SHARED_MEMORY_LIMIT: usize = 784 * 1024;
 /// The room a new recipe needs in the runtime to be installed: a script of 32 KB and its
 /// instances (spec 053's figures). A recipe is installed when the runtime holds at most its limit
 /// less this.
@@ -374,13 +373,11 @@ impl Listens {
     }
 }
 
-/// What the engine keeps of a running instance: which recipe and handle it is, and the last state
-/// text and listen set a call returned.
+/// What the engine keeps of a running instance: which recipe and handle it is, and the last listen
+/// set a call returned. The state is the recipe's (spec 098: `Recipe::state`), never copied here.
 struct Running {
     provider: usize,
     handle: u32,
-    /// A JSON object, served as the recipe wrote it.
-    state: Box<str>,
     /// The entries of the last listen set, indexes into the engine's `Listens`.
     listen: Vec<u16>,
 }
@@ -820,13 +817,19 @@ impl RecipeEngine {
     }
 
     /// The state of an instance, the JSON object its recipe wrote (`{}` when it has no key or
-    /// does not run); `None` for an unknown id. It is the copy the last call left: no recipe is
-    /// called.
-    pub fn state_of(&self, id: &Id) -> Option<&str> {
+    /// does not run, one restored at boot and not started included); `None` for an unknown id. The
+    /// engine keeps no copy of it (spec 098): a running instance's recipe is asked, an owned text.
+    pub fn state_of(&self, id: &Id) -> Option<String> {
         self.slots.iter().find(|s| s.instance.id == *id).map(|s| {
             s.running
                 .as_ref()
-                .map_or(NO_STATE, |running| &*running.state)
+                .and_then(|running| {
+                    self.natives
+                        .get(running.provider)
+                        .and_then(|native| native.recipe.as_ref())
+                        .and_then(|recipe| recipe.state(running.handle))
+                })
+                .unwrap_or_else(|| NO_STATE.to_string())
         })
     }
 
@@ -1003,7 +1006,7 @@ impl RecipeEngine {
                 self.next_handle = self.next_handle.wrapping_add(1);
                 slot.restored = None;
                 slot.unsaved = true;
-                let started = update.state.as_str() != NO_STATE;
+                let started = update.state.as_deref().is_some_and(|s| s != NO_STATE);
                 if update.listen.is_none() {
                     // The SDK's contract: a start gives its listen set. Without one the instance
                     // listens to nothing; said, not hidden.
@@ -1015,7 +1018,6 @@ impl RecipeEngine {
                 slot.running = Some(Running {
                     provider,
                     handle,
-                    state: update.state.into(),
                     listen: update
                         .listen
                         .as_deref()
@@ -1783,8 +1785,7 @@ impl RecipeEngine {
         match result {
             Ok(update) => {
                 if let Some(running) = slot.running.as_mut() {
-                    slot.unsaved |= *update.state != *running.state;
-                    running.state = update.state.into();
+                    slot.unsaved |= update.state.is_some();
                     if let Some(listen) = &update.listen {
                         running.listen = self.listens.indexes(listen);
                     }
@@ -1891,8 +1892,9 @@ impl RecipeEngine {
 
     // ---- Events and time ----
 
-    /// One call into the running instance at `index`. A call that returns a new state replaces
-    /// the cached state and listen set (and is a `recipe.instance.state.changed`); the lines it
+    /// One call into the running instance at `index`. A call that returns a new state is a
+    /// `recipe.instance.state.changed` and leaves the instance unsaved, one that returns a listen
+    /// set replaces the cached one (the engine keeps no state, spec 098); the lines it
     /// logged go to the instance's log; a failure is logged and never stops the others; a failure
     /// of the recipe as a whole fails it (`fail_script`).
     fn call_slot(
@@ -1924,15 +1926,14 @@ impl RecipeEngine {
         let error = match result {
             Ok(Some(update)) => {
                 // A write of a state key is `recipe.instance.state.changed`.
-                if *update.state != *running.state {
+                if update.state.is_some() {
                     let (id, recipe) = (slot.instance.id, &slot.instance.recipe_id);
                     announce(&self.live, || EngineEvent::RecipeInstanceStateChanged {
                         instance_id: id,
                         recipe_id: recipe.clone(),
                     });
+                    slot.unsaved = true;
                 }
-                slot.unsaved |= *update.state != *running.state;
-                running.state = update.state.into();
                 // A call that changed only the state leaves the listen set, and the home's
                 // interest, as they were.
                 if let Some(listen) = &update.listen {
@@ -2163,9 +2164,12 @@ mod tests {
             _: Clock,
         ) -> Result<Update, RecipeError> {
             Ok(Update {
-                state: "{}".into(),
+                state: Some("{}".into()),
                 listen: Some(Vec::new()),
             })
+        }
+        fn state(&self, _: u32) -> Option<String> {
+            Some("{}".into())
         }
         fn stop(&mut self, _: u32) {}
         fn on_event(
@@ -2182,7 +2186,7 @@ mod tests {
         }
         fn refresh(&mut self, _: &dyn Host, _: u32, _: &Value) -> Result<Update, RecipeError> {
             Ok(Update {
-                state: "{}".into(),
+                state: None,
                 listen: Some(Vec::new()),
             })
         }
@@ -2207,9 +2211,12 @@ mod tests {
             _: Clock,
         ) -> Result<Update, RecipeError> {
             Ok(Update {
-                state: "{}".into(),
+                state: Some("{}".into()),
                 listen: Some(Vec::new()),
             })
+        }
+        fn state(&self, _: u32) -> Option<String> {
+            Some("{}".into())
         }
         fn stop(&mut self, _: u32) {}
         fn on_event(
@@ -2228,7 +2235,7 @@ mod tests {
         }
         fn refresh(&mut self, _: &dyn Host, _: u32, _: &Value) -> Result<Update, RecipeError> {
             Ok(Update {
-                state: "{}".into(),
+                state: None,
                 listen: Some(Vec::new()),
             })
         }
@@ -2266,7 +2273,6 @@ mod tests {
             running: provider.map(|provider| Running {
                 provider,
                 handle: u32::from(n),
-                state: NO_STATE.into(),
                 listen: Vec::new(),
             }),
             log: VecDeque::new(),
@@ -2299,9 +2305,12 @@ mod tests {
             _: Clock,
         ) -> Result<Update, RecipeError> {
             Ok(Update {
-                state: "{}".into(),
+                state: Some("{}".into()),
                 listen: Some(Vec::new()),
             })
+        }
+        fn state(&self, _: u32) -> Option<String> {
+            Some("{}".into())
         }
         fn stop(&mut self, _: u32) {}
         fn on_event(
@@ -2320,7 +2329,7 @@ mod tests {
         }
         fn refresh(&mut self, _: &dyn Host, _: u32, _: &Value) -> Result<Update, RecipeError> {
             Ok(Update {
-                state: "{}".into(),
+                state: None,
                 listen: Some(Vec::new()),
             })
         }
@@ -2525,6 +2534,255 @@ mod tests {
         assert_eq!(hub.take_batch(client), None);
         let id = engine.slots[0].instance.id.to_string();
         assert_eq!(engine.log(&id, 50).len(), 3);
+    }
+
+    /// A recipe that keeps a state for each handle, as a script recipe does (spec 098): the engine
+    /// keeps none, it asks `state`. A call answers what the test queued; a start records the state
+    /// it was given.
+    struct Stateful {
+        states: Arc<std::sync::Mutex<std::collections::BTreeMap<u32, String>>>,
+        replies: Arc<std::sync::Mutex<VecDeque<Option<Update>>>>,
+        given: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+    type Shared<T> = Arc<std::sync::Mutex<T>>;
+    impl Stateful {
+        #[allow(clippy::type_complexity)]
+        fn new() -> (
+            Stateful,
+            Shared<std::collections::BTreeMap<u32, String>>,
+            Shared<VecDeque<Option<Update>>>,
+            Shared<Vec<String>>,
+        ) {
+            let states: Shared<_> = Arc::default();
+            let replies: Shared<_> = Arc::default();
+            let given: Shared<_> = Arc::default();
+            (
+                Stateful {
+                    states: states.clone(),
+                    replies: replies.clone(),
+                    given: given.clone(),
+                },
+                states,
+                replies,
+                given,
+            )
+        }
+    }
+    impl Recipe for Stateful {
+        fn info(&self) -> Value {
+            json!({"id": "stateful", "name": "Stateful", "slots": []})
+        }
+        fn validate(&self, _: &dyn Host, _: &Value) -> Result<(), RecipeError> {
+            Ok(())
+        }
+        fn start(
+            &mut self,
+            host: &dyn Host,
+            handle: u32,
+            params: &Value,
+            clock: Clock,
+        ) -> Result<Update, RecipeError> {
+            self.start_with_state(host, handle, params, clock, "{}")
+        }
+        fn start_with_state(
+            &mut self,
+            _: &dyn Host,
+            handle: u32,
+            _: &Value,
+            _: Clock,
+            state: &str,
+        ) -> Result<Update, RecipeError> {
+            self.given.lock().unwrap().push(state.to_string());
+            self.states
+                .lock()
+                .unwrap()
+                .insert(handle, state.to_string());
+            Ok(Update {
+                state: Some(state.to_string()),
+                listen: Some(Vec::new()),
+            })
+        }
+        fn state(&self, handle: u32) -> Option<String> {
+            self.states.lock().unwrap().get(&handle).cloned()
+        }
+        fn stop(&mut self, handle: u32) {
+            self.states.lock().unwrap().remove(&handle);
+        }
+        fn on_event(
+            &mut self,
+            _: &dyn Host,
+            _: u32,
+            _: &SdkEvent,
+            _: Clock,
+        ) -> Result<Option<Update>, RecipeError> {
+            Ok(self.replies.lock().unwrap().pop_front().flatten())
+        }
+        fn tick(&mut self, _: &dyn Host, _: u32, _: Clock) -> Result<Option<Update>, RecipeError> {
+            Ok(None)
+        }
+        fn refresh(&mut self, _: &dyn Host, _: u32, _: &Value) -> Result<Update, RecipeError> {
+            Ok(Update {
+                state: None,
+                listen: Some(Vec::new()),
+            })
+        }
+        fn prune(&self, _: &dyn Host, _: &Value, _: &Change) -> Option<Pruned> {
+            None
+        }
+    }
+
+    fn motion() -> Event {
+        Event::Zone {
+            zone: Id::ROOT_ZONE,
+            motion: true,
+            luminosity: None,
+        }
+    }
+
+    /// An engine with one started `Stateful` instance, and a live client on the recipes topic.
+    #[allow(clippy::type_complexity)]
+    fn stateful_world() -> (
+        RecipeEngine,
+        Home,
+        Shared<std::collections::BTreeMap<u32, String>>,
+        Shared<VecDeque<Option<Update>>>,
+        Shared<Vec<String>>,
+        (LiveHandle, crate::live::ClientId),
+    ) {
+        let home = Home::new(1);
+        let hub = crate::live::LiveHub::handle();
+        let client = hub.connect().unwrap();
+        assert!(hub.subscribe(client, r#"{"type":"subscribe","topics":["recipes"]}"#));
+        let (recipe, states, replies, given) = Stateful::new();
+        let mut engine = engine_with(vec![Box::new(recipe)]);
+        engine.set_live(hub.clone());
+        engine.slots.push(slot(1, "stateful", None));
+        engine
+            .start_slot(0, &home, 1, 1, "Failed to start", false)
+            .unwrap();
+        // The start is a state change, announced and unsaved: forget both.
+        engine.slots[0].unsaved = false;
+        let _ = hub.take_batch(client);
+        (engine, home, states, replies, given, (hub, client))
+    }
+
+    fn events_of(live: &(LiveHandle, crate::live::ClientId)) -> Vec<String> {
+        live.0.take_batch(live.1).map_or_else(Vec::new, |batch| {
+            serde_json::from_str::<Vec<Value>>(&batch)
+                .unwrap()
+                .iter()
+                .map(|e| e["type"].as_str().unwrap().to_string())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_running_instances_state_is_the_recipes_own_text_asked_when_needed() {
+        let (engine, _home, states, _replies, _given, _live) = stateful_world();
+        let id = engine.slots[0].instance.id;
+        assert_eq!(engine.state_of(&id).as_deref(), Some("{}"));
+        // The recipe changes it by itself (no call returned it): the engine serves what the recipe
+        // holds, it keeps no copy.
+        let handle = engine.slots[0].running.as_ref().unwrap().handle;
+        states.lock().unwrap().insert(handle, r#"{"a":1}"#.into());
+        assert_eq!(engine.state_of(&id).as_deref(), Some(r#"{"a":1}"#));
+    }
+
+    #[test]
+    fn a_call_that_changes_only_the_state_is_announced_and_unsaved_one_that_changes_nothing_is_not()
+    {
+        let (mut engine, home, states, replies, _given, live) = stateful_world();
+        let handle = engine.slots[0].running.as_ref().unwrap().handle;
+        states.lock().unwrap().insert(handle, r#"{"a":1}"#.into());
+        replies.lock().unwrap().push_back(Some(Update {
+            state: Some(r#"{"a":1}"#.into()),
+            listen: None,
+        }));
+        engine.handle(&home, &motion(), 2, 2);
+        assert!(engine.slots[0].unsaved, "the state changed: to be saved");
+        assert_eq!(events_of(&live), ["recipe.instance.state.changed"]);
+        // A call that changed nothing.
+        engine.slots[0].unsaved = false;
+        replies.lock().unwrap().push_back(None);
+        engine.handle(&home, &motion(), 3, 3);
+        assert!(!engine.slots[0].unsaved);
+        assert!(events_of(&live).is_empty());
+    }
+
+    #[test]
+    fn a_call_that_changes_only_the_listen_set_is_no_state_change_and_applies_the_set() {
+        let (mut engine, home, _states, replies, _given, live) = stateful_world();
+        assert!(engine.slots[0].running.as_ref().unwrap().listen.is_empty());
+        replies.lock().unwrap().push_back(Some(Update {
+            state: None,
+            listen: Some(vec![solite_recipe_sdk::ListenEntry::Zone {
+                zone: "00000000-0000-0000-0000-000000000001".into(),
+            }]),
+        }));
+        engine.handle(&home, &motion(), 2, 2);
+        assert!(!engine.slots[0].unsaved, "no state change: nothing to save");
+        assert!(events_of(&live).is_empty());
+        assert_eq!(engine.slots[0].running.as_ref().unwrap().listen.len(), 1);
+    }
+
+    #[test]
+    fn the_state_of_a_stopped_a_failed_a_restored_and_an_unknown_instance() {
+        let (mut engine, home, _states, _replies, _given, _live) = stateful_world();
+        // Stopped: the recipe forgets it, `{}`.
+        engine.slots.push(slot(2, "stateful", None));
+        let stopped = engine.slots[1].instance.id;
+        assert_eq!(engine.state_of(&stopped).as_deref(), Some("{}"));
+        // Failed to start (no recipe by that id): not running, `{}`.
+        engine.slots.push(slot(3, "nobody", None));
+        let _ = engine.start_slot(2, &home, 2, 2, "Failed to start", false);
+        let failed = engine.slots[2].instance.id;
+        assert_eq!(engine.state_of(&failed).as_deref(), Some("{}"));
+        // Restored at boot and not started yet: `{}` too, the restored text is kept for its start.
+        engine.slots.push(slot(4, "stateful", None));
+        engine.slots[3].restored = Some(r#"{"k":1}"#.into());
+        let restored = engine.slots[3].instance.id;
+        assert_eq!(engine.state_of(&restored).as_deref(), Some("{}"));
+        // An id no instance has.
+        assert_eq!(engine.state_of(&Id::from_random([9; 16])), None);
+    }
+
+    #[test]
+    fn an_instance_restored_at_boot_gets_its_text_at_its_first_start_and_the_recipe_serves_it_after()
+     {
+        let (mut engine, home, states, _replies, given, _live) = stateful_world();
+        engine.slots.push(slot(2, "stateful", None));
+        engine.slots[1].restored = Some(r#"{"k":1}"#.into());
+        let id = engine.slots[1].instance.id;
+        let kept = |engine: &RecipeEngine| {
+            let mut out = Vec::new();
+            engine.write_kept(&id, &mut out).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        // Before the start: the restored text is what the snapshot writes.
+        assert!(
+            kept(&engine).contains(r#""state":{"k":1}"#),
+            "{}",
+            kept(&engine)
+        );
+        engine
+            .start_slot(1, &home, 2, 2, "Failed to restore", false)
+            .unwrap();
+        assert_eq!(given.lock().unwrap().last().unwrap(), r#"{"k":1}"#);
+        assert!(
+            engine.slots[1].restored.is_none(),
+            "given once, then forgotten"
+        );
+        // After it: the recipe's text, written for the running instance.
+        assert_eq!(engine.state_of(&id).as_deref(), Some(r#"{"k":1}"#));
+        assert!(kept(&engine).contains(r#""state":{"k":1}"#));
+        // A running instance whose state the recipe changed is written as the recipe holds it.
+        let handle = engine.slots[1].running.as_ref().unwrap().handle;
+        states.lock().unwrap().insert(handle, r#"{"k":2}"#.into());
+        assert!(
+            kept(&engine).contains(r#""state":{"k":2}"#),
+            "{}",
+            kept(&engine)
+        );
     }
 
     /// `levels` nested lists inside the params object: the object is the first level.

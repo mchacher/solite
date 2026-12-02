@@ -2943,6 +2943,56 @@ fn an_update_counts_the_old_contexts_memory_as_freed() {
     );
 }
 
+/// The runtime's count when `a` is installed with one instance running: its books are in it.
+fn runtime_with_one_instance() -> usize {
+    let mut world = World::new();
+    assert_eq!(
+        world
+            .upload(&signed(&world.signing.clone(), "a", "1.0.0"))
+            .0,
+        200
+    );
+    world.instance("a");
+    let stats = world.lock().script_stats();
+    assert!(stats[0].1.book > 0, "the instance's book is charged");
+    let (_, resources) = world.get("/api/v1/system/resources");
+    resources["runtime"]["held"].as_u64().unwrap() as usize
+}
+
+#[test]
+fn the_admission_rule_counts_the_books_in_the_runtime_and_refuses_one_byte_over_the_limit_less_the_room()
+ {
+    // The limit leaves exactly the 160 KB of the rule above what the runtime holds, books
+    // included: the next recipe is admitted; one byte less, it is refused with the new figures.
+    let held = runtime_with_one_instance();
+    for (limit, admitted) in [
+        (held + SCRIPT_ADMISSION_ROOM, true),
+        (held + SCRIPT_ADMISSION_ROOM - 1, false),
+    ] {
+        let mut world = World::new();
+        world.runtimes = Arc::new(Tight(limit));
+        assert_eq!(
+            world
+                .upload(&signed(&world.signing.clone(), "a", "1.0.0"))
+                .0,
+            200
+        );
+        world.instance("a");
+        let answer = world.upload(&signed(&world.signing.clone(), "b", "1.0.0"));
+        if admitted {
+            assert_eq!(answer.0, 200, "limit {limit}: {}", answer.1);
+        } else {
+            assert_eq!(answer.0, 409, "limit {limit}: {}", answer.1);
+            let reason = error_of(&answer);
+            assert!(
+                reason.starts_with("Not enough room in the script engine for b:"),
+                "{reason}"
+            );
+            assert!(reason.contains(&format!("{} KB", limit / 1024)), "{reason}");
+        }
+    }
+}
+
 #[test]
 fn an_update_is_refused_one_byte_short_of_the_psram_rule_and_the_old_file_runs_again() {
     let (mut world, needed) = counting_world();

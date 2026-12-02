@@ -15,23 +15,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 pub use saver::{
-    DEFINITION_DELAY_MS, FLUSH_ASKED_LINE, HOLD_LINE, RECIPE_STATE_INTERVAL_MS, RETRY_MS,
-    SaveControl, Saver, flushed_line,
+    DEFINITION_DELAY_MS, ENERGY_WRITE_INTERVAL_MS, FLUSH_ASKED_LINE, HOLD_LINE,
+    RECIPE_STATE_INTERVAL_MS, RETRY_MS, SaveControl, Saver, flushed_line,
 };
 pub use storage::{
-    AUTH_FILE, DASHBOARD_FILE, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE,
+    AUTH_FILE, DASHBOARD_FILE, DEVICE_VALUES_FILE, DEVICES_FILE, ENERGY_FILE, EQUIPMENTS_FILE,
     MAX_VALUES_FILE_BYTES, MODE_IMPACTS_FILE, MODES_FILE, RECIPE_STATE_FILE, RECIPES_FILE,
     SCRIPT_EXTENSION, SCRIPTS_DIR, SETTINGS_FILE, SOWEL_FILE, Storage, USERS_FILE, WriteCounter,
     ZONES_FILE, complete_name, drop_foreign_users, flash_line, load_auth, load_devices,
-    load_equipments, load_home, load_modes, load_recipe_state, load_recipes, load_settings,
-    load_sowel_link, load_zones, recover_interrupted_save, script_file, temporary_name,
-    warn_over_cap_once,
+    load_energy, load_equipments, load_home, load_modes, load_recipe_state, load_recipes,
+    load_settings, load_sowel_link, load_zones, recover_interrupted_save, script_file,
+    temporary_name, warn_over_cap_once,
 };
 
 pub use slots::{
-    PROBE_REGIONS, PROBE_SLOTS_FILE, Region, SLOT_SECTOR, STATE_REGIONS, STATE_SLOTS_FILE,
-    SlotMedium, Slots, file_bytes, first_sector_offsets, read_slotted, remove_slotted,
-    save_slotted, save_slotted_from,
+    ENERGY_REGIONS, ENERGY_SLOTS_FILE, PROBE_REGIONS, PROBE_SLOTS_FILE, Region, SLOT_SECTOR,
+    STATE_REGIONS, STATE_SLOTS_FILE, SlotMedium, Slots, file_bytes, first_sector_offsets,
+    read_slotted, remove_slotted, save_slotted, save_slotted_from,
 };
 
 pub use load::{LoadMeter, LoadSnapshot, load_line};
@@ -169,6 +169,8 @@ pub fn run_metered<T: RadioTransport, C: FnMut() -> u64>(
     let mut runner = OrderRunner::new();
     // The end of the last `poll_pairing`; none before the first one of this call.
     let mut polled_at: Option<Instant> = None;
+    // The monotonic time of the last check of the motion sensors' timeout (spec 097, R7).
+    let mut motion_checked: Option<u64> = None;
     while !stop.load(Ordering::SeqCst) {
         // The watchdog of the box's engine thread (spec 036 R8): fed at each turn.
         saver.feed();
@@ -211,9 +213,18 @@ pub fn run_metered<T: RadioTransport, C: FnMut() -> u64>(
             }
             guard.pairing_mut().set_busy(&busy);
             let status_changed = guard.devices.refresh_status(now);
+            // The "motion" of the Aqara sensors runs out 90 s after the last report: checked at
+            // most once a second, its events as a measure's.
+            let monotonic = (clocks.monotonic)();
+            let motion_changed = if motion_checked.is_none_or(|at| monotonic >= at + 1000) {
+                motion_checked = Some(monotonic);
+                guard.expire_motion(now)
+            } else {
+                false
+            };
             // The zone aggregation (and the motion times) after each batch of measures, and
             // when silence alone turned a device offline.
-            if status_changed || !events.is_empty() || !activity.is_empty() {
+            if status_changed || motion_changed || !events.is_empty() || !activity.is_empty() {
                 guard.recompute(now);
             }
             // What goes stale with time alone is seen at least once a minute.

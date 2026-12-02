@@ -259,3 +259,55 @@ fn the_memory_held_after_10000_events_grows_by_at_most_4_kb() {
         "{base} -> {end}: grows by more than 4 KB"
     );
 }
+
+// ---- A start is charged and checked like a growing operation (spec 098, R2) ----
+
+fn restored_state() -> String {
+    format!("{{\"k\":\"{}\"}}", "r".repeat(500))
+}
+
+fn start_restored(
+    recipe: &mut ScriptRecipe,
+    w: &mut World,
+) -> Result<solite_recipe_sdk::Update, solite_recipe_sdk::RecipeError> {
+    let params = json!({"zone": w.g.zone, "lights": [w.g.light], "timeout": "20s"});
+    let clock = w.clock();
+    let host = NativeHost::new(&w.rig.home, Id::ROOT_ZONE, &w.names, clock.mono, clock.wall);
+    recipe.start_with_state(&host, 9, &params, clock, &restored_state())
+}
+
+#[test]
+fn a_start_with_a_restored_state_and_no_room_left_fails_as_a_start_out_of_memory_and_charges_nothing()
+ {
+    let mut w = World::new();
+    let runtimes: Arc<dyn ScriptRuntimes> = Arc::new(Roomy);
+    let clock: ScriptClock = Arc::new(|| 0);
+    let mut recipe = ScriptRecipe::load(SCRIPT, &runtimes, &clock).unwrap().0;
+    // With room, the same start works, and its book holds the restored state.
+    let started = start_restored(&mut recipe, &mut w).expect("a start with room");
+    assert!(started.state.as_deref().is_some_and(|s| s.contains("rrrr")));
+    recipe.stop(9);
+    // 100 bytes of share left: an empty book and a state of 500 bytes do not fit (the Mac's rules
+    // would also stop the validate call that comes first on so little room: the refusal has the
+    // same text; that the start's own check refuses at the share and at the runtime's limit, to
+    // the byte, is `shared.rs`'s unit tests of `book_fits`).
+    let (share_left, _) = recipe.room_for_test();
+    recipe.charge_books_for_test(share_left - 100);
+    let held = recipe.held_bytes();
+    let refused = start_restored(&mut recipe, &mut w).expect_err("no room for the book");
+    assert_eq!(refused.kind, solite_recipe_sdk::ErrorKind::Recipe);
+    assert!(
+        refused.message.starts_with("out of memory (limit "),
+        "{}",
+        refused.message
+    );
+    // Nothing was charged for the refused instance (the stop of the one before may have freed
+    // what it left, which only lowers the figure).
+    assert!(
+        recipe.held_bytes() <= held,
+        "{} against {held}",
+        recipe.held_bytes()
+    );
+    assert_eq!(recipe.instance_count(), 0);
+    assert_eq!(recipe.book_bytes(), 0);
+}

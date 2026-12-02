@@ -402,7 +402,11 @@ fn pair<T: RadioTransport>(
                     guard.devices.apply_activity(item, now);
                 }
                 for event in &events {
-                    println!("{}", event.line());
+                    let line = event.line();
+                    // A frame whose measures are all hidden kinds (spec 097) shows nothing.
+                    if !line.is_empty() {
+                        println!("{line}");
+                    }
                     for note in guard.devices.apply(event, now, &mut fill)? {
                         println!("{note}");
                     }

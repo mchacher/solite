@@ -8,9 +8,10 @@ use solite_core::radio::ash::{AshFrame, DecodeEvent, Decoder, encode};
 
 use crate::devices::{
     AWAKE_MS, Attr, CieAnswer, ConfigureAnswer, DeviceReport, Kind, MOTION_CLEAR_MS, PLUG_SCALE,
-    SHUTTER_POINTS_PER_SECOND, SimDevice, battery_report, button_command, color_raw,
-    color_temp_report, color_xy_report, electrical_report_with, humidity_report, level_report,
-    lift_report, metering_report, on_off_report, temperature_report, thermostat_report,
+    SHUTTER_POINTS_PER_SECOND, SimDevice, battery_report, battery_voltage_report, button_command,
+    color_raw, color_temp_report, color_xy_report, electrical_report_with, humidity_report,
+    illuminance_report, level_report, lift_report, lumi_press, lumi_report, metering_report,
+    occupancy_report, on_off_report, pressure_report, temperature_report, thermostat_report,
     zone_notification,
 };
 use crate::memory::{self, Memory};
@@ -411,7 +412,7 @@ impl Ncp {
         let mut clear_alarm = false;
         if let Some(device) = self.devices.get_mut(index) {
             if let Some(value) = report.temperature
-                && device.kind == Kind::Thermostat
+                && device.kind.is_thermostat()
             {
                 device.local_temperature = (value * 100.0).round() as i16;
                 if device.reports_attribute(0x0201, 0x0000) {
@@ -451,6 +452,47 @@ impl Ncp {
             {
                 let tsn = device.next_tsn();
                 frames.push((0x0001, battery_report(tsn, percent.min(100) * 2)));
+            }
+            if let Some(millivolts) = report.battery_mv {
+                let tsn = device.next_tsn();
+                if device.kind == Kind::RadiatorValve {
+                    if device.reports_attribute(0x0001, 0x0020) {
+                        frames.push((0x0001, battery_voltage_report(tsn, millivolts)));
+                    }
+                } else {
+                    // Lumi's structure on the Basic cluster, with the values of the sensor.
+                    let mut extra = Vec::new();
+                    if let Some(temperature) = report.temperature {
+                        extra.push((
+                            0x64,
+                            0x29,
+                            ((temperature * 100.0).round() as i16)
+                                .to_le_bytes()
+                                .to_vec(),
+                        ));
+                    }
+                    if let Some(humidity) = report.humidity {
+                        extra.push((
+                            0x65,
+                            0x21,
+                            ((humidity * 100.0).round() as u16).to_le_bytes().to_vec(),
+                        ));
+                    }
+                    if let Some(pressure) = report.pressure {
+                        extra.push((
+                            0x66,
+                            0x2B,
+                            (i32::from(pressure) * 100).to_le_bytes().to_vec(),
+                        ));
+                    }
+                    frames.push((0x0000, lumi_report(tsn, millivolts, &extra)));
+                }
+            }
+            if let Some(hectopascals) = report.pressure
+                && device.reports_attribute(0x0403, 0x0000)
+            {
+                let tsn = device.next_tsn();
+                frames.push((0x0403, pressure_report(tsn, hectopascals as i16)));
             }
             if let Some(on) = report.light_state {
                 let extra = report
@@ -506,6 +548,14 @@ impl Ncp {
                 }
             }
             if let Some(name) = &report.action
+                && device.kind == Kind::LumiButton
+            {
+                let tsn = device.next_tsn();
+                let b1acn01 = matches!(&device.model, Attr::Text(t) if t == b"lumi.remote.b1acn01");
+                if let Some((cluster, frame)) = lumi_press(tsn, name, b1acn01) {
+                    frames.push((cluster, frame));
+                }
+            } else if let Some(name) = &report.action
                 && device.bound
             {
                 let tsn = device.next_tsn();
@@ -539,14 +589,39 @@ impl Ncp {
                 let tsn = device.next_tsn();
                 frames.push((0x0702, metering_report(tsn, energy)));
             }
+            if report.motion == Some(true) && device.kind == Kind::LumiMotion {
+                // The occupied bit only: the sensor never reports "no motion".
+                let tsn = device.next_tsn();
+                frames.push((0x0406, occupancy_report(tsn)));
+            }
+            if let Some(raw) = report.illuminance
+                && device.kind == Kind::LumiMotion
+            {
+                let tsn = device.next_tsn();
+                frames.push((0x0400, illuminance_report(tsn, raw)));
+            }
+            if let Some(leak) = report.water_leak
+                && device.kind == Kind::LumiLeak
+            {
+                // A leak sensor sends its notifications enrolled or not.
+                let tsn = device.next_tsn();
+                frames.push((0x0500, zone_notification(tsn, leak)));
+            }
             if let Some(alarm) = report.motion
                 && device.enrolled
+                && device.kind != Kind::LumiMotion
             {
                 let tsn = device.next_tsn();
                 frames.push((0x0500, zone_notification(tsn, alarm)));
                 clear_alarm = alarm;
             }
             if let Some(closed) = report.contact
+                && device.kind == Kind::LumiContact
+            {
+                // The contact is an On/Off report: 0 closed, 1 open.
+                let tsn = device.next_tsn();
+                frames.push((0x0006, on_off_report(tsn, !closed)));
+            } else if let Some(closed) = report.contact
                 && device.enrolled
             {
                 // The alarm bit is set when the contact opens; it stays as it is until the next report.
@@ -558,8 +633,12 @@ impl Ncp {
             }
         }
         let sent = !(frames.is_empty() && extra_frames.is_empty());
+        let main_endpoint = self
+            .devices
+            .get(index)
+            .map_or(1, |d| d.kind.main_endpoint());
         for (cluster, frame) in frames {
-            let message = self.incoming(nwk, 0x0104, cluster, 1, &frame);
+            let message = self.incoming(nwk, 0x0104, cluster, main_endpoint, &frame);
             self.scheduled.push((now, message));
         }
         for (endpoint, cluster, frame) in extra_frames {
@@ -974,7 +1053,7 @@ impl Ncp {
         let from: u8 = if slot.is_some() {
             sent.destination_endpoint
         } else {
-            1
+            device.kind.main_endpoint()
         };
         if sent.profile == 0x0000 && sent.cluster == 0x0005 {
             let Some(endpoints) = device.endpoints.clone() else {
@@ -1102,7 +1181,12 @@ impl Ncp {
             // A device with extra endpoints (spec 093) answers each endpoint with its own
             // clusters, and an endpoint it does not have with status 0x82; any other answers
             // every request with its clusters.
-            let lists = if device.extra_endpoints.is_empty() || endpoint == 1 {
+            let odace_21: Vec<u16> = vec![0x0000, 0x0003];
+            let odace_21_out: Vec<u16> = vec![0x0006, 0x0008];
+            let lists = if device.kind == Kind::OdaceDimmer && endpoint == 21 {
+                // The Odace dimmer's endpoint 21 (spec 097) has no output: the dimmer is on 3.
+                Some((&odace_21, &odace_21_out))
+            } else if device.extra_endpoints.is_empty() || endpoint == 1 {
                 Some((&device.input_clusters, &device.output_clusters))
             } else if let Some(extra) = device
                 .extra_endpoints
@@ -1166,6 +1250,7 @@ impl Ncp {
             };
             answers.push(self.incoming(device.nwk, 0, 0x8021, 0, &[tsn, status]));
             let first = self.devices.get_mut(index).is_some_and(|d| {
+                d.binds_seen += 1;
                 let first = !d.bound;
                 d.bound = true;
                 first
@@ -1178,7 +1263,7 @@ impl Ncp {
             }
         } else if sent.profile == 0x0104
             && sent.cluster == 0x0500
-            && matches!(device.kind, Kind::Motion | Kind::Contact)
+            && matches!(device.kind, Kind::Motion | Kind::Contact | Kind::LumiLeak)
             && device.input_clusters.contains(&0x0500)
         {
             // IAS zone: it tells its state, type and CIE address; writing the CIE address, then
@@ -1261,7 +1346,7 @@ impl Ncp {
                 self.dirty = true;
             }
         } else if sent.profile == 0x0104
-            && device.kind == Kind::Thermostat
+            && device.kind.is_thermostat()
             && sent.cluster == 0x0201
             && control & 0x03 == 0x00
             && matches!(message.get(2), Some(0x00 | 0x02))
@@ -1325,7 +1410,7 @@ impl Ncp {
                 }
             }
         } else if sent.profile == 0x0104
-            && device.kind == Kind::Shutter
+            && device.kind.is_shutter()
             && sent.cluster == 0x0102
             && match control & 0x03 {
                 // Up (0), Down (1), Stop (2), Go To Lift Percentage (5); Read Attributes.
@@ -1391,7 +1476,12 @@ impl Ncp {
         } else if sent.profile == 0x0104
             && matches!(
                 device.kind,
-                Kind::Relay | Kind::Dimmer | Kind::ColorLight | Kind::Plug | Kind::RelayDuo
+                Kind::Relay
+                    | Kind::Dimmer
+                    | Kind::ColorLight
+                    | Kind::Plug
+                    | Kind::RelayDuo
+                    | Kind::OdaceDimmer
             )
             && slot
                 .map_or(&device.input_clusters, |i| {
@@ -1511,7 +1601,7 @@ impl Ncp {
                         };
                         (
                             reports_on_off,
-                            matches!(d.kind, Kind::Dimmer | Kind::ColorLight)
+                            (d.kind.is_dimmer() || d.kind == Kind::ColorLight)
                                 && d.reports_attribute(0x0008, 0x0000),
                         )
                     });
@@ -1576,7 +1666,7 @@ impl Ncp {
                         device.nwk,
                         0x0104,
                         0x0008,
-                        1,
+                        from,
                         &level_report(report_tsn, level),
                     ));
                 }
@@ -1587,8 +1677,11 @@ impl Ncp {
                     &device.extra_endpoints[i].input_clusters
                 })
                 .contains(&sent.cluster)
-            && message.get(2) == Some(&0x06)
+            && message.get(if control & 0x04 != 0 { 4 } else { 2 }) == Some(&0x06)
         {
+            if let Some(device) = self.devices.get_mut(index) {
+                device.configures_seen += 1;
+            }
             if let Some(device) = self.devices.get_mut(index)
                 && device.ignore_configures > 0
             {
@@ -1598,16 +1691,29 @@ impl Ncp {
                 reply.after.push(message_sent);
                 return;
             }
-            let Some(tsn) = message.get(1).copied() else {
+            // A manufacturer-specific request has the code (two bytes) before the transaction number.
+            let with_code = control & 0x04 != 0;
+            let header = if with_code { 3 } else { 1 };
+            let code = with_code.then(|| u16_at(message, 1)).flatten();
+            let Some(tsn) = message.get(header).copied() else {
                 reply.after.push(message_sent);
                 return;
             };
-            let attributes = configured_attributes(message.get(3..).unwrap_or(&[]));
-            let mode = device
+            let attributes = configured_attributes(message.get(header + 2..).unwrap_or(&[]));
+            let mut mode = device
                 .configure_overrides
                 .iter()
                 .find(|(cluster, _)| *cluster == sent.cluster)
                 .map_or(device.configure, |(_, mode)| *mode);
+            // Legrand's shutter refuses the Window Covering Configure Reporting without Legrand's
+            // manufacturer code (spec 097).
+            if device.kind == Kind::LegrandShutter && sent.cluster == 0x0102 {
+                mode = if code == Some(0x1021) {
+                    ConfigureAnswer::Single
+                } else {
+                    ConfigureAnswer::Refuse(0x86)
+                };
+            }
             let response = |body: &[u8]| {
                 let mut frame = vec![0x18, tsn];
                 frame.extend_from_slice(body);

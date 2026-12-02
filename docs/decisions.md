@@ -1805,9 +1805,9 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   again before it is loaded (below). A script given by `--recipe-script`
   keeps its text.
 - **Lost**: a hard bound per recipe. The share is counted, not exact. On the box each block names
-  its owner in its header and goes back to that owner when freed, but: a block that grows
+  its owner in its header (in three bytes of QuickJS's own block header, D123; a 4-byte header of the allocator before spec 098) and goes back to that owner when freed, but: a block that grows
   (`realloc`) keeps its first owner, so a table of the runtime grown in another recipe's call stays
-  charged to the first; owner numbers are never given twice, and the blocks that outlive their
+  charged to the first; owner numbers are never given twice (24 bits, given again after 16,777,215 claims: D123), and the blocks that outlive their
   recipe (atoms it created) count for nobody once it is gone, so a later recipe is not credited
   with them (the runtime's total still counts them). On the Mac, where rquickjs's allocator trait
   is `unsafe` and the core forbids `unsafe`, the share is what the runtime gained around each call:
@@ -1913,6 +1913,10 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Consequence**: an older build never reads `sowel.json`: after a rollback the box works,
   detached. A `sowel.json` that is missing, unreadable or invalid is "not attached", logged, never a
   failure to start. Four Solite-only routes (`docs/sowel-subset.md`).
+
+- **Superseded in part by D125**: the "Attached" bullet (the interface reads only, the API keeps the
+  administrator's writes by convention) and "Sowel is the master by convention"; the token is a
+  standard session plus its detach.
 
 ## D92: Monitoring finishes: Sowel's `/health`, the update events, a supervisor card (spec 065)
 
@@ -2285,6 +2289,8 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Not done**: a live event for widget changes (Sowel has none); recipe tiles, timed tiles and
   unserved types wait in the roadmap's inbox.
 
+- **Superseded in part by D125**: the "Attached to Sowel" bullet (the guard stays in the client).
+
 ## D105: Local users as Sowel's: two roles, the first account fixed, the others in a file never held in RAM (spec 077)
 
 - **Date**: 2026-11-29. The user asked for it (roadmap milestone U, placed right after the
@@ -2332,6 +2338,8 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   ceiling); the aggregation's `Index` (data by id, rebuilt on every recompute and on `GET
   /zones/aggregation`) is now sized once instead of growing by doubling, which held two tables
   at once: 4,104 bytes freed, 1,045,501 bytes, 3,075 under the ceiling (not raised).
+
+- **Superseded in part by D125**: the "Attached to Sowel" bullet (the client lets `/me` through).
 
 ## D106: The language picker as Sowel's: the theme kept in the browser, the language applied at login (spec 078)
 
@@ -2496,7 +2504,7 @@ than 087, which formats; with both wear-levelling state copies torn, ESP-IDF's m
 fresh state before the decision, so on a used box the partition is kept but its old position is
 lost (the backup does not hold it). Source: `inputs/note-sauvegardes.md`, step 2 of the save plan.
 
-## D115: The shim's bookkeeping in Rust, the scripts' line lowered by the net saving (spec 088; replaces D88's 896 KB)
+## D115: The shim's bookkeeping in Rust, the scripts' line lowered by the net saving (spec 088; replaces D88's 896 KB; formula amended by D123)
 
 - **Date**: 2026-12-01 (the user's decision; the figures are those of the build's last measure).
 - **Context**: the shim cost about 31 KB in each context after the first in QEMU (Rust-side bytes
@@ -2713,3 +2721,147 @@ or a cloud) have none.
 - **Alternatives**: a second runner or queue for ordered orders (a second place for the bounds and
   the deadline); sending the steps from the home, one per turn (holds state in RAM and ties the
   order to the loop's speed); Sowel's "at least one device" step rule (leaves the unsafe case above).
+
+## D121: A meter's hour, day, month and year counters from the device's counter, kept as `energy.json` in a slot file of its own (spec 096, increment 086b of spec 086)
+
+2026-12-01. An equipment that binds an `energy` data of a device with an `energy_total` (5 at most,
+`MAX_ENERGY_METERS`) gets Sowel's `computedData` `energy_hour`, `energy_day`, `energy_month`,
+`energy_year` (Wh, local periods in the home's time zone), and Sowel's `equipment.data.changed`
+for them, at most once a minute per meter and at each hour.
+
+- **Decided**: the credit is the device's counter difference (`energy_total` − the value the meter
+  accounted for, spec 090's cap of 10,000 Wh), never a sum of the `energy` events, so the counters
+  agree with the device to the Wh after a restart, a power cut or the clock's wait. The counters
+  and the accounted values are one JSON content, `energy.json`, written by the saver every 30
+  minutes when something changed (the user's figure), at once when a meter takes its place (so a
+  cut never loses its starting point), at a stop, a flush and before an update's
+  restart. On the box it is a slotted name of D116 in a slot file of its own, `energy.slots` (one
+  region of two slots of 2 sectors, 16 KB, kept open; the mount's `max_files` 6 → 7); a write is one
+  4 KB sector, no directory or allocation-table write. The Mac host keeps a plain file. The
+  counters are not in the backup archive: a restore keeps the box's counters of the equipments the
+  restored home still has; a factory reset removes them. The first five meters keep their place;
+  only a main meter takes one, from the meter tracked last that is neither main nor production.
+- **Deviation from Sowel**: Sowel sums its stored points per period and caps nothing; it also enrols
+  a power-only submeter and an `energy_meter` with no binding (086f covers the first); it debounces
+  its events 5 s after each `energy` event. `lastUpdated` is `now` as Sowel's, `null` before the
+  clock is set.
+- **Why**: spec 089 built and checked on the box (2026-12-01) the in-place write spec 086 asked a
+  spike for; a payload under 2 KB fits its slots as they are, with nothing new to trust. The
+  counter as the cursor is the rule spec 086 chose for Sowel's side too (its Q2).
+- **Alternatives**: spec 086's binary `energy.bin` of 17 sectors with their own format (the same
+  guarantee as 089's slots, a second format to test); a third region of `state.slots` (its size
+  changes, which remakes it: the readings and the recipes' memory lost at the update and at a
+  rollback to an older release); the counters in the archive (an older release refuses an archive
+  with an unknown file, and the box's export reads no slotted name: decided again with the
+  half-hour log, 086c); a write every hour (086's increment table, before the user's 30 minutes).
+
+## D122: Brand-specific parts live in a table of known models in the core, beside the generic recognition (spec 097)
+
+2026-12-02. Eighteen devices of Sonoff, Aqara, Schneider Electric and Legrand work out of the box.
+Each was read in `zigbee-herdsman-converters` 26.135.0 (its `fromZigbee`, `toZigbee`, `configure` and
+`meta`) and compared with Solite's recognition by clusters: ten needed nothing but a test, eight a
+brand-specific part (the Aqara sensors, the Sonoff SNZB-01 and the Aqara mini switch's button names,
+the Odace dimmer's endpoint, the Wiser valve's battery, the Legrand shutter's setup).
+
+- **Decided**: a constant table in the core (`devices/known.rs`), one entry per model that needs a
+  part (9 entries, 12 model ids), keyed by the exact model id the device sends, with Zigbee2MQTT's
+  model name. An entry says which clusters and zone type the device is given at identification, how
+  its reporting is set up (as the clusters say, none, or with a manufacturer code), its main
+  endpoint, its battery range in millivolts and how its frames are read. The registry reads the
+  model's frames before the generic application; a device that is not in the table is recognised,
+  set up, read and ordered as before. The model and manufacturer texts lose their surrounding
+  spaces, for every device (Legrand sends ` Connected outlet`). The radio reads Lumi's structure
+  (the battery voltage only).
+- **Why**: the clusters cover most devices, so an entry exists only where Zigbee2MQTT's definition
+  does something the clusters do not (an Aqara door sensor's contact is an On/Off report, an Aqara
+  motion sensor never says "no motion", a Legrand shutter refuses a Configure Reporting without its
+  code). One place knows models; the radio and the coordinator stay generic.
+- **Alternatives**: a generated export of Zigbee2MQTT's definitions (out of the roadmap's scope: no
+  Tuya datapoints, no brand libraries); a branch per brand in the radio's decoding (models known in
+  the radio, the registry blind to them).
+- **Consequences**: a device of the table paired before this version keeps its data, read as before,
+  until it is deleted and paired again (as for the earlier recognition changes). The 90 s of an Aqara
+  motion sensor is the engine's clock, not the scenario's: `--speed` does not shorten it.
+
+## D123: The books inside the scripts' limit, the state kept once, the owner in QuickJS's block header (spec 098; amends D115's formula and D88's owner header)
+
+2026-12-02 (autonomous run). D115 left the scripts' line at 816 KB = `SHARED_MEMORY_LIMIT` 780 KB + the
+books' 36 KB, a worst-case margin of +26 KB, with the heap's own block headers (about 37 KB at the
+8 scripts' mix) on no line and the engine keeping a second copy of each running state.
+
+- **Decided**:
+  - The books (handlers, timers, state of an instance) are charged to their recipe's share and to
+    the runtime's count; a growing API call (`on`, `onZone`, `onMotionReport`, `after`, `every`,
+    `at`, `state.set`) first asks `MAX_BOOK_STEP` (1 KB) of the share and of the runtime, counted
+    live, and is refused as QuickJS's own `out of memory` (the recipe fails alone with
+    `out of memory (limit 224 KB)`); a start is checked and charged the same way. The Mac reads
+    QuickJS's own count inside a call through a safe wrapper of a new C accessor of the vendored
+    crate (`Runtime::memory_usage` takes the lock the call holds).
+  - The engine keeps no copy of a running instance's state: `Recipe::state(handle)` serves it and
+    `Update.state` is `Some` only when it changed (a start always gives one); `write_kept` asks one
+    instance at a time.
+  - `SHARED_MEMORY_LIMIT` = 896 KB less floor16(G) with G = 128,320 B (D115) = 784 KB;
+    `BOOK_BYTES` removed. Worst-case margin **+58 KB** (`scripts 784 = 1990 KB`).
+  - The owner's number lives in the first three bytes of QuickJS's own `JSMallocBlockHeader`
+    (vendored patch under `JS_ARENA_LARGE_BLOCKS_ONLY`, the `JSRuntime` block given that header
+    too, layout pinned by `_Static_assert`s and a C self-test); 24-bit numbers, reused after
+    16,777,215 claims. Each block is counted with the heap's own header,
+    `HEAP_BLOCK_OVERHEAD` = 4 B (measured in QEMU: 488 blocks, 39,228 B counted, 41,180 B lost at
+    main's code: 4.0 B a block).
+  - The shim's compile depth is checked at 25 % of the stack on each platform: Mac 14,080 B of
+    32,768 B (debug); Linux CI: read from the CI; QEMU: loads under 12,288 B.
+  - Lever 4: the slot lookup inlined saved 248 B and `stop` merged into `call` 324 B in a next
+    context (QEMU), 572 B together, each under the 512 B rule: both reverted. The entry dispatcher
+    (c) was not built: it changes the entry's shape that the golden tests, the engine study and two
+    Rust modules rely on, and (a) and (b) show what the thin layer still has to give.
+- **Measured** (QEMU, main's code then this change): the 8 scripts' runtime 595,796 B of 798,720 B
+  then 599,641 B of 802,816 B (the books of the mix, 3,845 B, are in it); their PSRAM free drop
+  536,128 B then 518,960 B; the room above them, the heap headers counted in both, 171,880 B then
+  203,175 B; the engine study's next context, counted = lost, 39,308 B (41,180 B lost before); the
+  engine thread's stack with `depth-host` 2,592 B unused then <final> B; the script thread's 8,168
+  then <final> B; the average call 6,718 us then <final> us (3 instances); internal RAM lowest 94 KB then 94 KB.
+  The engine's worst case on the Mac, less the charged books: 1,048,141 B (435 B under 1 MiB, at
+  the start of this spec) then 1,047,525 B (1,051 B under): the state kept once gives back about 600 B
+  (16 states at the bounds: 8,188 B, which the books' check had to count anyway).
+- **Why**: the books and the heap's headers are real memory of the scripts; the budget is only worth
+  its margin when they are on its line. The engine's copy of the states had to go for the books'
+  charge to be the whole of what they cost. The owner's 4-byte prefix duplicated three bytes QuickJS
+  writes and never needs when its arena is off.
+- **Alternatives**: charging each book its bound at the start (2.3 KB an instance: the room above the
+  8 scripts would shrink by about 25 KB); keeping the engine's copy and a residual on the scripts'
+  line (8 KB: margin +50 KB); a side table of owners (8 bytes an entry at least, 59 KB at the mix);
+  levers 5 and 6 (getters on a prototype, a lazy `Map`/`Set`: they change what a script sees).
+- **Not as the spec said**: the runtime after the 8 scripts are unloaded is compared with the empty
+  context kept first plus 12 KB (7,688 B measured: atoms and tables QuickJS never shrinks), not
+  equal to it.
+
+## D125: The link with Sowel, box side: the box stays editable while attached, and Sowel's token is a standard session plus its own detach (spec 100, replaces D91's, D104's and D105's "attached" bullets)
+
+2026-12-02. After the user's decisions of 2026-12-01 (spec 110: the box owns its annex, Sowel shows,
+orders and uses what the box has), the box's side of the link changes in two places. Its interface
+no longer reads only while attached: the API client's refusal of writes, the banner under the top
+bar and the dashboard's dependence on the link are gone, so every page behaves attached as it does
+detached. Sowel's token is no longer an administrator's: `users::standard_refusal` sends
+`Identity::Sowel` through Sowel's allow-list of spec 077 like a `standard` account, plus one arm,
+`DELETE /system/sowel` for the token only.
+
+- **Replaces**: D91's "Attached" bullet (the interface reads only, the API keeps the
+  administrator's writes by convention) and its "Sowel is the master by convention", D104's
+  "Attached to Sowel" bullet (the guard stays in the client) and D105's "Attached to Sowel" bullet
+  (the client lets `/me` through). The pairing, the token's shape, `sowel.json`, the revocation and
+  the event `system.sowel.changed` stand.
+- **Decided**: the token reads everything a standard session reads, orders equipments and zones,
+  switches modes, runs recipe actions, and detaches its own link; every other write is 403
+  `Admin access required` before any body is read, and the admin-only reads stay 403 for it. A
+  standard account never gets the detach (the arm is `Identity::Sowel`'s). No third role, no list of
+  its own. No banner and no top-bar mark: the card is where the link is managed. The card shows the
+  address to type in Sowel with the code: the page's `window.location.origin`, computed in the
+  browser (the box cannot know the name or port the person used, and no route is added).
+- **Why**: the token travels in clear on the local network and Sowel will configure nothing on the
+  box; "pair a sensor and pick the room" (the true north) must not need a detach first.
+- **Rollback**: a build before 110a makes the token an administrator's again and the interface
+  read only again; nothing is lost. A release note line says so.
+- **Alternatives**: a `Role::Sowel` (a list to keep in step with Sowel's); the address served by the
+  box (a field Sowel's API does not have); a link mark in the top bar (a store read on every page
+  for a fact that no longer changes what a page does); editing D91, D104 and D105 (a decision is
+  replaced, never edited).

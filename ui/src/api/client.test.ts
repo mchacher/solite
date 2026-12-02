@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authTokens, mockApi, resetStores, storeSession } from "../test-utils";
 import { useZones } from "../store/useZones";
 import { useAuth } from "../store/useAuth";
-import { ApiError, AttachedError, fetchJSON, fetchPublic, setReadOnly } from "./client";
+import * as client from "./client";
+import { ApiError, fetchJSON, fetchPublic } from "./client";
+import { useSowel } from "../store/useSowel";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -188,50 +190,26 @@ describe("client", () => {
     expect(useAuth.getState().isAuthenticated).toBe(true);
   });
 
-  it("attached to Sowel (spec 075): the four widget writes are refused, a zone order is sent", async () => {
+  it("attached to Sowel (spec 100): the configuration writes are sent, and no refusal class exists", async () => {
     const api = mockApi({
-      "POST /api/v1/zones/z1/orders/allLightsOff": { body: { executed: 1, errors: 0 } },
-    });
-    setReadOnly(true);
-    const writes: [string, string][] = [
-      ["POST", "/api/v1/dashboard/widgets"],
-      ["PATCH", "/api/v1/dashboard/widgets/w1"],
-      ["DELETE", "/api/v1/dashboard/widgets/w1"],
-      ["PUT", "/api/v1/dashboard/widgets/order"],
-    ];
-    for (const [method, url] of writes) {
-      await expect(fetchJSON(url, { method, body: "{}" })).rejects.toBeInstanceOf(AttachedError);
-    }
-    expect(api.calls).toEqual([]);
-    await expect(
-      fetchJSON("/api/v1/zones/z1/orders/allLightsOff", { method: "POST" }),
-    ).resolves.toEqual({ executed: 1, errors: 0 });
-    expect(api.count("POST /api/v1/zones/z1/orders/allLightsOff")).toBe(1);
-  });
-
-  it("attached to Sowel (spec 077): the person's own account is sent, the users' writes are refused", async () => {
-    const api = mockApi({
+      "POST /api/v1/zones": { status: 201, body: {} },
+      "PUT /api/v1/zones/z1": { body: {} },
+      "POST /api/v1/dashboard/widgets": { status: 201, body: {} },
       "PUT /api/v1/me": { body: {} },
-      "PUT /api/v1/me/preferences": { body: {} },
-      "PUT /api/v1/me/password": { body: {} },
     });
-    setReadOnly(true);
-    for (const url of ["/api/v1/me", "/api/v1/me/preferences", "/api/v1/me/password"]) {
-      await expect(fetchJSON(url, { method: "PUT", body: "{}" })).resolves.toEqual({});
-    }
-    expect(api.calls.map((c) => c.key)).toEqual([
-      "PUT /api/v1/me",
-      "PUT /api/v1/me/preferences",
-      "PUT /api/v1/me/password",
-    ]);
+    useSowel.setState({
+      link: { attached: true, name: "Sowel", url: "http://x", attachedAt: null },
+    });
     for (const [method, url] of [
-      ["POST", "/api/v1/users"],
-      ["PUT", "/api/v1/users/u2"],
-      ["DELETE", "/api/v1/users/u2"],
-      ["PUT", "/api/v1/me/other"],
+      ["POST", "/api/v1/zones"],
+      ["PUT", "/api/v1/zones/z1"],
+      ["POST", "/api/v1/dashboard/widgets"],
+      ["PUT", "/api/v1/me"],
     ]) {
-      await expect(fetchJSON(url, { method, body: "{}" })).rejects.toBeInstanceOf(AttachedError);
+      await fetchJSON(url, { method, body: "{}" });
     }
-    expect(api.calls).toHaveLength(3);
+    expect(api.calls).toHaveLength(4);
+    expect("AttachedError" in client).toBe(false);
+    expect("setReadOnly" in client).toBe(false);
   });
 });

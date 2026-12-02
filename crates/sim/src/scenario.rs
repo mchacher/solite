@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::devices::{DeviceReport, Kind, button_command};
+use crate::devices::{DeviceReport, Kind, button_command, lumi_press};
 use crate::ncp::MAX_DEVICES;
 
 /// The largest scenario file, in bytes (checked before it is read).
@@ -48,6 +48,10 @@ pub struct DeviceSpec {
     pub model: Option<String>,
 }
 
+// A report is the large variant (its fields are the measures of every kind); the events are
+// parsed once and bounded by `MAX_EVENTS`, and boxing the report would change every test that
+// builds one.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Join,
@@ -125,6 +129,12 @@ struct RawEvent {
     energy: Option<Value>,
     voltage: Option<Value>,
     power_factor: Option<Value>,
+    /// Hectopascals, `lumi-weather` only (spec 097).
+    pressure: Option<Value>,
+    /// Lux as the sensor sends it, `lumi-motion` only.
+    illuminance: Option<Value>,
+    /// `lumi-leak` only.
+    water_leak: Option<Value>,
 }
 
 /// Reads the raw structure of one object; `prefix` is the path of the object plus a dot
@@ -333,6 +343,16 @@ fn allows(kind: Kind, field: &str) -> bool {
         Kind::Button => field == "action",
         Kind::Shutter => field == "position",
         Kind::Thermostat => matches!(field, "temperature" | "setpoint"),
+        // The battery of these kinds is a voltage in millivolts (the Lumi structure, a Power
+        // Configuration voltage), spec 097.
+        Kind::LumiWeather => matches!(field, "temperature" | "humidity" | "pressure" | "battery"),
+        Kind::LumiContact => matches!(field, "contact" | "battery"),
+        Kind::LumiMotion => matches!(field, "motion" | "illuminance" | "battery"),
+        Kind::LumiLeak => matches!(field, "water_leak" | "battery"),
+        Kind::LumiButton => matches!(field, "action" | "battery"),
+        Kind::RadiatorValve => matches!(field, "temperature" | "setpoint" | "battery"),
+        Kind::OdaceDimmer => field == "light_state",
+        Kind::LegrandShutter => field == "position",
     }
 }
 
@@ -394,6 +414,9 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
         ("energy", spec.energy),
         ("voltage", spec.voltage),
         ("power_factor", spec.power_factor),
+        ("pressure", spec.pressure),
+        ("illuminance", spec.illuminance),
+        ("water_leak", spec.water_leak),
     ];
     let action = match action_text.as_str() {
         "join" => {
@@ -434,6 +457,48 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
                     }
                     "setpoint" => report.setpoint = Some(number_in(&value, 5.0, 30.0, &path)?),
                     "humidity" => report.humidity = Some(number_in(&value, 0.0, 100.0, &path)?),
+                    "battery" if kind.reports_by_itself() || kind == Kind::RadiatorValve => {
+                        report.battery_mv = Some(
+                            value
+                                .as_u64()
+                                .filter(|n| (2000..=3600).contains(n))
+                                .and_then(|n| u16::try_from(n).ok())
+                                .ok_or_else(|| {
+                                    format!(
+                                        "{path}: must be a whole number of millivolts from 2000 to 3600"
+                                    )
+                                })?,
+                        );
+                    }
+                    "pressure" => {
+                        report.pressure = Some(
+                            value
+                                .as_u64()
+                                .filter(|n| (300..=1100).contains(n))
+                                .and_then(|n| u16::try_from(n).ok())
+                                .ok_or_else(|| {
+                                    format!("{path}: must be a whole number from 300 to 1100")
+                                })?,
+                        );
+                    }
+                    "illuminance" => {
+                        report.illuminance = Some(
+                            value
+                                .as_u64()
+                                .filter(|n| *n < 0xFFFF)
+                                .and_then(|n| u16::try_from(n).ok())
+                                .ok_or_else(|| {
+                                    format!("{path}: must be a whole number from 0 to 65534")
+                                })?,
+                        );
+                    }
+                    "water_leak" => {
+                        report.water_leak = Some(
+                            value
+                                .as_bool()
+                                .ok_or_else(|| format!("{path}: must be true or false"))?,
+                        );
+                    }
                     "battery" => {
                         report.battery = Some(
                             value
@@ -446,11 +511,16 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
                         );
                     }
                     "motion" => {
-                        report.motion = Some(
-                            value
-                                .as_bool()
-                                .ok_or_else(|| format!("{path}: must be true or false"))?,
-                        );
+                        let motion = value
+                            .as_bool()
+                            .ok_or_else(|| format!("{path}: must be true or false"))?;
+                        // An Aqara motion sensor never reports "no motion" (spec 097).
+                        if kind == Kind::LumiMotion && !motion {
+                            return Err(format!(
+                                "{path}: must be true (a lumi-motion never reports no motion)"
+                            ));
+                        }
+                        report.motion = Some(motion);
                     }
                     "contact" => {
                         report.contact = Some(
@@ -472,6 +542,31 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
                         );
                     }
                     "color" => report.color = Some(color_of(&value, &path)?),
+                    "action" if kind == Kind::LumiButton => {
+                        report.action = Some(
+                            value
+                                .as_str()
+                                .filter(|name| {
+                                    let b1acn01 = devices[device].model.as_deref()
+                                        == Some("lumi.remote.b1acn01");
+                                    lumi_press(0, name, b1acn01).is_some()
+                                })
+                                .map(str::to_string)
+                                .ok_or_else(|| {
+                                    if devices[device].model.as_deref()
+                                        == Some("lumi.remote.b1acn01")
+                                    {
+                                        format!(
+                                            "{path}: must be single, double, triple, hold or release"
+                                        )
+                                    } else {
+                                        format!(
+                                            "{path}: must be single, double, triple or quadruple"
+                                        )
+                                    }
+                                })?,
+                        );
+                    }
                     "action" => {
                         report.action = Some(
                             value

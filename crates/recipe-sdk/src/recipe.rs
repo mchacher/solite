@@ -1,7 +1,8 @@
 //! The `Recipe` trait: what a recipe implements (spec 041, R1.1). One value serves every
 //! instance of the recipe; an instance is a handle the engine gives at `start`. The calls that
-//! change an instance return what the engine keeps of it: the state text and the listen set, or
-//! no listen set when it is unchanged (R2.5), so that readers never call the recipe.
+//! change an instance return what the engine keeps of it: the listen set (or none when it is
+//! unchanged, R2.5), so that readers never call the recipe, and the state text only when it changed
+//! (spec 098: the engine keeps no copy of the state, it asks the recipe: `Recipe::state`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,11 +20,14 @@ pub struct Clock {
     pub wall: u64,
 }
 
-/// What an instance is after a call: its state text (a JSON object, at most `MAX_STATE_BYTES`,
-/// served as written) and what it listens to.
+/// What an instance is after a call: its state text when it changed (a JSON object, at most
+/// `MAX_STATE_BYTES`, served as written) and what it listens to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
-    pub state: String,
+    /// The state text when it changed since the last update the engine was given, `None` when it did
+    /// not (the engine keeps no copy: it marks the instance unsaved and announces the change, and
+    /// asks `Recipe::state` when it needs the text). A start always gives one.
+    pub state: Option<String>,
     /// The listen set, or `None` when it is the one the last update gave (a recipe need not keep
     /// a copy of it to answer a call that changed only its state). A start always gives one.
     pub listen: Option<Vec<ListenEntry>>,
@@ -33,10 +37,10 @@ impl Update {
     /// The bounds of the SDK: the state's size and the listen set's counts. The reason is the
     /// failure's.
     pub fn check(&self) -> Result<(), String> {
-        if self.state.len() > MAX_STATE_BYTES {
+        let state_len = self.state.as_deref().map_or(0, str::len);
+        if state_len > MAX_STATE_BYTES {
             return Err(format!(
-                "state of {} bytes, over {MAX_STATE_BYTES}",
-                self.state.len()
+                "state of {state_len} bytes, over {MAX_STATE_BYTES}"
             ));
         }
         let listen = self.listen.as_deref().unwrap_or(&[]);
@@ -220,6 +224,11 @@ pub trait Recipe {
     ) -> Result<Update, RecipeError> {
         self.start(host, handle, params, clock)
     }
+    /// The state text of the instance `handle`, as the engine serves and saves it (a JSON object, at
+    /// most `MAX_STATE_BYTES`); `None` for a handle the recipe does not know. The engine keeps no
+    /// copy of a running instance's state: it asks here (spec 098). No default: a recipe that keeps
+    /// no state answers `{}`.
+    fn state(&self, handle: u32) -> Option<String>;
     /// The instance is gone.
     fn stop(&mut self, handle: u32);
     /// An event the instance listens to. `Some` when its state changed.
@@ -256,4 +265,33 @@ pub trait Recipe {
     ) -> Result<Update, RecipeError>;
     /// The recipe's own part of a settle: `None` when the params stay as they are.
     fn prune(&self, host: &dyn Host, params: &Value, change: &Change) -> Option<Pruned>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_update_without_a_state_is_checked_on_its_listen_set_only() {
+        let update = Update {
+            state: None,
+            listen: Some(Vec::new()),
+        };
+        assert_eq!(update.check(), Ok(()));
+    }
+
+    #[test]
+    fn a_state_over_the_bound_is_refused_and_one_at_it_is_not() {
+        let at = Update {
+            state: Some("x".repeat(MAX_STATE_BYTES)),
+            listen: None,
+        };
+        assert_eq!(at.check(), Ok(()));
+        let over = Update {
+            state: Some("x".repeat(MAX_STATE_BYTES + 1)),
+            listen: None,
+        };
+        let reason = over.check().unwrap_err();
+        assert!(reason.contains("over 512"), "{reason}");
+    }
 }

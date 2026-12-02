@@ -17,12 +17,15 @@ use solite_core::auth::{
 use solite_core::devices::{Id, lock};
 use solite_core::engine::{AUTH_FILE, DEFINITION_DELAY_MS, SOWEL_FILE, Saver, load_home};
 use solite_core::home::Home;
-use support::{HOST, PORT, Random, T0, counter};
+use solite_core::supervisor::{Mode, Status};
+use support::{HOST, PORT, Random, Rig, T0, counter};
 
 const PASSWORD: &str = "correct horse battery";
 const CODE: &str = "/api/v1/system/sowel/pairing-code";
 const PAIR: &str = "/api/v1/system/sowel/pair";
 const LINK: &str = "/api/v1/system/sowel";
+const ADMIN_ONLY: &str = "Admin access required";
+const GHOST: &str = "99999999-9999-4999-8999-999999999999";
 
 struct Server {
     home: Arc<Mutex<Home>>,
@@ -193,19 +196,19 @@ fn the_right_code_gives_a_token_that_opens_the_api_and_is_spent() {
     assert!(token.starts_with("swl_") && token.len() == 68, "{token}");
     assert_eq!(body["name"], "solite");
     assert_eq!(body["version"], solite_core::VERSION);
-    // Sowel's token reads and writes.
+    // Sowel's token reads, and is a standard session for writes (spec 100, D125).
     assert_eq!(server.get("/api/v1/zones", Some(token)).0, 200);
-    let (status, _) = server.json(
+    let (status, body) = server.json(
         "POST",
         "/api/v1/zones",
         Some(token),
         json!({"name": "Annex"}),
     );
-    assert_eq!(status, 201);
+    assert_eq!((status, body["error"].as_str()), (403, Some(ADMIN_ONLY)));
     // The code is spent, and a wrong token is 401.
     assert_eq!(server.pair(&code).0, 409);
     assert_eq!(server.get("/api/v1/zones", Some("swl_00")).0, 401);
-    // The box's own admin keeps its writes through the API (D91).
+    // The box's own admin writes through the API.
     assert_eq!(
         server
             .json(
@@ -560,4 +563,378 @@ fn a_detach_asks_the_clients_of_sowels_token_to_close_and_no_other() {
         json!({}),
     );
     assert_eq!(hub.close_request(client), Some(4001));
+}
+
+// ---- Sowel's token is a standard session plus its own detach (spec 100, D125) ----
+
+/// An attached box with a zone, a light and a mode, and the tokens of the administrator and Sowel.
+struct Linked {
+    server: Server,
+    admin: String,
+    token: String,
+    zone: String,
+    light: String,
+    mode: String,
+}
+
+fn linked() -> Linked {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garage");
+    let relay = rig.relay(0x7A);
+    let light = rig.equipment("Light", "light_onoff", &zone, &[&relay]);
+    let (status, mode) = rig.post("/api/v1/modes", json!({"name": "Away"}));
+    assert_eq!(status, 201, "{mode}");
+    let mode = mode["id"].as_str().unwrap().to_string();
+    let server = Server::with_home(rig.home);
+    lock(&server.home).load_auth(Some(account()));
+    let admin = server.admin();
+    let code = server.code(&admin);
+    let (status, body) = server.pair(&code);
+    assert_eq!(status, 201, "{body}");
+    let token = body["token"].as_str().unwrap().to_string();
+    Linked {
+        server,
+        admin,
+        token,
+        zone,
+        light,
+        mode,
+    }
+}
+
+fn refused(server: &Server, method: &str, path: &str, token: &str, body: &str) -> (u16, Value) {
+    server.call(method, path, Some(token), Some("application/json"), body)
+}
+
+const LISTS: [&str; 7] = [
+    "/api/v1/devices",
+    "/api/v1/zones",
+    "/api/v1/equipments",
+    "/api/v1/recipes",
+    "/api/v1/recipe-instances",
+    "/api/v1/modes",
+    "/api/v1/health",
+];
+
+#[test]
+fn sowels_token_reads_the_lists_the_link_and_the_health() {
+    let l = linked();
+    for path in LISTS.into_iter().chain([LINK]) {
+        assert_eq!(l.server.get(path, Some(&l.token)).0, 200, "{path}");
+    }
+}
+
+#[test]
+fn sowels_token_orders_an_equipment_and_a_zone() {
+    let l = linked();
+    // The order is queued for the radio: the reply is the 202 of an order in flight.
+    let path = format!("/api/v1/equipments/{}/orders/state", l.light);
+    let (status, body) = l
+        .server
+        .json("POST", &path, Some(&l.token), json!({"value": true}));
+    assert_eq!(status, 202, "{body}");
+    let (status, body) = l.server.json(
+        "POST",
+        &format!("/api/v1/zones/{}/orders/state", l.zone),
+        Some(&l.token),
+        json!({"value": true}),
+    );
+    assert_ne!(status, 403, "{body}");
+}
+
+#[test]
+fn sowels_token_switches_a_mode_and_runs_a_recipe_action() {
+    let l = linked();
+    for action in ["activate", "deactivate"] {
+        let path = format!("/api/v1/modes/{}/{action}", l.mode);
+        assert_eq!(
+            l.server.json("POST", &path, Some(&l.token), json!({})).0,
+            200
+        );
+    }
+    let path = format!("/api/v1/modes/{GHOST}/activate");
+    assert_eq!(
+        l.server.json("POST", &path, Some(&l.token), json!({})).0,
+        404
+    );
+    let path = format!("/api/v1/recipe-instances/{GHOST}/actions");
+    // The action reaches the recipes (an instance that does not run is the box's 400), not the gate.
+    let (status, body) = l
+        .server
+        .json("POST", &path, Some(&l.token), json!({"action": "go"}));
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (400, Some("Instance not running"))
+    );
+}
+
+#[test]
+fn sowels_token_detaches_the_box_and_is_refused_at_once() {
+    let l = linked();
+    let hub = lock(&l.server.home).live();
+    let client = hub.connect().unwrap();
+    hub.mark_via_sowel(client);
+    assert_eq!(
+        l.server.call("DELETE", LINK, Some(&l.token), None, ""),
+        (204, Value::Null)
+    );
+    assert_eq!(l.server.get("/api/v1/zones", Some(&l.token)).0, 401);
+    assert_eq!(l.server.get(LINK, Some(&l.admin)).1["attached"], false);
+    assert_eq!(
+        hub.close_request(client),
+        Some(4001),
+        "the live link closes"
+    );
+}
+
+fn refused_writes(l: &Linked) -> Vec<(&'static str, String)> {
+    let z = &l.zone;
+    vec![
+        ("POST", "/api/v1/zones".into()),
+        ("PUT", format!("/api/v1/zones/{z}")),
+        ("DELETE", format!("/api/v1/zones/{z}")),
+        ("POST", "/api/v1/equipments".into()),
+        ("POST", format!("/api/v1/equipments/{}/bindings", l.light)),
+        ("POST", "/api/v1/recipe-instances".into()),
+        ("PUT", "/api/v1/settings".into()),
+        ("POST", "/api/v1/backup".into()),
+        ("POST", "/api/v1/system/factory-reset".into()),
+        ("POST", "/api/v1/integrations/solite/permit-join".into()),
+        ("POST", "/api/v1/system/sowel/pairing-code".into()),
+        ("DELETE", "/api/v1/system/sowel/".into()),
+        ("DELETE", "/api/v1/system/resources".into()),
+        ("DELETE", "/api/v1/system/sowel/extra".into()),
+    ]
+}
+
+/// The admin writes that act on the box itself (update, restart, recipes, users): refused for the
+/// token only here, since an administrator's call would really run them.
+fn refused_box_writes() -> Vec<(&'static str, String)> {
+    let id = GHOST;
+    vec![
+        ("POST", "/api/v1/system/update".into()),
+        ("POST", "/api/v1/system/version/check".into()),
+        ("POST", "/api/v1/system/restart".into()),
+        ("POST", "/api/v1/plugins/install".into()),
+        ("POST", format!("/api/v1/plugins/{id}/uninstall")),
+        ("POST", "/api/v1/plugins/store/refresh".into()),
+        ("POST", "/api/v1/users".into()),
+        ("PUT", format!("/api/v1/users/{id}")),
+        ("POST", "/api/v1/dashboard/widgets".into()),
+        ("POST", "/api/v1/modes".into()),
+    ]
+}
+
+#[test]
+fn sowels_token_is_403_on_every_other_write_before_the_body_is_read() {
+    let l = linked();
+    let mut writes = refused_writes(&l);
+    writes.extend(refused_box_writes());
+    for (method, path) in writes {
+        let (status, body) = refused(&l.server, method, &path, &l.token, "{}");
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (403, Some(ADMIN_ONLY)),
+            "{method} {path}"
+        );
+        // The gate answers first: a body that would be a 400, 413 or 415 is a 403.
+        for (ct, text) in [
+            (Some("application/json"), "not json {".to_string()),
+            (Some("application/json"), "x".repeat(2_000_000)),
+            (Some("text/plain"), "{}".to_string()),
+            (Some("application/octet-stream"), "x".repeat(4096)),
+            (None, "{}".to_string()),
+        ] {
+            let (status, body) = l.server.call(method, &path, Some(&l.token), ct, &text);
+            assert_eq!(
+                (status, body["error"].as_str()),
+                (403, Some(ADMIN_ONLY)),
+                "{method} {path}"
+            );
+        }
+    }
+    // The link is kept by all of it.
+    assert_eq!(l.server.get(LINK, Some(&l.admin)).1["attached"], true);
+}
+
+#[test]
+fn sowels_token_is_403_on_the_reads_a_standard_session_is_refused() {
+    let l = linked();
+    for path in [
+        "/api/v1/users",
+        "/api/v1/backup",
+        "/api/v1/settings",
+        "/api/v1/system/resources",
+        "/api/v1/system/supervisor",
+        "/api/v1/integrations/solite/permit-join",
+    ] {
+        let (status, body) = l.server.get(path, Some(&l.token));
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (403, Some(ADMIN_ONLY)),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn sowels_token_has_no_account_behind_it() {
+    let l = linked();
+    let (status, body) = l.server.get("/api/v1/me", Some(&l.token));
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (401, Some("Not authenticated"))
+    );
+    let (status, body) = l.server.json(
+        "PUT",
+        "/api/v1/me",
+        Some(&l.token),
+        json!({"displayName": "x"}),
+    );
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (401, Some("Not authenticated"))
+    );
+}
+
+#[test]
+fn in_safe_mode_the_token_reads_but_orders_and_detach_are_503_and_refusals_stay_403() {
+    let l = linked();
+    lock(&l.server.home).set_supervision(Status {
+        mode: Mode::Safe,
+        boot_cause: "panic",
+        last_incident: Some("panic"),
+        restarts_last_hour: 3,
+        restarts_last_day: 3,
+    });
+    assert_eq!(l.server.get("/api/v1/zones", Some(&l.token)).0, 200);
+    let path = format!("/api/v1/equipments/{}/orders/state", l.light);
+    assert_eq!(
+        l.server
+            .json("POST", &path, Some(&l.token), json!({"value": true}))
+            .0,
+        503
+    );
+    assert_eq!(
+        l.server
+            .json(
+                "POST",
+                "/api/v1/zones",
+                Some(&l.token),
+                json!({"name": "x"})
+            )
+            .0,
+        403
+    );
+    let (status, body) = l.server.call("DELETE", LINK, Some(&l.token), None, "");
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (503, Some("Safe mode: the engine is stopped"))
+    );
+    assert_eq!(
+        l.server.get(LINK, Some(&l.admin)).1["attached"],
+        true,
+        "the link is kept"
+    );
+}
+
+#[test]
+fn the_administrator_is_unchanged_while_attached() {
+    let l = linked();
+    let (status, body) = l.server.json(
+        "POST",
+        "/api/v1/zones",
+        Some(&l.admin),
+        json!({"name": "Hall"}),
+    );
+    assert_eq!(status, 201, "{body}");
+    for (method, path) in refused_writes(&l) {
+        let (_, body) = refused(&l.server, method, &path, &l.admin, "{}");
+        assert_ne!(body["error"].as_str(), Some(ADMIN_ONLY), "{method} {path}");
+    }
+}
+
+#[test]
+fn a_link_made_before_110a_reads_and_orders_but_cannot_delete() {
+    // `sowel.json` in the shape of spec 064, written as an older build wrote it.
+    let token = "swl_before-110a";
+    let hash = solite_core::auth::hash_token(token);
+    let link = SowelLink {
+        token_hash: hash,
+        name: "Sowel".into(),
+        url: None,
+        attached_at: T0,
+        account_id: account().id,
+    };
+    let loaded = parse_link_file(&link_file_json(Some(&link))).unwrap();
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garage");
+    let relay = rig.relay(0x7A);
+    let light = rig.equipment("Light", "light_onoff", &zone, &[&relay]);
+    let server = Server::with_home(rig.home);
+    lock(&server.home).load_auth(Some(account()));
+    lock(&server.home).load_sowel_link(loaded);
+    assert_eq!(server.get("/api/v1/zones", Some(token)).0, 200);
+    let path = format!("/api/v1/equipments/{light}/orders/state");
+    assert_eq!(
+        server
+            .json("POST", &path, Some(token), json!({"value": true}))
+            .0,
+        202
+    );
+    assert_eq!(
+        server
+            .call(
+                "DELETE",
+                &format!("/api/v1/zones/{zone}"),
+                Some(token),
+                None,
+                ""
+            )
+            .0,
+        403
+    );
+}
+
+#[test]
+fn a_detached_box_refuses_the_old_token_everywhere() {
+    let l = linked();
+    assert_eq!(
+        l.server.call("DELETE", LINK, Some(&l.admin), None, "").0,
+        204
+    );
+    for path in LISTS
+        .into_iter()
+        .filter(|p| !p.ends_with("/health"))
+        .chain([LINK])
+    {
+        assert_eq!(l.server.get(path, Some(&l.token)).0, 401, "{path}");
+    }
+}
+
+#[test]
+fn every_call_sowels_spec_230_makes_passes_the_gate() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Garage");
+    let relay = rig.relay(0x7A);
+    let light = rig.equipment("Light", "light_onoff", &zone, &[&relay]);
+    let server = Server::with_home(rig.home);
+    lock(&server.home).load_auth(Some(account()));
+    let admin = server.admin();
+    let code = server.code(&admin);
+    // The pairing: public, 201.
+    let (status, body) = server.pair(&code);
+    assert_eq!(status, 201, "{body}");
+    let token = body["token"].as_str().unwrap().to_string();
+    for path in LISTS {
+        assert_eq!(server.get(path, Some(&token)).0, 200, "{path}");
+    }
+    let path = format!("/api/v1/equipments/{light}/orders/state");
+    assert_eq!(
+        server
+            .json("POST", &path, Some(&token), json!({"value": true}))
+            .0,
+        202
+    );
+    assert_eq!(server.call("DELETE", LINK, Some(&token), None, "").0, 204);
 }
