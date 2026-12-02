@@ -2943,9 +2943,12 @@ fn an_update_counts_the_old_contexts_memory_as_freed() {
     );
 }
 
-/// The runtime's count when `a` is installed with one instance running: its books are in it.
-fn runtime_with_one_instance() -> usize {
+/// A world whose runtime is held to `limit`, with `a` installed and one instance running: what the
+/// runtime holds then, books included, as the engine reports it in this very world, and the
+/// answer to the upload of `b`.
+fn upload_b_at(limit: usize) -> (u16, usize, Value) {
     let mut world = World::new();
+    world.runtimes = Arc::new(Tight(limit));
     assert_eq!(
         world
             .upload(&signed(&world.signing.clone(), "a", "1.0.0"))
@@ -2956,41 +2959,47 @@ fn runtime_with_one_instance() -> usize {
     let stats = world.lock().script_stats();
     assert!(stats[0].1.book > 0, "the instance's book is charged");
     let (_, resources) = world.get("/api/v1/system/resources");
-    resources["runtime"]["held"].as_u64().unwrap() as usize
+    let held = resources["runtime"]["held"].as_u64().unwrap() as usize;
+    let (status, body) = world.upload(&signed(&world.signing.clone(), "b", "1.0.0"));
+    (status, held, body)
 }
 
 #[test]
 fn the_admission_rule_counts_the_books_in_the_runtime_and_refuses_one_byte_over_the_limit_less_the_room()
  {
-    // The limit leaves exactly the 160 KB of the rule above what the runtime holds, books
-    // included: the next recipe is admitted; one byte less, it is refused with the new figures.
-    let held = runtime_with_one_instance();
-    for (limit, admitted) in [
-        (held + SCRIPT_ADMISSION_ROOM, true),
-        (held + SCRIPT_ADMISSION_ROOM - 1, false),
-    ] {
-        let mut world = World::new();
-        world.runtimes = Arc::new(Tight(limit));
-        assert_eq!(
-            world
-                .upload(&signed(&world.signing.clone(), "a", "1.0.0"))
-                .0,
-            200
-        );
-        world.instance("a");
-        let answer = world.upload(&signed(&world.signing.clone(), "b", "1.0.0"));
-        if admitted {
-            assert_eq!(answer.0, 200, "limit {limit}: {}", answer.1);
-        } else {
-            assert_eq!(answer.0, 409, "limit {limit}: {}", answer.1);
-            let reason = error_of(&answer);
-            assert!(
-                reason.starts_with("Not enough room in the script engine for b:"),
-                "{reason}"
-            );
-            assert!(reason.contains(&format!("{} KB", limit / 1024)), "{reason}");
+    // What the runtime holds depends on the platform's allocator and a little on the limit itself
+    // (the collector's thresholds), so the limit is found by taking what the same world reports as
+    // held, adding the 160 KB of the rule, and starting again until the two agree.
+    let mut limit = SCRIPT_ADMISSION_ROOM + 100 * 1024;
+    let mut settled = false;
+    for _ in 0..8 {
+        let (_, held, _) = upload_b_at(limit);
+        if held + SCRIPT_ADMISSION_ROOM == limit {
+            settled = true;
+            break;
         }
+        limit = held + SCRIPT_ADMISSION_ROOM;
     }
+    assert!(settled, "the runtime's count does not settle near {limit}");
+    // At that limit the next recipe is admitted; one byte less, it is refused with the new figures.
+    let (status, held, body) = upload_b_at(limit);
+    assert_eq!(
+        (status, held + SCRIPT_ADMISSION_ROOM),
+        (200, limit),
+        "{body}"
+    );
+    let (status, held, body) = upload_b_at(limit - 1);
+    assert_eq!(status, 409, "limit {}: {body}", limit - 1);
+    assert!(held + SCRIPT_ADMISSION_ROOM > limit - 1, "held {held}");
+    let reason = body["error"].as_str().unwrap_or_default();
+    assert!(
+        reason.starts_with("Not enough room in the script engine for b:"),
+        "{reason}"
+    );
+    assert!(
+        reason.contains(&format!("{} KB", (limit - 1) / 1024)),
+        "{reason}"
+    );
 }
 
 #[test]
