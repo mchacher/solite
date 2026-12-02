@@ -518,12 +518,14 @@ impl Slot {
         drop(entered);
         // The core counts the runtime's own bytes by difference: the books, charged as they
         // change, are never in it (no double count).
+        // One reading of the runtime's own count (on the Mac QuickJS's accounting walks the heap).
+        let raw_end = shared.runtime_held();
         if !shared.owners_counted {
             shared
                 .owners
-                .apply(self.id, shared.runtime_held() as i64 - before_raw as i64);
+                .apply(self.id, raw_end as i64 - before_raw as i64);
         }
-        let at_end_total = shared.total_held();
+        let at_end_total = raw_end.saturating_add(shared.owners.books_total());
         let at_end = self.held();
         let mut now = at_end;
         let mut grown = at_end_total.saturating_sub(before);
@@ -540,7 +542,7 @@ impl Slot {
                 *after_gc,
             );
             if over {
-                let raw_before_gc = shared.runtime_held();
+                let raw_before_gc = raw_end;
                 shared.rt.run_gc();
                 if !shared.owners_counted {
                     shared
@@ -753,5 +755,26 @@ mod tests {
         // The flag is read once and cleared by the next begin.
         let entered = slot.begin(1000);
         assert!(!slot.end(entered, false).refused);
+    }
+
+    #[test]
+    fn inside_a_call_on_the_mac_what_quickjs_gained_since_the_start_counts_in_the_book_check() {
+        // The share is 100,000 bytes; the call keeps 99,000 of its own, then asks for a step: the
+        // books are 0 and the share's count at the call's start 0, so only what QuickJS gained
+        // since (`gained`) can refuse it.
+        let step = limits::MAX_BOOK_STEP;
+        let (shared, slot) = slot_in(10_000_000, 100_000);
+        let context = rquickjs::Context::full(&shared.rt).unwrap();
+        let entered = slot.begin(1000);
+        context.with(|ctx| {
+            assert!(slot.book_fits(step, Some(&ctx)), "nothing gained yet");
+            ctx.eval::<(), _>("globalThis.kept = 'x'.repeat(99000);")
+                .unwrap();
+            assert!(
+                !slot.book_fits(step, Some(&ctx)),
+                "99,000 bytes gained in this call leave the share less than a step"
+            );
+        });
+        slot.end(entered, false);
     }
 }

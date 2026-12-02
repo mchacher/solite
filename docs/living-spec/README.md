@@ -193,7 +193,7 @@ Each of the three programs starts and says which tool it is, with its version:
   are unloaded against the empty context kept first (`script phase: after unload runtime <n> B, anchor <n> B,
   books <n> B, foreign owners <n>`); the run fails when fewer than eight load, the
   room is below the room before, the runtime after the unload holds more than the empty context's bytes and 12 KB of its own, a book is still
-  charged, a block is freed under an owner it was not charged to, the allocator's count for a next context
+  charged, a block is freed under an owner number nobody was ever given (a corrupt header), the allocator's count for a next context
   of the shim is below what the heap lost for it (`engine study: next context heap drop <n> B, counted <n> B`),
   the vendored QuickJS's header test or the shim's compile under 12 KB of stack fails, the
   runtime holds more than `SHARED_MEMORY_LIMIT` KB (784 KB), or the runtime less the smallest share is above the limit less

@@ -534,7 +534,7 @@ fn tight(case: &str) -> (usize, usize) {
 /// book's own check refuses at the share is `shared.rs`'s unit test, that it refuses at the
 /// runtime's limit is the test below.)
 #[test]
-fn a_recipe_whose_book_asks_for_room_at_its_share_fails_alone_and_the_others_run_on() {
+fn a_recipe_left_at_its_share_fails_alone_whatever_asks_for_room_and_the_others_run_on() {
     for (held_case, book_case) in [
         ("on-hold3k-on", "book-on"),
         ("on-hold3k-after", "book-after"),
