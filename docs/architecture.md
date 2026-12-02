@@ -79,7 +79,10 @@ app, built by Vite into `ui/dist`, which the host's `--serve` serves from disk a
   downloads ESP-IDF into `firmware/.embuild/` (ignored by git). Settings of ESP-IDF:
   `firmware/sdkconfig.defaults` (16 MB flash, PSRAM in the heap with allocations above 4 KB
   placed there and 64 KB of internal RAM kept for the network and DMA, mbedTLS buffers in PSRAM,
-  chip revision 3 and later, long file names on the FAT partition). The cargo feature `sim`
+  chip revision 3 and later, long file names on the FAT partition, ESP-IDF's assertions without
+  their text). The release profile is built for size (`opt-level = "s"`, `lto = "fat"`, one codegen unit),
+  `std` with `build-std-features = ["optimize_for_size"]` (no backtrace symbolizer) and `log` with
+  `release_max_level_info`; every image stays under 80 % of its slot (`SIZE_CEILING_PERCENT`, spec 095). The cargo feature `sim`
   builds the image QEMU runs (the simulator and the fixtures inside); `flash-saves` builds the
   measuring image, which `scripts/box.sh` flashes on the Dongle Max; `radio` builds the radio
   image, in its own target folder (`CARGO_TARGET_DIR=target/radio`) with

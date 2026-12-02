@@ -8,6 +8,11 @@ rustflags = ["--cfg", "espidf_time64"]
 
 [unstable]
 build-std = ["std", "panic_abort"]
+# Spec 095: listing the features replaces Cargo's defaults, so `std` is built without `backtrace`
+# (the symbolizer of a panic's backtrace, which the box never prints: no RUST_BACKTRACE, no
+# unwinder) and with `optimize_for_size` (smaller algorithms in core and alloc). A panic still
+# prints `panicked at <file>:<line>:<column>:` and its message. About 212 KB together with `log`'s feature.
+build-std-features = ["optimize_for_size"]
 
 [env]
 MCU = "esp32"

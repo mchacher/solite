@@ -260,6 +260,10 @@ elif want firmware; then
     fi
     fw_elf2image "$2" "$sizes_dir/app.bin"
     fw_size_line "$1" "$sizes_dir/app.bin" >>"$sizes_dir/lines"
+    # Spec 095 R5.3: this runs in a subshell, so the images above the ceiling go through a file.
+    if fw_size_above_ceiling "$sizes_dir/app.bin"; then
+      printf '%s %s %s\n' "$1" "$(wc -c < "$sizes_dir/app.bin" | tr -d ' ')" "$SLOT_BYTES" >>"$sizes_dir/above"
+    fi
   }
   # A build is never `build && lint`: `set -e` does not stop on a failure left of `&&`.
   # Which images (scope.sh's `images`, spec 074 R3): all, the five with the firmware's clippy;
@@ -318,6 +322,9 @@ elif want firmware; then
       || { echo "validate: the radio build lacks CONFIG_ESP_TASK_WDT_PANIC=y (sdkconfig.radio.defaults was not read)" >&2; exit 1; }
     [ "$images" = radio ] || ! grep -aqs '^CONFIG_ESP_TASK_WDT_PANIC=y' target/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
       || { echo "validate: the other images' build holds CONFIG_ESP_TASK_WDT_PANIC=y: they must keep their settings" >&2; exit 1; }
+    # ESP-IDF's assertions without their text (spec 095 R4).
+    grep -aqs '^CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y' target/radio/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
+      || { echo "validate: the radio build lacks CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y (sdkconfig.defaults was not read)" >&2; exit 1; }
     # The certificate bundle the box's https check and pull verify with (spec 039 R8): the common list.
     grep -aqs '^CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y' target/radio/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
       || { echo "validate: the radio build lacks CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y (sdkconfig.radio.defaults was not read)" >&2; exit 1; }
@@ -329,8 +336,17 @@ elif want firmware; then
 
   step "Firmware: image sizes"
   cat "$sizes_dir/lines"
+  # Spec 095 R5.3: an image above the ceiling fails the run, after every size line is printed.
+  above_failed=0
+  if [ -f "$sizes_dir/above" ]; then
+    while read -r _name _bytes _slot; do
+      echo "validate: $_name is above the $SIZE_CEILING_PERCENT % ceiling of the $((_slot / 1024)) KB ota_0 slot ($((_bytes / 1024)) KB): make room (docs/memory-budget.md lists the levers) or raise the ceiling by a decision" >&2
+      above_failed=1
+    done <"$sizes_dir/above"
+  fi
   rm -rf "$sizes_dir"
   trap - EXIT
+  [ "$above_failed" = 0 ] || exit 1
 fi
 
 # The qemu group (spec 074 R1): the engine's run in QEMU, in its own CI job; qemu.sh builds the

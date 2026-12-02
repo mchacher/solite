@@ -2873,6 +2873,32 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
   for a fact that no longer changes what a page does); editing D91, D104 and D105 (a decision is
   replaced, never edited).
 
+## D126: A firmware built for size, an 80 % ceiling of the slot, and big cold helpers kept out of line (spec 095)
+
+2026-12-02. The radio image filled 83 % of its 4 MB `ota_0` slot and each feature added to it; a
+larger slot needs a new partition table, which only a USB flash of every box writes (D25).
+
+- **Decided**: the Rust release build uses `lto = "fat"` and `codegen-units = 1` (`opt-level` stays
+  `"s"`); `std` is built with `build-std-features = ["optimize_for_size"]` (no backtrace
+  symbolizer); `log` has `release_max_level_info`; ESP-IDF's assertions lose their text
+  (`CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y`). The radio image goes from 3447 KB (84 %) to
+  3004 KB (73 %), with the same log lines, API and partition table. Every image must stay under 80 %
+  of its slot (`SIZE_CEILING_PERCENT` in `scripts/lib/firmware.sh`): `validate.sh` fails, the box
+  session's P5 is KO, `release.sh` refuses to sign; raising it is a decision, never a silent edit.
+- **Stack rule**: fat LTO inlined cold helpers with large locals into frames that stay live while
+  a script runs, and the engine thread's 32 KB stack was overrun by a script at QuickJS's limit (a
+  silent heap corruption, seen as an `xQueueSemaphoreTake` assertion in QEMU). A big helper on the
+  path above the scripts is `#[inline(never)]` (`apply_batch` in `run_metered`, `install_step` in the
+  script phase), and the engine stack's unused bytes in the QEMU run are the check for the sim path only (it does
+  not pass through `run_metered`): the radio image's `engine stack` and `http stack` are read on the
+  box, at least 2 KB unused each, and spec 095 does not merge before that session.
+- **Rejected**: `opt-level = "z"` (112 KB more, a speed risk before a box timing), `-Zlocation-detail=none`,
+  `-Cpanic=immediate-abort` (no place or message for a panic), `ESP_ERR_TO_NAME_LOOKUP=n` (8 KB,
+  unreadable errors), IPv6 off (changes the network), enterprise Wi-Fi off (no gain).
+- **Why**: size is bought where nothing the user or the scripts see changes; a ceiling makes the
+  next feature face the limit while it is built, not at an update that does not fit.
+- **Alternatives**: a larger slot (a USB flash of every box); removing a feature.
+
 ## D128: No Rust thread started per call on the box: a job called more than about once a day runs on a permanent thread (fix of the thread leak, replaces D98's "a thread started for it")
 
 - **Date**: 2026-12-02. Found while reading a QEMU crash: every Rust `std::thread` the firmware

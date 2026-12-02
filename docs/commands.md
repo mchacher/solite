@@ -37,7 +37,7 @@ sh scripts/qemu.sh --power-cut <n>                 # a demo, not in validate (ab
 ```
 
 `sh scripts/validate.sh` is the verdict: docs, format, lint, types, the Sowel contract, tests, UI
-size budget, the four ESP32 firmware images and the engine's run in QEMU; the dependency audit is
+size budget, the four ESP32 firmware images and their size ceiling, and the engine's run in QEMU; the dependency audit is
 its own group (`--only audit`).
 
 ## Firmware and the box
