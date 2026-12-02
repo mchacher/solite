@@ -2244,7 +2244,7 @@ fn phase_with_depth(
     post: u32,
 ) -> String {
     format!(
-        "I (8500) solite_firmware::simulated::script_phase: script phase: script thread, POST status {post}, depth 600, engine called at {called}\nI (8800) solite_firmware::simulated::script_phase: script phase: api thread, POST status {post}, nested body status 400, create used 4096 bytes, nested body 12000 bytes, of the 20480 of the box's stack {api} unused\nI (9000) solite_firmware::simulated::script_phase: recipes: script motion-light 14 KB source; psram +250 KB (peak +300 KB); internal +50 KB (min {internal_min} KB free); engine stack {engine} of 24576 unused; script thread stack {script} of 32768 unused; api thread stack {api} of 20480 unused; heap peak 480 KB\n"
+        "I (8500) solite_firmware::simulated::script_phase: script phase: script thread, POST status {post}, depth 600, engine called at {called}\nI (8800) solite_firmware::simulated::script_phase: script phase: api thread, POST status {post}, nested body status 400, create used 4096 bytes, nested body 12000 bytes, of the 16384 of the box's stack {api} unused\nI (9000) solite_firmware::simulated::script_phase: recipes: script motion-light 14 KB source; psram +250 KB (peak +300 KB); internal +50 KB (min {internal_min} KB free); engine stack {engine} of 24576 unused; script thread stack {script} of 32768 unused; api thread stack {api} of 16384 unused; heap peak 480 KB\n"
     )
 }
 

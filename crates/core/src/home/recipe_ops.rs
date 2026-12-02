@@ -1,14 +1,10 @@
 //! The home's side of recipes (spec 012): the engine it holds, the events it hands over, the
 //! changes made through the API, and what is written to `recipes.json`.
 
-use serde_json::Value;
-
 use super::events::EventQueue;
 use super::{Home, ListCursor};
-use crate::devices::Id;
-use crate::failure::{Failure, Outcome};
+use crate::failure::Outcome;
 use crate::recipes::locked_host::CallContext;
-use crate::recipes::units::InternalWrite;
 use crate::recipes::{QueueFigures, RecipeEngine, Settle};
 
 impl Home {
@@ -126,27 +122,6 @@ impl Home {
     pub fn recipe_queue(&self) -> QueueFigures {
         self.recipes
             .queue_figures(self.events.len(), self.events.dropped())
-    }
-
-    /// A mode's action on an instance (spec 061): queued for the recipes' task, which runs it as
-    /// it runs an API write; nobody waits for the answer. 404 for an id that is not one.
-    pub(crate) fn queue_recipe_enabled(&mut self, id: &str, enabled: bool) -> Outcome<()> {
-        let id = Id::parse(id).ok_or_else(|| Failure::new(404, "Instance not found"))?;
-        self.recipes
-            .request_write(InternalWrite::SetEnabled { id, enabled });
-        Ok(())
-    }
-
-    /// The same for new params: kept as text, 400 when they are too large or nested too deeply
-    /// (as the route's check does before any recipe sees them).
-    pub(crate) fn queue_recipe_params(&mut self, id: &str, params: Value) -> Outcome<()> {
-        let id = Id::parse(id).ok_or_else(|| Failure::new(404, "Instance not found"))?;
-        let text = crate::recipes::params_text(&params)
-            .ok_or_else(|| Failure::new(400, "Invalid params: params too large"))?;
-        crate::recipes::check_depth(&params)?;
-        self.recipes
-            .request_write(InternalWrite::Update { id, params: text });
-        Ok(())
     }
 
     /// Stops and forgets an instance, in the home's own change (the factory reset): the recipe

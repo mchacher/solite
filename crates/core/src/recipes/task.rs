@@ -80,7 +80,7 @@ enum SettlePhase {
 
 /// What the plan of a step decided.
 enum Next {
-    Write(InternalWrite),
+    ModeRun(super::units::PendingRun),
     NewSettle(Settle),
     Settle,
     Restart(usize),
@@ -647,16 +647,30 @@ impl RecipeTask {
 
     /// A write of the home's own (a mode's action): run like an API write, nobody waits.
     fn serve_internal<H: HomeAccess>(&mut self, home: &H, write: InternalWrite) {
-        let result = match write {
-            InternalWrite::SetEnabled { id, enabled } => {
-                self.set_enabled(home, &id.to_string(), enabled).map(|_| ())
-            }
-            InternalWrite::Update { id, params } => match serde_json::from_str::<Value>(&params) {
-                Ok(params) => self.update(home, &id.to_string(), params).map(|_| ()),
-                Err(e) => Err(Failure::new(400, format!("Invalid params: {e}"))),
-            },
-        };
-        if let Err(failure) = result {
+        let name = write.id.to_string();
+        let mut results = Vec::new();
+        if let Some(given) = &write.params {
+            // The params the actions gave, over the instance's own now.
+            let current = self.locked(home, |h| {
+                h.engine()
+                    .instances()
+                    .find(|i| i.id == write.id)
+                    .map(|i| i.params.to_string())
+            });
+            results.push(match current {
+                None => Err(Failure::new(404, "Recipe instance not found")),
+                Some(current) => {
+                    let mut merged: serde_json::Map<String, Value> =
+                        serde_json::from_str(&current).unwrap_or_default();
+                    merged.extend(given.clone());
+                    self.update(home, &name, Value::Object(merged)).map(|_| ())
+                }
+            });
+        }
+        if let Some(enabled) = write.enabled {
+            results.push(self.set_enabled(home, &name, enabled).map(|_| ()));
+        }
+        for failure in results.into_iter().filter_map(Result::err) {
             log::warn!(
                 "recipes: a mode's action was skipped: {} ({})",
                 failure.message,
@@ -838,8 +852,8 @@ impl RecipeTask {
         let settling = self.settle.is_some();
         let next = self.locked(home, |h| {
             // The home's own writes first, before the events are taken (the first unit, (a)).
-            if let Some(write) = h.engine().next_internal_write() {
-                return Some(Next::Write(write));
+            if let Some(run) = h.engine().next_pending_run() {
+                return Some(Next::ModeRun(run));
             }
             if settling {
                 return Some(Next::Settle);
@@ -862,7 +876,21 @@ impl RecipeTask {
             None
         });
         match next {
-            Some(Next::Write(write)) => self.serve_internal(home, write),
+            Some(Next::ModeRun(run)) => {
+                // The mode's impacts are read now, under the lock, as the request did: the
+                // actions of the run come out merged per instance.
+                let (wall, _) = self.now();
+                let writes = match run {
+                    super::units::PendingRun::Mode(run) => {
+                        self.locked(home, |h| h.mode_recipe_writes(run, wall))
+                    }
+                    #[cfg(test)]
+                    super::units::PendingRun::Direct(write) => vec![write],
+                };
+                for write in writes {
+                    self.serve_internal(home, write);
+                }
+            }
             Some(Next::NewSettle(change)) => {
                 self.begin_settle(home, change);
                 self.settle_step(home);
@@ -1160,6 +1188,13 @@ impl TaskInbox {
         locked_inbox(&self.0).alive
     }
 
+    /// True when the doorbell is rung and not yet answered, or a write or a job waits: what the
+    /// box's liveness counter reads at any moment (a thread parked on an idle box leaves the bell
+    /// rung, the engine rings it at each turn).
+    pub fn unanswered(&self) -> bool {
+        locked_inbox(&self.0).rung || self.pending()
+    }
+
     /// True when a write or a job waits to be taken.
     pub fn pending(&self) -> bool {
         let inbox = locked_inbox(&self.0);
@@ -1380,7 +1415,9 @@ pub fn write_wait() -> Duration {
 /// Runs the recipes' task on the calling thread until `inbox.stop()`: the boot's start of the
 /// instances first (the boot waits for it), then, before each unit, the write and the job waiting.
 /// `speed` divides the waits (the host's `--speed`), `tick` is the rest after a burst, `on_turn` is
-/// told at each turn whether work is waiting (the box's liveness counter).
+/// told when a unit may be in progress (`true`, before each unit: a unit that hangs leaves it set)
+/// and when the task waits with nothing to do (`false`, just before the wait): the box's liveness
+/// counter reads it with `TaskInbox::unanswered`.
 pub fn serve<H: HomeAccess>(
     task: &mut RecipeTask,
     home: &H,
@@ -1399,30 +1436,24 @@ pub fn serve<H: HomeAccess>(
     let _alive = Alive(inbox);
     task.start_all(home);
     inbox.started();
-    let mut busy = true;
     while !inbox.stopped() {
-        on_turn(busy || inbox.pending());
+        on_turn(true);
         if let Some(ticket) = inbox.take_write() {
             let response = task.serve_write(home, ticket);
             inbox.answer(response);
-            busy = true;
             continue;
         }
         #[cfg(feature = "script-recipes")]
         if let Some(step) = inbox.take_job() {
             let answer = super::script::steps::run_step(task, home, step);
             inbox.job_answer(answer);
-            busy = true;
             continue;
         }
         match task.step(home) {
-            Step::Worked => busy = true,
-            Step::Yield => {
-                busy = true;
-                std::thread::sleep(tick);
-            }
+            Step::Worked => {}
+            Step::Yield => std::thread::sleep(tick),
             Step::Idle { until } => {
-                busy = false;
+                on_turn(false);
                 let ms = until.saturating_sub(task.mono()).min(IDLE_MAX_MS);
                 inbox.wait(Duration::from_millis((ms / speed.max(1)).max(1)));
             }
@@ -1432,6 +1463,7 @@ pub fn serve<H: HomeAccess>(
 
 #[cfg(test)]
 mod tests {
+    use crate::recipes::units::InternalWrite;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -1446,7 +1478,6 @@ mod tests {
     use crate::engine::{InlineRecipes, LoopRecipes};
     use crate::home::events::Event;
     use crate::recipes::locked_host::Exclusive;
-    use crate::recipes::units::InternalWrite;
     use crate::recipes::{
         MAX_CARRIED_EVENTS, MAX_PENDING_SETTLES, ScriptOrigin, ScriptSource, Settle,
     };
@@ -1697,9 +1728,10 @@ mod tests {
         let id = home.recipes().instances().next().unwrap().id.to_string();
         clock.store(1_000 + 60_000, Ordering::SeqCst);
         // Waiting together: a write, a settle, two events (and the restart of `dead`).
-        home.engine().request_write(InternalWrite::Update {
+        home.engine().request_direct(InternalWrite {
             id: crate::devices::Id::parse(&id).unwrap(),
-            params: r#"{"mark":"write"}"#.into(),
+            enabled: None,
+            params: serde_json::from_str(r#"{"mark":"write"}"#).ok(),
         });
         home.engine().request_settle(Settle {
             equipment: Some((crate::devices::Id::from_random([9; 16]), "Gone".into())),
@@ -1725,6 +1757,72 @@ mod tests {
                 && at("event true") < at("event false"),
             "{seen:?}"
         );
+    }
+
+    #[test]
+    fn the_task_says_it_is_busy_before_each_unit_and_idle_only_just_before_it_waits() {
+        // The box's liveness counter reads it (spec 099, R8): a unit that hangs leaves `true`.
+        let (home, mut task, _log, _) = world(|log, clock| Probe::new("probe", log, clock));
+        let home = Mutex::new(home);
+        let inbox = TaskInbox::new();
+        let told: Mutex<Vec<bool>> = Mutex::default();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                serve(
+                    &mut task,
+                    &home,
+                    &inbox,
+                    1,
+                    Duration::from_millis(1),
+                    &mut |busy| {
+                        told.lock().unwrap().push(busy);
+                    },
+                );
+            });
+            let end = std::time::Instant::now() + Duration::from_secs(10);
+            while !told.lock().unwrap().contains(&false) {
+                assert!(std::time::Instant::now() < end, "the task never went idle");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            // A bell rung and not answered counts as waiting for the box's counter, until the
+            // task has answered it.
+            inbox.ring();
+            inbox.stop();
+        });
+        let told = told.lock().unwrap();
+        assert!(told[0], "the first turn is a unit's");
+        for (i, busy) in told.iter().enumerate() {
+            if !busy {
+                assert!(told[i - 1], "idle comes after a unit: {told:?}");
+            }
+        }
+        assert!(!inbox.unanswered() || inbox.stopped());
+    }
+
+    #[test]
+    fn a_write_to_a_task_that_never_started_is_503_at_once() {
+        // The edge case of the spec: the thread could not start, the writes do not wait.
+        let inbox = TaskInbox::new();
+        let begun = std::time::Instant::now();
+        let response = inbox.submit_write(
+            RecipeWriteTicket::set_enabled("x".into(), true),
+            Duration::from_secs(5),
+        );
+        assert_eq!(response.status, 503);
+        assert_eq!(
+            response.body.as_deref(),
+            Some(r#"{"error":"Recipes busy"}"#)
+        );
+        assert!(begun.elapsed() < Duration::from_secs(1), "answered at once");
+        assert!(!inbox.pending(), "nothing was left waiting");
+    }
+
+    #[test]
+    fn a_bell_rung_with_nobody_answering_is_work_waiting_for_the_box_counter() {
+        let inbox = TaskInbox::new();
+        assert!(!inbox.unanswered());
+        inbox.ring();
+        assert!(inbox.unanswered(), "a parked thread leaves the bell rung");
     }
 
     #[test]
@@ -1865,9 +1963,10 @@ mod tests {
         assert_eq!(task.step(&access), Step::Worked);
         assert_eq!(lines(&log), ["prune"], "one sub-unit of the settle");
         // A write arrives: it is taken before the settle's next sub-unit.
-        home.engine().request_write(InternalWrite::Update {
+        home.engine().request_direct(InternalWrite {
             id: first,
-            params: r#"{"mark":"write"}"#.into(),
+            enabled: None,
+            params: serde_json::from_str(r#"{"mark":"write"}"#).ok(),
         });
         let access = Exclusive::new(&mut home);
         assert_eq!(task.step(&access), Step::Worked);

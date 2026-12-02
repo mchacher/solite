@@ -152,3 +152,48 @@ fn a_get_without_a_body_is_untouched() {
     let (status, _) = server.send("GET", "/api/v1/zones", true, "");
     assert_eq!(status, 200);
 }
+
+#[test]
+fn a_patch_of_another_content_type_is_refused_before_the_parser_too() {
+    let server = Server::new();
+    let (status, widget) = server.send(
+        "POST",
+        "/api/v1/dashboard/widgets",
+        true,
+        r#"{"type":"zone","label":"L"}"#,
+    );
+    let id = widget["id"]
+        .as_str()
+        .unwrap_or("00000000-0000-4000-8000-000000000000");
+    let path = format!("/api/v1/dashboard/widgets/{id}");
+    let deep = format!(r#"{{"label":{}}}"#, nested(127, "1"));
+    let header = format!("Bearer {}", server.token);
+    let mut random = counter();
+    for content_type in [Some("text/plain"), None] {
+        let reply = handle_guarded(
+            &server.home,
+            &Request {
+                method: "PATCH",
+                path: &path,
+                host: Some(HOST),
+                port: PORT,
+                reach: Reach::Loopback,
+                content_type,
+                authorization: Some(&header),
+                content_length: None,
+                body: deep.as_bytes(),
+            },
+            T0,
+            &mut *random,
+        );
+        let Reply::Whole(response) = reply else {
+            panic!("not a plain answer ({status})");
+        };
+        assert_eq!(response.status, 400, "{content_type:?}");
+        assert_eq!(
+            response.body.as_deref(),
+            Some(r#"{"error":"JSON nested too deeply"}"#),
+            "no parse happened: {content_type:?}"
+        );
+    }
+}

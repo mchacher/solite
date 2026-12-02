@@ -881,11 +881,11 @@ pub(crate) fn json_too_deep(body: &[u8]) -> bool {
     false
 }
 
-/// The 400 of a JSON body nested beyond `MAX_JSON_DEPTH`, before any parse. Only a body declared
-/// JSON is looked at (the others are 415 or ignored).
+/// The 400 of a body nested beyond `MAX_JSON_DEPTH`, before any parse. Called for every body a
+/// route hands to the JSON parser, whatever its declared type and method (a PATCH with another
+/// content type reaches the parser too): the binary uploads (a file, an archive) never come here.
 pub(crate) fn depth_refusal(request: &Request) -> Option<Response> {
-    (json_content_type(request.content_type) && json_too_deep(request.body))
-        .then(|| error(400, "JSON nested too deeply"))
+    json_too_deep(request.body).then(|| error(400, "JSON nested too deeply"))
 }
 
 fn dispatch(

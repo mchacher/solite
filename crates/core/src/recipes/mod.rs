@@ -481,9 +481,8 @@ pub struct RecipeEngine {
     settles_merged: u32,
     /// Deliveries dropped from the carried queue since the boot; saturating.
     dropped: u32,
-    /// Writes of the home itself (a mode's action on an instance) waiting for the task, at most
-    /// `MAX_PENDING_WRITES`.
-    writes: VecDeque<units::InternalWrite>,
+    /// Mode runs (a mode's recipe actions) waiting for the task, at most `MAX_PENDING_WRITES`.
+    writes: VecDeque<units::PendingRun>,
     /// What the runners publish (see `Figures`).
     figures: SharedFigures,
     /// Where an installed script's file is read again and the key that checks it (spec 058): the

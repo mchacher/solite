@@ -34,7 +34,8 @@ static WAITING: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 /// waits for work: with the callers waiting for it, the work waiting the watch reads (spec 099).
 static SCRIPT_BUSY: AtomicU32 = AtomicU32::new(0);
 
-/// The `script` thread says whether it has work waiting (a unit to run) at the start of its turn.
+/// The `script` thread says whether a unit may be in progress (true before each unit, false just
+/// before it waits for work).
 pub fn script_busy(busy: bool) {
     SCRIPT_BUSY.store(u32::from(busy), Ordering::SeqCst);
 }
@@ -79,7 +80,12 @@ pub fn snapshot() -> [Snapshot; 5] {
     [
         Snapshot {
             beats: beats(0),
-            waiting: waiting(0) + SCRIPT_BUSY.load(Ordering::SeqCst),
+            // The units waiting for the recipes' task (spec 099, R8): one in progress (the flag the
+            // task sets before each unit), the bell the engine rang and nobody answered (a thread
+            // parked on an idle box), a write or a load step in the inbox, the callers waiting.
+            waiting: waiting(0)
+                + SCRIPT_BUSY.load(Ordering::SeqCst)
+                + u32::from(crate::scripts::inbox().unanswered()),
         },
         Snapshot {
             beats: beats(1),

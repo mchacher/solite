@@ -699,12 +699,25 @@ final figures):
   (6,256 bytes unused, gate 4,096); the PSRAM worst-case margin is +4 KB again, not 0.
 - **`MAX_PENDING_SETTLES` is 8**, the spec's own fallback: with 16 the engine's worst case
   (`memory_worst_case.rs`, which now queues the settles at their bound) went over its 1 MiB
-  ceiling. It is 555 bytes under it.
+  ceiling. It is 679 bytes under it with the 8 settles and the mode runs queued.
 - **A settle keeps the equipment's name to 64 bytes** (as written), which shortens the log line
   `Equipment removed from settings: <name>` for a name of multi-byte letters over 64 bytes (it was
   cut at 200 bytes).
-- **A mode's actions on an instance** (`recipe_toggle`, `recipe_params`) are queued for the task
-  (`InternalWrite`, 8 at most) instead of run in the request; the spec did not name them.
+- **A mode's recipe actions** (`recipe_toggle`, `recipe_params`) call the recipes, so they run on
+  the task, not in the request (the spec did not name them). The request runs the orders and
+  queues one marker per activation (`ModeRun`: the mode and, for `apply-to-zone`, the zone; at most
+  8, ids only); the task reads the mode's impacts again and merges the actions per instance in
+  order (last toggle wins, params merged key by key over the instance's own at run time). The
+  first version queued each action and dropped the ninth (review: 16 instances disabled by one
+  mode lost 8); copying the params (up to 8 KB, the impacts file's cap) went over the 1 MiB
+  ceiling by that much, the markers cost a third of a KB (`memory_worst_case.rs`). One past 8
+  markers: logged (activation) or 503 `Recipes busy` (`apply-to-zone`).
+- **The `script` thread's work-waiting count** is the flag the task sets before each unit and
+  clears just before its idle wait, plus `TaskInbox::unanswered()` read live (the bell the engine
+  rings at each turn, a write, a load step): a hung unit, or a thread parked on an idle box by the
+  spec 081 hook, shows as waiting with no beat and is restarted by the watch.
+- **The depth guard scans every body that goes to the JSON parser**, whatever its method and
+  declared type (a PATCH as `text/plain` included); the binary uploads never go through it.
 - **The host's `--speed` scales the simulated radio only** (its clocks are real), so the host
   passes 1 to the task; `serve` divides the waits by the speed it is given, and the test gives it
   a clock that runs 10 times faster.

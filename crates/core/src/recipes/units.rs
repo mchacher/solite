@@ -29,16 +29,38 @@ use crate::live::EngineEvent;
 /// pending change stays small, and the line of the log shows at most that much of the name.
 const MAX_SETTLE_NAME_BYTES: usize = 64;
 
-/// Writes of the home itself waiting for the task, at most (a mode's actions on instances: a few).
+/// Mode runs waiting for the task, at most (modes are 8: one activation each; a pair of a mode
+/// and a zone applied by hand is rare). One past it is refused: the activation says so in the
+/// log, the zone's apply answers 503 `Recipes busy`.
 pub(crate) const MAX_PENDING_WRITES: usize = 8;
 
-/// A change of an instance the home asks for from inside (a mode's action, spec 061): the task
-/// runs it as it runs an API write, and nobody waits for the answer. Small: the id parsed, the
-/// params as the text they are kept as (at most `MAX_PARAMS_BYTES`).
-#[derive(Debug, Clone)]
-pub(crate) enum InternalWrite {
-    SetEnabled { id: Id, enabled: bool },
-    Update { id: Id, params: Box<str> },
+/// A mode's recipe actions waiting for the task (spec 061, spec 099): the actions are not copied,
+/// the task reads the mode's impacts again when it runs them (the file is the only copy), so
+/// nothing a mode holds is lost to a queue's bound and the queue holds ids only. `zone` is the
+/// pair applied by hand, `None` for an activation (every impact of the mode).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ModeRun {
+    pub mode: Id,
+    pub zone: Option<Id>,
+}
+
+/// What waits for the task: a mode's run (the unit tests of the task also put a write of their
+/// own, to see the order the task takes things in).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum PendingRun {
+    Mode(ModeRun),
+    #[cfg(test)]
+    Direct(InternalWrite),
+}
+
+/// What a mode asks of one instance, the actions of one run merged: the last toggle wins and the
+/// params the actions gave, merged in order. The task runs it as it runs an API write, and nobody
+/// waits for the answer. Made when the task runs the mode, never queued.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct InternalWrite {
+    pub id: Id,
+    pub enabled: Option<bool>,
+    pub params: Option<serde_json::Map<String, Value>>,
 }
 
 /// What one call into a running instance needs: which instance, which recipe and handle, and the
@@ -1341,14 +1363,24 @@ impl RecipeEngine {
 
     // ---- The home's own writes ----
 
-    /// A write of the home itself, for the task (a mode's action on an instance); one past
-    /// `MAX_PENDING_WRITES` is dropped and logged.
-    pub(crate) fn request_write(&mut self, write: InternalWrite) {
-        if self.writes.len() >= MAX_PENDING_WRITES {
-            log::warn!("recipes: writes of the home over {MAX_PENDING_WRITES}, one dropped");
-            return;
+    /// A mode's recipe actions, for the task; `false` when `MAX_PENDING_WRITES` runs already wait.
+    /// A run already waiting is not queued twice (an activation covers the pairs of its mode).
+    pub(crate) fn request_mode_run(&mut self, run: ModeRun) -> bool {
+        let covered = |w: &PendingRun| matches!(w, PendingRun::Mode(w) if *w == run || (w.mode == run.mode && w.zone.is_none()));
+        if self.writes.iter().any(covered) {
+            return true;
         }
-        self.writes.push_back(write);
+        if self.writes.len() >= MAX_PENDING_WRITES {
+            return false;
+        }
+        self.writes.push_back(PendingRun::Mode(run));
+        true
+    }
+
+    /// A write of its own, for the tests of the task.
+    #[cfg(test)]
+    pub(crate) fn request_direct(&mut self, write: InternalWrite) {
+        self.writes.push_back(PendingRun::Direct(write));
     }
 
     /// The settles waiting for the task (the generic check counts as one).
@@ -1361,7 +1393,7 @@ impl RecipeEngine {
         self.writes.len()
     }
 
-    pub(crate) fn next_internal_write(&mut self) -> Option<InternalWrite> {
+    pub(crate) fn next_pending_run(&mut self) -> Option<PendingRun> {
         self.writes.pop_front()
     }
 

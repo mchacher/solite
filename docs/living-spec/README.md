@@ -70,7 +70,7 @@ Each of the three programs starts and says which tool it is, with its version:
   with a power-on reset opens pairing for 180 seconds, and so does the serial console's `pair` line
   at any time (see "Pairs a device"). Every 240 seconds it
   logs `serial: <baud> baud, rx buffer 4096 B, highest <n> B, full <k> times` and `heap: internal
-  <n> KB free (min <m> KB), largest block <l> KB, psram <p> KB free (min <q> KB), largest block <r> KB, engine stack <s> KB unused of 24 KB, http stack <s> KB unused of <t> KB, script stack <s> KB unused of 32 KB, api stack <s> KB unused of 20 KB`, and `load: longest since boot: lock wait <a> ms, lock held <b> ms, away from the radio <c> ms, save <d> ms, recipe call <e> ms, recipe lock <f> ms`: the engine's longest wait for the home lock, its longest hold of it, its longest stretch without reading the radio and its longest save, since the boot (`save` is the `saver` thread's longest tick, see below), then the longest call into a recipe (no lock held) and the recipes' longest hold of the home lock (one plan, read, order or apply).
+  <n> KB free (min <m> KB), largest block <l> KB, psram <p> KB free (min <q> KB), largest block <r> KB, engine stack <s> KB unused of 24 KB, http stack <s> KB unused of <t> KB, script stack <s> KB unused of 32 KB, api stack <s> KB unused of 16 KB`, and `load: longest since boot: lock wait <a> ms, lock held <b> ms, away from the radio <c> ms, save <d> ms, recipe call <e> ms, recipe lock <f> ms`: the engine's longest wait for the home lock, its longest hold of it, its longest stretch without reading the radio and its longest save, since the boot (`save` is the `saver` thread's longest tick, see below), then the longest call into a recipe (no lock held) and the recipes' longest hold of the home lock (one plan, read, order or apply).
   The radio image is a development image: its API is open on the local network (decision D33).
   **Recipes never hold up the radio** (spec 099, D124). The recipes run on the `script` thread
   (core 1, below the engine's priority, 32 KB of stack in PSRAM), the only one that calls a script.
@@ -1017,7 +1017,14 @@ enabled and disabled (see "Shows the home in the browser").
   each action in order, then sends `mode.activated` (`{modeId, modeName}`): an order goes the way
   `POST /equipments/:id/orders/:alias` goes, a toggle as `POST /recipe-instances/:id/enable` or
   `/disable`, params as `PUT /recipe-instances/:id` with the other params kept; an action that
-  cannot run is logged and the others run. Turning a mode off, or on when it already is, runs
+  cannot run is logged and the others run. The orders go in the request; the recipe actions
+  (toggles and params, which call the recipes) run a few milliseconds later on the recipes' task:
+  it reads the mode's impacts again and merges the actions per instance in their order (the last
+  toggle wins, the params merge key by key, over the instance's own), so every instance of the
+  home can be toggled by one activation and two params actions on one instance both apply. At
+  most 8 mode runs wait for the task; one past it is logged (the activation) or answered 503
+  `Recipes busy` (`apply-to-zone`). A delivery already in a call when the mode switches can send
+  its order after the mode's orders. Turning a mode off, or on when it already is, runs
   nothing; only `apply-to-zone` runs an impact again. Deleting a mode or a zone, and the factory
   reset, delete their impacts; an equipment or an instance deleted leaves the actions naming it.
   Kept in `mode-impacts.json` (a JSON array, at most 32 impacts, 8 KiB), in the backup archive,
@@ -1853,9 +1860,9 @@ same routes and from a room's page, with the same log, state and events.
   monotonic timer due past 2^53 ms fails the recipe. A call into the engine made with less than 1.5 KB of the script's stack left (the box's build) fails the recipe as a stack overflow, as a deep JavaScript call does. A fifth instance never runs, whichever way it
   is started (a restart after a failure leaves it stopped, `Failed to restart: Too many instances
   of <recipe id> (max 4)`). On the box the scripts' memory is in PSRAM and every call into a script
-  runs on the `script` thread's stack of 32 KB, in PSRAM, made at boot (the engine thread, 16 KB of
+  runs on the `script` thread's stack of 32 KB, in PSRAM, made at boot (the engine thread, 24 KB of
   internal RAM, runs no script; the API's requests that change something run on the `api` thread,
-  20 KB in PSRAM, but the account's routes `/api/v1/auth/*`, which stay on the worker). The box's storage refuses a flash access made from a
+  16 KB in PSRAM, but the account's routes `/api/v1/auth/*`, which stay on the worker). The box's storage refuses a flash access made from a
   PSRAM stack (`flash access from a PSRAM stack refused`, logged once per boot) instead of letting
   the chip stop.
 - **When a script fails** (a call that throws): `Script error: <message>` in the instance's log, and
@@ -2745,7 +2752,7 @@ the flash.
   answered logs `health: loopback unreachable` once and restarts nothing.
 - **The test hooks** (spec 081, a build feature). An image built with the feature `watch-hooks`
   (USB flash only, `box.sh flash --image radio --hooks`, never a release or an update; the release scripts and the CI workflow never name
-  it) serves `POST /api/v1/test/hang/<thread>` (`script`, `recipe`, `live`, `workers` or `server`),
+  it) serves `POST /api/v1/test/hang/<thread>` (`script`, `api`, `recipe`, `live`, `workers` or `server`),
   administrator only, answering 202: the thread parks at its next job. Without the feature the
   route does not exist (404).
 - **The status.** `GET /api/v1/system/supervisor`, behind the token, answers 200 `{"mode":

@@ -13,6 +13,9 @@
 //! twelve per update, and each client's queue is bounded already (256 events, 8 KB); `GET /health`
 //! holds one `Instant`. The 1 MiB ceiling is unchanged.
 //!
+//! - `recipes/units.rs::MAX_PENDING_WRITES` (not a `pub const`, listed for the same reason): the
+//!   runs of a mode's recipe actions waiting for the task, 8, ids only (the actions are read again
+//!   from the impacts' file): every mode is turned on below after the task ran the first ones.
 //! - `recipes/mod.rs::MAX_PENDING_SETTLES`: 8 changes of the home waiting for the recipes' task,
 //!   a ninth merged into the check of every instance (spec 099).
 //! - `devices/registry.rs::MAX_DEVICES`: 64 devices; a 65th is refused at the end.
@@ -1022,6 +1025,19 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     // instance runs now, as it would a few milliseconds after the request (the events waiting stay
     // where they are, in the home's queue: the test keeps it full).
     realistic::run_waiting(&mut task, &clock, &mut home, T0);
+    // Then the task is behind again and the modes' recipe actions wait at their bound
+    // (`MAX_PENDING_WRITES`, 8: one run a mode, ids only; the actions stay in the impacts' file and
+    // are read again when the task runs them): every mode is turned off and on, and the runs stay.
+    for mode_id in &mode_ids {
+        for verb in ["deactivate", "activate"] {
+            let path = format!("/api/v1/modes/{mode_id}/{verb}");
+            let answer = handle(&mut home, &request("POST", &path, b""), T0, &mut random);
+            assert_eq!(answer.status, 200, "{verb}: {answer:?}");
+        }
+    }
+    // Only the modes that have impacts queue a run: the file's 8 KB cap leaves them to the first
+    // modes. The queue's bound (8 runs of 40 bytes) is a third of a KB.
+    assert!(home.recipes().writes_waiting() >= 2);
 
     // Spec 075: the dashboard's widgets, the file at its cap, read and written by requests while
     // everything above is alive. They go through the same storage handle; the file is on the disk.

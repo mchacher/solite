@@ -150,7 +150,7 @@ impl Watch {
         Watch::default()
     }
 
-    /// One tick: `snapshots` are the threads `Script`, `Recipe`, `Live`, `Workers`, in that order.
+    /// One tick: `snapshots` are the threads `Script`, `Api`, `Recipe`, `Live`, `Workers`, in that order.
     /// Returns the first stuck thread; once one is returned the watch is latched and returns
     /// nothing more (the restart is under way, or a stop asked delays it).
     pub fn check(&mut self, snapshots: [Snapshot; 5], health: HealthFigures) -> Option<Stuck> {
