@@ -105,6 +105,6 @@ The baseline column is this branch's own at main's code (QEMU 2026-12-02, two ru
 ## Validation
 
 - [x] Validate command green (`--pre-merge`; the QEMU job included)
-- [ ] Agent review done (Opus `code-reviewer`: a critical change, memory and the firmware's
+- [x] Agent review done (Opus `code-reviewer`: a critical change, memory and the firmware's
       `unsafe`), blocking findings fixed
-- [ ] Demo seen and approved by the user (the QEMU before/after table, the budget line)
+- [ ] Demo seen and approved by the user (the QEMU before/after table, the budget line): the figures are in spec.md, measured on 2026-12-02 in the night run the user delegated (merge granted); the user reads them

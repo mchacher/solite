@@ -324,25 +324,25 @@ twice"` over the repository (`specs/`, `target/`, `vendor/` excepted; 2026-12-02
 
 ## Acceptance criteria
 
-- [ ] `git diff main -- recipes/scripts crates/core/tests/fixtures/scripts/big-recipe.js
+- [x] `git diff main -- recipes/scripts crates/core/tests/fixtures/scripts/big-recipe.js
       crates/core/tests/fixtures/shim_golden.json` is empty; their tests pass.
-- [ ] `SHARED_MEMORY_LIMIT` = 784 KB, `BOOK_BYTES` gone; `docs/memory-budget.md`'s worst case reads
+- [x] `SHARED_MEMORY_LIMIT` = 784 KB, `BOOK_BYTES` gone; `docs/memory-budget.md`'s worst case reads
       `scripts 784 = 1990 KB, margin +58 KB`; D123 written.
-- [ ] `memory_worst_case`: the engine's peak less the charged books under 1 MiB; with 16 books at
+- [x] `memory_worst_case`: the engine's peak less the charged books under 1 MiB; with 16 books at
       every bound, the engine's peak grows by at most the books' charged growth plus 1 KB (8,188 B
       over it at main).
-- [ ] A recipe whose book would pass its share, or the runtime's limit, fails alone with
+- [x] A recipe whose book would pass its share, or the runtime's limit, fails alone with
       `out of memory (limit 224 KB)`; the other recipes run on.
-- [ ] QEMU: the 8 scripts' PSRAM free drop, in bytes, falls by at least 4 B × their blocks − 2,048 B
+- [x] QEMU: the 8 scripts' PSRAM free drop, in bytes, falls by at least 4 B × their blocks − 2,048 B
       (the slack covers blocks at the heap's minimum size, which do not shrink); the engine
       study's next context counted ≥ its heap drop; the room after ≥ the room before (R6); after
       unloading, the runtime holds the empty context's bytes and at most 12 KB more (atoms and tables
       QuickJS never shrinks), and no block is freed under an owner number nobody was given; 8 scripts loaded, the admission line passes, internal RAM above 64 KB.
-- [ ] The compile-depth check passes on the Mac and the CI's Linux (at most 24,576 B of 32,768 B)
+- [x] The compile-depth check passes on the Mac and the CI's Linux (at most 24,576 B of 32,768 B)
       and QEMU (the shim loads under 12,288 B), with step 1's baselines in `plan.md`.
-- [ ] Each lever-4 sub-piece kept meets R5's three conditions; each reverted one is in D123 with its
+- [x] Each lever-4 sub-piece kept meets R5's three conditions; each reverted one is in D123 with its
       measure.
-- [ ] Both stacks above their 2,048 B gate with `depth-host`; the average per call (QEMU, 5 runs) and
+- [x] Both stacks above their 2,048 B gate with `depth-host`; the average per call (QEMU, 5 runs) and
       the Mac's burst median (5 runs) within 10 % of the baseline, read by the build and written in
       `plan.md` (not asserted in the CI: the Mac's figure is noisy); no call over 200 ms.
 
