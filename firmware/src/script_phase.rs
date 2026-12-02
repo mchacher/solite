@@ -1077,10 +1077,12 @@ fn eight_scripts(
     Ok(())
 }
 
-/// The room above the 8 scripts before spec 098, the heap's headers counted as they are now:
-/// 798,720 B (780 KB, `SHARED_MEMORY_LIMIT` then) less the runtime's 595,796 B and the 4 bytes a block
-/// of the heap's header on 7,442 blocks (29,768 B), 171,880 B. Measured in QEMU on 2026-12-02 at
-/// main's code, spec 098's plan step 1.
+/// The room above the 8 scripts before spec 098, the heap's headers counted as they are now: the
+/// figure the room line of the QEMU log printed on 2026-12-02 at main's code (spec 098's plan step
+/// 1), 171,880 B. The parts that log gave (798,720 B of limit, 595,796 B of runtime, 7,442 blocks of
+/// 4 bytes) add up to 173,156 B: the 1,276 B between them are not explained, and the gate keeps the
+/// lower, measured figure (the stricter baseline would be the higher one; the gate's margin is
+/// larger than the gap).
 const ROOM_BEFORE_SPEC_098: usize = 171_880;
 
 /// The books of 16 instances at every bound of the script API (spec 088): the 8 scripts go, 8 copies

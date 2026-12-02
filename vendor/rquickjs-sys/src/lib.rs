@@ -39,7 +39,7 @@ extern "C" {
 ///
 /// Safe in its signature only because the core forbids `unsafe` (D11) and has to call it: a
 /// documented exception (D123). Its contract is that of an `unsafe fn`: `ctx` points to a live
-/// context, and its one caller (`Slot::book_fits`) passes `Ctx::as_raw()` of the context its call
+/// context, and its callers (`Slot::book_fits`, and the test `quickjs_header.rs`) pass `Ctx::as_raw()` of the context its call
 /// runs in. The crate is vendored for Solite and is not an API anyone else uses.
 pub fn solite_malloc_size(ctx: ptr::NonNull<JSContext>) -> usize {
     // SAFETY: the caller holds a live context (the wrapper's contract); the function only reads

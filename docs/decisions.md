@@ -2829,7 +2829,7 @@ books' 36 KB, a worst-case margin of +26 KB, with the heap's own block headers (
 - **Exception to D11**: the vendored crate's `solite_malloc_size(ctx)` is a safe function over a
   context's pointer, because the core forbids `unsafe` and the Mac's live check has to call it
   (`Runtime::memory_usage` takes the lock a running call holds). Its contract is an `unsafe fn`'s;
-  its one caller passes `Ctx::as_raw()`; the crate is vendored for Solite alone.
+  its callers (`Slot::book_fits` and the test `quickjs_header.rs`) pass `Ctx::as_raw()`; the crate is vendored for Solite alone.
 - **Why**: the books and the heap's headers are real memory of the scripts; the budget is only worth
   its margin when they are on its line. The engine's copy of the states had to go for the books'
   charge to be the whole of what they cost. The owner's 4-byte prefix duplicated three bytes QuickJS

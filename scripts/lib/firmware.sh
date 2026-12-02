@@ -353,7 +353,7 @@ fw_check_script_phase() {
   [ -n "$eight_min" ] && [ "$eight_min" -ge "$INTERNAL_MIN_KB" ] || { echo "the internal RAM falls to ${eight_min:-?} KB with eight scripts, below the $INTERNAL_MIN_KB KB kept for the network."; return 1; }
   [ $((peak3 * 100)) -le $((limit * 1024 * 75)) ] || { echo "three motion-light instances peak at $peak3 bytes, above 75 % of the $limit KB script memory limit."; return 1; }
   # Spec 098: the room above the eight scripts never shrinks (heap headers counted in both), the
-  # runtime returns to the empty context's bytes when they are unloaded, no block is freed under an
+  # runtime returns to at most the empty context's bytes plus 12 KB when they are unloaded, no block is freed under an
   # owner nobody was given, the heap's drop for a next context is counted, the patch's header
   # test and the shim's compile under 12 KB pass on this build.
   room=$(grep -a 'script phase: room above the 8 scripts ' "$1" | tail -n 1)
