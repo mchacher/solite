@@ -230,7 +230,7 @@ Each measured on main's code at plan step 1 (baseline) and after each piece, wri
   lowest; both stacks with `depth-host`; the average per call over 5 runs.
 - **QEMU, memory returned**: after the 8 scripts are unloaded, in the phase's order (each recipe
   removed, its instances stopped first, before `book-bounds` loads), `script phase: after unload
-  runtime <n> B, anchor <m> B, books <b> B, foreign owners <k>`: pass when `n = m`, `b = 0` and `k = 0`. `k`
+  runtime <n> B, anchor <m> B, books <b> B, foreign owners <k>`: pass when `n ≤ m + 12 KB` (the runtime keeps atoms and tables QuickJS never shrinks: 7,688 B measured in QEMU, see "Decided in autonomy"), `b = 0` and `k = 0`. `k`
   counts the frees that read a number that is not 0 and was **never claimed** (above the last
   number given): a corrupt header. A free under a released number (a block that outlived its
   recipe) or under 0 (the runtime's own blocks) is legitimate and not counted in `k`.
@@ -336,8 +336,8 @@ twice"` over the repository (`specs/`, `target/`, `vendor/` excepted; 2026-12-02
 - [ ] QEMU: the 8 scripts' PSRAM free drop, in bytes, falls by at least 4 B × their blocks − 2,048 B
       (the slack covers blocks at the heap's minimum size, which do not shrink); the engine
       study's next context counted ≥ its heap drop; the room after ≥ the room before (R6); after
-      unloading, the runtime holds the empty context's bytes and no block is freed under an unknown
-      owner; 8 scripts loaded, the admission line passes, internal RAM above 64 KB.
+      unloading, the runtime holds the empty context's bytes and at most 12 KB more (atoms and tables
+      QuickJS never shrinks), and no block is freed under an owner number nobody was given; 8 scripts loaded, the admission line passes, internal RAM above 64 KB.
 - [ ] The compile-depth check passes on the Mac and the CI's Linux (at most 24,576 B of 32,768 B)
       and QEMU (the shim loads under 12,288 B), with step 1's baselines in `plan.md`.
 - [ ] Each lever-4 sub-piece kept meets R5's three conditions; each reverted one is in D123 with its
@@ -387,6 +387,24 @@ unchanged; `GET /system/resources` is a Solite route whose fields do not change 
 counts).
 
 ## Decided in autonomy
+
+- **The runtime after unload: the empty context plus at most 12 KB** (amended at the review, 2026-12-02;
+  the spec first said equal). QEMU measured 33,964 B beyond the runtime's base against the anchor's
+  26,276 B after the 8 scripts were unloaded, 7,688 B more: the atom table and the shape and class
+  tables the 8 contexts grew, which QuickJS never shrinks. A recipe's share left charged would be
+  50 KB or more, and a leak under 4.6 KB above the measure goes unseen. The gate is
+  `RUNTIME_LEFT_AFTER_UNLOAD` in `scripts/lib/firmware.sh`; the living spec says the same.
+- **Timing, measured at the review** (2026-12-02; main's code then this change; median of 5): QEMU
+  average per call, 3 instances 6,648 then 6,895 us (+3.7 %), 4 instances 6,543 then 6,643 us (+1.5 %),
+  no call over 113 ms; the Mac's burst of 16 calls (`crates/core/tests/script_burst.rs`, release)
+  811 then 842 us (+3.8 %). All within 10 %. A first reading of the burst gave 1,260 us (+55 %): the
+  runtime's count, which walks the heap on the Mac, was read three times in `Slot::end` instead
+  of twice; fixed.
+- **The room before is a constant**, 171,880 B (QEMU, main's code, 2026-12-02, step 1), not a figure
+  recomputed from the run, so that the gate can fail.
+- **`solite_malloc_size` is a safe function over a context's pointer** (the Mac's live term needs it
+  and the core forbids `unsafe`): a documented exception of D11, D123 says so; its one caller passes
+  `Ctx::as_raw()`.
 
 - **Scope: levers 1 to 4; 5 and 6 out.** Levers 2 and 3 reach K5b's +58 KB margin. Lever 1 gives
   the most room (about 30 KB real) and makes the count honest, for a small C patch under an existing

@@ -1061,18 +1061,10 @@ fn eight_scripts(
     );
     // The room above the 8 scripts, counted honestly (spec 098, R6): the heap's own block header
     // is in the count now (`HEAP_BLOCK_OVERHEAD` a block) and the books are inside the limit.
-    // Before this spec the allocator counted a 4-byte owner in front of each block, the books were
-    // beside the limit (780 KB) and the heap's headers on no line: the same runtime held `total`
-    // less its books and plus 4 bytes a block, in a limit of 798,720 bytes.
-    let books = guard
-        .recipes()
-        .script_after_unload()
-        .map_or(0, |(_, _, books)| books);
-    let blocks_now = usize::try_from(blocks).unwrap_or(0);
-    let honest_before =
-        BEFORE_SHARED_MEMORY_LIMIT.saturating_sub(total.saturating_sub(books) + blocks_now * 4);
+    // The room before is a constant measured at the spec's step 1, never recomputed from this run
+    // (a figure taken from the same run could not fail).
     log::info!(
-        "script phase: room above the 8 scripts {} B, honest before {honest_before} B",
+        "script phase: room above the 8 scripts {} B, honest before {ROOM_BEFORE_SPEC_098} B",
         limit.saturating_sub(total)
     );
     log::info!(
@@ -1085,9 +1077,11 @@ fn eight_scripts(
     Ok(())
 }
 
-/// The runtime's limit before spec 098: 780 KB, the books' 36 KB beside it (`SHARED_MEMORY_LIMIT`
-/// was 798,720 bytes).
-const BEFORE_SHARED_MEMORY_LIMIT: usize = 780 * 1024;
+/// The room above the 8 scripts before spec 098, the heap's headers counted as they are now:
+/// 798,720 B (780 KB, `SHARED_MEMORY_LIMIT` then) less the runtime's 595,796 B and the 4 bytes a block
+/// of the heap's header on 7,442 blocks (29,768 B), 171,880 B. Measured in QEMU on 2026-12-02 at
+/// main's code, spec 098's plan step 1.
+const ROOM_BEFORE_SPEC_098: usize = 171_880;
 
 /// The books of 16 instances at every bound of the script API (spec 088): the 8 scripts go, 8 copies
 /// of `book-bounds.js` take their places with 2 instances each, and the internal RAM's lowest is

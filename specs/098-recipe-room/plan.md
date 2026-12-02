@@ -37,7 +37,7 @@
 
 | Figure | baseline (main) | lever 3 | lever 2 | lever 1 | lever 4 kept |
 | ------ | --------------- | ------- | ------- | ------- | ------------ |
-| Mac: engine worst case less charged books (B; ceiling 1,048,576) | 1,048,141 (435 B under; 1,048,045 before spec 096) | 1,047,165 | 1,047,165 | 1,047,525 (final, 1,051 B under) | none kept |
+| Mac: engine worst case less charged books (B; ceiling 1,048,576) | 1,048,141 (435 B under; 1,048,045 before spec 096) | 1,047,165 | 1,047,165 | 1,047,653 (final, with spec 097 merged: 923 B under) | none kept |
 | Mac: 16 books at every bound, peak growth / charged growth (B) | 33,740 / 25,552 | 25,578 / 25,552 | 25,578 / 25,552 | 25,578 / 25,552 | |
 | QEMU: 8 scripts' runtime count (B) / limit (B) | 595,796 / 798,720 | | | 599,641 / 802,816 (books 3,845 inside) | |
 | QEMU: 8 scripts' blocks | 7,442 | | | 7,442 (4,517 in the PSRAM window) | |
@@ -47,11 +47,11 @@
 | QEMU: after unload runtime beyond its base / anchor / books / foreign owners | | | | 33,964 / 26,276 / 0 / 0 | |
 | QEMU: admission (B) | 540,840 vs 634,880 | | | 544,350 vs 638,976 | |
 | QEMU: internal RAM lowest (KB) | 94 | | | 94 | |
-| QEMU: engine / `script` stack unused with `depth-host` (B) | 2,592 / 8,168 | | | 2,744 / 8,308 (2,472 / 8,036 before the start's locals moved to `admit`) | 2,744 / 8,308 |
+| QEMU: engine / `script` stack unused with `depth-host` (B) | 2,592 / 8,168 | | | 2,824 / 8,396 (after spec 097's merge; 2,744 / 8,308 before it; 2,472 / 8,036 before the start's locals moved to `admit`) | none kept |
 | Shim compile depth, Mac / Linux CI (B of 32,768); QEMU loads under 12,288 B | 14,080 (debug, Mac, at main's shim) / read from the CI | | | 14,080 / read from the CI; QEMU ok | 14,080 (a)+(b) |
 | `HEAP_BLOCK_OVERHEAD` (B, from the study's drop less count over its blocks) | 4 (1,952 B over 488 blocks) | | | 4 | |
-| QEMU: average per call (us), 3 instances / 4 instances | 6,718 / 6,774 (one run) | | | 7,253 / 7,124 (one run; +8 % / +5 %) | |
-| Mac: 16-instance burst median (us) | 911 (spec 088; no probe kept in the repository) | | | not measured | |
+| QEMU: average per call (us), 3 instances / 4 instances, median of 5 runs | 6,648 / 6,543 (runs 6,927 6,647 6,648 6,582 6,748 / 6,719 8,362 6,459 6,454 6,543) | | | 6,895 / 6,643 (runs 6,940 6,895 6,761 6,995 6,751 / 6,806 6,648 6,562 6,643 6,588): +3.7 % / +1.5 % | |
+| Mac: 16-instance burst median (us), `script_burst.rs`, release | 811 (runs 809 811 811 812 809) | | | 842 (runs 842 845 840 838 843): +3.8 % | |
 
 The baseline column is this branch's own at main's code (QEMU 2026-12-02, two runs; the Mac's by `memory_worst_case`). The lever columns are filled where a lever was measured alone (the Mac's, for lever 3); the QEMU figures are those of the final build, levers 1 to 3 together (a QEMU run is 5 minutes of build and emulation).
 

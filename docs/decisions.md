@@ -2818,11 +2818,18 @@ books' 36 KB, a worst-case margin of +26 KB, with the heap's own block headers (
   then 599,641 B of 802,816 B (the books of the mix, 3,845 B, are in it); their PSRAM free drop
   536,128 B then 518,960 B; the room above them, the heap headers counted in both, 171,880 B then
   203,175 B; the engine study's next context, counted = lost, 39,308 B (41,180 B lost before); the
-  engine thread's stack with `depth-host` 2,592 B unused then <final> B; the script thread's 8,168
-  then <final> B; the average call 6,718 us then <final> us (3 instances); internal RAM lowest 94 KB then 94 KB.
+  engine thread's stack with `depth-host` 2,592 B unused then 2,744 B (the start's locals sit in
+  their own function, `admit`, so they are not on the stack under the script); the script thread's
+  8,168 then 8,308 B; the average call, median of 5 QEMU runs, 6,648 us then 6,895 us (3 instances, +3.7 %) and 6,543 then 6,643 us (4 instances, +1.5 %); the Mac's burst of 16 calls, median of 5 runs of 40 batches, 811 then 842 us (+3.8 %; 1,260 us before the second reading of the runtime's count in `Slot::end` was removed); internal RAM
+  lowest 94 KB then 94 KB; with 16 books at every bound the internal RAM falls to 216 KB free (208 KB before).
   The engine's worst case on the Mac, less the charged books: 1,048,141 B (435 B under 1 MiB, at
-  the start of this spec) then 1,047,525 B (1,051 B under): the state kept once gives back about 600 B
-  (16 states at the bounds: 8,188 B, which the books' check had to count anyway).
+  the start of this spec) then 1,047,653 B with spec 097 merged (923 B under; 1,047,525 B, 1,051 B under, before it): the
+  state kept once gives back about 600 B (16 states at the bounds: 8,188 B, which the books' check
+  had to count anyway).
+- **Exception to D11**: the vendored crate's `solite_malloc_size(ctx)` is a safe function over a
+  context's pointer, because the core forbids `unsafe` and the Mac's live check has to call it
+  (`Runtime::memory_usage` takes the lock a running call holds). Its contract is an `unsafe fn`'s;
+  its one caller passes `Ctx::as_raw()`; the crate is vendored for Solite alone.
 - **Why**: the books and the heap's headers are real memory of the scripts; the budget is only worth
   its margin when they are on its line. The engine's copy of the states had to go for the books'
   charge to be the whole of what they cost. The owner's 4-byte prefix duplicated three bytes QuickJS

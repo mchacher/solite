@@ -72,6 +72,10 @@ name = "recipe_state_peak"
 required-features = ["script-recipes"]
 
 [[test]]
+name = "script_burst"
+required-features = ["script-recipes"]
+
+[[test]]
 name = "quickjs_header"
 required-features = ["script-recipes"]
 
