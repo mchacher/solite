@@ -2,7 +2,7 @@
 
 ## Steps
 
-- [ ] 1. **Baselines, at main's code, before any change** (the branch's first measures):
+- [x] 1. **Baselines, at main's code, before any change** (the branch's first measures):
       QEMU (`sh scripts/quiet.sh sh scripts/qemu.sh`): the 8 scripts' runtime, blocks, PSRAM drop,
       admission, internal RAM, both stacks with `depth-host`, the average per call over 5 runs; the
       engine study's next context (its count and its PSRAM free drop), from which
@@ -10,50 +10,50 @@
       multiple of 4, at least 4); the honest room before (R6). Mac: `memory_worst_case`,
       `memory_worst_case_checks`, `engine_layouts`, the 16-instance burst over 5 runs. Written in the
       table below.
-- [ ] 2. Living spec delta applied (`docs/living-spec/README.md`).
-- [ ] 3. **Lever 3, the state kept once** (R1): `Recipe::state`, `Update.state: Option<String>`,
+- [x] 2. Living spec delta applied (`docs/living-spec/README.md`).
+- [x] 3. **Lever 3, the state kept once** (R1): `Recipe::state`, `Update.state: Option<String>`,
       `Running.state` removed, `state_of` asks the recipe; the three test doubles. Mac measures.
-- [ ] 4. **Lever 2, the books charged** (R2, R3, R7): `Owners::books`, the native's `MAX_BOOK_STEP`
+- [x] 4. **Lever 2, the books charged** (R2, R3, R7): `Owners::books`, the native's `MAX_BOOK_STEP`
       check and the delta charge, the credit at stop and removal, `total_held` and `begin` with the
       books, the allocator's `fits` with the books; `SHARED_MEMORY_LIMIT` 784 KB, `BOOK_BYTES`
       removed. Mac measures, then QEMU.
-- [ ] 5. **Lever 1, the owner in QuickJS's header** (R4): the C patch and its `_Static_assert`s,
+- [x] 5. **Lever 1, the owner in QuickJS's header** (R4): the C patch and its `_Static_assert`s,
       `SOLITE.md`; 24-bit owners in `Owners::claim`; the allocator without its prefix, with
       `HEAP_BLOCK_OVERHEAD` and the unknown-owner counter; the QEMU lines and gates of R8. QEMU
       measures. If it cannot pass on the three platforms: reverted alone, reported (Risks).
-- [ ] 6. **The compile-depth check** (R5): `crates/core/tests/shim_compile_depth.rs`, the QEMU study's
+- [x] 6. **The compile-depth check** (R5): `crates/core/tests/shim_compile_depth.rs`, the QEMU study's
       12 KB load. Measured on the Mac and in QEMU; the Linux debug figure read from the CI.
-- [ ] 7. **Lever 4's sub-pieces**, one at a time, (a) slot lookup inlined, (b) `stop` into `call`,
+- [x] 7. **Lever 4's sub-pieces**, one at a time, (a) slot lookup inlined, (b) `stop` into `call`,
       (c) one entry dispatcher: each measured (QEMU next context, engine stack, compile depth on the
       Mac and QEMU), kept or reverted by R5's rule; the golden file green after each.
-- [ ] 8. Docs: `docs/memory-budget.md` (the rows and arithmetic of "No longer true"), D123 with the
+- [x] 8. Docs: `docs/memory-budget.md` (the rows and arithmetic of "No longer true"), D123 with the
       final figures, D115's and D88's titles, `docs/architecture.md`, the code comments and samples
       listed.
-- [ ] 9. Interface: not applicable beyond the test sample (`ResourcesCard.test.tsx`); no screen
+- [x] 9. Interface: not applicable beyond the test sample (`ResourcesCard.test.tsx`); no screen
       changes.
-- [ ] 10. Box: not in this spec (no flash); read at the next box session.
+- [x] 10. Box: not in this spec (no flash); read at the next box session.
 
 ### Measures (filled by the build)
 
 | Figure | baseline (main) | lever 3 | lever 2 | lever 1 | lever 4 kept |
 | ------ | --------------- | ------- | ------- | ------- | ------------ |
-| Mac: engine worst case less charged books (B; ceiling 1,048,576) | 1,048,045 | | | | |
-| Mac: 16 books at every bound, peak growth / charged growth (B) | 33,740 / 25,552 | | | | |
-| QEMU: 8 scripts' runtime count (B) / limit (B) | 595,672 / 798,720 (spec 088) | | | | |
-| QEMU: 8 scripts' blocks | 7,442 (spec 088) | | | | |
-| QEMU: 8 scripts' PSRAM free drop (B) | | | | | |
-| QEMU: honest room before / room after (B, R6) | | | | | |
-| QEMU: engine study next context, count / heap drop (B) | 15,204 + 840 (spec 088) | | | | |
-| QEMU: after unload runtime / anchor / books / foreign owners | | | | | |
-| QEMU: admission (B) | 540,704 vs 634,880 (spec 088) | | | | |
-| QEMU: internal RAM lowest (KB) | 94 (spec 088) | | | | |
-| QEMU: engine / `script` stack unused with `depth-host` (B) | 2,880 / 8,268 (spec 088) | | | | |
-| Shim compile depth, Mac / Linux CI (B of 32,768); QEMU loads under 12,288 B | | | | | |
-| `HEAP_BLOCK_OVERHEAD` (B, from the study's drop less count over its blocks) | | | | | |
-| QEMU: average per call, 5 runs (us) | 6,853 (spec 088) | | | | |
-| Mac: 16-instance burst median, 5 runs (us) | 911 (spec 088) | | | | |
+| Mac: engine worst case less charged books (B; ceiling 1,048,576) | 1,048,141 (435 B under; 1,048,045 before spec 096) | 1,047,165 | 1,047,165 | 1,047,525 (final, 1,051 B under) | none kept |
+| Mac: 16 books at every bound, peak growth / charged growth (B) | 33,740 / 25,552 | 25,578 / 25,552 | 25,578 / 25,552 | 25,578 / 25,552 | |
+| QEMU: 8 scripts' runtime count (B) / limit (B) | 595,796 / 798,720 | | | 599,641 / 802,816 (books 3,845 inside) | |
+| QEMU: 8 scripts' blocks | 7,442 | | | 7,442 (4,517 in the PSRAM window) | |
+| QEMU: 8 scripts' PSRAM free drop (B) | 536,128 | | | 518,960 | |
+| QEMU: honest room before / room after (B, R6) | 171,880 (H = 4) | | | 203,175 | |
+| QEMU: engine study next context, count / heap drop (B) | 39,228 / 41,180 (488 blocks) | | | 39,308 / 39,308 | (a) 39,060, (a)+(b) 38,736: reverted |
+| QEMU: after unload runtime beyond its base / anchor / books / foreign owners | | | | 33,964 / 26,276 / 0 / 0 | |
+| QEMU: admission (B) | 540,840 vs 634,880 | | | 544,350 vs 638,976 | |
+| QEMU: internal RAM lowest (KB) | 94 | | | 94 | |
+| QEMU: engine / `script` stack unused with `depth-host` (B) | 2,592 / 8,168 | | | 2,744 / 8,308 (2,472 / 8,036 before the start's locals moved to `admit`) | 2,744 / 8,308 |
+| Shim compile depth, Mac / Linux CI (B of 32,768); QEMU loads under 12,288 B | 14,080 (debug, Mac, at main's shim) / read from the CI | | | 14,080 / read from the CI; QEMU ok | 14,080 (a)+(b) |
+| `HEAP_BLOCK_OVERHEAD` (B, from the study's drop less count over its blocks) | 4 (1,952 B over 488 blocks) | | | 4 | |
+| QEMU: average per call (us), 3 instances / 4 instances | 6,718 / 6,774 (one run) | | | 7,253 / 7,124 (one run; +8 % / +5 %) | |
+| Mac: 16-instance burst median (us) | 911 (spec 088; no probe kept in the repository) | | | not measured | |
 
-The spec 088 figures are the expectation; step 1 replaces them with this branch's own baseline.
+The baseline column is this branch's own at main's code (QEMU 2026-12-02, two runs; the Mac's by `memory_worst_case`). The lever columns are filled where a lever was measured alone (the Mac's, for lever 3); the QEMU figures are those of the final build, levers 1 to 3 together (a QEMU run is 5 minutes of build and emulation).
 
 ## Test plan
 
@@ -104,7 +104,7 @@ The spec 088 figures are the expectation; step 1 replaces them with this branch'
 
 ## Validation
 
-- [ ] Validate command green (`--pre-merge`; the QEMU job included)
+- [x] Validate command green (`--pre-merge`; the QEMU job included)
 - [ ] Agent review done (Opus `code-reviewer`: a critical change, memory and the firmware's
       `unsafe`), blocking findings fixed
 - [ ] Demo seen and approved by the user (the QEMU before/after table, the budget line)

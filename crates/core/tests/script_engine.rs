@@ -487,3 +487,199 @@ fn a_definition_over_its_bound_is_refused_at_load_and_one_at_the_bound_loads() {
         .load_script_recipe(&source(fits), Arc::new(SystemRuntimes), ticking())
         .unwrap();
 }
+
+// ---- The books are inside the share and the runtime (spec 098) ----
+
+/// Events that make an instance of `case` keep about 3 KB each (the share must be well over the
+/// recipe's load, whose peak is more than what it keeps, so there are many); the last one finds
+/// little room.
+const KEPT_EVENTS: usize = 20;
+
+/// What recipe 1 and the runtime hold after `events` events on an instance of `case`, on a roomy
+/// runtime: (share, runtime).
+fn held_after_events(case: &str, events: usize) -> (usize, usize) {
+    let mut rig = Rig::new();
+    let g = rig.garage();
+    load_all_in(&mut rig, 1, Arc::new(SystemRuntimes));
+    instance(&mut rig, &g, 1, case);
+    let mut on = false;
+    for _ in 0..events {
+        toggle(&mut rig, &mut on);
+    }
+    let (rows, runtime) = resources(&mut rig);
+    (
+        rows.iter().find(|r| r["id"] == id_of(1)).unwrap()["held"]
+            .as_u64()
+            .unwrap() as usize,
+        runtime["held"].as_u64().unwrap() as usize,
+    )
+}
+
+/// The room a share (or the runtime) must leave after the events but the last, so that the last
+/// one's operation finds 800 bytes: under the step of 1 KB, over what QuickJS needs for the
+/// operation, and far enough from full for no call to look like one that ran into the limit.
+fn tight(case: &str) -> (usize, usize) {
+    let (share, runtime) = held_after_events(case, KEPT_EVENTS - 1);
+    let (share_next, runtime_next) = held_after_events(case, KEPT_EVENTS);
+    (
+        share + (share_next - share) + 800,
+        runtime + (runtime_next - runtime) + 800,
+    )
+}
+
+/// A recipe that keeps memory until its share is almost full, then asks its book for room, fails
+/// alone with the share's own text, and a second recipe in the runtime runs on; the same operation
+/// with nothing held is accepted at that share. (On the Mac a recipe left within a few KB of its
+/// share fails after the call whatever asked for room: `exhausted`, `at the ceiling`; that the
+/// book's own check refuses at the share is `shared.rs`'s unit test, that it refuses at the
+/// runtime's limit is the test below.)
+#[test]
+fn a_recipe_whose_book_asks_for_room_at_its_share_fails_alone_and_the_others_run_on() {
+    for (held_case, book_case) in [
+        ("on-hold3k-on", "book-on"),
+        ("on-hold3k-after", "book-after"),
+        ("on-hold3k-state", "book-state"),
+    ] {
+        let (share, _) = tight(held_case);
+        let mut rig = Rig::new();
+        let g = rig.garage();
+        let limits = Limits {
+            runtime: SYSTEM_SHARED_LIMIT,
+            share,
+        };
+        load_all_in(&mut rig, 3, Arc::new(limits));
+        let holder = instance(&mut rig, &g, 1, held_case);
+        let asker = instance(&mut rig, &g, 2, book_case);
+        let other = instance(&mut rig, &g, 3, "listen-motion");
+        assert!(failed(&mut rig, &asker).is_none(), "{book_case} at {share}");
+        assert!(
+            rig.messages(&asker).iter().any(|m| m == "book ok"),
+            "{book_case}: {:?}",
+            rig.messages(&asker)
+        );
+        let mut on = false;
+        for _ in 0..KEPT_EVENTS {
+            toggle(&mut rig, &mut on);
+        }
+        let reason = failed(&mut rig, &holder).unwrap_or_default();
+        assert!(
+            reason.contains(&format!("out of memory (limit {} KB)", share / 1024)),
+            "{held_case} at {share}: {reason:?}"
+        );
+        assert_eq!(heard(&mut rig, &other), KEPT_EVENTS, "{held_case}");
+        assert!(failed(&mut rig, &other).is_none());
+    }
+}
+
+/// The same refusal through the runtime's own limit when the recipe's share is not full.
+#[test]
+fn a_book_operation_that_would_pass_the_runtime_limit_is_refused_the_share_not_being_full() {
+    let (_, runtime) = tight("on-hold3k-on");
+    let mut rig = Rig::new();
+    let g = rig.garage();
+    let limits = Limits {
+        runtime,
+        share: 448 * 1024,
+    };
+    load_all_in(&mut rig, 1, Arc::new(limits));
+    let holder = instance(&mut rig, &g, 1, "on-hold3k-on");
+    let mut on = false;
+    for _ in 1..KEPT_EVENTS {
+        toggle(&mut rig, &mut on);
+        assert!(failed(&mut rig, &holder).is_none());
+    }
+    toggle(&mut rig, &mut on);
+    let reason = failed(&mut rig, &holder).unwrap_or_default();
+    assert!(reason.contains("out of memory"), "{reason:?}");
+}
+
+/// An instance's book is charged to its recipe and to the runtime, and goes back when the instance
+/// stops; the recipe removed, nothing of it is left.
+#[test]
+fn a_books_bytes_are_in_the_share_and_the_runtime_and_leave_at_the_stop_and_at_the_removal() {
+    let mut rig = Rig::new();
+    let g = rig.garage();
+    load_all(&mut rig, 1);
+    let blocks_only = |rig: &mut Rig| {
+        let (_, runtime) = resources(rig);
+        (
+            runtime["held"].as_u64().unwrap() as usize,
+            rig.home
+                .recipes()
+                .script_runtime_usage()
+                .unwrap()
+                .malloc_size as usize,
+        )
+    };
+    let (empty_total, empty_blocks) = blocks_only(&mut rig);
+    assert_eq!(empty_total, empty_blocks, "no instance, no book");
+    let id = instance(&mut rig, &g, 1, "book-on");
+    let stats = rig.home.script_stats();
+    let (_, row) = &stats[0];
+    assert!(row.book > 0, "the instance's book is charged: {stats:?}");
+    let (total, blocks) = blocks_only(&mut rig);
+    assert_eq!(total, blocks + row.book, "the runtime counts the book");
+    assert!(row.held >= row.book, "the share counts the book");
+    let (held_before, book_before) = (row.held, row.book);
+    // The instance stops: its book goes back at once.
+    assert_eq!(rig.delete(&format!("/api/v1/recipe-instances/{id}")).0, 204);
+    let stats = rig.home.script_stats();
+    let (_, row) = &stats[0];
+    assert_eq!(row.book, 0);
+    assert!(
+        held_before - row.held >= book_before,
+        "the share kept {} of the {held_before} B it held with a book of {book_before} B",
+        row.held
+    );
+    let (total, blocks) = blocks_only(&mut rig);
+    assert_eq!(total, blocks, "no book left in the runtime");
+    // A new instance, then the recipe removed with it: nothing stays charged.
+    instance(&mut rig, &g, 1, "book-on");
+    assert!(rig.home.unload_script_recipe(&id_of(1)));
+    let (total, blocks) = blocks_only(&mut rig);
+    assert_eq!(total, blocks, "a recipe removed leaves no book behind");
+}
+
+/// A growing book is charged live: sixteen instances at every bound (eight recipes, two each)
+/// start, the runtime holds its blocks and their books, and each recipe's share holds its two.
+#[test]
+fn sixteen_instances_at_every_bound_start_with_their_books_inside_the_limit() {
+    let mut rig = Rig::new();
+    let g = rig.garage();
+    let bounds = include_str!("fixtures/scripts/book-bounds.js");
+    let clock = ticking();
+    let runtimes: Arc<dyn ScriptRuntimes> = Arc::new(SystemRuntimes);
+    for k in 0..MAX_SCRIPT_RECIPES {
+        rig.home
+            .load_installed_script_recipe(
+                &bounds.replace("id: \"book-bounds\"", &format!("id: \"book-bounds-{k}\"")),
+                Version::new(1, 0, 0),
+                Arc::clone(&runtimes),
+                Arc::clone(&clock),
+            )
+            .unwrap();
+        for _ in 0..2 {
+            let (status, body) = rig.post(
+                "/api/v1/recipe-instances",
+                json!({"recipeId": format!("book-bounds-{k}"), "params": {"zone": g.zone, "light": g.light, "fill": true}}),
+            );
+            assert_eq!(status, 201, "{body}");
+        }
+    }
+    let stats = rig.home.script_stats();
+    assert_eq!(stats.len(), 8);
+    let book_sum: usize = stats.iter().map(|(_, s)| s.book).sum();
+    for (id, s) in &stats {
+        assert_eq!(s.instances, 2, "{id}");
+        assert!(s.book > 3000 && s.held > s.book, "{id}: {s:?}");
+    }
+    let (total, limit) = rig.home.recipes().script_runtime_figures().unwrap();
+    let blocks = rig
+        .home
+        .recipes()
+        .script_runtime_usage()
+        .unwrap()
+        .malloc_size as usize;
+    assert_eq!(total, blocks + book_sum, "the runtime counts every book");
+    assert!(total < limit, "{total} of {limit}");
+}

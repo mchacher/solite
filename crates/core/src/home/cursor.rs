@@ -339,17 +339,24 @@ impl ListCursor {
                 None => return Ok(()),
             },
             Kind::RecipeInstances => match home.recipes().get(id) {
-                Some(instance) => serde_json::to_writer(
-                    &mut *w,
-                    &WithState {
-                        id: instance.id,
-                        recipe_id: &instance.recipe_id,
-                        params: &instance.params,
-                        enabled: instance.enabled,
-                        created_at: instance.created_at,
-                        state: home.recipes().state_of(id).unwrap_or("{}"),
-                    },
-                ),
+                Some(instance) => {
+                    // The recipe's own text, asked for this one instance (spec 098).
+                    let state = home
+                        .recipes()
+                        .state_of(id)
+                        .unwrap_or_else(|| "{}".to_string());
+                    serde_json::to_writer(
+                        &mut *w,
+                        &WithState {
+                            id: instance.id,
+                            recipe_id: &instance.recipe_id,
+                            params: &instance.params,
+                            enabled: instance.enabled,
+                            created_at: instance.created_at,
+                            state: &state,
+                        },
+                    )
+                }
                 None => return Ok(()),
             },
         };

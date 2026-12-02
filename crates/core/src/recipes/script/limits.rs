@@ -64,6 +64,12 @@ pub const MAX_ALIAS_BYTES: usize = 64;
 /// each is kept once in the instance's book, and the 33 KB the book would hold at 32 aliases of 64
 /// bytes was most of it). A handler on an alias already listened to adds none.
 pub const MAX_ALIAS_TOTAL_BYTES: usize = 512;
+/// The most one book operation can grow `Book::heap_bytes()` by (spec 098, R7): above the largest
+/// `Vec` doubling of the handlers (6 bytes each) or the timers (24 bytes each), the alias text (at
+/// most `MAX_ALIAS_TOTAL_BYTES`, 512) or the state text (at most 512, `reserve_exact`). A growing
+/// operation is refused before it runs when this many more bytes do not fit the recipe's share or
+/// the runtime's limit, so the book's growth never passes either.
+pub const MAX_BOOK_STEP: usize = 1024;
 /// A log line the thin layer hands the engine is at most this many bytes (400 characters of up to
 /// 4 bytes): the engine checks it again at the end of each call.
 pub const MAX_END_LINE_BYTES: usize = 1600;

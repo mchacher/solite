@@ -464,16 +464,34 @@ impl Book {
 
     // ---- State ----
 
+    /// The length the state text would have after a `state.set` of `value` under `key`.
+    fn state_len_after(&self, key: &str, value: &str) -> usize {
+        match find(&self.state, key) {
+            Some(span) => self.state.len() - (span.end - span.value) + value.len(),
+            None => {
+                let joint = usize::from(self.state != "{}");
+                self.state.len() + joint + key.len() + 1 + value.len()
+            }
+        }
+    }
+
+    /// Whether a `state.set` of `value` under `key` stays within `MAX_STATE_BYTES`: the refusal it
+    /// would make, without touching the text (the engine asks it before it asks for room).
+    pub fn state_fits(&self, key: &str, value: &str) -> Result<(), Refusal> {
+        if self.state_len_after(key, value) > MAX_STATE_BYTES {
+            return Err(Refusal::error(format!(
+                "state is over {MAX_STATE_BYTES} bytes"
+            )));
+        }
+        Ok(())
+    }
+
     /// `state.set`: `key` and `value` are JSON texts (the key a JSON string). A set that would pass
     /// `MAX_STATE_BYTES` is refused before the text is touched.
     pub fn state_set(&mut self, key: &str, value: &str) -> Result<(), Refusal> {
-        let refuse = || Refusal::error(format!("state is over {MAX_STATE_BYTES} bytes"));
+        self.state_fits(key, value)?;
         match find(&self.state, key) {
             Some(span) => {
-                let len = self.state.len() - (span.end - span.value) + value.len();
-                if len > MAX_STATE_BYTES {
-                    return Err(refuse());
-                }
                 // Exactly the room it needs (a growth by doubling would pass the bound).
                 let old = span.end - span.value;
                 self.state.reserve_exact(value.len().saturating_sub(old));
@@ -481,10 +499,7 @@ impl Book {
             }
             None => {
                 let joint = usize::from(self.state != "{}");
-                let len = self.state.len() + joint + key.len() + 1 + value.len();
-                if len > MAX_STATE_BYTES {
-                    return Err(refuse());
-                }
+                let len = self.state_len_after(key, value);
                 self.state.reserve_exact(len - self.state.len());
                 self.state.pop();
                 if joint == 1 {
@@ -553,7 +568,13 @@ impl Book {
         Some(served)
     }
 
-    /// The state as the engine keeps it.
+    /// The state last handed out was not kept by the engine (its call failed): the next
+    /// `state_changed` gives it again.
+    pub fn unsend(&mut self) {
+        self.sent = None;
+    }
+
+    /// The state as the recipe serves it (`Recipe::state`).
     pub fn served(&self) -> String {
         wf_json(&self.state)
     }
@@ -732,6 +753,73 @@ mod tests {
         );
         assert_eq!(b.state, before);
         assert_eq!(b.heap_bytes(), capacity);
+    }
+
+    /// What each operation that can grow the book adds to `heap_bytes`, through every doubling its
+    /// bound allows (spec 098, R7): never more than `MAX_BOOK_STEP`, the room asked before it.
+    #[test]
+    fn no_growing_operation_grows_the_book_by_more_than_the_step_it_asks_room_for() {
+        use super::super::limits::MAX_BOOK_STEP;
+        let slots = ids(&["e1", "e2"]);
+        let step = |b: &Book, before: usize, what: &str| {
+            let grown = b.heap_bytes().saturating_sub(before);
+            assert!(
+                grown <= MAX_BOOK_STEP,
+                "{what} grew the book by {grown} bytes"
+            );
+        };
+        // Handlers: zone, motion and equipment ones, up to the 32.
+        let mut b = book();
+        for n in 0..MAX_HANDLERS {
+            let before = b.heap_bytes();
+            let added = match n % 3 {
+                0 => b.add_zone((n % 4) as u8).map(|_| ()),
+                1 => b.add_motion().map(|_| ()),
+                // A new alias each time (up to its 512 bytes in all), the longest allowed.
+                _ => b
+                    .add_equipment(
+                        0,
+                        &format!("{n:02}{}", "a".repeat(MAX_ALIAS_BYTES - 2)),
+                        &slots,
+                    )
+                    .map(|_| ()),
+            };
+            step(&b, before, &format!("handler {n} ({added:?})"));
+        }
+        // Timers: every kind, up to the 16.
+        let mut b = book();
+        for n in 0..MAX_TIMERS {
+            let before = b.heap_bytes();
+            let timer = match n % 3 {
+                0 => NewTimer::After { due: 1000 },
+                1 => NewTimer::Every {
+                    due: 1000,
+                    period: 1000,
+                },
+                _ => NewTimer::At {
+                    hour: 7,
+                    minute: 30,
+                    last: None,
+                },
+            };
+            b.add_timer(timer).unwrap();
+            step(&b, before, &format!("timer {n}"));
+        }
+        // The state: keys one after the other up to its 512 bytes, then a value that grows.
+        let mut b = book();
+        for n in 0..40 {
+            let before = b.heap_bytes();
+            let _ = b.state_set(&format!("\"k{n}\""), "\"0123456789\"");
+            step(&b, before, &format!("state key {n}"));
+        }
+        let before = b.heap_bytes();
+        let _ = b.state_set("\"k0\"", &format!("\"{}\"", "z".repeat(200)));
+        step(&b, before, "a longer value");
+        // A restored state (a start's): at most the bound.
+        let mut b = book();
+        let before = b.heap_bytes();
+        b.state_restore(&[("\"k\"".to_string(), format!("\"{}\"", "r".repeat(480)))]);
+        step(&b, before, "a restored state");
     }
 
     #[test]
