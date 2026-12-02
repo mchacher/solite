@@ -263,12 +263,12 @@ in)`):
   http://172.31.255.1/` says so.
 - **What it serves.** A request that came in through the hotspot (its peer in `172.31.255.0/24`, or
   its local address `172.31.255.1`: either is enough; an IPv4 client seen as an IPv4-mapped IPv6 address is read as IPv4, and a
-  real IPv6 address or one that cannot be read counts as the hotspot) is served by the hotspot's rules only: any `Host`; `GET /wifi.html` and `/assets/<file>`
+  real IPv6 address or one that cannot be read counts as the hotspot: the box has no IPv6 address of its own, no link-local and no autoconfiguration, so the home always reaches it over IPv4) is served by the hotspot's rules only: any `Host`; `GET /wifi.html` and `/assets/<file>`
   (gzip; `wifi.html` is `no-cache`); a `GET` of any other page on another host, or of `/` or
   `/index.html`, answers 302 to the box's own page address, `http://172.31.255.1/wifi.html` (never taken from the request's `Host`; the Mac host's simulation uses its listen address); any other method on another host,
   and every other `/api/v1/...` path (the home, the first account's setup, the backup, the factory
   reset), whatever the token, answers 403 `{"error": "Wi-Fi setup only"}`; any other path is 404;
-  `/ws` is closed with 4003. The hotspot never takes the home's lock.
+  `/ws` is closed with 4003. A request on the hotspot whose body has not arrived within 5 seconds answers 408. The hotspot never takes the home's lock.
 - **Three routes**, Solite's own, only in that reach (404 everywhere else, behind the gate):
   `GET /api/v1/system/wifi` answers `{state: open|joining|joined|failed, error: null|wrongPassword|
   notFound|noAddress|failed, name, address, saved, closesIn, windowLeft}` (seconds, because the
