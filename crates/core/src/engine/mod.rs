@@ -39,7 +39,9 @@ pub use load::{LoadMeter, LoadSnapshot, load_line};
 use crate::devices::lock;
 use crate::home::{Home, Phase};
 use crate::orders::{Clock, OrderRunner};
-use crate::radio::{PairingEvent, Radio, RadioError, RadioTransport, cut_short_line};
+use crate::radio::{
+    Activity, PairingEvent, Radio, RadioError, RadioTransport, RouteUpdate, cut_short_line,
+};
 
 pub use crate::home::CLOSE_GRACE_MS;
 
@@ -188,36 +190,9 @@ pub fn run_metered<T: RadioTransport, C: FnMut() -> u64>(
             let mut guard = lock(home);
             let held = Instant::now();
             load.record_lock_wait(held.duration_since(waiting));
-            // The clock first: a date taken while it was not set moves before anything reads it.
-            guard.observe_wall(now);
-            // The announces first: a device's power source is known when it is added.
-            for item in &activity {
-                guard.devices.apply_activity(item, now);
-            }
-            for event in &events {
-                match event {
-                    PairingEvent::Measures(measures) => guard.measures(measures, now, fill)?,
-                    other => {
-                        sink(&other.line());
-                        for note in guard.devices.apply(other, now, fill)? {
-                            sink(&note);
-                        }
-                    }
-                }
-            }
-            // After the events: a device is in the store once it was identified.
-            for update in &routes {
-                guard.devices.set_route(update);
-            }
-            guard.pairing_mut().set_busy(&busy);
-            let status_changed = guard.devices.refresh_status(now);
-            // The zone aggregation (and the motion times) after each batch of measures, and
-            // when silence alone turned a device offline.
-            if status_changed || !events.is_empty() || !activity.is_empty() {
-                guard.recompute(now);
-            }
-            // What goes stale with time alone is seen at least once a minute.
-            guard.tick(now);
+            apply_batch(
+                &mut guard, now, &activity, &events, &routes, &busy, fill, sink,
+            )?;
             // The recipes get the events of this batch (and of the API's edits since the last
             // turn), then the timers that are due fire. Their orders join the queue below.
             guard.run_recipes((clocks.monotonic)(), now);
@@ -259,6 +234,59 @@ pub fn run_metered<T: RadioTransport, C: FnMut() -> u64>(
         lock(home).pairing_mut().finished();
     }
     Ok(true)
+}
+
+/// One batch of the radio into the home, under its lock: the clock, the announces, the events,
+/// the routes, the busy devices, the status, the zones and what goes stale with time.
+///
+/// Never inlined (spec 095): the recipes run right after it, on the same thread, and a script may
+/// use its whole stack limit (`SCRIPT_STACK_BYTES`) below the loop's frame. Inlined by fat LTO, the
+/// locals of this batch (about 4.5 KB, measured in the radio image's ELF) stayed in the loop's
+/// frame while the scripts ran, and a script at its limit could overrun the engine thread's 32 KB
+/// stack into the heap. Out of line, this frame is gone before the recipes run.
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn apply_batch(
+    guard: &mut Home,
+    now: u64,
+    activity: &[Activity],
+    events: &[PairingEvent],
+    routes: &[RouteUpdate],
+    busy: &[[u8; 8]],
+    fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>,
+    sink: &mut dyn FnMut(&str),
+) -> Result<(), RunError> {
+    // The clock first: a date taken while it was not set moves before anything reads it.
+    guard.observe_wall(now);
+    // The announces first: a device's power source is known when it is added.
+    for item in activity {
+        guard.devices.apply_activity(item, now);
+    }
+    for event in events {
+        match event {
+            PairingEvent::Measures(measures) => guard.measures(measures, now, fill)?,
+            other => {
+                sink(&other.line());
+                for note in guard.devices.apply(other, now, fill)? {
+                    sink(&note);
+                }
+            }
+        }
+    }
+    // After the events: a device is in the store once it was identified.
+    for update in routes {
+        guard.devices.set_route(update);
+    }
+    guard.pairing_mut().set_busy(busy);
+    let status_changed = guard.devices.refresh_status(now);
+    // The zone aggregation (and the motion times) after each batch of measures, and
+    // when silence alone turned a device offline.
+    if status_changed || !events.is_empty() || !activity.is_empty() {
+        guard.recompute(now);
+    }
+    // What goes stale with time alone is seen at least once a minute.
+    guard.tick(now);
+    Ok(())
 }
 
 /// One turn of the pairing window: the request of the API, the end of the time, the end of the

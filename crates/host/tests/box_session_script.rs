@@ -2028,15 +2028,99 @@ fn size_line(bytes: usize) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
+const CEILING_ERROR: &str = " ERROR: above the 80 % ceiling of the slot";
+
 #[test]
-fn an_image_above_75_percent_of_the_slot_gets_a_warning_and_a_small_one_does_not() {
+fn the_largest_image_not_above_the_ceiling_warns_without_an_error() {
+    assert_eq!(
+        size_line(3_355_443),
+        "box: 3276 KB, 79 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
+    );
+}
+
+#[test]
+fn the_first_byte_above_the_ceiling_adds_the_error_to_the_warning() {
     assert_eq!(
         size_line(3_355_444),
-        "box: 3276 KB, 80 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
+        format!(
+            "box: 3276 KB, 80 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot{CEILING_ERROR}"
+        )
     );
+}
+
+#[test]
+fn a_quarter_and_exactly_three_quarters_of_the_slot_get_no_warning_and_no_error() {
     assert_eq!(
         size_line(1_048_576),
         "box: 1024 KB, 25 % of the 4096 KB ota_0 slot"
+    );
+    assert_eq!(
+        size_line(3_145_728),
+        "box: 3072 KB, 75 % of the 4096 KB ota_0 slot"
+    );
+}
+
+/// `fw_size_above_ceiling` on `image` (or a path): its exit code and its stderr.
+fn above_ceiling(image: &Path) -> (Option<i32>, String) {
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg(r#". "$1"; SLOT_BYTES=4194304; fw_size_above_ceiling "$2""#)
+        .arg("sh")
+        .arg(FIRMWARE_LIB)
+        .arg(image)
+        .output()
+        .unwrap();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr).trim().to_string(),
+    )
+}
+
+#[test]
+fn the_ceiling_rule_says_above_from_the_first_byte_past_it_and_a_missing_file_is_not_a_pass() {
+    let dir = TempDir::new("ceiling");
+    let image = dir.path().join("app.bin");
+    for (bytes, code) in [(3_355_443, 1), (3_355_444, 0), (0, 1)] {
+        fs::write(&image, vec![0u8; bytes]).unwrap();
+        assert_eq!(above_ceiling(&image).0, Some(code), "{bytes} bytes");
+    }
+    let (code, message) = above_ceiling(&dir.path().join("missing.bin"));
+    assert_eq!(code, Some(2));
+    assert!(message.contains("not found"), "{message}");
+}
+
+/// `fw_size_verdict`, the box session's P5 choice, on an image of `bytes`.
+fn size_verdict(bytes: usize) -> String {
+    let dir = TempDir::new("verdict");
+    let image = dir.path().join("app.bin");
+    fs::write(&image, vec![0u8; bytes]).unwrap();
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg(r#". "$1"; SLOT_BYTES=4194304; fw_size_verdict radio "$2""#)
+        .arg("sh")
+        .arg(FIRMWARE_LIB)
+        .arg(&image)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+#[test]
+fn the_box_sessions_size_step_is_ko_above_the_ceiling_and_ok_below_it() {
+    let ko = size_verdict(3_355_444);
+    assert!(ko.starts_with("KO 3276 KB, 80 % of the"), "{ko}");
+    assert!(
+        ko.ends_with("ERROR: above the 80 % ceiling of the slot"),
+        "{ko}"
+    );
+    assert_eq!(
+        size_verdict(3_355_443),
+        "OK 3276 KB, 79 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
+    );
+    assert_eq!(
+        size_verdict(1_048_576),
+        "OK 1024 KB, 25 % of the 4096 KB ota_0 slot"
     );
 }
 

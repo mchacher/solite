@@ -6,14 +6,14 @@ ceiling's arithmetic, the CI cache). No flash: the box check is the user's next 
 
 ## Steps
 
-- [ ] 0. Measure before, on the branch as it is: `sh scripts/quiet.sh sh scripts/validate.sh
+- [x] 0. Measure before, on the branch as it is: `sh scripts/quiet.sh sh scripts/validate.sh
       --only firmware` (the size lines of every image, the job's time) and
       `sh scripts/quiet.sh sh scripts/validate.sh --only qemu` (the heap peak, the internal RAM
       minimum, the stacks' unused bytes, the script phase's peaks, from the log). Note them in the
       report.
-- [ ] 1. Living spec updated (spec.md's delta); `docs/memory-budget.md` (R6.1), the decision
+- [x] 1. Living spec updated (spec.md's delta); `docs/memory-budget.md` (R6.1), the decision
       (R6.2), the sentences of "No longer true".
-- [ ] 2. Code, in the order of the feature skill:
+- [x] 2. Code, in the order of the feature skill:
   1. types of the core: not applicable;
   2. logic in `crates/core`: not applicable;
   3. adapters, `firmware/`: R1 and R3 in `firmware/Cargo.toml`, R2 in `firmware/.cargo/config.toml`,
@@ -22,14 +22,14 @@ ceiling's arithmetic, the CI cache). No flash: the box check is the user's next 
   5. interface: not applicable.
   6. scripts: R5 in `scripts/lib/firmware.sh`, `scripts/validate.sh`, `scripts/box-session.sh`, `scripts/release.sh`;
      R4's `sdkconfig` check in `validate.sh`.
-- [ ] 3. Tests (one per row below); break the ceiling's comparison on purpose once (`-ge` for
+- [x] 3. Tests (one per row below); break the ceiling's comparison on purpose once (`-ge` for
       `-gt`) and see test 2 fail, then restore.
-- [ ] 4. Measure after: the same two commands as step 0; the radio image at most 3,000 KB (73 %)
+- [x] 4. Measure after: the same two commands as step 0; the radio image at most 3,000 KB (73 %)
       and at least 400 KB below step 0's; the QEMU figures within their limits; the figures in
       `docs/memory-budget.md`.
-- [ ] 5. Docs: the roadmap row and inbox lines are written at the merge (`docs/roadmap.html`, on
+- [x] 5. Docs: the roadmap row and inbox lines are written at the merge (`docs/roadmap.html`, on
       `main`, D101).
-- [ ] 6. `sh scripts/quiet.sh sh scripts/validate.sh --pre-merge` green; review by `code-reviewer`
+- [x] 6. `sh scripts/quiet.sh sh scripts/validate.sh --pre-merge` green; review by `code-reviewer`
       (Opus).
 
 ## Test plan
@@ -53,11 +53,12 @@ sources `scripts/lib/firmware.sh`); builds and QEMU through `validate.sh`.
 | 12 | Panic and abort diagnostics (R2, R4), by hand once | The kept radio ELF: `grep -ac 'panicked at'` (the spec's measure: 2 before and with the kept set); then a scratch QEMU image of the box's build with a `panic!` at start (as `box-session.sh`'s rollback image does, line 1382, not committed) | The string is in the ELF; the QEMU log holds `panicked at <file>:<line>` and `fw_broken` returns 0 on it. An ESP-IDF assertion is not provoked (no cheap way); its `abort() was called` comes from the panic handler, which R4 does not touch |
 | 13 | `release.sh` (R5.5) | A test of the release's size step with an image above the ceiling, as the other release checks are tested (`crates/host/tests/release_workflow.rs` or the release script's own test) | The release fails with R5.5's message; under the ceiling it goes on |
 | 14 | No test (named) | The CI's ESP-IDF cache downloaded once (D84), observed on the pull request; the toolchain dropping `optimize_for_size` (Cargo's error) | Noted in the report |
+| 16 | `validate.sh --only qemu` with fat LTO and the two `#[inline(never)]` (Found while building) | Green; the engine thread's unused stack bytes (`engine stack N of 32768 unused`) noted against 3292 B on record (2026-11-27) |
 | 15 | Unchanged | `cargo test -p solite-host --test box_session_script`, `--test release_workflow` | Green apart from rows 1 to 6's and 13's changes |
 
 ## Validation
 
-- [ ] Validate command green (`--pre-merge`)
+- [x] Validate command green (`--pre-merge`)
 - [ ] Agent review done (Opus, firmware critical), blocking findings fixed
 - [ ] Demo seen and approved by the user: the size lines before and after, the ceiling failing on
       purpose; the box session's check left for the user's next session (boot, `load:` and `heap:`

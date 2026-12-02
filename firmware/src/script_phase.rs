@@ -426,6 +426,10 @@ fn job(
 /// below what was free before its install) and `script phase: install 200, boot load ok,
 /// uninstall 200`. The home is left as it was: the script phase's own measures follow.
 #[allow(unsafe_code)]
+// Never inlined (spec 095): fat LTO put its locals (about 6.8 KB, measured in the ELF) into the
+// frame of `run`, which stays on the engine thread's stack under the depth script below: the
+// script at its stack limit then overran the thread's 32 KB into the heap.
+#[inline(never)]
 fn install_step(home: &Mutex<Home>) -> Result<(), String> {
     let mut seed = [0u8; 32];
     // SAFETY: `seed` is valid for writes of its length for the duration of the call.

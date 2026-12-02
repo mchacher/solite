@@ -1480,10 +1480,11 @@ step_p5() {
     fw_find_tools
     fw_build_table "$ROOT/firmware/partitions.csv" "$RUN/table.bin"
     fw_elf2image "$_elf" "$RUN/size.bin"
-    fw_size_line radio "$RUN/size.bin"
+    fw_size_verdict radio "$RUN/size.bin"
   ) 2>&1 | tail -n 1)
   case "$_line" in
-    "radio: "*" KB, "*" % of the "*) report P5 "image size" OK "${_line#radio: }" ;;
+    "OK "*" KB, "*" % of the "*) report P5 "image size" OK "${_line#OK }" ;;
+    "KO "*" KB, "*" % of the "*) report P5 "image size" KO "${_line#KO }" ;;
     *) report P5 "image size" KO "$_line" ;;
   esac
 }

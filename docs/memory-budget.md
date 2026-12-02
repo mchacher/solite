@@ -149,20 +149,63 @@ The radio image's application, as `esptool elf2image` writes it (the size line o
 | With spec 041's fixes after the box run (2026-11-26) | 2,964,768 bytes (2895 KB) | 70 % |
 | With spec 042 (2026-11-27): the install, update and removal code, the catalogue and the file checks, minus the script's 15 KB of source | 2966 KB | 72 % |
 | With spec 046 (2026-11-27): the native `motion-light` recipe's code (its crate, its registration) gone from the radio image, 34 KB smaller | 2932 KB | 71 % |
+| Before spec 095 (`main` at the merge of spec 093, 2026-12-02, `opt-level = "s"`, no LTO) | 3447 KB (3,512,336 bytes at `1e9fe9a`, 3430 KB) | 84 % (83 % at `1e9fe9a`) |
+| With spec 095 (2026-12-02): built for size, 440 KB smaller | 3,079,856 bytes (3007 KB) | 73 % |
 
 The difference, **134,560 bytes (131 KB)**, is the TLS client (ESP-IDF's HTTP client, `esp-tls`, the
 client side of mbedTLS), the common certificate bundle (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN`,
 the authorities of most of the web in one table in the flash) and the release code of the core and
 `fetch.rs`; the split between them is not measured. The bundle is in flash only (a verification
-reads it there). The image stays under the 75 percent the size line warns about, and the update's
-slot fits it twice over.
+reads it there). With spec 095 the image is under the 75 % the size line warns about and under the
+80 % ceiling `validate.sh` enforces; the update's slot fits it.
 
 The scripts' share (spec 041, R6.4): the QEMU image's script build (`sim,scripts`) is 2,298,608 bytes against
 1,528,656 for the same image without them (`sim`), **769,952 bytes (752 KB)** for QuickJS, `rquickjs`, the shim
 and the script, built for size (`opt-level = "s"`). The measuring image (1,528,848 bytes) and the box's own image
 (530,624 bytes) carry none of it (`scripts/validate.sh` searches their ELF for `JS_NewRuntime`). The radio
-image without the scripts is therefore about 2,164,000 bytes (2113 KB) on this tree; with them it is 69 % of
+image without the scripts was therefore about 2,164,000 bytes (2113 KB) on that tree; with them it was 69 % of
 the 4 MB slot, under the 75 % the size line warns about.
+
+### What takes the space, and what spec 095 did about it
+
+The linker map of the radio image before spec 095 (`libespidf.map`, the input sections summed by
+archive, in KB before the linker merges identical strings, so the shares are approximate and add up to
+more than the image: 3,589 against 3,430 KB at `1e9fe9a`):
+
+| Part | KB | Share |
+| ---- | -- | ----- |
+| The core (`solite-core`, Rust) | about 1,125 | 31 % |
+| The firmware's own Rust code (`firmware/src`) | about 480 | 13 % |
+| QuickJS and `rquickjs` (script recipes) | about 393 | 11 % |
+| Wi-Fi (Espressif's prebuilt libraries) | about 329 | 9 % |
+| Rust's `std`, `core`, `alloc`, the backtrace symbolizer, `compiler_builtins` | about 288 | 8 % |
+| Other ESP-IDF parts (FreeRTOS, HTTP server, FAT, flash, UART, heap, system) | about 257 | 7 % |
+| Other Rust crates (`sha2`, `serde_json`, `esp-idf-svc`, `curve25519-dalek`...) | about 195 | 5 % |
+| The embedded interface (gzip) | about 169 | 5 % |
+| TLS (mbedTLS, the certificate bundle, `esp-tls`, the HTTP client) | about 159 | 4 % |
+| lwIP and the network interface | about 106 | 3 % |
+| The C library (newlib, libm) | about 88 | 2 % |
+
+Levers kept, measured on the radio image of `1e9fe9a` (3,512,336 bytes before):
+
+| Lever | Saving |
+| ----- | ------ |
+| `lto = "fat"`, `codegen-units = 1` (`firmware/Cargo.toml`) | 179,120 bytes |
+| `build-std-features = ["optimize_for_size"]` (no backtrace symbolizer) and `log`'s `release_max_level_info` (`firmware/.cargo/config.toml`, `firmware/Cargo.toml`) | 217,184 bytes together |
+| `CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y` (`firmware/sdkconfig.defaults`) | 48,048 bytes |
+| Together | 444,352 bytes (434 KB) |
+
+Levers measured and rejected: `opt-level = "z"` (another 112 KB, slower on login, `load:` and JSON, until
+a box timing), `CONFIG_ESP_ERR_TO_NAME_LOOKUP=n` (7,904 bytes, unreadable error lines),
+`CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n` (528 bytes), `-Zlocation-detail=none` (34,992 bytes, a panic
+without its place), `-Cpanic=immediate-abort` (52,528 bytes, no panic message), `CONFIG_LWIP_IPV6=n`
+(24,048 bytes, changes the network). ESP-IDF's size optimisation and its log level were already in place.
+
+The ceiling: `SIZE_CEILING_PERCENT=80` in `scripts/lib/firmware.sh`, 3,355,443 bytes of the 4 MB slot.
+`validate.sh` fails, the box session's P5 is KO and `release.sh` refuses to sign above it.
+
+The engine thread's stack with fat LTO (D126): `engine stack 4984 of 32768 unused` in the QEMU run under
+a script at QuickJS's limit (3292 B on 2026-11-27 without LTO), the figure to watch.
 
 ## Not counted
 

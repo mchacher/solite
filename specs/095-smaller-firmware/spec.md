@@ -146,6 +146,32 @@ and the update format are unchanged. An update over the air carries the whole ch
 the application; R4's setting reaches the box's bootloader only at a USB flash, where it changes
 nothing that matters: the bootloader's assertions lose their text too).
 
+## Found while building
+
+R1 (`lto = "fat"`) made the QEMU engine run fail, deterministically: in the script phase, after
+`script depth-host` loads, `assert failed: xQueueSemaphoreTake queue.c:1713 (pxQueue->uxItemSize == 0)`,
+then a reset. Not R2, R3 or R4 (they pass with R1 off).
+
+- **Cause**: a stack overflow of the engine thread (32 KB, internal RAM). Fat LTO inlined cold
+  helpers with big locals into frames that stay live while a script runs: `script_phase::run` was
+  6896 B with LTO (under 500 B without), and on the radio image `radio_engine::drive` was 6352 B
+  and the spawn closure 2880 B, about 9.2 KB above every script call. The depth script then used
+  QuickJS's whole 16 KB limit below them and overran the stack bottom into the heap block under it;
+  a `Mutex::lock` found its semaphore overwritten. FreeRTOS checks the stack canary at a context
+  switch only, and the assert came first.
+- **Evidence**: with the engine stack at 48 KB the run passes and reports `engine stack 15016 of
+  49152 unused`, 34,136 B used, 1.4 KB past the real 32 KB. Without LTO the margin on record was
+  3292 B; fat LTO took about 4.6 KB of it.
+- **Fix** (no RAM cost, R1 to R4 unchanged): `#[inline(never)]` on `apply_batch` (the lock-held
+  batch work split out of `run_metered`, `crates/core/src/engine/mod.rs`; 4544 B off the script
+  path, `drive` 6352 -> 2304 B) and on `install_step` (`firmware/src/script_phase.rs`; `run`
+  6896 -> 528 B). With them QEMU passes with fat LTO: `engine stack 4984 of 32768 unused`.
+- **Rule** (D126): code that runs a script's host calls sits on a thread whose frames above the
+  scripts are kept small; a big cold helper above them is `#[inline(never)]`, and the engine
+  stack's unused bytes in the QEMU run are the check.
+- Not done: a check of the radio image's frame sizes above `run_recipes`, and a depth script run
+  on the radio image (an inbox line); the QEMU depth test runs on the sim harness's frames.
+
 ## Levers measured and rejected
 
 | Lever | Saving (bytes) | Why rejected |

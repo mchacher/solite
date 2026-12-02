@@ -10,6 +10,10 @@
 # The engine's limits, in KB (spec 016 R4.4): heap peak (D27) and internal RAM minimum free.
 PEAK_LIMIT_KB=350
 INTERNAL_MIN_KB=64
+# The ceiling of an image's size, in percent of the ota_0 slot (spec 095): above it validate.sh
+# fails, the box session's P5 is KO and release.sh refuses to sign. Raised by a decision, never by
+# a silent edit.
+SIZE_CEILING_PERCENT=80
 
 # The version is the workspace's, not written anywhere else.
 fw_version() {
@@ -81,14 +85,32 @@ fw_elf2image() {
   [ "$APP_SIZE" -le "$SLOT_BYTES" ] || fw_fail "app.bin ($APP_SIZE bytes) is larger than the ota_0 slot ($SLOT_BYTES bytes)."
 }
 
+# Whether an image is above the size ceiling (spec 095 R5.1): $1 its application image; needs
+# SLOT_BYTES (fw_build_table). Exit 0 above, 1 not above, 2 when the file is missing. The rule is
+# written here only.
+fw_size_above_ceiling() {
+  if [ ! -f "$1" ]; then echo "fw_size_above_ceiling: $1 not found" >&2; return 2; fi
+  _size=$(wc -c < "$1" | tr -d ' ')
+  [ $((_size * 100)) -gt $((SLOT_BYTES * SIZE_CEILING_PERCENT)) ]
+}
+
 # One line of the image sizes (spec 033 R7): $1 the image's name, $2 its application image; needs
 # SLOT_BYTES (fw_build_table). `<name>: <n> KB, <p> % of the <s> KB ota_0 slot`, with a warning
-# above 75 % of the slot.
+# above 75 % of the slot and an error above the ceiling (spec 095).
 fw_size_line() {
   size=$(wc -c < "$2" | tr -d ' ')
   line="$1: $((size / 1024)) KB, $((size * 100 / SLOT_BYTES)) % of the $((SLOT_BYTES / 1024)) KB ota_0 slot"
   [ $((size * 100)) -gt $((SLOT_BYTES * 75)) ] && line="$line WARNING: above 75 % of the slot"
+  if fw_size_above_ceiling "$2"; then line="$line ERROR: above the $SIZE_CEILING_PERCENT % ceiling of the slot"; fi
   echo "$line"
+}
+
+# The verdict of the box session's P5 on an image (spec 095 R5.4): `OK <text>` or, above the size
+# ceiling, `KO <text>`, the text being the size line without the image's name. $1 the name, $2 the
+# application image.
+fw_size_verdict() {
+  _vline=$(fw_size_line "$1" "$2")
+  if fw_size_above_ceiling "$2"; then echo "KO ${_vline#"$1": }"; else echo "OK ${_vline#"$1": }"; fi
 }
 
 # A broken boot. $1 the log, $2 the way to count resets: `qemu` (the ROM's reset line, "rst:", seen

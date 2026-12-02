@@ -2713,3 +2713,27 @@ or a cloud) have none.
 - **Alternatives**: a second runner or queue for ordered orders (a second place for the bounds and
   the deadline); sending the steps from the home, one per turn (holds state in RAM and ties the
   order to the loop's speed); Sowel's "at least one device" step rule (leaves the unsafe case above).
+
+## D126: A firmware built for size, an 80 % ceiling of the slot, and big cold helpers kept out of line (spec 095)
+
+2026-12-02. The radio image filled 83 % of its 4 MB `ota_0` slot and each feature added to it; a
+larger slot needs a new partition table, which only a USB flash of every box writes (D25).
+
+- **Decided**: the Rust release build uses `lto = "fat"` and `codegen-units = 1` (`opt-level` stays
+  `"s"`); `std` is built with `build-std-features = ["optimize_for_size"]` (no backtrace
+  symbolizer); `log` has `release_max_level_info`; ESP-IDF's assertions lose their text
+  (`CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y`). The radio image goes from 3447 KB (84 %) to
+  3007 KB (73 %), with the same log lines, API and partition table. Every image must stay under 80 %
+  of its slot (`SIZE_CEILING_PERCENT` in `scripts/lib/firmware.sh`): `validate.sh` fails, the box
+  session's P5 is KO, `release.sh` refuses to sign; raising it is a decision, never a silent edit.
+- **Stack rule**: fat LTO inlined cold helpers with large locals into frames that stay live while
+  a script runs, and the engine thread's 32 KB stack was overrun by a script at QuickJS's limit (a
+  silent heap corruption, seen as an `xQueueSemaphoreTake` assertion in QEMU). A big helper on the
+  path above the scripts is `#[inline(never)]` (`apply_batch` in `run_metered`, `install_step` in the
+  script phase), and the engine stack's unused bytes in the QEMU run are the check.
+- **Rejected**: `opt-level = "z"` (112 KB more, a speed risk before a box timing), `-Zlocation-detail=none`,
+  `-Cpanic=immediate-abort` (no place or message for a panic), `ESP_ERR_TO_NAME_LOOKUP=n` (8 KB,
+  unreadable errors), IPv6 off (changes the network), enterprise Wi-Fi off (no gain).
+- **Why**: size is bought where nothing the user or the scripts see changes; a ceiling makes the
+  next feature face the limit while it is built, not at an update that does not fit.
+- **Alternatives**: a larger slot (a USB flash of every box); removing a feature.
