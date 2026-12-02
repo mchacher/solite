@@ -373,7 +373,10 @@ while [ "$elapsed" -lt "$TIMEOUT" ]; do
     grep -a 'script phase: 8 scripts\|script phase: owner of a block' "$LOG" | tail -n 3
     REASON=$(fw_check_script_phase "$LOG") || show_failure "$REASON"
     grep -a 'script phase: install ' "$LOG" | tail -n 3
-    grep -a 'recipe: thread stack ' "$LOG" | tail -n 1
+    # The least of the four jobs (two installs, two uninstalls), the one the check reads: the last
+    # line is an uninstall's, which never runs the catalogue, the download or the signature check.
+    RECIPE_STACKS=$(grep -aoE 'recipe: thread stack [0-9]+ of 20480 bytes never used' "$LOG")
+    echo "$(echo "$RECIPE_STACKS" | sort -t' ' -k4 -n | head -n 1) (the least of $(echo "$RECIPE_STACKS" | grep -c .) jobs)"
     REASON=$(fw_check_recipe_install "$LOG") || show_failure "$REASON"
     exit 0
   fi
