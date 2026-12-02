@@ -2872,3 +2872,43 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
   box (a field Sowel's API does not have); a link mark in the top bar (a store read on every page
   for a fact that no longer changes what a page does); editing D91, D104 and D105 (a decision is
   replaced, never edited).
+
+## D128: No Rust thread started per call on the box: a job called more than about once a day runs on a permanent thread (fix of the thread leak, replaces D98's "a thread started for it")
+
+- **Date**: 2026-12-02. Found while reading a QEMU crash: every Rust `std::thread` the firmware
+  starts and joins on ESP-IDF loses 160 to 176 bytes of internal RAM for good.
+- **Cause**: the esp toolchain's `std` (no native thread-local storage on `espidf`) keeps
+  `thread::current` in a pthread key with no destructor and drops it from a second key whose
+  destructor defers itself one round. ESP-IDF's pthread cleanup
+  (`components/pthread/pthread_local_storage.c`) removes and frees each key's entry as it walks
+  them, destructor or not, so by the second round the first key's entry is gone and Rust's thread
+  record (48 bytes) with its parker (a 16-byte pthread mutex and its 84-byte FreeRTOS semaphore)
+  is never freed. POSIX keeps the values of keys without a destructor; ESP-IDF does not.
+- **Measured** (QEMU, 2026-12-02, the `impacts check:` line): 200 calls of the impacts' storage
+  with a thread per call lost 35,224 bytes (176 each); on a permanent thread, see
+  `docs/memory-budget.md`. On the box that storage is called on every dashboard load, zone page,
+  login and mode turning on: at a hundred calls a day, the 64 KB floor (D23) would be reached in
+  days to weeks, against "a month in an annex without intervention".
+- **Choice**: the impacts' storage (`JobStorage`, spec 071) runs every call on one `impacts`
+  thread started at boot (`storage::start_impacts_thread`, 10 KB in internal RAM, core 0), fed
+  through a channel, as the `script` and `recipe` threads (D83). The rule from now on: a thread
+  started and joined on the box runs at most about once a day in normal use; anything more
+  frequent goes to a permanent thread. The threads still started per job, each losing about 176
+  bytes once per job: `backup` (an export or a restore, by hand), `update` (an upload),
+  `update-pull` (a pull), `update-check` (a check by hand, at most one a minute, and the automatic
+  check, once a day), `recipe` only when the boot could not make the permanent one, `safe-home`
+  (once per boot in safe mode). The daily automatic check is about 5 KB a month (64 KB a year):
+  it stays for now, and the box's `heap:` line after a month says whether it must move to a
+  permanent thread too (the margin over the 64 KB floor is an estimate of a few KB).
+- **Not wired into the thread watch** (spec 081): a new watched thread is a new restart reason in
+  the core, the API and the interface, a change of behaviour and not a fix. A hung `impacts` thread
+  blocks its callers, which are watched: the workers (`workers-stuck`), the `script` thread
+  (`script-stuck`).
+- **Cost**: 10 KB of internal RAM held for the whole run instead of during each call; a call now
+  waits for the one before it (each already held the home's lock, so they ran one at a time).
+- **Alternatives**: starting job threads with `pthread_create` directly, so `std` never registers
+  them (any job that calls `thread::current()`, a blocking channel for one, would leak again,
+  unseen); freeing Rust's record by hand at the end of each thread (depends on `std`'s private
+  layout); a patched `std` or ESP-IDF (not ours to ship). To report upstream (esp-rs, ESP-IDF).
+- **Checked by**: the QEMU run (`scripts/qemu.sh`, in `validate.sh`) calls the impacts' storage 200
+  times and fails when the internal RAM loses more than 512 bytes (`fw_check_impacts_leak`).
