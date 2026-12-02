@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { MobileDrawer, Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
-import { AttachedBanner } from "./components/layout/AttachedBanner";
 import { SafeModeBanner } from "./components/layout/SafeModeBanner";
 import { TopBarFrame } from "./components/layout/TopBarFrame";
 import { NoRoomState, ZoneLoading, ZoneNotFound, ZonePage } from "./components/home/ZonePage";
@@ -163,7 +162,6 @@ function Home() {
           <TopBar onMenu={() => setMenuOpen(true)} zoneId={zone?.id ?? null} page={page} />
         </TopBarFrame>
         <SafeModeBanner />
-        <AttachedBanner />
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0">
           {error && <p className="text-body text-error">{error}</p>}
           {/* A page that fails to render shows its error here, the navigation stays usable; another

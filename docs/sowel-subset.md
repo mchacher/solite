@@ -327,7 +327,7 @@ pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119, D125).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -407,7 +407,8 @@ roles, a `standard` session passing only Sowel's allow-list cut to the routes th
 order, a zone order, a mode on, off or applied to a zone, a recipe action, `PUT /me`,
 `/me/preferences`, `/me/password`, the logout), the admin-only reads (`/users`, `/backup`, `GET
 /settings`), the revocation (a role or `enabled` that changes, a deletion and a password change end
-the account's sessions), Sowel's token keeping its rights (D91). Differences of value (D105): at
+the account's sessions), Sowel's token passing the same allow-list plus its own
+`DELETE /system/sowel` (D125). Differences of value (D105): at
 most 8 accounts (409 `Too many users`, also when the file would pass its cap) and a `users.json` of
 at most 4 KiB, read when a request needs it, never held in RAM, and not in the archive of `/backup`;
 the first account (`auth.json`) is always an enabled administrator (400 `Cannot change the first
@@ -419,8 +420,7 @@ names of 1 to 64 characters without a control character; `preferences` limited t
 for a file that cannot be understood (nothing is overwritten); 8 sessions in all, shared by every
 account; `GET /system/resources`, `GET /system/supervisor` and the `GET` of the pairing window are
 administrator-only (Sowel has no such routes) while `GET /system/sowel` stays open to every role;
-`PUT /me`, `/me/preferences` and `/me/password` are accepted while attached to Sowel (an account
-is not the home's configuration). Left out: an administrator's password reset (Sowel has none),
+`PUT /me`, `/me/preferences` and `/me/password` are open to every account. Left out: an administrator's password reset (Sowel has none),
 the notification
 preferences, two-factor authentication, API tokens and shared access.
 
@@ -468,8 +468,7 @@ family subset of four (`lights`, `shutters`, `heating`, `sensors`: Sowel's route
 same), no `timed` tile (the key is kept as given), `PUT /widgets/order` with at most 16 ids. The
 widgets are read from `dashboard-widgets.json` when a request needs them, never held in RAM, and
 the file is in the archive of `/backup`; deleting an equipment or a zone drops its widgets (Sowel's
-`ON DELETE CASCADE`). The API keeps the administrator's writes while attached to Sowel (D91): the
-interface's client refuses them.
+`ON DELETE CASCADE`).
 
 ## Script recipes
 

@@ -1,7 +1,7 @@
 //! `/dashboard/widgets` (Sowel's `src/api/routes/dashboard.ts`, spec 075): list, create, update,
 //! delete, reorder. Unknown fields of a body are ignored, as Sowel's routes do (the other routes
-//! of the box refuse them). No refusal while attached to Sowel: the interface's client refuses the
-//! writes (D91). The widgets are read from their file for each request and dropped with the
+//! of the box refuse them). No refusal while attached to Sowel (the box is the owner of its annex,
+//! D125). The widgets are read from their file for each request and dropped with the
 //! answer.
 
 use super::{Request, Response, error, failure, json, method_not_allowed, no_content};

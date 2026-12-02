@@ -29,15 +29,17 @@ fn admin_required() -> Response {
 /// Sowel's role gate for a `standard` session, after the token check and before any body is read:
 /// a write passes only on Sowel's allow-list, cut to the routes the box serves; the admin reads
 /// are refused (`/users`, `/backup`, `GET /settings` as Sowel's; the resources, the supervisor and
-/// the pairing window by decision D105). `None`: the request may go on. An administrator and
-/// Sowel's token are never refused here.
+/// the pairing window by decision D105). `None`: the request may go on. An administrator is never
+/// refused here; Sowel's token is a standard session plus its detach (decision D125).
 pub(super) fn standard_refusal(identity: &Identity, request: &Request) -> Option<Response> {
-    match identity {
-        Identity::Sowel
-        | Identity::Account {
-            role: Role::Admin, ..
-        } => return None,
-        Identity::Account { .. } => {}
+    if matches!(
+        identity,
+        Identity::Account {
+            role: Role::Admin,
+            ..
+        }
+    ) {
+        return None;
     }
     let path = request.path.split(['?', '#']).next().unwrap_or("");
     let rest = path
@@ -45,7 +47,11 @@ pub(super) fn standard_refusal(identity: &Identity, request: &Request) -> Option
         .and_then(|rest| rest.strip_prefix('/'))?;
     let segments: Vec<&str> = rest.split('/').collect();
     let refused = match request.method {
-        "POST" | "PUT" | "PATCH" | "DELETE" => !standard_write_allowed(request.method, &segments),
+        "POST" | "PUT" | "PATCH" | "DELETE" => {
+            !(standard_write_allowed(request.method, &segments)
+                || (matches!(identity, Identity::Sowel)
+                    && sowel_own_write(request.method, &segments)))
+        }
         _ => admin_read(&segments, request.method),
     };
     refused.then(admin_required)
@@ -64,6 +70,11 @@ fn standard_write_allowed(method: &str, segments: &[&str]) -> bool {
             | ("PUT", ["me"] | ["me", "preferences"] | ["me", "password"])
             | ("POST", ["auth", "logout"])
     )
+}
+
+/// The one write that only Sowel's token has beyond a standard session: its own detach.
+fn sowel_own_write(method: &str, segments: &[&str]) -> bool {
+    matches!((method, segments), ("DELETE", ["system", "sowel"]))
 }
 
 /// The reads only an administrator makes.

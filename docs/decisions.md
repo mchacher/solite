@@ -1914,6 +1914,10 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   detached. A `sowel.json` that is missing, unreadable or invalid is "not attached", logged, never a
   failure to start. Four Solite-only routes (`docs/sowel-subset.md`).
 
+- **Superseded in part by D125**: the "Attached" bullet (the interface reads only, the API keeps the
+  administrator's writes by convention) and "Sowel is the master by convention"; the token is a
+  standard session plus its detach.
+
 ## D92: Monitoring finishes: Sowel's `/health`, the update events, a supervisor card (spec 065)
 
 - **Date**: 2026-11-29. The user was asleep: the session decided, each point with its reason.
@@ -2285,6 +2289,8 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Not done**: a live event for widget changes (Sowel has none); recipe tiles, timed tiles and
   unserved types wait in the roadmap's inbox.
 
+- **Superseded in part by D125**: the "Attached to Sowel" bullet (the guard stays in the client).
+
 ## D105: Local users as Sowel's: two roles, the first account fixed, the others in a file never held in RAM (spec 077)
 
 - **Date**: 2026-11-29. The user asked for it (roadmap milestone U, placed right after the
@@ -2332,6 +2338,8 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   ceiling); the aggregation's `Index` (data by id, rebuilt on every recompute and on `GET
   /zones/aggregation`) is now sized once instead of growing by doubling, which held two tables
   at once: 4,104 bytes freed, 1,045,501 bytes, 3,075 under the ceiling (not raised).
+
+- **Superseded in part by D125**: the "Attached to Sowel" bullet (the client lets `/me` through).
 
 ## D106: The language picker as Sowel's: the theme kept in the browser, the language applied at login (spec 078)
 
@@ -2746,3 +2754,34 @@ for them, at most once a minute per meter and at each hour.
   rollback to an older release); the counters in the archive (an older release refuses an archive
   with an unknown file, and the box's export reads no slotted name: decided again with the
   half-hour log, 086c); a write every hour (086's increment table, before the user's 30 minutes).
+
+## D125: The link with Sowel, box side: the box stays editable while attached, and Sowel's token is a standard session plus its own detach (spec 100, replaces D91's, D104's and D105's "attached" bullets)
+
+2026-12-02. After the user's decisions of 2026-12-01 (spec 110: the box owns its annex, Sowel shows,
+orders and uses what the box has), the box's side of the link changes in two places. Its interface
+no longer reads only while attached: the API client's refusal of writes, the banner under the top
+bar and the dashboard's dependence on the link are gone, so every page behaves attached as it does
+detached. Sowel's token is no longer an administrator's: `users::standard_refusal` sends
+`Identity::Sowel` through Sowel's allow-list of spec 077 like a `standard` account, plus one arm,
+`DELETE /system/sowel` for the token only.
+
+- **Replaces**: D91's "Attached" bullet (the interface reads only, the API keeps the
+  administrator's writes by convention) and its "Sowel is the master by convention", D104's
+  "Attached to Sowel" bullet (the guard stays in the client) and D105's "Attached to Sowel" bullet
+  (the client lets `/me` through). The pairing, the token's shape, `sowel.json`, the revocation and
+  the event `system.sowel.changed` stand.
+- **Decided**: the token reads everything a standard session reads, orders equipments and zones,
+  switches modes, runs recipe actions, and detaches its own link; every other write is 403
+  `Admin access required` before any body is read, and the admin-only reads stay 403 for it. A
+  standard account never gets the detach (the arm is `Identity::Sowel`'s). No third role, no list of
+  its own. No banner and no top-bar mark: the card is where the link is managed. The card shows the
+  address to type in Sowel with the code: the page's `window.location.origin`, computed in the
+  browser (the box cannot know the name or port the person used, and no route is added).
+- **Why**: the token travels in clear on the local network and Sowel will configure nothing on the
+  box; "pair a sensor and pick the room" (the true north) must not need a detach first.
+- **Rollback**: a build before 110a makes the token an administrator's again and the interface
+  read only again; nothing is lost. A release note line says so.
+- **Alternatives**: a `Role::Sowel` (a list to keep in step with Sowel's); the address served by the
+  box (a field Sowel's API does not have); a link mark in the top bar (a store read on every page
+  for a fact that no longer changes what a page does); editing D91, D104 and D105 (a decision is
+  replaced, never edited).

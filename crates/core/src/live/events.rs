@@ -135,7 +135,7 @@ pub enum EngineEvent {
     #[serde(rename = "sunlight.changed")]
     SunlightChanged,
     /// The box was attached to a Sowel or detached (topic `system`); Solite's own (spec 064), so
-    /// that an open page turns read-only or editable without a reload.
+    /// that an open page's card follows an attach made from Sowel's side.
     #[serde(rename = "system.sowel.changed")]
     SowelChanged { attached: bool },
     /// A release newer than the running one was found by a check (topic `system`); Sowel's

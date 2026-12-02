@@ -774,7 +774,7 @@ describe("App, the safe-mode banner (spec 092)", () => {
     expect(banner()).toBeNull();
   });
 
-  it("attached to a Sowel and safe: both banners, the safe-mode one first", async () => {
+  it("attached to a Sowel and safe: the safe-mode banner alone (spec 100)", async () => {
     await boot(
       { zones: tree() },
       {
@@ -789,12 +789,10 @@ describe("App, the safe-mode banner (spec 092)", () => {
         },
       },
     );
-    const safe = await screen.findByText(/Safe mode: the box restarted too often/);
-    const attached = await screen.findByText(/Attached to Sowel: this page reads only/);
-    const lines = screen.getAllByRole("status");
-    expect(lines.indexOf(safe.closest('[role="status"]') as HTMLElement)).toBeLessThan(
-      lines.indexOf(attached.closest('[role="status"]') as HTMLElement),
-    );
+    await screen.findByText(/Safe mode: the box restarted too often/);
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.queryByText(/Attached to Sowel/)).toBeNull();
+    expect(screen.queryByText(/reads only/)).toBeNull();
   });
 
   it("a later read answering 401 sends the session to the login screen, banner gone", async () => {
