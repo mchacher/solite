@@ -1,4 +1,4 @@
-//! The JSON depth guard (spec 099, D124): a body nested beyond `MAX_JSON_DEPTH` is 400 before any
+//! The JSON depth guard (found while building spec 099): a body nested beyond `MAX_JSON_DEPTH` is 400 before any
 //! parse, on every route that reads a JSON body: the public routes, the accounts', the recipe
 //! jobs' and the general dispatch. Called through `handle_guarded`, as the host does.
 
@@ -213,4 +213,28 @@ fn a_body_nested_127_levels_is_refused_whatever_the_method_and_the_declared_type
             }
         }
     }
+}
+
+#[test]
+fn a_string_ending_in_an_escaped_backslash_or_quote_does_not_hide_the_nesting_after_it() {
+    let server = Server::new();
+    let deep = nested(MAX_JSON_DEPTH + 1, "1");
+    for text in [r#""a\\""#, r#""a\"""#, r#""\\\\""#] {
+        let body = format!("[{text}, {deep}]");
+        assert_eq!(
+            server.refusal("PUT", "/api/v1/settings", true, &body),
+            Some(REFUSAL.to_string()),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn a_websocket_subscribe_nested_too_deeply_is_ignored_before_any_parse() {
+    use solite_core::live::parse_subscribe;
+    assert!(parse_subscribe(r#"{"type":"subscribe","topics":["system"]}"#).is_some());
+    assert!(parse_subscribe(&"[".repeat(127)).is_none());
+    let deep = nested(MAX_JSON_DEPTH, "1");
+    let body = format!(r#"{{"type":"subscribe","topics":["system"],"x":{deep}}}"#);
+    assert!(parse_subscribe(&body).is_none());
 }
