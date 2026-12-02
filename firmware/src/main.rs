@@ -15,6 +15,8 @@ mod fetch;
 mod health;
 #[cfg(feature = "radio")]
 mod http_server;
+#[cfg(feature = "sim")]
+mod impacts_check;
 #[cfg(any(feature = "radio", feature = "sim", feature = "power-cut-probe"))]
 mod job_thread;
 #[cfg(feature = "radio")]
@@ -132,6 +134,7 @@ fn log_network() {
 #[cfg(feature = "sim")]
 fn run_engine() {
     update_check::run();
+    impacts_check::run();
     if let Err(e) = simulated::seed() {
         log::error!("{e}");
         return;

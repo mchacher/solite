@@ -367,6 +367,9 @@ while [ "$elapsed" -lt "$TIMEOUT" ]; do
     grep -a 'update pull check: ' "$LOG" | tail -n 1
     grep -a 'update-pull: thread stack ' "$LOG" | tail -n 1
     REASON=$(fw_check_update_stack "$LOG") || show_failure "$REASON"
+    grep -a 'impacts check: ' "$LOG" | tail -n 1
+    grep -a 'impacts: thread stack ' "$LOG" | tail -n 1
+    REASON=$(fw_check_impacts_leak "$LOG") || show_failure "$REASON"
     grep -a 'recipes: script ' "$LOG" | tail -n 3
     grep -a 'script phase: ' "$LOG" | tail -n 2
     grep -a 'script sizes: ' "$LOG" | tail -n 2
