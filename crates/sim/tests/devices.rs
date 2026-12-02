@@ -520,3 +520,184 @@ fn the_shipped_relay_duo_scenario_reports_output_1_on_then_output_2_off_from_the
         .collect();
     assert_eq!(endpoints, vec![1, 2]);
 }
+
+// ---- The kinds of spec 097 ----
+
+/// One device of this kind (and the extra device fields), joined at 2 s, then these events
+/// (each `at` after the setup). The events of pairing and of the reports, and the simulator.
+fn brand(
+    kind: &str,
+    extra: &str,
+    events: &str,
+) -> (support::Sim, Vec<solite_core::radio::PairingEvent>) {
+    let json = format!(
+        r#"{{ "devices": [ {{ "id": "d", "kind": "{kind}", "eui64": "00124B0000000009" {extra} }} ],
+             "events": [ {{ "at": "2s", "device": "d", "do": "join" }}, {events} ] }}"#
+    );
+    let mut s = sim(&json, None, 1);
+    s.start().unwrap();
+    let mut events = s.pair(30);
+    events.extend(s.poll_for(60_000));
+    (s, events)
+}
+
+#[test]
+fn an_aqara_weather_sensor_reports_by_itself_and_its_battery_is_the_lumi_structure() {
+    let (s, events) = brand(
+        "lumi-weather",
+        "",
+        r#"{ "at": "40s", "device": "d", "do": "report", "temperature": 21.5, "humidity": 50.0,
+             "pressure": 1012, "battery": 2950 }"#,
+    );
+    assert_eq!(
+        identified(&events),
+        vec![(Some("LUMI".to_string()), Some("lumi.weather".to_string()))]
+    );
+    assert_eq!(
+        measure_lines(&events),
+        vec![
+            "0x00124B0000000009 temperature 21.5 °C",
+            "0x00124B0000000009 humidity 50 %",
+            "0x00124B0000000009 voltage 2.95 V",
+            "0x00124B0000000009 pressure 1012 hPa",
+        ]
+    );
+    // The host sent it neither a Bind nor a Configure Reporting.
+    assert_eq!(s.ncp.borrow().devices[0].setup_requests(), (0, 0));
+}
+
+#[test]
+fn an_aqara_door_sensors_contact_is_an_on_off_report_0_closed_1_open() {
+    let (_s, events) = brand(
+        "lumi-contact",
+        "",
+        r#"{ "at": "40s", "device": "d", "do": "report", "contact": true },
+           { "at": "41s", "device": "d", "do": "report", "contact": false, "battery": 2900 }"#,
+    );
+    assert_eq!(
+        measure_lines(&events),
+        vec![
+            "0x00124B0000000009 light_state off",
+            "0x00124B0000000009 voltage 2.9 V",
+            "0x00124B0000000009 light_state on",
+        ]
+    );
+}
+
+#[test]
+fn an_aqara_motion_sensor_reports_the_occupied_bit_and_the_raw_lux_never_no_motion() {
+    let (_s, events) = brand(
+        "lumi-motion",
+        "",
+        r#"{ "at": "40s", "device": "d", "do": "report", "motion": true, "illuminance": 150,
+             "battery": 3000 }"#,
+    );
+    assert_eq!(
+        measure_lines(&events),
+        vec![
+            "0x00124B0000000009 voltage 3 V",
+            "0x00124B0000000009 motion true",
+            // The ZCL's logarithm of 150: the model's reading takes the raw value instead.
+            "0x00124B0000000009 luminosity 1 lx",
+        ]
+    );
+}
+
+#[test]
+fn an_aqara_leak_sensor_is_enrolled_and_sends_a_zone_notification() {
+    let (s, events) = brand(
+        "lumi-leak",
+        "",
+        r#"{ "at": "40s", "device": "d", "do": "report", "water_leak": true, "battery": 2900 }"#,
+    );
+    assert!(events.iter().any(|e| {
+        e.line()
+            .ends_with("none (the device reports by itself), enrolled (water leak)")
+    }));
+    assert_eq!(
+        measure_lines(&events),
+        vec![
+            "0x00124B0000000009 voltage 2.9 V",
+            "0x00124B0000000009 alarm true",
+            "0x00124B0000000009 tamper false",
+        ]
+    );
+    assert_eq!(s.ncp.borrow().devices[0].setup_requests(), (0, 0));
+}
+
+#[test]
+fn an_aqara_mini_switch_sends_on_off_for_the_aq2_and_multistate_for_the_b1acn01() {
+    let press = |name: &str| {
+        format!(r#"{{ "at": "40s", "device": "d", "do": "report", "action": "{name}" }}"#)
+    };
+    let (_s, events) = brand("lumi-button", "", &press("single"));
+    assert_eq!(
+        measure_lines(&events),
+        vec!["0x00124B0000000009 light_state on"]
+    );
+    // A click count and a multistate value are the radio's hidden kinds: nothing shown.
+    let (_s, events) = brand("lumi-button", "", &press("double"));
+    assert!(measure_lines(&events).is_empty());
+    assert_eq!(support::measures(&events)[0].measures[0].kind, "clicks");
+    let (_s, events) = brand(
+        "lumi-button",
+        r#", "model": "lumi.remote.b1acn01""#,
+        &press("hold"),
+    );
+    assert_eq!(support::measures(&events)[0].measures[0].kind, "multistate");
+}
+
+#[test]
+fn a_radiator_valve_refuses_the_battery_percentage_and_reports_its_voltage_in_100_mv() {
+    let (_s, events) = brand(
+        "radiator-valve",
+        "",
+        r#"{ "at": "40s", "device": "d", "do": "report", "temperature": 19.5, "setpoint": 20.0,
+             "battery": 2900 }"#,
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e.line().ends_with("battery, thermostat"))
+    );
+    assert_eq!(
+        measure_lines(&events),
+        vec![
+            "0x00124B0000000009 local_temperature 19.5 °C",
+            "0x00124B0000000009 setpoint 20 °C",
+            "0x00124B0000000009 voltage 2.9 V",
+        ]
+    );
+}
+
+#[test]
+fn the_odace_dimmer_answers_on_endpoint_3_and_the_legrand_shutter_needs_its_code() {
+    let (_s, events) = brand(
+        "odace-dimmer",
+        "",
+        r#"{ "at": "40s", "device": "d", "do": "report", "light_state": "on" }"#,
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e.line().ends_with("light_state, light_brightness"))
+    );
+    let on_endpoint_3 = support::measures(&events)
+        .iter()
+        .any(|m| m.endpoint == 3 && m.lines()[0].ends_with("light_state on"));
+    assert!(on_endpoint_3, "{events:?}");
+    let (_s, events) = brand(
+        "legrand-shutter",
+        "",
+        r#"{ "at": "40s", "device": "d", "do": "report", "position": 60 }"#,
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e.line().ends_with("shutter_position"))
+    );
+    assert_eq!(
+        measure_lines(&events),
+        vec!["0x00124B0000000009 shutter_position 60 %"]
+    );
+}

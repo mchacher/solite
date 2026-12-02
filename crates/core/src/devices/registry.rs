@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use serde_json::{Number, Value};
 
 use super::catalog::{self, DataSpec, OrderSpec};
+use super::known::{self, Known, Reading};
 use super::model::{
     Device, DeviceData, DeviceOrder, DeviceStatus, DeviceWithDetails, Id, PowerSource, Route,
     ValueType,
@@ -498,9 +499,60 @@ impl Devices {
                 self.touch(index, now);
             }
         }
+        // A model of the table gets the data and orders its entry gives (spec 097, R1), as if
+        // their reporting had been set up.
+        let listed = self.items[index]
+            .device
+            .model
+            .as_deref()
+            .map(|m| m.trim_matches([' ', '\0']))
+            .and_then(known::find)
+            .and_then(known::entry);
+        if let Some(entry) = listed {
+            self.add_given(index, entry, now, random)?;
+        }
         self.mark_seen(index, now);
         self.refresh_status(now);
         Ok(notes)
+    }
+
+    /// The entry of the table of known models the device at `index` has.
+    fn known_entry(&self, index: usize) -> Option<&'static Known> {
+        // Looked up per use, no index kept (memory budget): a handful of short compares.
+        known::entry(known_at_load(self.items.get(index)?)?)
+    }
+
+    /// The data and orders a known model's entry gives (R1): its clusters', then its IAS zone
+    /// type's.
+    fn add_given(
+        &mut self,
+        index: usize,
+        entry: &Known,
+        now: u64,
+        random: Random,
+    ) -> Result<(), String> {
+        let mut added = false;
+        for cluster in entry.given {
+            for spec in catalog::data_for_cluster(*cluster) {
+                added |= self.add_data(index, spec, random)?;
+            }
+            for spec in catalog::orders_for_cluster(*cluster) {
+                added |= self.add_order(index, spec, random)?;
+            }
+        }
+        if let Some(zone_type) = entry.zone {
+            for spec in catalog::data_for_zone_type(zone_type) {
+                added |= self.add_data(index, spec, random)?;
+            }
+        }
+        if added {
+            self.items[index]
+                .orders
+                .sort_by_key(|o| catalog::order_rank(&o.key));
+            self.items[index].orders.shrink_to_fit();
+            self.sorted(index, now);
+        }
+        Ok(())
     }
 
     /// The reporting of these clusters was set up: the device gets their data and orders (the
@@ -810,10 +862,16 @@ impl Devices {
             .data
             .iter()
             .any(|d| catalog::output_endpoint(&d.key).is_some());
+        // A model that pins its main endpoint (spec 097, R8) keeps it once the pairing set it
+        // there (`pin_endpoint`: only when the device lists it); any other device is as before.
+        let pinned = self.known_entry(index).and_then(|k| k.endpoint);
         let route = &mut self.items[index].route;
+        let pinned = pinned.filter(|e| route.endpoint == Some(*e));
         let new = Route {
             nwk: Some(update.nwk),
-            endpoint: if multi_output {
+            endpoint: if let Some(endpoint) = pinned {
+                Some(endpoint)
+            } else if multi_output {
                 route.endpoint
             } else {
                 update.endpoint.or(route.endpoint)
@@ -821,6 +879,20 @@ impl Devices {
         };
         if *route != new {
             *route = new;
+            self.definitions = true;
+        }
+    }
+
+    /// A model that pins its main endpoint (spec 097, R8) has its route there as soon as it is
+    /// set up, so that an order sent before any frame goes to the right endpoint.
+    fn pin_endpoint(&mut self, eui64: [u8; 8], main_endpoint: u8) {
+        let Some(index) = self.index_of(&eui64) else {
+            return;
+        };
+        if self.known_entry(index).and_then(|k| k.endpoint) == Some(main_endpoint)
+            && self.items[index].route.endpoint != Some(main_endpoint)
+        {
+            self.items[index].route.endpoint = Some(main_endpoint);
             self.definitions = true;
         }
     }
@@ -858,6 +930,31 @@ impl Devices {
         };
         let Some(index) = self.index_of(&eui64) else {
             return Ok(());
+        };
+        // A known model's own reading of the frame comes before the generic application (R3,
+        // R5 to R7).
+        let read;
+        let event = match self.known_entry(index) {
+            Some(entry) => {
+                let data = &self.items[index].data;
+                let has_contact = data.iter().any(|d| d.key == "contact");
+                let mut measures = known::read(entry, &event.measures, has_contact);
+                // A door sensor paired again over its old light keeps both: its `state` follows
+                // the On/Off reports next to its `contact` (R5).
+                if entry.reading == Reading::LumiContact
+                    && has_contact
+                    && data.iter().any(|d| d.key == "state")
+                {
+                    measures.extend(event.measures.iter().filter(|m| m.kind == "light_state"));
+                }
+                read = MeasureEvent {
+                    sender: event.sender,
+                    endpoint: event.endpoint,
+                    measures,
+                };
+                &read
+            }
+            None => event,
         };
         let mut added = false;
         for measure in &event.measures {
@@ -1148,6 +1245,14 @@ impl Devices {
                 if let Some(enrollment) = enrollment {
                     notes.extend(self.zone_enrolled(*eui64, enrollment, now, random)?);
                 }
+                self.pin_endpoint(*eui64, *main_endpoint);
+                Ok(notes)
+            }
+            PairingEvent::ReportsByItself { eui64, enrollment } => {
+                let mut notes = Vec::new();
+                if let Some(enrollment) = enrollment {
+                    notes.extend(self.zone_enrolled(*eui64, enrollment, now, random)?);
+                }
                 Ok(notes)
             }
             PairingEvent::Measures(event) => {
@@ -1156,6 +1261,43 @@ impl Devices {
             }
             _ => Ok(Vec::new()),
         }
+    }
+
+    /// The motion sensors of the table that report only "motion" (spec 097, R7) have their
+    /// `occupancy` turned false `MOTION_TIMEOUT_MS` after the last report that set it true (or
+    /// at once when its `lastUpdated` is unknown); a `lastUpdated` after `now` counts as now.
+    /// `updated` is told as for a measure. True when something changed.
+    pub fn expire_motion(
+        &mut self,
+        now: u64,
+        updated: &mut dyn FnMut(&Device, &DeviceData, &Value),
+    ) -> bool {
+        let mut changed = false;
+        for index in 0..self.items.len() {
+            if self.known_entry(index).map(|k| k.reading) != Some(Reading::LumiMotion) {
+                continue;
+            }
+            let DeviceWithDetails { device, data, .. } = &mut self.items[index];
+            let Some(data) = data.iter_mut().find(|d| d.key == "occupancy") else {
+                continue;
+            };
+            // A `lastUpdated` after now (the clock was set back) counts as now: the 90 s start
+            // again from now.
+            if data.last_updated.is_some_and(|at| at > now) {
+                data.last_updated = Some(now);
+            }
+            let expired = data.value == Value::Bool(true)
+                && data
+                    .last_updated
+                    .is_none_or(|at| now.saturating_sub(at) > known::MOTION_TIMEOUT_MS);
+            if expired {
+                let previous = set_value(data, Value::Bool(false), now);
+                self.states |= state_changed(data, &previous);
+                updated(device, data, &previous);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Applies what a device did (see `Radio::take_activity`).
@@ -1333,6 +1475,25 @@ fn set_value(data: &mut DeviceData, value: Value, now: u64) -> Value {
 /// marked by the `lastSeen` that moves with every message.
 fn state_changed(data: &DeviceData, previous: &Value) -> bool {
     data.value_type != ValueType::Number && data.value != *previous
+}
+
+/// The table entry a stored device has at load (spec 097): its model is looked up on the cleaned
+/// text, and a device that lacks the data the entry gives was paired before the table: it is not
+/// known, so it is read as before until it is paired again.
+fn known_at_load(item: &DeviceWithDetails) -> Option<u8> {
+    let model = item.device.model.as_deref()?.trim_matches([' ', '\0']);
+    let index = known::find(model)?;
+    let entry = known::entry(index)?;
+    let has = |key: &str| item.data.iter().any(|d| d.key == key);
+    let clusters = entry
+        .given
+        .iter()
+        .flat_map(|c| catalog::data_for_cluster(*c));
+    let zone = entry.zone.into_iter().flat_map(catalog::data_for_zone_type);
+    clusters
+        .chain(zone)
+        .all(|spec| has(spec.key))
+        .then_some(index)
 }
 
 fn power_of(capability: u8) -> PowerSource {

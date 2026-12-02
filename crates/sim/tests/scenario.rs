@@ -584,3 +584,110 @@ fn an_endpoint_other_than_1_or_2_or_on_another_kind_is_refused_naming_the_event_
         "scenario: s.json: events[0].endpoint: not allowed with \"join\""
     );
 }
+
+// ---- The kinds of spec 097 ----
+
+#[test]
+fn the_new_kind_names_parse_with_their_report_fields() {
+    let json = r#"{ "devices": [
+        { "id": "w", "kind": "lumi-weather", "eui64": "00124B0000000001" },
+        { "id": "c", "kind": "lumi-contact", "eui64": "00124B0000000002" },
+        { "id": "m", "kind": "lumi-motion", "eui64": "00124B0000000003" },
+        { "id": "l", "kind": "lumi-leak", "eui64": "00124B0000000004" },
+        { "id": "b", "kind": "lumi-button", "eui64": "00124B0000000005" },
+        { "id": "v", "kind": "radiator-valve", "eui64": "00124B0000000006" },
+        { "id": "o", "kind": "odace-dimmer", "eui64": "00124B0000000007" },
+        { "id": "s", "kind": "legrand-shutter", "eui64": "00124B0000000008" }
+      ], "events": [
+        { "at": "1s", "device": "w", "do": "report", "temperature": 20, "pressure": 1013, "battery": 2950 },
+        { "at": "1s", "device": "c", "do": "report", "contact": false },
+        { "at": "1s", "device": "m", "do": "report", "motion": true, "illuminance": 12 },
+        { "at": "1s", "device": "l", "do": "report", "water_leak": true },
+        { "at": "1s", "device": "b", "do": "report", "action": "triple" },
+        { "at": "1s", "device": "v", "do": "report", "setpoint": 21, "battery": 3000 },
+        { "at": "1s", "device": "o", "do": "report", "light_state": "off" },
+        { "at": "1s", "device": "s", "do": "report", "position": 10 }
+      ] }"#;
+    let scenario = Scenario::parse(json, "s.json").unwrap();
+    assert_eq!(scenario.devices.len(), 8);
+    assert_eq!(scenario.devices[0].kind.name(), "lumi-weather");
+    let Action::Report(first) = &scenario.events[0].action else {
+        panic!("a report")
+    };
+    assert_eq!(
+        (first.pressure, first.battery_mv, first.battery),
+        (Some(1013), Some(2950), None)
+    );
+}
+
+#[test]
+fn a_field_a_new_kind_does_not_allow_or_with_a_bad_value_names_the_event_and_the_field() {
+    let scenario = |kind: &str, fields: &str| {
+        format!(
+            r#"{{ "devices": [ {{ "id": "d", "kind": "{kind}", "eui64": "00124B0000000001" }} ],
+                 "events": [ {{ "at": "1s", "device": "d", "do": "report", {fields} }} ] }}"#
+        )
+    };
+    for (kind, fields, message) in [
+        (
+            "lumi-weather",
+            r#""motion": true"#,
+            "events[0].motion: not allowed for kind lumi-weather",
+        ),
+        (
+            "lumi-contact",
+            r#""light_state": "on""#,
+            "events[0].light_state: not allowed for kind lumi-contact",
+        ),
+        (
+            "lumi-motion",
+            r#""motion": false"#,
+            "events[0].motion: must be true",
+        ),
+        (
+            "lumi-weather",
+            r#""battery": 80"#,
+            "events[0].battery: must be a whole number of millivolts from 2000 to 3600",
+        ),
+        (
+            "lumi-button",
+            r#""action": "toggle""#,
+            "events[0].action: must be single, double, triple or quadruple",
+        ),
+        (
+            "lumi-leak",
+            r#""water_leak": "yes""#,
+            "events[0].water_leak: must be true or false",
+        ),
+        (
+            "lumi-motion",
+            r#""illuminance": 70000"#,
+            "events[0].illuminance: must be a whole number from 0 to 65534",
+        ),
+        (
+            "temperature-humidity",
+            r#""pressure": 1000"#,
+            "events[0].pressure: not allowed for kind temperature-humidity",
+        ),
+    ] {
+        let error = Scenario::parse(&scenario(kind, fields), "s.json").unwrap_err();
+        assert!(error.contains(message), "{kind} {fields}: {error}");
+    }
+}
+
+#[test]
+fn a_model_with_nul_characters_is_kept_and_counted_in_its_32_characters() {
+    let device = |model: &str| {
+        format!(
+            r#"{{ "devices": [ {{ "id": "d", "kind": "plug", "eui64": "00124B0000000001",
+                 "manufacturer": "Legrand", "model": "{model}" }} ] }}"#
+        )
+    };
+    let nuls = "\\u0000".repeat(14);
+    let ok = Scenario::parse(&device(&format!(" Connected outlet{nuls}")), "s.json").unwrap();
+    let model = ok.devices[0].model.clone().unwrap();
+    assert_eq!(model.chars().count(), 31);
+    assert!(model.ends_with('\0'));
+    let too_long = "\\u0000".repeat(16);
+    assert!(Scenario::parse(&device(&format!(" Connected outlet{too_long}")), "s.json").is_err());
+}

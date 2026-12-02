@@ -535,3 +535,68 @@ fn a_thermostat_gives_its_temperature_and_setpoint_and_drops_the_invalid() {
         "not an int16"
     );
 }
+
+// ---- Spec 097: the hidden kinds ----
+
+#[test]
+fn an_illuminance_report_gives_the_logarithm_then_the_raw_value_and_decode_keeps_one_measure() {
+    use solite_core::radio::measures::from_records;
+    let records = [AttributeRecord {
+        attribute: 0x0000,
+        data_type: 0x21,
+        value: vec![0x17, 0x00],
+    }];
+    let measures = from_records(0x0400, &records);
+    let lines: Vec<String> = measures.iter().map(|m| m.to_string()).collect();
+    assert_eq!(lines, vec!["luminosity 1 lx", "luminosity_raw 23 lx"]);
+    let one = decode(0x0400, 0x0000, 0x21, &[0x17, 0x00]).unwrap();
+    assert_eq!(one.to_string(), "luminosity 1 lx");
+    // The invalid value gives neither.
+    let invalid = [AttributeRecord {
+        attribute: 0x0000,
+        data_type: 0x21,
+        value: vec![0xFF, 0xFF],
+    }];
+    assert!(from_records(0x0400, &invalid).is_empty());
+}
+
+#[test]
+fn the_click_count_and_the_multistate_value_are_hidden_kinds() {
+    use solite_core::radio::PairingEvent;
+    use solite_core::radio::measures::from_records;
+    use solite_core::radio::{MeasureEvent, Sender};
+    let clicks = from_records(
+        0x0006,
+        &[AttributeRecord {
+            attribute: 0x8000,
+            data_type: 0x20,
+            value: vec![2],
+        }],
+    );
+    assert_eq!(clicks.len(), 1);
+    assert_eq!(
+        (clicks[0].kind, clicks[0].value),
+        ("clicks", Value::Number(2.0))
+    );
+    let multistate = from_records(
+        0x0012,
+        &[AttributeRecord {
+            attribute: 0x0055,
+            data_type: 0x21,
+            value: vec![1, 0],
+        }],
+    );
+    assert_eq!(
+        (multistate[0].kind, multistate[0].value),
+        ("multistate", Value::Number(1.0))
+    );
+    let mut all = clicks;
+    all.extend(multistate);
+    let event = MeasureEvent {
+        sender: Sender::Nwk(1),
+        endpoint: 1,
+        measures: all,
+    };
+    assert!(event.lines().is_empty());
+    assert_eq!(PairingEvent::Measures(event).line(), "");
+}

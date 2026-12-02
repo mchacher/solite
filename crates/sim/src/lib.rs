@@ -16,9 +16,11 @@ pub mod transport;
 pub use clock::{Clock, FakeClock, RealClock, ScenarioClock};
 pub use devices::{
     Attr, CieAnswer, ConfigureAnswer, DeviceReport, ExtraEndpoint, Kind, SimDevice, battery_report,
-    color_temp_report, color_xy_report, electrical_report, electrical_report_with, humidity_report,
-    level_report, metering_report, on_off_report, report_frame, report_frame_with_control,
-    temperature_report, zone_notification, zone_status_notification,
+    battery_voltage_report, click_count_report, color_temp_report, color_xy_report,
+    electrical_report, electrical_report_with, humidity_report, illuminance_report, level_report,
+    lumi_press, lumi_report, metering_report, multistate_report, occupancy_report, on_off_report,
+    pressure_report, report_frame, report_frame_with_control, temperature_report,
+    zone_notification, zone_status_notification,
 };
 pub use harness::{Harness, harness};
 pub use ncp::{MAX_DEVICES, MAX_RECORDS, Mode, Ncp, SentMessage, StoredNetwork};
