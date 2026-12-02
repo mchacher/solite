@@ -95,22 +95,27 @@ Each of the three programs starts and says which tool it is, with its version:
   when one changed (a value received again equal changes nothing), the **measures** (a number:
   temperature, power, battery, position; and the last seen) every 60 minutes when unsaved, and
   everything at a stop; a write carries all the readings. In steady running with nothing changing
-  state the box makes about 2 saves an hour (the readings and `recipe-state.json`), and
+  state the box makes about 2 saves an hour (the readings and `recipe-state.json`), and 2 more
+  when an energy meter moved (`energy.json`, see "Counts energy"), and
   `devices.json` only when a definition changed, or at a stop when one is unsaved (it still
   carries the readings of its write, so an older release reads a whole home). A power cut loses at
   most the definitions of those last 2 seconds (and one loop turn), the devices' state changes of
   the last 10 minutes, their measures and last-seen times of the last 60 minutes (they come back
-  with the devices' next reports) and the recipes' state and logs of the last 60 minutes
-  (decisions D40, D113). On the box (spec 089, D116), the readings (`device-values.json`) and the
+  with the devices' next reports) and the recipes' state and logs of the last 60 minutes, and moves at most the last 30 minutes of a
+  meter's Wh into the hour or day current at its next report (never a Wh lost, see "Counts
+  energy") (decisions D40, D113, D121). On the box (spec 089, D116), the readings (`device-values.json`) and the
   recipes' state (`recipe-state.json`) are not files of their own: each is kept in two slots of
   `state.slots`, a file of 528 KB reserved once and kept open, written in turn, each slot with a
-  sequence number and a check (CRC). A save rewrites only the sectors of the slot it writes, never
+  sequence number and a check (CRC); the energy counters (`energy.json`, spec 096) are kept the
+  same way in two slots of `energy.slots`, a file of 16 KB of its own, made at its first save and
+  kept open. A save rewrites only the sectors of the slot it writes, never
   the partition's directory or allocation table, so a power cut during it loses that save only
   (the other slot, the previous save, is read at the next start) and never another file; the
   names stay the names of that content, and the Mac host keeps them as files. A
-  `device-values.json` or `recipe-state.json` file found on the box (an older release's) is read
-  first, then removed after the next save of its slots. If `state.slots` cannot be made (a full
-  partition), the box logs `slots: <reason>, saving as files` once and saves them as files. The
+  `device-values.json`, `recipe-state.json` or `energy.json` file found on the box (an older
+  release's) is read first, then removed after the next save of its slots. If `state.slots` or
+  `energy.slots` cannot be made (a full partition), the box logs `slots: <reason>, saving as
+  files` once and saves them as files. The
   first read of each at a start logs `slots: <name>: seq <n> in slot A|B, the other <seq m|invalid>`
   or `slots: <name>: empty`. Its
   serial console also reads three lines (never from the network): `panic` (logs `console: panic asked`,
@@ -121,7 +126,7 @@ Each of the three programs starts and says which tool it is, with its version:
   write and `probe: done, <k> writes` at the end, or `probe: already running`; it is there to
   unplug the box during a write; at every start, when `probe.slots` exists, the box logs `probe:
   seq <n> valid in slot A|B, the other <seq m|invalid>` and `probe: files <count>, <bytes> bytes`,
-  the files of `/data` but the two slot files), `saves hold` (logs `saves: held,
+  the files of `/data` but the slot files), `saves hold` (logs `saves: held,
   nothing is written until saves flush or a restart`; from then on nothing is written, every change
   stays in RAM, and a restart, the serial port being opened included, forgets the hold) and `saves
   flush` (logs `saves: flush asked`; at the saver's next tick, once the clock is set, it writes each
@@ -526,7 +531,9 @@ old reporting pace and no `voltage` until it is paired again; a device with 8 da
 turned into `energy_total` and no Wh `energy`. A meter's power is reported at least every 60 s, its
 current and voltage every 150 s, its power factor every 600 s and its counter every 300 s, on a
 change of 1 unit (5 for the power factor), at most every 10 s (60 s for the voltage, the power
-factor and the counter); a device paired earlier keeps its settings until paired again.
+factor and the counter); a device paired earlier keeps its settings until paired again. An
+equipment that binds a meter's `energy` counts its hour, day, month and year from the counter: see
+"Counts energy".
 
 A remote (an endpoint with On/Off, Level or Scenes among its output clusters and
 On/Off not among its input clusters) is bound at pairing, on each of those output clusters, and
@@ -753,7 +760,8 @@ and a person at the box confirms (decisions D47 to D49).
   before its body is read. Every read is open to both roles but `/users`, `/backup` and `GET
   /settings` (Sowel's admin-only reads) and the box's own `GET /system/resources`, `GET
   /system/supervisor` and `GET /integrations/solite/permit-join` (403). `GET /system/sowel` stays
-  open, so everyone sees the link's banner. Sowel's own token keeps its rights.
+  open, so everyone sees the link's card. Sowel's own token has this list too, plus the detach of
+  its own link.
 - **The confirmation at the box.** The core asks an adapter, `Presence`, whether a person at the
   box confirmed. The Mac host (loopback only) confirms always. The box, until its button is wired,
   confirms during the 10 minutes after a power-on boot (power-on, external reset or USB, as the
@@ -814,8 +822,9 @@ and a person at the box confirms (decisions D47 to D49).
 
 ### Attaches to Sowel
 
-A box becomes an annex of a Sowel: Sowel is then its master and the box's own interface reads only
-(decision D91). The box needs to know nothing of Sowel but the pairing.
+A box becomes an annex of a Sowel: the box stays the owner of its annex and its interface is the
+same attached or not; Sowel shows and operates it (decision D125, which replaces D91's read-only
+part). The box needs to know nothing of Sowel but the pairing.
 
 - **The pairing code**: `POST /api/v1/system/sowel/pairing-code` (Solite's, behind the gate, an
   empty body or `{}`) answers 201 `{code, expiresAt}`: 6 digits, valid 5 minutes, one at a time (a
@@ -828,11 +837,16 @@ A box becomes an annex of a Sowel: Sowel is then its master and the box's own in
   without an account; 409 while attached; 429 `Rate limit exceeded, retry in 1 minute` after 10
   attempts in a minute (the window is the code's own: it never blocks the login, and the login
   never blocks it).
-- **The token** opens the API and `/ws` as an access token does, with no end date, until a detach.
+- **The token** opens `/ws` and the API with the rights of a `standard` session (Sowel's allow-list
+  of spec 077) plus its own detach (`DELETE /system/sowel`), with no end date, until a detach:
+  every other write is 403 `Admin access required` before its body is read, and the reads a
+  standard session is refused stay refused (`/users`, `/backup`, `GET /settings`, the resources,
+  the supervisor, the pairing window). The `/me` routes answer it 401 `Not authenticated` (no
+  account behind it).
   A detach (or a factory reset) closes at once every live connection opened with it: close code
   4001 `Invalid token`, within a second, on the host and on the box; the other connections stay.
   Attach and detach are the live event `system.sowel.changed` `{attached}` (topic `system`, Solite's
-  own), which turns an open page read-only or editable without a reload.
+  own), which makes an open page's card follow an attach made from Sowel's side.
   The box keeps its SHA-256 only, in `sowel.json` (`tokenHash`, `name`, `url`, `attachedAt`),
   apart from `auth.json`, which keeps its shape, and bound to the account it was made under
   (`accountId`; a link of another account, from a reset made by an older build, is dropped, the
@@ -843,16 +857,92 @@ A box becomes an annex of a Sowel: Sowel is then its master and the box's own in
 - **The state**: `GET /api/v1/system/sowel` answers `{attached, name, url, attachedAt}`.
   `DELETE /api/v1/system/sowel` detaches (204, the token is revoked at once; 404 `Not attached to
   Sowel` when it is not).
-- **The box's own admin keeps its writes through the API**: only the interface reads only, so a box
-  whose Sowel is gone stays recoverable by a script.
 - **The interface** (the Sowel page, "Link with Sowel"): "Attach to Sowel" shows the code and its
-  remaining time; attached, the card names the Sowel and the date and offers "Detach" (with a
-  confirmation). While attached, a banner under the top bar says so, and the interface's client
-  refuses every write but the orders (an equipment's and a zone's), the recipe actions, the login,
-  a person's own account (`/me`, its preferences and password, spec 077), the detach, the update, its check and the restart (the dashboard's tiles are edited on Sowel's
-  side then, not here), with the text "This box is attached to Sowel: change it there, or detach
-  it first".
-- mDNS is not announced: Sowel is given the box's address.
+  remaining time and, under it, the address of the page (`window.location.origin`) to type in Sowel
+  with the code; attached, the card names the Sowel, its address and the date and offers "Detach"
+  (with a confirmation). Attached or not, no banner and no write refused: every page behaves as
+  detached.
+- mDNS is not announced: the card shows the address to type in Sowel with the code.
+
+### Counts energy
+
+An energy meter (spec 096, increment 086b of the energy design, decision D121) shows what it used
+this hour, today, this month and this year, in Sowel's names, kept across a restart and a power cut.
+
+- **Tracked meters.** A tracked meter is an equipment with a data binding whose alias is `energy`
+  and whose category is `energy` (Sowel's test), bound to a device that has an `energy_total` data.
+  At most 5 are tracked (a main meter and four others). The meters tracked keep their place; when
+  one is free, the equipments that qualify and have none take it in the equipments' order
+  (creation order). When the 5 are taken, a sixth is not tracked and the box logs `energy:
+  <name>: not counted, 5 meters already counted` once per change of the equipments that leaves it
+  out; except a `main_energy_meter`, which takes the place of the meter that took its place last
+  among those that are neither a main nor a production meter (`energy: <name> counted in place of
+  <other>`; the other's counters are dropped, and it takes a free place later at 0). When every
+  place holds a main or a production meter, a new main meter is not counted. The places are
+  checked at the start, after every change of the equipments (created, updated, deleted, a binding
+  added or removed), after a device is deleted, and when a device gets its first `energy_total`
+  (a meter bound before its plug's first counter report is tracked from that report, which sets
+  the value it counts from and credits 0), in the same call. A meter whose equipment is gone, or
+  no longer qualifies, loses its place and its counters, so a later meter starts at 0. A change of
+  type keeps the place while the binding qualifies, and a disabled equipment keeps counting. Two
+  equipments on one device are two meters crediting the same Wh.
+- **The four counters.** `energy_hour`, `energy_day`, `energy_month` and `energy_year` are the Wh
+  used since the start of the current local hour, day, month and year in the home's time zone
+  (`home.timezone`, UTC when unset), whole Wh. The credit is the device's counter difference,
+  never a sum of events: each meter keeps the counter value it has accounted for (`energy_total`
+  in Wh, `round(kWh x 1000)`), and a report credits `counter - accounted`, with the rules of the
+  device's own `energy`: no accounted value yet gives 0 and sets it; a counter that went back, or
+  a credit above 10,000 Wh, gives 0, sets it again and logs `energy: <name>: counter went back` or
+  `counter jumped by <n> Wh, nothing credited`; a credit of 0 changes nothing. A meter that takes
+  a place starts at 0 and counts from its device's current counter. Each counter carries the
+  period it counts; before a credit and at each turn of the engine one whose period is not the
+  current one starts again at 0, so a period that ended while the box was off is closed at the
+  first turn after the start and the first report's credit lands in the current periods. A day of
+  23 or 25 local hours counts its Wh in one day; the two 02:00 hours of an autumn night are two
+  hours. A change of time zone keeps the counters whose period is the same in the new zone (the
+  day when the local date is the same, the hour when it starts at the same instant) and starts
+  the others again. Before the clock is set (a boot without network) nothing is credited and no
+  period changes; at the first turn with the clock set the ended periods are closed, then each
+  meter whose device's counter is above its accounted value is credited at once (the Wh held in the
+  device's counter), with the cap of 10,000 Wh (above it: 0 and a log line). A clock set back
+  starts again the counters whose period changed and credits nothing twice.
+- **What is served.** `GET /api/v1/equipments` and `GET /api/v1/equipments/:id` give a tracked
+  meter Sowel's `computedData`: four entries in the order hour, day, month, year,
+  `{alias, value (Wh, a whole number), unit "Wh", category "energy", lastUpdated}`, `lastUpdated`
+  being now, and `null` while the clock is not set. An equipment that is not tracked has no
+  `computedData` field. `/ws` sends `equipment.data.changed` with `previous: null` for each of the
+  four aliases, in that order: after a credit, at most once a minute per meter (a credit within a
+  minute of the last send is sent when the minute is over); at each change of local hour for every
+  tracked meter, credited or not (while the clock is set); when a meter takes a place (its zeros);
+  and at the first turn with the clock set after a start or the clock's wait, for every meter.
+  The events are built only when a client listens.
+- **Kept.** `energy.json`, `{"version": 1, "meters": [...]}` (an `equipmentId`, a `deviceId`, the
+  accounted value and each counter with its period; about 330 bytes a meter, at most 8,128 bytes),
+  is written by the saver every 30 minutes when something changed (a credit, a period closed, a
+  place taken or freed), and at a stop, a flush (`saves flush`) and before an update's restart;
+  never before the clock is set but at a stop. A meter that takes a place (or gets its first
+  accounted value) makes the content due at the next turn, so a cut in its first 30 minutes never
+  loses its starting point. It is written a meter at a time. On the box it is a slotted name of
+  `energy.slots` (see "Keeps devices, in Sowel's format"): one write is one 4 KB sector, in
+  place, no write of the directory or the allocation table, `flash: <n> writes since boot
+  (energy.json, <ms> ms: write <a>, sync 0, names 0)`; at most 48 writes a day plus a few for
+  stops and meters placed, about 91 erases of a sector in 10 years. The Mac host keeps it as a
+  plain file. At the start (after the devices and the equipments) it is read and never fails the
+  start: a file missing, unreadable, of another version or over its cap is logged once (`energy:
+  file ignored: <reason>`) and every meter starts at 0 from its device's counter; an entry whose
+  equipment is gone or no longer qualifies, past the fifth, or a duplicate, is skipped (one line
+  with the count). A power cut or a restart costs no Wh once a meter's first write is done: the
+  counters and the accounted value are written together and the first report after the start
+  credits `counter - accounted`, so the counters come back to the device's figures whatever was
+  written last; what a cut moves is where up to 30 minutes of Wh are counted (the period current
+  at that report).
+- **Reset and restore.** A factory reset removes `energy.json` (on the box its slots are emptied)
+  and empties the meters. A restore neither brings nor removes it (it is not in the archive): at
+  the next start the entries of equipments that are not in the restored home are skipped, and a
+  home restored onto its own box keeps its counters.
+- **Limits.** The counters have no history: the half-hour log, the Energy page, peak and
+  off-peak hours and prices, meters that report power only, and the timed action are not in the
+  box (the roadmap's Energy row).
 
 ### Organises the home in zones and equipments
 
@@ -921,8 +1011,9 @@ enabled and disabled (see "Shows the home in the browser").
   factory reset deletes them. Kept in `dashboard-widgets.json` (at most 16, 4 KiB), in the backup
   archive, and **never held in RAM**, as the impacts. No live event: another browser sees a change
   when it reads the list again.
-- **Equipments**: a device removed takes its bindings away from the equipments, each of which then
-  gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
+- **Equipments**: a tracked energy meter's answer has Sowel's `computedData` (see "Counts
+  energy"); no other equipment has the field. A device removed takes its bindings away from the
+  equipments, each of which then gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
   by (`GET /api/v1/equipments?type=`); twenty-one have Sowel's binding rules (`light_onoff`,
   `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`, `thermostat`, `button`,
   `water_heater`, `heater`, `water_valve`, `energy_meter`, `main_energy_meter`,
@@ -1163,7 +1254,9 @@ token:
   recipe file: a restore on the same box leaves the files of `scripts/`, so the restored instances
   start; on another box they stay stopped (`Failed to restore: Recipe not found: <id>`) until the
   recipe is installed.
-- **What it holds**: `devices.json`, `zones.json`, `equipments.json`, `modes.json`,
+- **What it holds** (the energy counters, `energy.json`, are not in the archive: a restore keeps
+  the box's counters of the equipments the restored home still has, with the same ids, and drops
+  the others; a factory reset removes them; see "Counts energy"): `devices.json`, `zones.json`, `equipments.json`, `modes.json`,
   `mode-impacts.json`, `dashboard-widgets.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
   network file and `wifi.json` (the box only), **encrypted**. Its `devices.json` is a whole home,
   readings included, as the export streams them from RAM. Never in it: `device-values.json` (a
@@ -1256,7 +1349,8 @@ missing in Solite or one Sowel does not have; a Sowel equipment field Solite doe
 or order category, data type, status, power source, family, event, settings key, route or JSON
 field of a device, zone, aggregation, equipment, binding or recipe that Sowel does not have and
 that `docs/sowel-subset.md` does not list as a deviation; a deviation row that is stale or whose
-decision does not exist; a table of `docs/sowel-subset.md` that differs from the code. Its last
+decision does not exist; a table of `docs/sowel-subset.md` that differs from the code. The
+interfaces checked include `ComputedDataEntry` (the energy counters' `computedData`, spec 096). Its last
 line: `sowel contract: OK (...)`, naming what it was checked against.
 
 ### Runs the motion-light recipe
@@ -1878,7 +1972,7 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   thermostat (temperature, setpoint stepper), a sensor or a button (its values or its last
   action, or the ones chosen; a low battery drawn), a plug (on or off), an energy meter (its live
   power in W or kW, a dash and the age when the reading is stale or missing, green for the
-  production meter, and never an energy figure: no surface reads `energy`), an appliance (off, or
+  production meter, and never an energy figure: the counters are on the equipment's page), an appliance (off, or
   its state and its power: on from 1 W up, or the word of a `state` binding), a ventilation (a fan,
   its speed Off, V1 or V2 and one button per speed, Off and On with one relay; the clicked speed
   stays lit until the relays report it; both relays reported on read V2); the mode of the recipes
@@ -1896,8 +1990,7 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   reorder (or the keyboard), rename it in place, change its icon, choose a sensor's shown values,
   remove it (a refused change is shown above the grid); "Add a widget" opens Sowel's window with two tabs, Equipment (a room, then its
   equipments of the twenty-one types with rules) and Zone (a room and one of the four families). The
-  edit mode, its window and the phone's sheet load on first use. Attached to Sowel the page has no
-  edit button; its tiles still act.
+  edit mode, its window and the phone's sheet load on first use.
 - **The room** (spec 069, as Sowel's zone page): the room's name as the title from `lg` (below it the top
   bar names the room) and Sowel's lights line ("1 light on") from `sm`; Sowel's pills (temperature,
   humidity, luminosity, motion, lights, and for a room with shutters "<open>/<total>, <position>"
@@ -1928,7 +2021,7 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   and, from `sm`, a position slider that sends once on release. A **thermostat** shows the inside
   temperature and a setpoint stepper that sends one `set_setpoint` order after a pause between
   clicks (no power button). An **energy meter** (sub, main or production) shows its live power in W or kW, or a dash and the
-  age when the reading is stale or missing (green for the production meter), never an energy; an
+  age when the reading is stale or missing (green for the production meter), never an energy figure (the counters are on the equipment's page); an
   **appliance** shows Off, or its state word and its power; neither has a control. An **awning**,
   a **door** and a **pool cover** have the shutter's pill (deployed and retracted for the awning,
   the door's word for the door) and buttons (retract and extend, open and close, left and right
@@ -2057,7 +2150,13 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   on/off order is bound has its power button (`ON`/`OFF`; a refusal shows its text for 5 s); an
   equipment with sensor data shows the values the room's row shows, also when disabled; an
   appliance shows a panel with its state and its power (off, or the state word, and the watts); a
-  gate shows its state and its button; an awning, a door and a pool cover the shutter's control. The
+  gate shows its state and its button; an awning, a door and a pool cover the shutter's control. An
+  energy meter (main, production, or a submeter: an `energy_meter`, or any other type with a numeric
+  `power` or `energy` binding) has Sowel's **Energy** card: its counters (current hour, today, this
+  month, this year, in Wh or kWh; "Production" on a production meter), shown when it is tracked, and
+  its live power, voltage, current and power factor (each when bound; a dash, "outdated" and the age
+  when the power is stale); the card is hidden when neither has anything to show, and the counters
+  follow the live events. The
   **Configuration** card, in this order:
   - **Activation**: "Enabled" or "Disabled", and, opened, a switch that sends `enabled` to the host
     and waits for its answer; a refusal shows the host's text in the row and the switch goes
@@ -2242,7 +2341,7 @@ pairing is open) and `report` (measures by Sowel category, allowed per kind), at
 The simulated radio keeps its network and its devices in `solite-data/sim/` (or `--data`),
 apart from the real dongle's backup, so a second run resumes. Shipped scenarios:
 `scenarios/snzb02.json` (one sensor), `scenarios/garage.json` (a sensor, a motion sensor, a
-relay), `scenarios/relay-duo.json` (one two-output relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug), `scenarios/plug-restart.json` (the same plug, its counter above `plug.json`'s last, for the restart's credit, spec 090), `scenarios/shutter.json` (one shutter) and `scenarios/thermostat.json` (one thermostat).
+relay), `scenarios/relay-duo.json` (one two-output relay), `scenarios/color-light.json` (one colour bulb), `scenarios/button.json` (one remote), `scenarios/button-light.json` (a remote and a relay, for `switch-light`), `scenarios/plug.json` (one metering plug), `scenarios/plug-restart.json` (the same plug, its counter above `plug.json`'s last, for the restart's credit, spec 090), `scenarios/energy-meter.json` (the same plug, a counter report every 5 simulated minutes for 2 hours, 10 Wh each, for the energy meter's counters, spec 096), `scenarios/energy-meter-restart.json` (its counter above that file's, for the restart's and the power cut's credit), `scenarios/shutter.json` (one shutter) and `scenarios/thermostat.json` (one thermostat).
 
 `SOLITE_PASSWORD=<password> sh scripts/demo-garage.sh [<port> | <address>[:<port>]]` sets the garage up through the API (the two scripts read the password from `SOLITE_PASSWORD`, never from an argument, and the user name from `SOLITE_USER`, `admin` when unset: they ask `/auth/status`, set the account up when it is required (display name = user name), else log in, and send the token on every request; without `SOLITE_PASSWORD`: `<script>: set SOLITE_PASSWORD (the password of the box)`, exit 2; a refused login or setup prints the host's text, exit 1; the password is never printed): a
 number alone is a port on `127.0.0.1`, anything else an address (port 80 by default); nothing
@@ -3011,7 +3110,8 @@ fills them). The same image pulls a release from an in-memory fetch adapter on a
 and must leave 8 KB of that stack unused, the room for the TLS handshake the box runs. Script
 recipes have a ceiling of their own, 816 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 780 KB, 8 recipes of at most 224 KB each, and the instances' bookkeeping, 36 KB at its bounds), counted beside the
 engine's in both the realistic home and the worst case. It stays
-under 1 MB with every bound of the core at its maximum (64 devices of 8 data, 32 zones, 64
+under 1 MB with every bound of the core at its maximum (64 devices of 8 data, 5 energy meters
+and `energy.json` at its largest, 32 zones, 64
 equipments of 8 bindings and 8192 bytes of Sowel's optional equipment fields, 16 recipe instances of 16 lights and 16 buttons, 4 live clients with
 full queues, the orders queues full). Both are checked by tests on the Mac, whose 64-bit figures
 are upper estimates of the ESP32's; a test fails when a bound is added to the core without being
@@ -3093,3 +3193,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 075 | The dashboard as Sowel's: the home page's grid of equipment and zone tiles with their controls, its edit mode, Sowel's `/dashboard/widgets` routes, the widgets in `dashboard-widgets.json` never held in RAM; the zone orders allowed while attached |
 | 077 | Local users as Sowel's: up to 8 accounts (the first in `auth.json`, the others in `users.json`, never held in RAM), the admin and standard roles with Sowel's allow-list, the `/users` and `/me` routes, the Users page and My account, what a standard user sees |
 | 078 | The language picker as Sowel's: My account's Preferences card (language, theme), the language kept in the account and applied at login in any browser, the theme kept in the browser, `theme` accepted and ignored by `PUT /me/preferences` |
+| 100 | The link with Sowel, increment 110a: attached, the box's interface stays editable (no read-only rule, no banner), Sowel's token has a standard session's rights plus its own detach instead of an administrator's, and the card shows the page's address with the pairing code |

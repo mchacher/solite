@@ -10,7 +10,8 @@ list exactly what the code has, and every name of Solite outside Sowel must be i
 **Deviations**. It compares Solite with `contract/sowel-snapshot.json` (taken from Sowel's
 repository) and, when it is present, with Sowel's repository itself (`SOWEL_REPO`, else
 `../sowel`). The JSON fields of devices, zones, the zone aggregation, equipments, bindings and
-recipes are checked against Sowel's interfaces from the API's real answers; they need no table.
+recipes are checked against Sowel's interfaces (`ComputedDataEntry` among them) from the API's
+real answers; they need no table.
 Every one of Sowel's 31 equipment types is accepted, stored and served; Sowel's optional
 equipment fields are kept.
 
@@ -241,7 +242,7 @@ and served, without rules. Recognition proposes the first eight; the other thirt
 | `water_heater` | A water heater on a relay: on/off, its power, its energy, its water temperature (aliased `water_temperature`, out of the room's average); picked by hand (D112) |
 | `heater` | An electric heater on a relay, eco when on and comfort when off; picked by hand (D112) |
 | `water_valve` | A water or irrigation valve: on/off, the zone counts it (`waterValvesTotal`, `waterValvesOpen`); its irrigation keys are bound and aliased, nothing produces them yet; picked by hand (D112) |
-| `energy_meter` | A plug or a clamp on a circuit: it binds `power` and `energy`, no order; its tile shows the live power and never an energy (spec 091) |
+| `energy_meter` | A plug or a clamp on a circuit: it binds `power` and `energy`, no order; its tile shows the live power and never an energy figure (spec 091); its page has the counters (spec 096) |
 | `main_energy_meter` | The whole home's meter, same rules; one only: a second is refused 409 on create, not on update, as Sowel (spec 091) |
 | `energy_production_meter` | Solar production, same rules; one only, as above; its figure in the success colour (spec 091) |
 | `awning` | An awning on a shutter device: a position and the shutter's three orders; its tile says deployed and retracted (OPEN retracts, CLOSE extends); out of the shutter counts (spec 091) |
@@ -309,8 +310,17 @@ Not ported for these types, and named: the LoRa `RS*` reed-switch rule of the ga
 `inferBindingCategory` (the per-binding category override), the multi-action gate (an enum order with
 `OPEN`, `CLOSE` and `STOP` buttons), the gate's confirmation and `invertDirection`, the appliance's
 job phase and derived run state, the pool pump's runtime, `powerTotal`, the electrical staleness
-windows of the metering types, the energy computed data (day, hour, month); the `awnings` zone tile
-(Sowel's route refuses the family).
+windows of the metering types; the `awnings` zone tile (Sowel's route refuses the family).
+
+Energy counters (spec 096, D121): a tracked meter's equipment has Sowel's `computedData`
+(`ComputedDataEntry`: `alias`, `value`, `unit`, `category`, `lastUpdated`) with `energy_hour`,
+`energy_day`, `energy_month` and `energy_year` in Wh, and `equipment.data.changed` events with
+`previous: null` for them. Differences of value: 5 meters at most; only an equipment with an
+`energy` binding on a device that has a counter (`energy_total`) is enrolled (Sowel also enrols a
+power-only submeter, and an `energy_meter` with no binding, at 0); the credit is the difference of
+the device's counter, not a sum of stored points (the same figure in steady running, and right
+after a gap); the events are sent at most once a minute per meter (Sowel: 5 s after each `energy`
+event) and at each hour; `lastUpdated` is `null` before the clock is set.
 
 Not ported from Sowel's heater contract (`src/shared/heater-contract.ts`, spec 217), D112: the
 pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
@@ -320,7 +330,7 @@ pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119, D127).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119, D125, D127).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -403,7 +413,8 @@ roles, a `standard` session passing only Sowel's allow-list cut to the routes th
 order, a zone order, a mode on, off or applied to a zone, a recipe action, `PUT /me`,
 `/me/preferences`, `/me/password`, the logout), the admin-only reads (`/users`, `/backup`, `GET
 /settings`), the revocation (a role or `enabled` that changes, a deletion and a password change end
-the account's sessions), Sowel's token keeping its rights (D91). Differences of value (D105): at
+the account's sessions), Sowel's token passing the same allow-list plus its own
+`DELETE /system/sowel` (D125). Differences of value (D105): at
 most 8 accounts (409 `Too many users`, also when the file would pass its cap) and a `users.json` of
 at most 4 KiB, read when a request needs it, never held in RAM, and not in the archive of `/backup`;
 the first account (`auth.json`) is always an enabled administrator (400 `Cannot change the first
@@ -415,8 +426,7 @@ names of 1 to 64 characters without a control character; `preferences` limited t
 for a file that cannot be understood (nothing is overwritten); 8 sessions in all, shared by every
 account; `GET /system/resources`, `GET /system/supervisor` and the `GET` of the pairing window are
 administrator-only (Sowel has no such routes) while `GET /system/sowel` stays open to every role;
-`PUT /me`, `/me/preferences` and `/me/password` are accepted while attached to Sowel (an account
-is not the home's configuration). Left out: an administrator's password reset (Sowel has none),
+`PUT /me`, `/me/preferences` and `/me/password` are open to every account. Left out: an administrator's password reset (Sowel has none),
 the notification
 preferences, two-factor authentication, API tokens and shared access.
 
@@ -464,8 +474,7 @@ family subset of four (`lights`, `shutters`, `heating`, `sensors`: Sowel's route
 same), no `timed` tile (the key is kept as given), `PUT /widgets/order` with at most 16 ids. The
 widgets are read from `dashboard-widgets.json` when a request needs them, never held in RAM, and
 the file is in the archive of `/backup`; deleting an equipment or a zone drops its widgets (Sowel's
-`ON DELETE CASCADE`). The API keeps the administrator's writes while attached to Sowel (D91): the
-interface's client refuses them.
+`ON DELETE CASCADE`).
 
 ## Script recipes
 

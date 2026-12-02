@@ -127,6 +127,19 @@
 //!   about 1.9 KB; the worst case makes 9 series wanted (the temperature of devices 16 to 24, each
 //!   bound by an equipment, the catalog's shared key `temperature`) and 50 half hours of reports,
 //!   so the 8 kept are full and the ninth refused.
+//! - `energy/mod.rs::MAX_ENERGY_METERS`, `energy/mod.rs::MAX_ENERGY_FILE_BYTES` (spec 096): the
+//!   first device of each of the first `MAX_ENERGY_METERS` groups of four that equipments 32 and
+//!   after bind is a meter (`energy` and `energy_total`, as the catalog has them), so 5 equipments
+//!   are tracked; each gets a counter report (credited) and the periods are turned (`Home::tick`).
+//!   The meters' 5 x 104 bytes are in the peak. `energy.json` is written a meter at a time (a chunk
+//!   of about 330 bytes), its bytes summed: they must be under the bound the load reads it at and
+//!   under the 4,032 bytes of one sector's write. `computedData` is built for the answers of
+//!   `GET /equipments`, streamed and measured below. The engine's figure was 1,048,045 bytes before
+//!   this spec. The meters' short keys that the rule forces (alias `energy`, data key
+//!   `energy_total`) save bytes the other devices do not; the keys it does not force (the `energy`
+//!   data's key, the `energy_total` binding's alias, 5 x 80 bytes) are given back by a 400-byte
+//!   ballast, as the `temperature` one does. With the 5 meters and that ballast the figure is
+//!   1,048,141 bytes: the margin under the ceiling is 435 bytes (decision D121).
 //! - `home/events.rs::MAX_EVENTS`: more reports than the queue holds, not handed over (128 kept).
 //! - `home/events.rs::MAX_TEXT_BYTES`: a second queue, held alive, of 128 events whose text is
 //!   cut at 32 bytes (no measure carries a text, so the home's own queue never holds one).
@@ -243,6 +256,7 @@ use solite_core::dashboard::{
     MAX_WIDGETS_FILE_BYTES,
 };
 use solite_core::devices::{DeviceWithDetails, Devices, Id, MAX_DEVICES};
+use solite_core::energy::{MAX_ENERGY_FILE_BYTES, MAX_ENERGY_METERS};
 use solite_core::engine::MAX_VALUES_FILE_BYTES;
 use solite_core::equipments::{
     Alias, Extras, Field, MAX_BINDINGS, MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, MAX_ID_CHARS,
@@ -262,7 +276,7 @@ use solite_core::radio::{MeasureEvent, Sender};
 use solite_core::recipes::{MAX_INSTANCES, MAX_LOG_ENTRIES};
 use solite_core::settings::MAX_HOME_NAME_CHARS;
 use solite_core::zones::MAX_ZONES;
-use worst_case::{T0, created_id, device, key, request};
+use worst_case::{T0, created_id, device, is_meter_device, key, request};
 
 /// The process counts every thread's bytes: this file holds the engine's test alone, so that no
 /// other test's thread (its end, its output, its frees) moves the peak; the checks that share its
@@ -487,6 +501,40 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
             201
         );
     }
+
+    // The meters' unforced short keys (the `energy` data's key and the `energy_total` binding's
+    // alias could be 32 characters, 5 x (32 + 48) bytes), given back: the worst case is never lighter.
+    let energy_ballast = vec![0x55u8; 400];
+    // Spec 096: the five meters tracked, each credited by a counter report, the periods turned,
+    // and `energy.json` written as the saver does.
+    assert_eq!(home.energy().list().len(), MAX_ENERGY_METERS);
+    for index in (0..MAX_DEVICES).filter(|i| is_meter_device(*i)) {
+        let event = MeasureEvent {
+            sender: Sender::Eui64(eui(index)),
+            endpoint: 1,
+            measures: vec![Measure {
+                kind: "energy_total",
+                value: MeasureValue::Number(3000.010),
+                unit: "kWh",
+                device_value: None,
+            }],
+        };
+        home.measures(&event, T0, &mut random).unwrap();
+    }
+    home.observe_wall(T0 + 1_000);
+    home.tick(T0 + 1_000);
+    // `energy.json` as the saver writes it, a meter a chunk: its bytes are summed, never held.
+    let mut energy_bytes = 0;
+    let mut energy_cursor = ListCursor::saved_energy(&home);
+    while let Some(chunk) = energy_cursor.next_chunk(&home).unwrap() {
+        energy_bytes += chunk.len();
+    }
+    assert!(
+        energy_bytes <= MAX_ENERGY_FILE_BYTES,
+        "energy.json of the worst case: {energy_bytes} bytes"
+    );
+    assert!(energy_bytes < 4_032, "more than one sector: {energy_bytes}");
+    println!("memory worst case: energy.json {energy_bytes} bytes for {MAX_ENERGY_METERS} meters");
 
     // The optional fields of Sowel's equipments (spec 027) at their total bound: 64 equipments of
     // 128 bytes each, 8192 in all, each with a vehicle id of the longest length and an object
@@ -1168,6 +1216,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     let _ = std::fs::remove_dir_all(&impacts_dir);
     let peak = measured + RADIO_ESTIMATE_BYTES.saturating_sub(radio.len()) + INSTALL_ESTIMATE_BYTES;
     std::hint::black_box(&ballast);
+    std::hint::black_box(&energy_ballast);
     let worst = peak + worst_log_bytes.saturating_sub(log_bytes);
     // The scripts' books (handlers, timers, state), Rust heap kept for each instance, are counted
     // on the scripts' line of the budget with the runtime (spec 088, R7, R8), not on the engine's:

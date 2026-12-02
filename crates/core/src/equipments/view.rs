@@ -311,6 +311,19 @@ impl Serialize for OrderList<'_> {
     }
 }
 
+/// Sowel's `ComputedDataEntry` (`src/shared/types.ts`): a value computed from an equipment's data,
+/// here the energy counters of a tracked meter (spec 096).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputedDataEntry {
+    pub alias: &'static str,
+    pub value: u64,
+    pub unit: &'static str,
+    pub category: &'static str,
+    /// ISO 8601, `null` while the clock is not set.
+    pub last_updated: Option<String>,
+}
+
 /// Sowel's `EquipmentWithDetails`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -322,15 +335,20 @@ pub struct Details<'a> {
     status: EquipmentStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     status_reason: Option<StatusReason>,
+    /// Sowel's `computedData`: the counters of a tracked energy meter, omitted otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    computed_data: Option<Vec<ComputedDataEntry>>,
 }
 
 /// An equipment with its details, as of `now`; `gate_pending` is the home's gates with a press
-/// not yet followed by a reading (it gives the gate's virtual `state`).
+/// not yet followed by a reading (it gives the gate's virtual `state`); `computed` is the
+/// equipment's `computedData` (`Home::computed_data`).
 pub fn details<'a>(
     devices: &'a Devices,
     item: &'a StoredEquipment,
     now: u64,
     gate_pending: &[Id],
+    computed: Option<Vec<ComputedDataEntry>>,
 ) -> Details<'a> {
     let pending = gate_pending.contains(&item.equipment.id);
     let (status, status_reason) = status_of(devices, item, now);
@@ -345,5 +363,6 @@ pub fn details<'a>(
         order_bindings: OrderList { devices, item },
         status,
         status_reason,
+        computed_data: computed,
     }
 }

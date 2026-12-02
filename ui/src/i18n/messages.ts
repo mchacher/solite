@@ -21,6 +21,8 @@
 //   `controls.door*` and `controls.gate.*` (state, command and the three press words; the
 //   confirmation and slide texts are cut with the confirmation): Sowel's texts;
 // - `equipments.type.vmc` and `equipments.vmc.*` (spec 094): Sowel's texts;
+// - `equipments.energy`, `category.power|voltage|current`, `reading.outdated` and `energy.*`
+//   (spec 096): Sowel's texts, unchanged;
 // - punctuation: no middle dot, no em dash and no ellipsis character in displayed text.
 
 export type Messages = Record<string, string>;
@@ -312,6 +314,21 @@ export const en: Messages = {
   "equipments.vmc.off": "Off",
   "equipments.vmc.v1": "V1",
   "equipments.vmc.v2": "V2",
+  "equipments.energy": "Energy",
+  "category.power": "Power",
+  "category.voltage": "Voltage",
+  "category.current": "Current",
+  "reading.outdated": "reading outdated",
+  "energy.cumuls": "Energy consumption",
+  "energy.cumulsProduction": "Energy produced",
+  "energy.powerFactor": "Power factor",
+  "energy.electricalMetering": "Electrical metering",
+  "energy.cumul.hour": "Current hour",
+  "energy.cumul.day": "Today",
+  "energy.cumul.month": "This month",
+  "energy.cumul.year": "This year",
+  "energy.cumul.lastLive": "Last live datapoint {{when}} ago",
+  "energy.cumul.offlineSince": "Meter offline for {{when}}",
   "common.running": "Running",
   "common.paused": "Paused",
   "appliance.state.ready": "Ready",
@@ -488,26 +505,21 @@ export const en: Messages = {
   "settings.factoryResetConfirm":
     "The home and the password are erased for good. You will have to set the box up again.",
   "settings.factoryResetAction": "Erase everything",
-  "attached.title": "Attached to Sowel",
-  "attached.readOnly": "This box is attached to Sowel: change it there, or detach it first.",
-  "attached.banner": "Attached to {{name}}: this page reads only, Sowel manages the box.",
-  "attached.manage": "Link with Sowel",
   "sowel.title": "Link with Sowel",
   "sowel.description":
-    "Attach the box to your Sowel as an annex: ask for a code here, type it in Sowel. Once attached, Sowel manages the box and this page reads only.",
+    "Sowel shows and operates this box's equipments. They are set here. Ask for a code, then type the code and this address in your Sowel.",
   "sowel.attach": "Attach to Sowel",
   "sowel.newCode": "New code",
   "sowel.code": "Pairing code",
+  "sowel.address": "Address to type in Sowel",
   "sowel.codeLeft": "Valid for {{time}}. Type it in Sowel.",
   "sowel.codeEnded": "The code has ended. Ask for a new one.",
-  "sowel.attachedDescription":
-    "Sowel manages this box. Recipes of the annex keep running here if the link drops.",
+  "sowel.attachedDescription": "Sowel shows and operates this box's equipments. They are set here.",
   "sowel.attachedTo": "Attached to {{name}}",
   "sowel.since": "Since {{date}}",
   "sowel.detach": "Detach",
   "sowel.detachTitle": "Detach from Sowel?",
-  "sowel.detachConfirm":
-    "Sowel's access is revoked and this page can be edited again. Sowel must be attached again with a new code.",
+  "sowel.detachConfirm": "Sowel's access is revoked. Sowel must be attached again with a new code.",
   "sowel.detachAction": "Detach",
   "settings.restart": "Restart",
   "settings.restartDescription": "Restarts the box. You log in again afterwards.",
@@ -1012,6 +1024,21 @@ export const fr: Messages = {
   "equipments.vmc.off": "Arrêt",
   "equipments.vmc.v1": "V1",
   "equipments.vmc.v2": "V2",
+  "equipments.energy": "Énergie",
+  "category.power": "Puissance",
+  "category.voltage": "Tension",
+  "category.current": "Courant",
+  "reading.outdated": "mesure ancienne",
+  "energy.cumuls": "Consommation énergie",
+  "energy.cumulsProduction": "Production d'énergie",
+  "energy.powerFactor": "Facteur de puissance",
+  "energy.electricalMetering": "Mesures électriques",
+  "energy.cumul.hour": "Heure en cours",
+  "energy.cumul.day": "Aujourd'hui",
+  "energy.cumul.month": "Ce mois",
+  "energy.cumul.year": "Cette année",
+  "energy.cumul.lastLive": "Dernière donnée en direct il y a {{when}}",
+  "energy.cumul.offlineSince": "Compteur hors ligne depuis {{when}}",
   "common.running": "En cours",
   "common.paused": "En pause",
   "appliance.state.ready": "Prêt",
@@ -1188,28 +1215,23 @@ export const fr: Messages = {
   "settings.factoryResetConfirm":
     "La maison et le mot de passe sont effacés définitivement. Il faudra configurer de nouveau le boîtier.",
   "settings.factoryResetAction": "Tout effacer",
-  "attached.title": "Rattaché à Sowel",
-  "attached.readOnly":
-    "Ce boîtier est rattaché à Sowel : modifiez-le là-bas, ou détachez-le d'abord.",
-  "attached.banner":
-    "Rattaché à {{name}} : cette page est en lecture seule, Sowel gère le boîtier.",
-  "attached.manage": "Lien avec Sowel",
   "sowel.title": "Lien avec Sowel",
   "sowel.description":
-    "Rattachez le boîtier à votre Sowel comme une annexe : demandez un code ici, saisissez-le dans Sowel. Une fois rattaché, Sowel gère le boîtier et cette page est en lecture seule.",
+    "Sowel affiche et pilote les équipements de ce boîtier. Ils se règlent ici. Demandez un code, puis saisissez le code et cette adresse dans votre Sowel.",
   "sowel.attach": "Rattacher à Sowel",
   "sowel.newCode": "Nouveau code",
   "sowel.code": "Code d'appairage",
+  "sowel.address": "Adresse à saisir dans Sowel",
   "sowel.codeLeft": "Valable {{time}}. Saisissez-le dans Sowel.",
   "sowel.codeEnded": "Le code a expiré. Demandez-en un nouveau.",
   "sowel.attachedDescription":
-    "Sowel gère ce boîtier. Les recettes de l'annexe continuent ici si le lien tombe.",
+    "Sowel affiche et pilote les équipements de ce boîtier. Ils se règlent ici.",
   "sowel.attachedTo": "Rattaché à {{name}}",
   "sowel.since": "Depuis le {{date}}",
   "sowel.detach": "Détacher",
   "sowel.detachTitle": "Détacher de Sowel ?",
   "sowel.detachConfirm":
-    "L'accès de Sowel est révoqué et cette page redevient modifiable. Il faudra rattacher Sowel de nouveau avec un nouveau code.",
+    "L'accès de Sowel est révoqué. Il faudra rattacher Sowel de nouveau avec un nouveau code.",
   "sowel.detachAction": "Détacher",
   "settings.restart": "Redémarrer",
   "settings.restartDescription": "Redémarre le boîtier. Vous vous reconnectez ensuite.",

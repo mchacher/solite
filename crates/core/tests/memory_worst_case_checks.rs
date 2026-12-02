@@ -143,9 +143,14 @@ fn scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances() {
     let clock: ScriptClock = Arc::new(|| 0);
     let params = json!({"zone": zone, "lights": lights, "timeout": "20s", "maxOnDuration": "5m"});
     let script = include_str!("../../../recipes/scripts/motion-light.js");
-    let source = |k: usize, ballast: usize| {
+    // The ballast is `chunks` strings of about 1 KB each, kept in a global: one big string would be
+    // allocated in steps (a 40 KB and a 63 KB string both take 64 KB), so the runtime would not
+    // follow the target. Small chunks make its size follow the number of chunks, to the kilobyte.
+    let source = |k: usize, chunks: usize| {
         let text = script.replace("id: \"motion-light\"", &format!("id: \"motion-light-{k}\""));
-        format!("{text}\nvar ballast = \"x\".repeat({ballast});\n")
+        format!(
+            "{text}\nvar ballast = [];\nfor (var i = 0; i < {chunks}; i++) ballast.push(\"x\".repeat(1000 + i % 7));\n"
+        )
     };
     // What eight scripts hold with no ballast and no instance.
     let mut bare = RecipeEngine::new();
@@ -155,9 +160,22 @@ fn scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances() {
     }
     let (bare_total, limit) = bare.script_runtime_figures().unwrap();
     drop(bare);
-    // The ballast takes the runtime to about 70 % of its limit; the 16 instances come on top (about
-    // 85 % in all).
-    let ballast = (limit / 100 * 70 - bare_total) / MAX_SCRIPT_RECIPES;
+    // The ballast takes the runtime to about 77 % of its limit; the 16 instances add about 9 points
+    // on the Mac (about 86 % in all, about 3 points less on Linux, whose allocations are smaller: the
+    // 80 % floor holds on both).
+    // What one chunk costs in this runtime (its own header and allocator rounding included) is
+    // measured on a probe of eight scripts with 50 chunks each, not guessed: it differs between the
+    // Mac and Linux.
+    let mut probe = RecipeEngine::new();
+    for k in 0..MAX_SCRIPT_RECIPES {
+        probe
+            .load_script(&source(k, 50), Arc::clone(&runtimes), Arc::clone(&clock))
+            .unwrap();
+    }
+    let (probe_total, _) = probe.script_runtime_figures().unwrap();
+    drop(probe);
+    let per_chunk = (probe_total - bare_total) / (MAX_SCRIPT_RECIPES * 50);
+    let ballast = (limit / 100 * 77 - bare_total) / MAX_SCRIPT_RECIPES / per_chunk;
     for k in 0..MAX_SCRIPT_RECIPES {
         home.load_script_recipe(
             &source(k, ballast),

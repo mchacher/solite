@@ -1,8 +1,8 @@
 //! The link with Sowel (spec 064, D91), Solite's own routes under `/system/sowel`:
 //! `GET` says whether the box is attached, `DELETE` detaches it (the token is revoked),
 //! `POST /pairing-code` gives the admin a code to type in Sowel, and `POST /pair` (public, rate
-//! limited apart from the login) is what Sowel posts to get its token. The box's own admin keeps
-//! its writes through the API; the read-only interface is the interface's rule (D91).
+//! limited apart from the login) is what Sowel posts to get its token. Sowel's token detaches
+//! through `DELETE` as well (the gate's extra arm, spec 100, D125).
 
 use serde::Serialize;
 

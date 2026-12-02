@@ -42,7 +42,8 @@ const UNIONS: [(&str, &str); 10] = [
 ];
 
 /// The interfaces whose fields are taken from Sowel's `types.ts` (with those they extend).
-const INTERFACES: [&str; 23] = [
+const INTERFACES: [&str; 24] = [
+    "ComputedDataEntry",
     "Device",
     "DeviceWithDetails",
     "DeviceData",
@@ -631,6 +632,14 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
     devices
         .reporting_configured(relay, &[0x0006, 0x0008], T0, &mut random)
         .unwrap();
+    // A metering plug (spec 096): an energy meter on it has Sowel's `computedData`.
+    let plug = [0, 0x12, 0x4B, 0, 0x12, 0x34, 0x56, 0x7B];
+    devices
+        .identified(plug, Some("TEST"), Some("PLG01"), T0, &mut random)
+        .unwrap();
+    devices
+        .reporting_configured(plug, &[0x0006, 0x0702, 0x0B04], T0, &mut random)
+        .unwrap();
     let ids: Vec<String> = devices
         .list()
         .iter()
@@ -718,13 +727,30 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
         ids[0]
     );
     let sensor = json(call(&mut home, "POST", "/api/v1/equipments", &body));
+    let body = format!(
+        r#"{{"name":"Meter","type":"energy_meter","zoneId":"{zone_id}","deviceIds":["{}"]}}"#,
+        ids[2]
+    );
+    let meter = json(call(&mut home, "POST", "/api/v1/equipments", &body));
+    let meter_id = meter["id"].as_str().expect("an id").to_string();
+    let metered = json(call(
+        &mut home,
+        "GET",
+        &format!("/api/v1/equipments/{meter_id}"),
+        "",
+    ));
+    let computed = metered["computedData"].as_array().expect("computedData");
+    assert_eq!(computed.len(), 4, "{metered}");
+    for entry in computed {
+        add("ComputedDataEntry", entry);
+    }
     let details = json(call(
         &mut home,
         "GET",
         &format!("/api/v1/equipments/{equipment_id}"),
         "",
     ));
-    for value in [&details, &sensor] {
+    for value in [&details, &sensor, &metered] {
         add("EquipmentWithDetails", value);
         for binding in value["dataBindings"].as_array().expect("data bindings") {
             add("DataBindingWithValue", binding);

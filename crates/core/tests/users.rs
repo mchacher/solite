@@ -781,7 +781,7 @@ fn a_standard_session_reads_the_home_but_not_the_admin_reads() {
 }
 
 #[test]
-fn sowels_token_keeps_its_rights_and_has_no_account() {
+fn sowels_token_is_a_standard_session_and_has_no_account() {
     let server = Server::new();
     let token = format!("{TOKEN_PREFIX}test-token");
     lock(&server.home).load_sowel_link(Some(SowelLink {
@@ -791,11 +791,21 @@ fn sowels_token_keeps_its_rights_and_has_no_account() {
         attached_at: T0,
         account_id: first_id(),
     }));
-    assert_eq!(server.get("/api/v1/users", &token).0, 200);
-    let (status, _) = server.call("POST", "/api/v1/zones", &token, json!({"name": "Garage"}));
-    assert_eq!(status, 201);
+    let (status, body) = server.get("/api/v1/users", &token);
+    assert_eq!((status, error(&body)), (403, ADMIN_ONLY));
+    let (status, body) = server.call("POST", "/api/v1/zones", &token, json!({"name": "Garage"}));
+    assert_eq!((status, error(&body)), (403, ADMIN_ONLY));
+    assert_eq!(server.get("/api/v1/zones", &token).0, 200);
     let (status, body) = server.get("/api/v1/me", &token);
     assert_eq!((status, error(&body)), (401, "Not authenticated"));
+}
+
+#[test]
+fn a_standard_session_never_gets_sowels_detach() {
+    let server = Server::with_users(&[local(1, "lea", Role::Standard, true)]);
+    let lea = server.token("lea");
+    let (status, body) = server.call("DELETE", "/api/v1/system/sowel", &lea, json!({}));
+    assert_eq!((status, error(&body)), (403, ADMIN_ONLY));
 }
 
 // ---- /me ----
