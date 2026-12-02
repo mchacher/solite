@@ -1,5 +1,5 @@
-//! The interface packed for the flash (spec 022 R7): `collect` reads `ui/dist/` (`index.html` and
-//! the files of `assets/`), checks the bounds and the names, and `generate` gzips each file (level
+//! The interface packed for the flash (spec 022 R7): `collect` reads `ui/dist/` (`index.html`,
+//! `wifi.html` of the setup hotspot when it is there, and the files of `assets/`), checks the bounds and the names, and `generate` gzips each file (level
 //! 9, no time in the header, so two runs give the same bytes) and writes `ui_files.rs`: a table
 //! of `(path, gzip bytes)` sorted by path, whose bytes come from `include_bytes!` and so stay in
 //! the application's flash. Build time only: the firmware's code never links `flate2`.
@@ -10,7 +10,7 @@ use std::path::Path;
 
 use flate2::{Compression, GzBuilder};
 
-/// The most files packed (`index.html` included).
+/// The most files packed (`index.html` and `wifi.html` included).
 pub const MAX_UI_FILES: usize = 32;
 /// The largest file, in bytes, before compression.
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
@@ -22,7 +22,7 @@ const NOT_BUILT: &str = "interface: ui/dist not built: cd ui && npm ci && npm ru
 /// One file of the interface, as built.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiFile {
-    /// `index.html` or `assets/<name>`, as the core's `static_files` route names them.
+    /// `index.html`, `wifi.html` or `assets/<name>`, as the core's `static_files` route names them.
     pub path: String,
     /// The bytes as built, before compression.
     pub original: Vec<u8>,
@@ -75,7 +75,8 @@ fn read_file(path: &Path, shown: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Reads the built interface: `index.html` (required) and the files of `assets/`, sorted by path.
+/// Reads the built interface: `index.html` (required), `wifi.html` (spec 101, optional: an older
+/// `dist/` without it still builds) and the files of `assets/`, sorted by path.
 /// Fails, naming the file, on a bound passed, a sub-folder or a name the core would not serve.
 pub fn collect(dist: &Path) -> Result<Vec<UiFile>, String> {
     let index = dist.join("index.html");
@@ -86,6 +87,13 @@ pub fn collect(dist: &Path) -> Result<Vec<UiFile>, String> {
         path: "index.html".to_string(),
         original: read_file(&index, "index.html")?,
     }];
+    let wifi = dist.join("wifi.html");
+    if wifi.is_file() {
+        files.push(UiFile {
+            path: "wifi.html".to_string(),
+            original: read_file(&wifi, "wifi.html")?,
+        });
+    }
     let assets = dist.join("assets");
     if assets.is_dir() {
         let entries =

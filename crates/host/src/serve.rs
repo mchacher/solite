@@ -23,14 +23,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use solite_core::NoProbe;
 use solite_core::api::{
-    ListCursor, MAX_BODY_BYTES, MAX_WORKERS, Reach, Reply, Request, Slots, handle_guarded,
-    is_streamed_request, order_response, zone_order_response,
+    ListCursor, MAX_BODY_BYTES, MAX_WORKERS, Reach, Reply, Request, SetupReply, Slots,
+    handle_guarded, handle_setup, is_streamed_request, order_response, zone_order_response,
 };
 use solite_core::auth::AlwaysConfirmed;
 use solite_core::backup::{ArchiveReader, MAX_ARCHIVE_BYTES};
 use solite_core::devices::lock;
 use solite_core::engine::{self, Clocks, DEFINITION_DELAY_MS, LoadMeter, Saver, load_line};
 use solite_core::home::Home;
+use solite_core::portal::sim::SimulatedWifi;
+use solite_core::portal::{Opening, Portal};
 use solite_core::radio::{Radio, RadioTransport, identity_lines, network_line};
 use solite_core::recipes::ScriptClock;
 use solite_core::recipes::install::{Inline, JobEnv, RecipeInstalls};
@@ -79,6 +81,29 @@ impl Health {
             api: self.listening.load(Ordering::SeqCst),
             psram: true,
         }
+    }
+}
+
+/// The box's name in the simulated hotspot (synthetic).
+const SIM_NAME: &str = "solite-ab12cd";
+
+/// How often the simulated Wi-Fi is stepped.
+const WIFI_TICK: Duration = Duration::from_millis(100);
+
+/// The simulated setup hotspot of `--wifi-setup` (spec 101): the portal every request is served
+/// by, and its clock, which runs `speed` times faster than the wall clock.
+struct Setup {
+    portal: Mutex<Portal>,
+    started: Instant,
+    speed: u64,
+}
+
+impl Setup {
+    /// The portal's monotonic time, in milliseconds.
+    fn now(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis())
+            .unwrap_or(u64::MAX)
+            .saturating_mul(self.speed)
     }
 }
 
@@ -184,6 +209,7 @@ impl Read for ChunkReader<'_> {
 
 /// Reads one request, asks the core, answers. Runs in a worker thread: a client that stalls
 /// while sending its body holds this thread only.
+#[allow(clippy::too_many_arguments)]
 fn answer(
     mut request: tiny_http::Request,
     home: &Mutex<Home>,
@@ -192,6 +218,7 @@ fn answer(
     content_type: &Header,
     ui: &Path,
     update: &UpdateParts,
+    setup: Option<&Setup>,
 ) {
     let method = request.method().to_string();
     let path = request.url().to_string();
@@ -246,22 +273,30 @@ fn answer(
     // The core takes and lets go of the home itself (a password hash runs without it).
     let reply = {
         let mut fill = |buffer: &mut [u8]| lock(random).fill(buffer);
-        handle_guarded(
-            home,
-            &Request {
-                method: &method,
-                path: &path,
-                host: host.as_deref(),
-                port,
-                reach: Reach::Loopback,
-                content_type: request_type.as_deref(),
-                authorization: authorization.as_deref(),
-                content_length,
-                body: &body,
+        let view = Request {
+            method: &method,
+            path: &path,
+            host: host.as_deref(),
+            port,
+            reach: match setup {
+                Some(_) => Reach::Setup { name: SIM_NAME },
+                None => Reach::Loopback,
             },
-            now_ms(),
-            &mut fill,
-        )
+            content_type: request_type.as_deref(),
+            authorization: authorization.as_deref(),
+            content_length,
+            body: &body,
+        };
+        match setup {
+            // The hotspot's rules, with no token and no home (spec 101).
+            Some(setup) => match handle_setup(&setup.portal, &view, setup.now()) {
+                SetupReply::Redirect(location) => {
+                    return static_files::send_redirect(request, &location);
+                }
+                SetupReply::Reply(reply) => reply,
+            },
+            None => handle_guarded(home, &view, now_ms(), &mut fill),
+        }
     };
     // A download holds no body to skip, but is streamed all the same.
     if streaming
@@ -528,6 +563,7 @@ fn installed_version(body: Option<&str>) -> String {
 
 /// Accepts requests and hands each to a worker thread (at most `MAX_WORKERS` at once), so that
 /// a stalled client never blocks the others or the exit.
+#[allow(clippy::too_many_arguments)]
 fn http_loop(
     server: &Server,
     home: &Arc<Mutex<Home>>,
@@ -536,6 +572,7 @@ fn http_loop(
     content_type: &Header,
     ui: &Arc<PathBuf>,
     update: &Arc<UpdateParts>,
+    setup: &Option<Arc<Setup>>,
 ) {
     let slots = Slots::new(MAX_WORKERS);
     for request in server.incoming_requests() {
@@ -547,17 +584,27 @@ fn http_loop(
             );
             continue;
         };
-        let (home, random, content_type, ui, update) = (
+        let (home, random, content_type, ui, update, setup) = (
             Arc::clone(home),
             Arc::clone(random),
             content_type.clone(),
             Arc::clone(ui),
             Arc::clone(update),
+            setup.clone(),
         );
         // The slot is released when the worker ends, or at once when the thread cannot start
         // (the closure, and the guard with it, is dropped).
         let _ = thread::Builder::new().spawn(move || {
-            answer(request, &home, &random, port, &content_type, &ui, &update);
+            answer(
+                request,
+                &home,
+                &random,
+                port,
+                &content_type,
+                &ui,
+                &update,
+                setup.as_deref(),
+            );
             drop(guard);
         });
     }
@@ -607,6 +654,7 @@ pub fn serve<T: RadioTransport>(
     ui: &Path,
     scripts: &[PathBuf],
     force_safe_mode: Option<Mode>,
+    wifi_setup: Option<u32>,
     stop: &AtomicBool,
 ) -> Result<bool, String> {
     let store = FileStore::new(data);
@@ -678,6 +726,7 @@ pub fn serve<T: RadioTransport>(
             stop: Arc::clone(&clients_stop),
             active: Arc::clone(&clients),
             timing: Timing::from_env(),
+            wifi_setup: wifi_setup.is_some(),
         },
         stop: Arc::clone(&door_stop),
     };
@@ -731,6 +780,34 @@ pub fn serve<T: RadioTransport>(
             }
         });
     }
+    // The simulated setup hotspot (spec 101): opened as a power-on with no settings, driven by a
+    // thread of its own until the serve ends.
+    let setup = wifi_setup.map(|speed| {
+        let setup = Arc::new(Setup {
+            portal: Mutex::new(Portal::new(SIM_NAME, Opening::Now, 0)),
+            started: Instant::now(),
+            speed: u64::from(speed),
+        });
+        let (driver, stop) = (Arc::clone(&setup), Arc::clone(&watch_stop));
+        thread::spawn(move || {
+            let mut wifi = SimulatedWifi::new();
+            while !stop.load(Ordering::SeqCst) {
+                let lines = {
+                    let mut portal = lock(&driver.portal);
+                    wifi.step(&mut portal, driver.now());
+                    portal.take_lines()
+                };
+                for line in lines {
+                    println!("{line}");
+                }
+                thread::sleep(WIFI_TICK);
+            }
+        });
+        println!(
+            "wifi-setup: simulated hotspot, every request is served by its rules (home routes answer 403)"
+        );
+        setup
+    });
     {
         let (server, home, random, update) = (
             Arc::clone(&server),
@@ -740,7 +817,16 @@ pub fn serve<T: RadioTransport>(
         );
         let ui = Arc::new(ui.to_path_buf());
         thread::spawn(move || {
-            http_loop(&server, &home, &random, port, &content_type, &ui, &update)
+            http_loop(
+                &server,
+                &home,
+                &random,
+                port,
+                &content_type,
+                &ui,
+                &update,
+                &setup,
+            )
         });
     }
     // The server accepts connections from here on.

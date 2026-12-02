@@ -72,6 +72,15 @@ pub fn send_refusal(request: Request, status: u16, body: Option<String>) {
     let _ = request.respond(with_security(response));
 }
 
+/// Answers 302 to `location` with an empty body (the setup hotspot's captive redirect, spec 101).
+pub fn send_redirect(request: Request, location: &str) {
+    let mut response = Response::from_string("").with_status_code(302);
+    if let Some(h) = header("Location", location) {
+        response.add_header(h);
+    }
+    let _ = request.respond(with_security(response));
+}
+
 /// Answers a request for a file of the interface. The client may have gone: nothing to do about
 /// it.
 pub fn send(request: Request, ui: &Path, file: &StaticFile) {

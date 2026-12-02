@@ -7,29 +7,29 @@ Every command that prints more than a few lines runs as `sh scripts/quiet.sh <co
 
 ## Steps
 
-- [ ] 1. Living spec updated (the delta of `spec.md`), D127 in `docs/decisions.md`, the deviation
+- [x] 1. Living spec updated (the delta of `spec.md`), D127 in `docs/decisions.md`, the deviation
       rows in `docs/sowel-subset.md`, the "No longer true" lines. Count today's embedded files against
       `MAX_UI_FILES` (32).
-- [ ] 2. Core types and rules: `network::join_error`, `network::ap_ssid`; `portal/mod.rs`
+- [x] 2. Core types and rules: `network::join_error`, `network::ap_ssid`; `portal/mod.rs`
       (`Portal`, `opening`, events, actions, timings, the list); tests first (the table below).
-- [ ] 3. Core routes and DNS: `portal/routes.rs`, `portal/dns.rs`, `portal::reach_of`,
+- [x] 3. Core routes and DNS: `portal/routes.rs`, `portal/dns.rs`, `portal::reach_of`,
       `Reach::Setup`, `handle_setup` in `api/mod.rs`, `sowel.rs`, `static_files.rs` (`wifi.html`,
       `no-cache`), `crates/ui-embed` (`collect` takes `wifi.html`); the contract test reads `portal::ROUTES`; the worst case's header line.
-- [ ] 4. Host adapter: `portal/sim.rs`, `--wifi-setup` in `main.rs` and `serve.rs`, `/ws` 4003 in
+- [x] 4. Host adapter: `portal/sim.rs`, `--wifi-setup` in `main.rs` and `serve.rs`, `/ws` 4003 in
       `ws.rs`; `crates/host/tests/wifi_setup.rs`.
-- [ ] 5. Firmware adapter: `wifi.rs` (APSTA, the driver of the portal), `captive_dns.rs`,
+- [x] 5. Firmware adapter: `wifi.rs` (APSTA, the driver of the portal), `captive_dns.rs`,
       `http_server.rs` and `live_ws.rs` (the reach by local address), `main.rs`,
       `sdkconfig.radio.defaults`. The radio image builds (`sh scripts/validate.sh --only
       firmware`); its size line noted. No flash.
-- [ ] 6. API in Sowel's format: the three routes (step 3); not applicable beyond them (no Sowel
+- [x] 6. API in Sowel's format: the three routes (step 3); not applicable beyond them (no Sowel
       route changes).
-- [ ] 7. Interface: `ui/wifi.html`, `vite.config.ts`, `ui/src/wifi/*`, the budget line; a screenshot
+- [x] 7. Interface: `ui/wifi.html`, `vite.config.ts`, `ui/src/wifi/*`, the budget line; a screenshot
       of each state (list, password, joining, joined, failed, closed) from the Mac host with
       `--wifi-setup`, for the demo.
-- [ ] 8. `docs/memory-budget.md` row (E), `docs/architecture.md`, `docs/commands.md`,
+- [x] 8. `docs/memory-budget.md` row (E), `docs/architecture.md`, `docs/commands.md`,
       `docs/release.md`, `scripts/box-session.sh`'s person's check text, and its boot check's patterns
       read against a log with `wifi-setup:` lines (none is a failure).
-- [ ] 9. `sh scripts/validate.sh --changed`, then `--pre-merge`.
+- [x] 9. `sh scripts/validate.sh --changed`, then `--pre-merge`.
 - [ ] 10. Review (Opus `code-reviewer`), blocking findings fixed.
 - [ ] 11. The box check, **with the user present and the USB cable at hand** (D54; the flash needs
       their yes): the steps of "How the user will check it", result written in `spec.md`.
@@ -128,8 +128,8 @@ Every command that prints more than a few lines runs as `sh scripts/quiet.sh <co
 
 ## Validation
 
-- [ ] `sh scripts/validate.sh --changed` while developing, `--pre-merge` before the merge
-- [ ] The radio image builds; its size line written in `spec.md`
+- [x] `sh scripts/validate.sh --changed` while developing, `--pre-merge` before the merge
+- [ ] The radio image builds (it does: 3511 KB, 85 %, in the build report); its size line written in `spec.md` with the box check
 - [ ] Agent review done (Opus `code-reviewer`), blocking findings fixed
 - [ ] Demo on the Mac seen and approved by the user (`--wifi-setup`, the screenshots)
 - [ ] The box check with the user present (D54), result in `spec.md`; until then the row says so

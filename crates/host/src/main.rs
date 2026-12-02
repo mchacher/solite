@@ -35,7 +35,7 @@ use store::{FileStore, show_on_stderr};
 
 const USAGE: &str = "usage: solite-host [--radio tcp://<address>:<port> | \
 --sim <scenario> [--speed <1-100>]] [--pair [seconds] | --listen | --serve [port] [--verbose] [--ui <dir>] \
-[--recipe-script <file.js>]... [--force-safe-mode safe|safe-bare]] [--data <dir>] | \
+[--recipe-script <file.js>]... [--force-safe-mode safe|safe-bare] [--wifi-setup]] [--data <dir>] | \
 --update-keygen <file> | \
 --update-sign <image> --version <x.y.z> --key <file> --out <file> | \
 --update-verify <file> --public-key <64 hex> | \
@@ -87,6 +87,9 @@ struct Args {
     recipe_scripts: Vec<PathBuf>,
     /// Serve the home as if the supervisor held this mode (`--serve` only), spec 092.
     force_safe_mode: Option<Mode>,
+    /// Serve every request in the setup hotspot's reach with a simulated Wi-Fi (`--serve` only),
+    /// spec 101.
+    wifi_setup: bool,
     data: PathBuf,
     /// `--update-keygen`, `--update-sign` or `--update-verify`: a task of its own, without a radio.
     update: Option<update_cli::Command>,
@@ -105,6 +108,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         ui: None,
         recipe_scripts: Vec::new(),
         force_safe_mode: None,
+        wifi_setup: false,
         data: PathBuf::new(),
         update: None,
     };
@@ -182,6 +186,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                     _ => return Err(usage()),
                 });
             }
+            "--wifi-setup" => parsed.wifi_setup = true,
             "--data" => data = Some(PathBuf::from(rest.next().ok_or_else(usage)?)),
             "--update-keygen" => {
                 let file = PathBuf::from(rest.next().ok_or_else(usage)?);
@@ -274,6 +279,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             || parsed.ui.is_some()
             || !parsed.recipe_scripts.is_empty()
             || parsed.force_safe_mode.is_some()
+            || parsed.wifi_setup
             || speed_given
             || data.is_some())
     {
@@ -301,6 +307,10 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     // The forced mode belongs to the served home (spec 092, R4).
     if parsed.force_safe_mode.is_some() && parsed.serve.is_none() {
         return Err(format!("--force-safe-mode needs --serve\n{USAGE}"));
+    }
+    // The simulated hotspot belongs to the served home (spec 101, R7).
+    if parsed.wifi_setup && parsed.serve.is_none() {
+        return Err(format!("--wifi-setup needs --serve\n{USAGE}"));
     }
     if parsed.recipe_scripts.len() > MAX_SCRIPT_RECIPES {
         return Err(format!(
@@ -464,6 +474,8 @@ enum Task {
         ui: PathBuf,
         scripts: Vec<PathBuf>,
         force_safe_mode: Option<Mode>,
+        /// `--wifi-setup`: the simulated hotspot, with the speed it runs at.
+        wifi_setup: Option<u32>,
     },
 }
 
@@ -501,6 +513,7 @@ fn run<T: RadioTransport>(
             ui,
             scripts,
             force_safe_mode,
+            wifi_setup,
         } => serve::serve(
             transport,
             label,
@@ -510,6 +523,7 @@ fn run<T: RadioTransport>(
             ui,
             scripts,
             *force_safe_mode,
+            *wifi_setup,
             stop,
         ),
     }
@@ -556,6 +570,7 @@ fn main() -> ExitCode {
                 .unwrap_or_else(|| PathBuf::from(static_files::DEFAULT_UI_DIR)),
             scripts: args.recipe_scripts.clone(),
             force_safe_mode: args.force_safe_mode,
+            wifi_setup: args.wifi_setup.then_some(args.speed),
         },
         (None, false, None) => Task::Identify,
     };

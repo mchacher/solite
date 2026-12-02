@@ -237,6 +237,11 @@ extern "C" fn after_handshake(request: *mut httpd_req_t) -> esp_err_t {
     let fd = socket_of(request);
     let handshake = handshake_headers(request);
     let (host, origin) = (&handshake.host, &handshake.origin);
+    // Through the setup hotspot nothing of the home is served, `/ws` included (spec 101).
+    if crate::http_server::setup_reach(fd) {
+        refuse(request, live.server, fd, 4003, "Wi-Fi setup only");
+        return ESP_OK;
+    }
     if !host_allowed(host.as_deref(), live.port, Reach::Lan { name: live.name }) {
         refuse(request, live.server, fd, 4003, "Forbidden host");
         return ESP_OK;
