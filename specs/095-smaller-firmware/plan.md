@@ -26,7 +26,9 @@ ceiling's arithmetic, the CI cache). No flash: the box check is the user's next 
       `-gt`) and see test 2 fail, then restore.
 - [x] 4. Measure after: the same two commands as step 0; the radio image at most 3,000 KB (73 %)
       and at least 400 KB below step 0's; the QEMU figures within their limits; the figures in
-      `docs/memory-budget.md`.
+      `docs/memory-budget.md`. Measured instead: 3004 KB (73 %) before the box run, 3140 KB (76 %)
+      after `optimize_for_size` was dropped (366 KB below `main`), and 3236 KB (79 %) once `main`
+      brought specs 101 and 102 in (2026-12-05, 41 KB under the ceiling).
 - [x] 5. Docs: the roadmap row and inbox lines are written at the merge (`docs/roadmap.html`, on
       `main`, D101).
 - [x] 6. `sh scripts/quiet.sh sh scripts/validate.sh --pre-merge` green; review by `code-reviewer`
@@ -61,10 +63,12 @@ sources `scripts/lib/firmware.sh`); builds and QEMU through `validate.sh`.
 ## Validation
 
 - [x] Validate command green (`--pre-merge`)
-- [ ] Agent review done (Opus, firmware critical), blocking findings fixed
-- [ ] **Merge gate, a box session** on the fat-LTO radio image: the `engine stack` of the `heap:` line
-      at least 2 KB unused with a depth script recipe running, the `http stack` unused at least
-      2 KB after a login and a pass through the interface's pages; the merge waits for it
-- [ ] Demo seen and approved by the user: the size lines before and after, the ceiling failing on
-      purpose; the box session's check left for the user's next session (boot, `load:` and `heap:`
-      against the previous session, a login under 2 s, a script recipe installed and running)
+- [x] Agent review done (Opus, firmware critical, 2026-12-05), blocking findings fixed: the setup
+      hotspot's network list sorted without `std`'s stable-sort buffer on the 8 KB main task
+- [x] **Merge gate, a box session** on the fat-LTO radio image (2026-12-05): the `http stack` 7 KB
+      unused of 12 after a login (0.73 s) and two passes through the interface's routes, the
+      dashboard's included; the `engine stack` 17 KB unused of 32 with `motion-light` running. The
+      depth script on the radio image was not run: the user lifted that part of the gate on
+      2026-12-05 (an inbox line)
+- [x] Demo seen and approved by the user (2026-12-05): the size lines before and after, the box
+      session's figures; the merge approved without the depth script

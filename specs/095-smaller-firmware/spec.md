@@ -274,26 +274,28 @@ Found by searching `75 %`, `75 percent`, `82 %`, `opt-level`, `build-std`, `ota_
 
 ## Acceptance criteria
 
-- [ ] `sh scripts/validate.sh --pre-merge` builds the four images (five builds) and is green; its
+- [x] `sh scripts/validate.sh --pre-merge` builds the four images (five builds) and is green; its
       size lines show the radio image at least 350 KB below the same tree without R1 to R4 (the
       criterion: 400 KB before `optimize_for_size` was dropped; 366 KB measured, 3140 KB, 76 %, on
       the tree of 2026-12-02).
-- [ ] `release.sh` refuses an image above the ceiling (test).
-- [ ] The engine's run in QEMU passes (`--only qemu`): heap peak, internal RAM minimum, the script
+- [x] `release.sh` refuses an image above the ceiling (test).
+- [x] The engine's run in QEMU passes (`--only qemu`): heap peak, internal RAM minimum, the script
       phase, the stacks, as before; the figures are noted before and after.
-- [ ] An image above 80 % of the slot makes `validate.sh` fail with R5.3's message, shown once on
+- [x] An image above 80 % of the slot makes `validate.sh` fail with R5.3's message, shown once on
       purpose (the ceiling lowered by hand, then restored).
-- [ ] The box session's P5 is KO above the ceiling (test).
-- [ ] No log line the scripts parse changes (the QEMU runs, `qemu.sh --box --storage good` and the
+- [x] The box session's P5 is KO above the ceiling (test).
+- [x] No log line the scripts parse changes (the QEMU runs, `qemu.sh --box --storage good` and the
       tests of `box_session_script.rs` pass unchanged).
-- [ ] `docs/memory-budget.md` and the decision hold the figures.
-- [ ] **The merge gate**: this spec does not merge before a box session on the fat-LTO radio image.
+- [x] `docs/memory-budget.md` and the decision hold the figures.
+- [x] **The merge gate**: this spec does not merge before a box session on the fat-LTO radio image.
       Boot, `load:` and `heap:` lines comparable to the last session's, a login under 2 s, a script
       recipe installed and running, and: the `engine stack` unused bytes of the `heap:` line at
       least 2 KB with a depth script recipe running (QEMU's figure is the sim path's only: it does
       not pass through `run_metered`), and the `http stack` unused of the `heap:` line at least
       2 KB after a login and a pass through the interface's pages (fat LTO changed every thread's
-      frames; QEMU has no HTTP server): the session's B7.8 and B7.9.
+      frames; QEMU has no HTTP server): the session's B7.8 and B7.9. Met on 2026-12-05 but for the
+      depth script, which the user lifted from the gate that day (an inbox line): the `http stack`
+      7 KB unused of 12 after the pages, the `engine stack` 17 KB of 32 with `motion-light`.
 
 ## Edge cases
 

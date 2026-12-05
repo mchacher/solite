@@ -273,8 +273,8 @@ fw_has_quickjs() {
 # `a1`: a load (`l32i aX, a1, M`), an address (`addi`/`addmi aX, a1, M`), or, past a load's
 # 1020-byte range, `movi aY, M` then `add aX, a1, aY`. Fails closed: an ELF objdump cannot read,
 # no function at all, or a function that masks `a1` in its first six instructions without the
-# `add a1, a1, aZ` this check knows (a realignment in another form, which it could not follow)
-# fails. With fat LTO (spec 095) no function of the radio image realigns at all.
+# `add a1, a1, aZ` this check knows, or that moves `a1` there by `movsp`, `sub` or a positive `addi`
+# (a realignment in another form, which it could not follow), fails. With fat LTO (spec 095) no function of the radio image realigns at all.
 # Prints the reason and returns 1; ESP-IDF's own `objdump`, found beside its compiler, is needed.
 fw_check_stack_args() {
   ESPRESSIF=${ESPRESSIF:-${SOLITE_ESPRESSIF:-$ROOT/firmware/.embuild/espressif}}
@@ -299,13 +299,15 @@ def close():
         return
     functions += 1
     head = " ".join(body[:6])
-    masks = re.search(r"\band\s+a\d+, a1, a\d+", head)
-    if masks and not re.search(r"\badd(\.n)?\s+a1, a1, a\d+", head):
+    masks = re.search(r"\band\s+a\d+, (a1, a\d+|a\d+, a1)\b", head)
+    known = re.search(r"\badd(\.n)?\s+a1, (a1, a\d+|a\d+, a1)\b", head)
+    other = re.search(r"\b(movsp\s+a1,|sub\s+a1,|addi(\.n)?\s+a1, a1, [1-9])", head)
+    if (masks and not known) or other:
         unknown.append(name)
-    if not (masks and re.search(r"\badd(\.n)?\s+a1, a1, a\d+", head)):
+    if not (masks and known):
         return
     realigning.append(name)
-    after = next(i for i, l in enumerate(body[:6]) if re.search(r"\badd(\.n)?\s+a1, a1, a\d+", l)) + 1
+    after = next(i for i, l in enumerate(body[:6]) if re.search(r"\badd(\.n)?\s+a1, (a1, a\d+|a\d+, a1)\b", l)) + 1
     movi = {}
     for line in body[after:]:
         m = re.match(r"movi(\.n)?\s+(a\d+), " + NUM + r"$", line)

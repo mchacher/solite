@@ -224,10 +224,13 @@ fn normalise(records: Vec<ScanRecord>) -> Vec<Network> {
             ))
         })
         .collect();
+    // Unstable sorts on total keys (the same order as a stable one): `std`'s stable sort puts a
+    // 4 KB buffer on the stack past 20 items, and this runs on the box's 8 KB main task, under
+    // fat LTO (spec 095's review: about 8.4 KB by the frames' sum with 25 networks in view).
     // One per name, the strongest: the sort puts it first among the same name.
-    found.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    found.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     found.dedup_by(|later, first| later.0 == first.0);
-    found.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    found.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     found.truncate(MAX_NETWORKS);
     let mut list: Vec<Network> = found
         .into_iter()
@@ -237,7 +240,7 @@ fn normalise(records: Vec<ScanRecord>) -> Vec<Network> {
             secure,
         })
         .collect();
-    list.sort_by(|a, b| b.signal.cmp(&a.signal).then(a.ssid.cmp(&b.ssid)));
+    list.sort_unstable_by(|a, b| b.signal.cmp(&a.signal).then(a.ssid.cmp(&b.ssid)));
     list
 }
 
