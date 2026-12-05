@@ -2913,7 +2913,7 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
 - **Checked by**: the QEMU run (`scripts/qemu.sh`, in `validate.sh`) calls the impacts' storage 200
   times and fails when the internal RAM loses more than 512 bytes (`fw_check_impacts_leak`).
 
-## D129: The link with Sowel survives the safe mode, a renamed device is an event, Sowel has its own live seat and queue, the welcome carries the version (the cross-repository review of spec 110, 2026-12-05; refines D58, D18, D23)
+## D129: The link with Sowel survives the safe mode, a renamed device is an event, Sowel has its own live seat and queue, the welcome carries the version, the link is written as it is made, the health tells the safe mode (the cross-repository review of spec 110, 2026-12-05; refines D58, D18, D23)
 
 - **Date**: 2026-12-05, from the review of the link with Sowel read on both sides (the box at
   spec 100, Sowel's spec 230 slices A to E on their branch). Four findings, fixed on both sides;
@@ -2963,13 +2963,38 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
   (`docs/memory-budget.md`) still sums under the 2 MB, by 18 KB.
 - **The welcome message carries the running version** (the one `/api/v1/health` gives), not the
   literal `0.1.0` written at spec 013.
+- **The link is written as it is made or broken** (amended the same day, after an end-to-end test
+  of Sowel against the host program): the saver wrote `sowel.json` about 2 s after a pairing (its
+  settle delay), and a host killed within that window restarted unattached, refused Sowel's token
+  (401) and Sowel showed the box detached; a box switched off at the plug would do the same.
+  `handle_guarded` now writes the file after any request on `/system/sowel` that changed the link
+  (the pairing, the detach by the administrator or by Sowel's token) and before it returns the
+  answer, in every mode, through the home's impact storage (the `impacts` thread on the box, so
+  the flash is still never touched from a worker's PSRAM stack; the firmware's own safe-mode
+  write is gone, the core does it for both programs). One writer at a time: the saver and the
+  request share a lock on `sowel.json`'s write, held from the taking of the change to the rename,
+  so a request that finds the change already taken by the saver answers only once the saver's
+  write has ended, and the saver finds nothing left to write after a request (it would write the
+  same content). During an export the request leaves the change marked and the saver writes it
+  after the export (in safe mode, which runs no saver, it waits for the next change of the link:
+  an export and a pairing in the same instant were judged too rare to refuse the pairing).
+- **The health tells the safe mode** (amended the same day, agreed with Sowel's side): Sowel saw
+  `{"status":"ok"}` and kept the box Connected while only its orders failed. With a live token
+  (a session's or Sowel's) the health adds `"mode": "normal"` or `"mode": "safe"` (both safe
+  modes), sent exactly where `version` is: never to a stranger, never a 401. Solite's own field,
+  listed in `docs/sowel-subset.md`; `integrations.solite.status` (`error` in safe mode) stays, as
+  Sowel's shape has it, but a field named for the mode is what Sowel reads.
 - **Alternatives**: a 16 KB queue for Sowel (one `equipment.updated` at its bounds and a burst
   would not fit, and the ceiling was over anyway); refusing a second Sowel socket (up to 60 s
   with no live stream after a silent TCP death); the detach allowed in safe mode but not the
   pairing (a box detached by mistake in safe mode could not be attached again before its retry
   restart); `device.renamed` with the id and the name only (a name Sowel is even less likely to
   take; the zone move was missing too).
-- **Checked by**: `crates/core/tests/sowel_link.rs` (the three `in_safe_mode_*` tests),
+- **Checked by**: `crates/core/tests/sowel_link.rs` (the three `in_safe_mode_*` tests,
+  `the_pairing_and_the_detach_are_written_before_they_answer_in_every_mode`,
+  `sowels_own_detach_is_written_before_it_answers`,
+  `a_request_on_the_link_answers_after_the_savers_write_of_it_ends`),
+  `crates/core/tests/monitoring.rs` (the `mode` in both modes, none for a stranger),
   `crates/core/tests/live.rs` (`sowels_seat_*`, `sowels_queue_*`, `a_device_renamed_*`),
   `crates/core/tests/memory_worst_case.rs`, `crates/host/tests/ws.rs` (the welcome),
   `crates/core/tests/sowel_contract.rs` (the deviation row).

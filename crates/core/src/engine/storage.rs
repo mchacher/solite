@@ -387,15 +387,32 @@ pub fn load_sowel_link(storage: &dyn Storage) -> Option<SowelLink> {
     }
 }
 
+/// One writer of `sowel.json` at a time: the saver and `save_sowel_link` both write it, under the
+/// same fixed `.tmp` and `.new` names. Held from the taking of the cursor to the rename, so a
+/// request that finds the change already taken by the saver waits for the saver's write to end.
+static SOWEL_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The lock of `sowel.json`'s write (`SOWEL_WRITE`). Taken before the home's, never under it.
+pub(crate) fn sowel_write_lock() -> std::sync::MutexGuard<'static, ()> {
+    crate::devices::lock(&SOWEL_WRITE)
+}
+
 /// Writes `sowel.json` now if the link changed since it was last taken, outside the saver: the
-/// box's safe mode runs none (spec 036), and a detach or a pairing made then must survive the
-/// restart that ends it (spec 110's review, D129). `Ok(true)` when the file was written,
-/// `Ok(false)` when nothing changed; on a failure the change stays marked for the next try. The
-/// lock is taken for the cursor and let go while the file is written, as the saver does.
+/// pairing and the detach write it before they answer, in every mode (D129), so a box switched
+/// off right after keeps what Sowel was told (the saver would write it seconds later, and the
+/// safe mode runs none). `Ok(true)` when the file was written, `Ok(false)` when nothing changed or
+/// an export reads the files (the change stays marked: the saver writes it after); on a failure
+/// the change stays marked for the next try. The home's lock is taken for the cursor and let go
+/// while the file is written, as the saver does; a write of the saver in progress is waited for.
 pub fn save_sowel_link(
     storage: &dyn Storage,
     home: &std::sync::Mutex<Home>,
 ) -> Result<bool, String> {
+    let _sowel = sowel_write_lock();
+    let state = crate::devices::lock(home).backup_state();
+    let Some(_writing) = state.try_write() else {
+        return Ok(false);
+    };
     let cursor = crate::devices::lock(home).take_sowel_cursor();
     let Some(mut cursor) = cursor else {
         return Ok(false);

@@ -383,6 +383,8 @@ Differences of value in the history (D94), no new name: `aggregation=raw` answer
 
 Difference of value in the health (D92), no new name: another method than `GET` on `/api/v1/health` answers 405, as every route of the box (Sowel's server answers 404); a request with a token is refused the extra fields while no account exists.
 
+A field of Solite's own in the health (D129): with a live token the answer adds `"mode"`, `"normal"` or `"safe"` (both safe modes), which Sowel's health does not have: the Sowel the box is attached to tells the box's safe mode from it. Sent only where `version` is, never to a stranger.
+
 Differences of value in the restart (D79), none a new name or shape: `POST /api/v1/system/restart` is Sowel's
 route (it restarts Sowel's container through docker, answers `{success, message}` and refuses with 400, 403, 409 and 503
 of its own); Solite's restarts the box, answers the same shape, 200 `{"success": true, "message": "Restarting"}`, and refuses with 409 while an update, an

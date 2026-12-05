@@ -3,6 +3,7 @@
 
 mod mem_storage;
 mod support;
+mod sync_storage;
 
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex};
@@ -21,6 +22,7 @@ use solite_core::engine::{
 use solite_core::home::Home;
 use solite_core::supervisor::{Mode, Status};
 use support::{HOST, PORT, Random, Rig, T0, counter};
+use sync_storage::SyncStorage;
 
 const PASSWORD: &str = "correct horse battery";
 const CODE: &str = "/api/v1/system/sowel/pairing-code";
@@ -887,6 +889,76 @@ fn in_safe_mode_the_detach_and_the_pairing_are_written_without_the_saver() {
     // A restart reads the box detached.
     let after = Server::with_home(load_home(&&storage, T0).unwrap());
     assert_eq!(lock(&after.home).sowel_link(), None);
+}
+
+/// The server's files, as the host and the box give the home: the link is written through them.
+fn with_files(server: &Server) -> SyncStorage {
+    let files = SyncStorage::default();
+    lock(&server.home).set_impact_storage(Arc::new(files.clone()));
+    files
+}
+
+#[test]
+fn the_pairing_and_the_detach_are_written_before_they_answer_in_every_mode() {
+    // A box switched off as Sowel reads the answer keeps what Sowel was told (D129): the file is
+    // read straight after the answer, before any saver's tick.
+    for safe in [false, true] {
+        let server = Server::new();
+        let files = with_files(&server);
+        if safe {
+            safe_mode(&server);
+        }
+        let admin = server.admin();
+        let code = server.code(&admin);
+        assert_eq!(files.text(SOWEL_FILE), None, "a code is not the link");
+        let (status, body) = server.pair(&code);
+        assert_eq!(status, 201, "{body}");
+        let text = files.text(SOWEL_FILE).expect("the pairing is written");
+        assert!(text.contains("tokenHash"), "{text}");
+        // Nothing left for the saver: its own write, would it come, is the same content.
+        assert!(!lock(&server.home).sowel_changed(), "safe: {safe}");
+        assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 204);
+        assert_eq!(files.text(SOWEL_FILE).as_deref(), Some(r#"{"version":1}"#));
+        assert!(!lock(&server.home).sowel_changed(), "safe: {safe}");
+        // A restart reads the box detached.
+        let after = Server::with_home(load_home(&files, T0).unwrap());
+        assert_eq!(lock(&after.home).sowel_link(), None);
+    }
+}
+
+#[test]
+fn sowels_own_detach_is_written_before_it_answers() {
+    let (server, _admin, token) = Server::attached();
+    let files = with_files(&server);
+    assert_eq!(server.call("DELETE", LINK, Some(&token), None, "").0, 204);
+    assert_eq!(files.text(SOWEL_FILE).as_deref(), Some(r#"{"version":1}"#));
+}
+
+#[test]
+fn a_request_on_the_link_answers_after_the_savers_write_of_it_ends() {
+    // The saver took the change first and is writing the file: the request waits for that write
+    // rather than answer while it is in flight (one writer of the file at a time, D129).
+    let server = Server::new();
+    let files = with_files(&server);
+    let admin = server.admin();
+    lock(&server.home).mark_sowel_changed();
+    files.set_delay(std::time::Duration::from_millis(300));
+    let (tx, rx) = std::sync::mpsc::channel();
+    files.notify(tx);
+    let home = Arc::clone(&server.home);
+    let saver_files = files.clone();
+    let saver = std::thread::spawn(move || {
+        Saver::new(saver_files, T0)
+            .tick(&home, T0 + DEFINITION_DELAY_MS, true)
+            .unwrap();
+    });
+    while rx.recv().unwrap() != SOWEL_FILE {}
+    // Not attached: the detach changes nothing, and still answers only once the file is written.
+    assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 404);
+    // The saver's write sleeps 300 ms before it stores the file: answered earlier, there would be
+    // none yet.
+    assert_eq!(files.text(SOWEL_FILE).as_deref(), Some(r#"{"version":1}"#));
+    saver.join().unwrap();
 }
 
 #[test]

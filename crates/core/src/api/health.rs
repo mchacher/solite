@@ -1,6 +1,7 @@
 //! `GET /health` (Sowel's `src/api/routes/health.ts`, spec 065): the same route, the same two
 //! answers. Anonymous it is liveness only, `{status, uptime: {ms, human}}`, for an uptime monitor;
-//! with a live token it adds `integrations`, `devices` and `version`. It never answers 401: a
+//! with a live token it adds `integrations`, `devices`, `version` and Solite's own `mode`
+//! (`normal` or `safe`, D129: Sowel tells the box's safe mode from it). It never answers 401: a
 //! token that is absent, wrong or expired gets the anonymous answer.
 
 use serde_json::{Value, json};
@@ -49,11 +50,10 @@ pub fn answer(home: &Home, method: &str, authenticated: bool) -> Response {
                 DeviceStatus::Unknown => unknown += 1,
             }
         }
-        let status = if home.supervision().mode == Mode::Normal {
-            "connected"
-        } else {
-            "error"
-        };
+        let normal = home.supervision().mode == Mode::Normal;
+        let status = if normal { "connected" } else { "error" };
+        // Both safe modes are `safe`: the bare one has no account, so no token reaches here.
+        let mode = if normal { "normal" } else { "safe" };
         if let Value::Object(map) = &mut body {
             map.insert("integrations".into(), json!({"solite": {"status": status}}));
             map.insert(
@@ -66,6 +66,7 @@ pub fn answer(home: &Home, method: &str, authenticated: bool) -> Response {
                 }),
             );
             map.insert("version".into(), json!(crate::VERSION));
+            map.insert("mode".into(), json!(mode));
         }
     }
     reply(200, &body)

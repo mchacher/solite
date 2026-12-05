@@ -410,8 +410,38 @@ pub fn handle_stream(home: &mut Home, request: &Request, now: u64, random: Rando
 /// other path of `/api/v1` after the gate (403 `Setup required`, 401 `Authentication required`,
 /// 401 `Invalid or expired token`), before its body is read. A path outside `/api/v1` is 404. The
 /// reply is returned with the lock released: serve a list's chunks and wait for an order as with
-/// `handle_stream`.
+/// `handle_stream`. A pairing or a detach is written to `sowel.json` before the reply is returned
+/// (D129), through the home's impact storage, with the lock released.
 pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: Random) -> Reply {
+    let reply = guarded(home, request, now, random);
+    if request.method != "GET" && is_sowel_link_path(request.path) {
+        write_sowel_link(home);
+    }
+    reply
+}
+
+/// True for `/api/v1/system/sowel` and the paths under it.
+fn is_sowel_link_path(path: &str) -> bool {
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    path == "/api/v1/system/sowel" || path.starts_with("/api/v1/system/sowel/")
+}
+
+/// Writes the link now if the request changed it (nothing is written otherwise), so a box switched
+/// off as Sowel reads the answer keeps the link Sowel was told of (D129). Without an impact
+/// storage (the bare safe mode, a test) the saver writes it. A failure is logged and the change
+/// stays marked for the saver.
+fn write_sowel_link(home: &Mutex<Home>) {
+    let Some(storage) = lock(home).impact_storage() else {
+        return;
+    };
+    match crate::engine::save_sowel_link(storage.as_ref(), home) {
+        Ok(true) => log::info!("sowel: link written"),
+        Ok(false) => {}
+        Err(e) => log::error!("sowel: {e}"),
+    }
+}
+
+fn guarded(home: &Mutex<Home>, request: &Request, now: u64, random: Random) -> Reply {
     if !host_allowed(request.host, request.port, request.reach) {
         return Reply::Whole(error(403, "Forbidden host"));
     }
@@ -591,7 +621,7 @@ fn hang_reply(request: &Request) -> Option<Reply> {
 /// account's (`/auth/*`), the update's (`/system/update`, `/system/version/check`), the
 /// restart's (`/system/restart`, spec 043, D79) and the link with Sowel's (`/system/sowel`, its
 /// pairing code and its pairing: the link is made and broken from either side in safe mode too,
-/// D129; the file is written by the server itself where no saver runs), while the engine is
+/// D129; `handle_guarded` writes the file before it answers, in every mode), while the engine is
 /// stopped. `None` otherwise.
 fn safe_mode_refusal(home: &Home, request: &Request) -> Option<Response> {
     if home.supervision().mode == Mode::Normal || request.method == "GET" {

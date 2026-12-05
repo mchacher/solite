@@ -40,7 +40,6 @@ use solite_core::api::{
 };
 use solite_core::backup::{BackupTicket, CHUNK_BYTES};
 use solite_core::devices::lock;
-use solite_core::engine::save_sowel_link;
 use solite_core::home::Home;
 use solite_core::recipes::install::{JobEnv, RecipeTicket, ScriptThread};
 use solite_core::supervisor::Watched;
@@ -58,7 +57,7 @@ use crate::liveness;
 use crate::ota;
 use crate::radio_engine::{Shared, fill, wall_ms};
 use crate::scripts::SCRIPT_THREAD_STACK_BYTES;
-use crate::storage::{FatStorage, JobStorage};
+use crate::storage::FatStorage;
 use crate::ui_files::UI_FILES;
 
 /// Each worker's stack, in PSRAM (R9.4): the workers never touch the flash (a read neither: it
@@ -939,21 +938,6 @@ fn answer_restore(
     false
 }
 
-/// In safe mode no saver runs (spec 036): a detach or a pairing, which the safe mode lets through
-/// (D129), is written to `sowel.json` here, right after its request (the link's routes only),
-/// through the `impacts` thread (the flash is never touched from this worker's PSRAM stack). In
-/// normal mode the saver writes it; a failure is logged and the change stays marked.
-fn save_sowel_link_in_safe_mode(home: &Arc<Mutex<Home>>) {
-    if lock(home).supervision().mode == solite_core::supervisor::Mode::Normal {
-        return;
-    }
-    match save_sowel_link(&JobStorage, home) {
-        Ok(true) => log::info!("sowel: link written in safe mode"),
-        Ok(false) => {}
-        Err(e) => log::error!("sowel: {e}"),
-    }
-}
-
 /// A worker's answer to one request, as the host's `answer` (`crates/host/src/serve.rs`).
 fn answer(job: Job, buffer: &mut [u8], api: &Api) {
     let Job { raw, head, _slot } = job;
@@ -1040,9 +1024,6 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
         Reply::ZoneOrder(ticket) => Reply::Whole(zone_order_response(&api.home, ticket, wall_ms())),
         other => other,
     };
-    if head.method != "GET" && head.uri.starts_with("/api/v1/system/sowel") {
-        save_sowel_link_in_safe_mode(&api.home);
-    }
     // The gate answered first; then a declared length above the maximum is refused (no body read).
     let too_large = matches!(reply, Reply::Update) && head.length as u64 > MAX_UPLOAD_BYTES;
     // Every refusal of a streamed route leaves body bytes unread: the connection closes after the

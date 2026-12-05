@@ -870,7 +870,12 @@ part). The box needs to know nothing of Sowel but the pairing.
   (topic `devices`, the whole device as `device.discovered` carries it; Solite's own, D129), so
   that the Sowel the box is attached to follows the name without reading the lists again.
   In safe mode the detach, the pairing code and the pairing pass (the link is breakable from
-  either side even then, D129) and `sowel.json` is written at once, without the saver.
+  either side even then, D129). In every mode a pairing and a detach are written to `sowel.json`
+  before they answer (through the home's files: the `impacts` thread on the box), not left to the
+  saver's next turn: a box switched off as Sowel reads the answer keeps the link Sowel was told of.
+  One writer of the file at a time: a request that finds the saver writing it answers once that
+  write has ended; the saver then has nothing left to write. During an export the file is left to
+  the saver, after the export (in safe mode, to the next change of the link).
   Attach and detach are the live event `system.sowel.changed` `{attached}` (topic `system`, Solite's
   own), which makes an open page's card follow an attach made from Sowel's side.
   The box keeps its SHA-256 only, in `sowel.json` (`tokenHash`, `name`, `url`, `attachedAt`),
@@ -1875,7 +1880,9 @@ answers (spec 065, decision D92). Without a token, or with one that is wrong or 
 setup: 200 `{"status": "ok", "uptime": {"ms": <n>, "human": "2h 50m"}}`, for an uptime monitor (`human` as Sowel's
 `formatUptime`: `5s`, `4m 5s`, `3h 4m`, `2d 3h 4m`). With a live token (a session's or Sowel's): also
 `"integrations": {"solite": {"status": "connected"}}` (`error` while the safe mode holds the engine stopped),
-`"devices": {"total", "online", "offline", "unknown"}` and `"version"`. The uptime is the time since the program started
+`"devices": {"total", "online", "offline", "unknown"}`, `"version"` and Solite's own `"mode"`: `"normal"`, or
+`"safe"` while the safe mode holds the engine stopped (D129), so that the Sowel the box is attached to shows it
+before an order fails. A stranger (no token, a wrong one) gets neither `version` nor `mode`. The uptime is the time since the program started
 (the home is built at start; a restart of the box starts it again). Another method: 405. The route is served in safe mode.
 
 ### Keeps the last 24 hours of the numeric data
@@ -2687,7 +2694,7 @@ the flash.
   the engine thread's, logged `safe-home: thread stack <n> of 32768 bytes never used` by the job thread) and served, so one can log in, look for a release and install an update; a home that
   cannot be loaded is replaced in RAM by an empty one (logged), and the stored files are never
   touched but `sowel.json` after a detach or a pairing (D129). Every request that is not a `GET` is refused with 503 but the account's, the update's, the release check's (`POST /api/v1/system/version/check`),
-  the restart's (`POST /api/v1/system/restart`, D79), a script recipe's uninstall (`POST /api/v1/plugins/:id/uninstall`) and the link with Sowel's (the detach, the pairing code and the pairing, D129; `sowel.json` is then written by the server itself, through the `impacts` thread, right after the request, since no saver runs);
+  the restart's (`POST /api/v1/system/restart`, D79), a script recipe's uninstall (`POST /api/v1/plugins/:id/uninstall`) and the link with Sowel's (the detach, the pairing code and the pairing, D129; `sowel.json` is written before the answer, as in normal mode);
   no installed script recipe is loaded (each is shown `refused`, `Safe mode: not loaded`);
   a restore and a factory reset need the presence a power-on gives, so they are refused too: the
   restart and the update are the ways out over the network (a restart asked for clears the safe
