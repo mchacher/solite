@@ -125,6 +125,10 @@ if [ "$(uname -s)" = "Darwin" ]; then
 fi
 
 echo "== Firmware build ($MODE image)"
+# ESP-IDF and its headers first, alone: on a machine without firmware/.embuild (a CI runner with a
+# cold cache), QuickJS's bindings (vendor/rquickjs-sys) are made in parallel with ESP-IDF's download
+# and need its headers (`stdio.h` not found, as release.sh found first). Nothing to do when built.
+(cd firmware && cargo build --release -p esp-idf-sys --quiet)
 if [ "$MODE" = sim ]; then
   (cd firmware && cargo build --release --features sim,scripts --quiet)
 elif [ -n "$POWER_CUT" ]; then

@@ -276,7 +276,10 @@ elif want firmware; then
       [ "$images" = all ] || return 0
       cargo clippy --release --quiet "$@" -- -D warnings
     }
+    # ESP-IDF and its headers first, alone, in each target folder: on a cold cache QuickJS's bindings
+    # are made in parallel with ESP-IDF's download and miss its headers (as release.sh and qemu.sh).
     if [ "$images" != radio ]; then
+      cargo build --release -p esp-idf-sys --quiet || exit 1
       cargo build --release --quiet || exit 1
       lint || exit 1
       measure_image box target/xtensa-esp32-espidf/release/solite-firmware without without
@@ -297,6 +300,7 @@ elif want firmware; then
     # The radio image has its own target folder and its own ESP-IDF settings (spec 021 R1.1): the
     # other images keep theirs.
     export CARGO_TARGET_DIR=target/radio ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.radio.defaults"
+    cargo build --release -p esp-idf-sys --quiet || exit 1
     cargo build --release --features radio --quiet || exit 1
     lint --features radio || exit 1
     measure_image radio target/radio/xtensa-esp32-espidf/release/solite-firmware with without
