@@ -427,9 +427,9 @@ fn is_sowel_link_path(path: &str) -> bool {
 }
 
 /// Writes the link now if the request changed it (nothing is written otherwise), so a box switched
-/// off as Sowel reads the answer keeps the link Sowel was told of (D129). Without an impact
-/// storage (the bare safe mode, a test) the saver writes it. A failure is logged and the change
-/// stays marked for the saver.
+/// off as Sowel reads the answer keeps the link Sowel was told of (D129). Both programs give the
+/// home an impact storage in every mode; without one (a test) the saver writes it. A failure is
+/// logged and the change stays marked for the saver (in safe mode, for the next change).
 fn write_sowel_link(home: &Mutex<Home>) {
     let Some(storage) = lock(home).impact_storage() else {
         return;

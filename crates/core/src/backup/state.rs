@@ -24,8 +24,10 @@ pub enum Phase {
 #[derive(Debug)]
 struct Inner {
     phase: Phase,
-    /// The Saver is writing a file (all its chunks and the rename).
-    writing: bool,
+    /// The files being written (all their chunks and the rename): a count, since the saver and a
+    /// request (the users, the impacts, the link with Sowel, D129) may write at once, and the first
+    /// to end must not clear the other's mark.
+    writing: u32,
 }
 
 /// The backup state of a home.
@@ -39,7 +41,7 @@ impl Default for BackupState {
         BackupState {
             inner: Mutex::new(Inner {
                 phase: Phase::Idle,
-                writing: false,
+                writing: 0,
             }),
         }
     }
@@ -84,7 +86,7 @@ impl BackupState {
         if inner.phase == Phase::Exporting {
             return None;
         }
-        inner.writing = true;
+        inner.writing += 1;
         Some(WriteMark {
             state: Arc::clone(self),
         })
@@ -92,15 +94,15 @@ impl BackupState {
 
     /// The Saver writes whatever an export does (a stop): the mark only.
     pub fn force_write(self: &Arc<Self>) -> WriteMark {
-        lock(&self.inner).writing = true;
+        lock(&self.inner).writing += 1;
         WriteMark {
             state: Arc::clone(self),
         }
     }
 }
 
-/// The Saver's `writing` mark: set under the lock of the state for the whole of a file's write,
-/// cleared when dropped.
+/// A writer's `writing` mark (the Saver's or a request's): counted under the lock of the state for
+/// the whole of a file's write, released when dropped.
 #[derive(Debug)]
 pub struct WriteMark {
     state: Arc<BackupState>,
@@ -108,7 +110,8 @@ pub struct WriteMark {
 
 impl Drop for WriteMark {
     fn drop(&mut self) {
-        lock(&self.state.inner).writing = false;
+        let mut inner = lock(&self.state.inner);
+        inner.writing = inner.writing.saturating_sub(1);
     }
 }
 
@@ -124,7 +127,7 @@ impl BackupTicket {
     /// the switch in one critical section (R4). False: the Saver is writing, ask again.
     pub fn hold_for_export(&self) -> bool {
         let mut inner = lock(&self.state.inner);
-        if inner.writing {
+        if inner.writing > 0 {
             return false;
         }
         inner.phase = Phase::Exporting;

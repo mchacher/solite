@@ -2978,6 +2978,9 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
   same content). During an export the request leaves the change marked and the saver writes it
   after the export (in safe mode, which runs no saver, it waits for the next change of the link:
   an export and a pairing in the same instant were judged too rare to refuse the pairing).
+  The backup's `writing` mark becomes a count: with the saver and a request writing at once, the
+  first to end cleared the other's mark and an export could start under the other's write (the
+  users', the impacts' and the energy's writes had the same flaw, unseen).
 - **The health tells the safe mode** (amended the same day, agreed with Sowel's side): Sowel saw
   `{"status":"ok"}` and kept the box Connected while only its orders failed. With a live token
   (a session's or Sowel's) the health adds `"mode": "normal"` or `"mode": "safe"` (both safe
@@ -2993,7 +2996,9 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
 - **Checked by**: `crates/core/tests/sowel_link.rs` (the three `in_safe_mode_*` tests,
   `the_pairing_and_the_detach_are_written_before_they_answer_in_every_mode`,
   `sowels_own_detach_is_written_before_it_answers`,
-  `a_request_on_the_link_answers_after_the_savers_write_of_it_ends`),
+  `a_request_on_the_link_answers_after_the_savers_write_of_it_ends`,
+  `during_an_export_the_link_is_left_to_the_saver`,
+  `a_write_that_ends_keeps_the_mark_of_another_still_running`),
   `crates/core/tests/monitoring.rs` (the `mode` in both modes, none for a stranger),
   `crates/core/tests/live.rs` (`sowels_seat_*`, `sowels_queue_*`, `a_device_renamed_*`),
   `crates/core/tests/memory_worst_case.rs`, `crates/host/tests/ws.rs` (the welcome),

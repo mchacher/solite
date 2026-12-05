@@ -962,6 +962,39 @@ fn a_request_on_the_link_answers_after_the_savers_write_of_it_ends() {
 }
 
 #[test]
+fn during_an_export_the_link_is_left_to_the_saver() {
+    let server = Server::new();
+    let files = with_files(&server);
+    let admin = server.admin();
+    let code = server.code(&admin);
+    let ticket = lock(&server.home).backup_begin(false).unwrap();
+    assert!(ticket.hold_for_export());
+    let (status, body) = server.pair(&code);
+    assert_eq!(status, 201, "{body}");
+    // The export reads the files: nothing is written under it, the change stays marked.
+    assert_eq!(files.text(SOWEL_FILE), None);
+    assert!(lock(&server.home).sowel_changed());
+    drop(ticket);
+    assert_eq!(save_sowel_link(&files, &server.home), Ok(true));
+    assert!(files.text(SOWEL_FILE).unwrap().contains("tokenHash"));
+}
+
+#[test]
+fn a_write_that_ends_keeps_the_mark_of_another_still_running() {
+    // The saver and a request may write at once (D129): the first to end must not let an export
+    // start under the other's write.
+    let server = Server::new();
+    let state = lock(&server.home).backup_state();
+    let first = state.try_write().unwrap();
+    let second = state.try_write().unwrap();
+    drop(first);
+    let ticket = lock(&server.home).backup_begin(false).unwrap();
+    assert!(!ticket.hold_for_export(), "a write is still running");
+    drop(second);
+    assert!(ticket.hold_for_export());
+}
+
+#[test]
 fn the_administrator_is_unchanged_while_attached() {
     let l = linked();
     let (status, body) = l.server.json(
