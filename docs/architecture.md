@@ -83,7 +83,7 @@ app, built by Vite into `ui/dist`, which the host's `--serve` serves from disk a
   their text). The release profile is built for size (`opt-level = "s"`, `lto = "fat"`, one codegen unit),
   `std` with `build-std-features = []` (no backtrace symbolizer; not `optimize_for_size`, whose
   stable sort takes 4 KB of stack at every call, D126) and `log` with
-  `release_max_level_info`; every image stays under 80 % of its slot (`SIZE_CEILING_PERCENT`, spec 095). The cargo feature `sim`
+  `release_max_level_info`; every image stays under 90 % of its slot (`SIZE_CEILING_PERCENT`, spec 095, D131). The cargo feature `sim`
   builds the image QEMU runs (the simulator and the fixtures inside); `flash-saves` builds the
   measuring image, which `scripts/box.sh` flashes on the Dongle Max; `radio` builds the radio
   image, in its own target folder (`CARGO_TARGET_DIR=target/radio`) with

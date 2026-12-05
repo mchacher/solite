@@ -2126,22 +2126,22 @@ fn size_line(bytes: usize) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
-const CEILING_ERROR: &str = " ERROR: above the 80 % ceiling of the slot";
+const CEILING_ERROR: &str = " ERROR: above the 90 % ceiling of the slot";
 
 #[test]
 fn the_largest_image_not_above_the_ceiling_warns_without_an_error() {
     assert_eq!(
-        size_line(3_355_443),
-        "box: 3276 KB, 79 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
+        size_line(3_774_873),
+        "box: 3686 KB, 89 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
     );
 }
 
 #[test]
 fn the_first_byte_above_the_ceiling_adds_the_error_to_the_warning() {
     assert_eq!(
-        size_line(3_355_444),
+        size_line(3_774_874),
         format!(
-            "box: 3276 KB, 80 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot{CEILING_ERROR}"
+            "box: 3686 KB, 90 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot{CEILING_ERROR}"
         )
     );
 }
@@ -2178,7 +2178,7 @@ fn above_ceiling(image: &Path) -> (Option<i32>, String) {
 fn the_ceiling_rule_says_above_from_the_first_byte_past_it_and_a_missing_file_is_not_a_pass() {
     let dir = TempDir::new("ceiling");
     let image = dir.path().join("app.bin");
-    for (bytes, code) in [(3_355_443, 1), (3_355_444, 0), (0, 1)] {
+    for (bytes, code) in [(3_774_873, 1), (3_774_874, 0), (0, 1)] {
         fs::write(&image, vec![0u8; bytes]).unwrap();
         assert_eq!(above_ceiling(&image).0, Some(code), "{bytes} bytes");
     }
@@ -2206,15 +2206,15 @@ fn size_verdict(bytes: usize) -> String {
 
 #[test]
 fn the_box_sessions_size_step_is_ko_above_the_ceiling_and_ok_below_it() {
-    let ko = size_verdict(3_355_444);
-    assert!(ko.starts_with("KO 3276 KB, 80 % of the"), "{ko}");
+    let ko = size_verdict(3_774_874);
+    assert!(ko.starts_with("KO 3686 KB, 90 % of the"), "{ko}");
     assert!(
-        ko.ends_with("ERROR: above the 80 % ceiling of the slot"),
+        ko.ends_with("ERROR: above the 90 % ceiling of the slot"),
         "{ko}"
     );
     assert_eq!(
-        size_verdict(3_355_443),
-        "OK 3276 KB, 79 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
+        size_verdict(3_774_873),
+        "OK 3686 KB, 89 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
     );
     assert_eq!(
         size_verdict(1_048_576),

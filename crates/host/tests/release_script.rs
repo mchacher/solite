@@ -1205,7 +1205,7 @@ fn a_prebuilt_image_without_the_public_key_is_refused() {
 
 #[test]
 fn a_radio_image_above_the_size_ceiling_is_refused_and_one_at_it_is_signed() {
-    // Spec 095 R5.5: 80 % of the 4 MB slot is 3,355,443 bytes (3,355,444 is above).
+    // D131 (spec 095 R5.5 at 80 % before): 90 % of the 4 MB slot is 3,774,873 bytes (3,774,874 is above).
     let fx = Fixture::new();
     let head = format!("{} {}", fx.public_hex(), fx.recipe_public_hex());
     let image = |bytes: usize| {
@@ -1217,16 +1217,16 @@ fn a_radio_image_above_the_size_ceiling_is_refused_and_one_at_it_is_signed() {
         fs::write(dir.join("flash.bin"), "prebuilt flash image").unwrap();
         dir
     };
-    let out = fx.run_prebuilt(&image(3_355_444));
+    let out = fx.run_prebuilt(&image(3_774_874));
     assert_eq!(out.code, 1, "{}", out.all());
     assert!(
         out.stderr
-            .contains("the radio image is above the 80 % ceiling of the slot (3276 KB)"),
+            .contains("the radio image is above the 90 % ceiling of the slot (3686 KB)"),
         "{}",
         out.all()
     );
     assert!(!fx.out().exists());
-    fx.run_prebuilt(&image(3_355_443)).ok();
+    fx.run_prebuilt(&image(3_774_873)).ok();
 }
 
 #[test]

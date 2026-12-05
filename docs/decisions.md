@@ -3178,3 +3178,19 @@ later.
 - **Alternatives**: fewer arguments to `start` (the next argument would bring it back, unseen);
   a newer esp toolchain (not checked to fix it; the check stays either way). To report upstream
   (esp-rs's LLVM fork).
+
+## D131: The firmware's size ceiling is 90 % of the slot (replaces D126's 80 %)
+
+- **Date**: 2026-12-05, the user, at spec 095's merge: the radio image was 3,313,296 bytes (79 %),
+  41 KB under D126's 80 % ceiling, once specs 101 and 102 had come in.
+- **Decided**: `SIZE_CEILING_PERCENT` is 90: an image above 3,774,873 bytes of the 4 MB `ota_0`
+  slot fails `validate.sh`, makes the box session's P5 KO and is refused by `release.sh`, as the
+  80 % did. About 450 KB of room from today's image. The warning stays past three quarters.
+- **Why**: the slot is 4 MB and an update writes the inactive one whole, so 90 % still fits; the
+  80 % margin was a choice to make the next feature face the limit early (D126), and the room it
+  left was spent by two features in three days. The rest of D126 (fat LTO, `std` for size, the
+  stack rules) holds.
+- **Cost**: less room before a larger slot is needed, which only a USB flash of every box writes
+  (D25). The levers left are in the roadmap's inbox (`opt-level = "z"`, the core's own code).
+- **Checked by**: the size tests of `box_session_script.rs` and `release_script.rs`, at the
+  boundary (3,774,873 bytes pass, 3,774,874 fail).

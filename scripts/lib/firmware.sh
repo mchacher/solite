@@ -16,7 +16,7 @@ HTTP_STACK_MIN_KB=2
 # The ceiling of an image's size, in percent of the ota_0 slot (spec 095): above it validate.sh
 # fails, the box session's P5 is KO and release.sh refuses to sign. Raised by a decision, never by
 # a silent edit.
-SIZE_CEILING_PERCENT=80
+SIZE_CEILING_PERCENT=90
 
 # The version is the workspace's, not written anywhere else.
 fw_version() {

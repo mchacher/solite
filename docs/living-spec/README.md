@@ -3243,8 +3243,8 @@ Without it nothing is flashed and nothing is written through the API: preflight,
 
 `sh scripts/validate.sh` prints, after the firmware builds, each image's size and its share of the
 4 MB `ota_0` slot (`<image>: <n> KB, <p> % of the 4096 KB ota_0 slot`), with `WARNING: above 75 %
-of the slot` past three quarters, and fails when an image passes the ceiling of 80 % of the slot
-(the line ends with `ERROR: above the 80 % ceiling of the slot`); the box session's step P5 is KO
+of the slot` past three quarters, and fails when an image passes the ceiling of 90 % of the slot
+(the line ends with `ERROR: above the 90 % ceiling of the slot`); the box session's step P5 is KO
 then, and `scripts/release.sh` refuses to sign such an image.
 
 ### Measures the coverage of Zigbee2MQTT's definitions
@@ -3301,7 +3301,7 @@ snapshot measured on the box; the network's cost as a difference of two `heap:` 
 projection for the realistic home are not computed) and one for the 17 requests' time on the box,
 not measured (it needs a relay paired). The firmware is built for size (link-time optimisation
 across all its crates, Rust's standard library without its backtrace symbolizer, ESP-IDF's
-assertions without their text), and every image must stay under 80 % of its 4 MB slot, so an update always fits;
+assertions without their text), and every image must stay under 90 % of its 4 MB slot, so an update always fits;
 `docs/memory-budget.md` keeps the radio image's size and what takes it. `docs/memory-budget.md` also has the time the engine holds the home lock for one batch of
 measures, measured on the Mac. It shares the box's 2 MB
 of PSRAM and its internal RAM item by item, and `docs/hardware.md` is the sheet of the Dongle Max's
