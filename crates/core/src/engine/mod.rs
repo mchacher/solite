@@ -1,5 +1,6 @@
 //! The engine's loop, shared by the Mac and the ESP32: poll the radio, apply activity, routes and
-//! measures, recompute, tick, run the recipes, run the orders, save what is due. Radio, storage,
+//! measures, recompute, tick, ring the recipes, run the orders, save what is due. The recipes run
+//! on their own task (spec 099): the loop only rings it. Radio, storage,
 //! clocks and random source reach it as a transport, a `Storage` and closures; what it shows goes
 //! to a sink, never to the terminal. Its load meter (`load`) times the loop with std's monotonic
 //! clock (`Instant`), which needs no adapter.
@@ -42,6 +43,7 @@ use crate::orders::{Clock, OrderRunner};
 use crate::radio::{
     Activity, PairingEvent, Radio, RadioError, RadioTransport, RouteUpdate, cut_short_line,
 };
+use crate::recipes::task::{INLINE_UNITS_PER_TURN, RecipeTask, Step, TaskInbox};
 
 pub use crate::home::CLOSE_GRACE_MS;
 
@@ -112,6 +114,48 @@ impl<S: Storage> LoopSaves for Saver<S> {
     }
 }
 
+/// What the engine's loop does about the recipes, at the end of each turn, once the home's lock is
+/// released (spec 099, like `LoopSaves`): the loop never calls a recipe itself. `Doorbell` rings the
+/// task's thread (the box, the QEMU image and the host's `--serve`); `InlineRecipes` runs the units
+/// on the loop's own thread, no lock held (the tests and the host's CLI without `--serve`).
+pub trait LoopRecipes {
+    /// Called at the end of each turn, after the home's lock is released.
+    fn after_turn(&mut self, home: &Mutex<Home>);
+}
+
+/// Rings the recipes' task: a flag and a notify, nothing grows, the loop never waits.
+pub struct Doorbell(pub TaskInbox);
+
+impl LoopRecipes for Doorbell {
+    fn after_turn(&mut self, _home: &Mutex<Home>) {
+        self.0.ring();
+    }
+}
+
+/// Runs the recipes' units on the loop's own thread after the lock is released: until the task is
+/// idle or has run a burst, at most `INLINE_UNITS_PER_TURN` units, so that a unit that keeps
+/// answering `Worked` cannot hold the loop.
+pub struct InlineRecipes(pub RecipeTask);
+
+impl LoopRecipes for InlineRecipes {
+    fn after_turn(&mut self, home: &Mutex<Home>) {
+        for _ in 0..INLINE_UNITS_PER_TURN {
+            match self.0.step(home) {
+                Step::Worked => {}
+                Step::Yield | Step::Idle { .. } => return,
+            }
+        }
+    }
+}
+
+/// No recipes run: the events wait in the home's queue (bounded, the oldest dropped). A loop with
+/// no recipe loaded, and the tests that do not look at recipes.
+pub struct NoRecipes;
+
+impl LoopRecipes for NoRecipes {
+    fn after_turn(&mut self, _home: &Mutex<Home>) {}
+}
+
 /// Runs the loop until `stop` is set; `Ok(true)` then. The radio's network is started and the
 /// radio only listens: the caller did it, and shows what it wants of it. `fill` is the random
 /// source. With `verbose`, the lines of the measures received go to `sink`, one call per line; the
@@ -127,6 +171,7 @@ pub fn run<T: RadioTransport, C: FnMut() -> u64, S: Storage>(
     radio: &mut Radio<T, C>,
     home: &Mutex<Home>,
     saver: &mut Saver<S>,
+    recipes: &mut dyn LoopRecipes,
     clocks: &Clocks,
     stop: &AtomicBool,
     fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>,
@@ -137,6 +182,7 @@ pub fn run<T: RadioTransport, C: FnMut() -> u64, S: Storage>(
         radio,
         home,
         saver,
+        recipes,
         clocks,
         stop,
         fill,
@@ -146,7 +192,7 @@ pub fn run<T: RadioTransport, C: FnMut() -> u64, S: Storage>(
     )
 }
 
-/// `run`, recording in `load` the four longest times of the loop (spec 080): the wait for the home
+/// `run`, recording in `load` the longest times of the loop (spec 080): the wait for the home
 /// lock, the hold of it, the stretch away from the radio (from the end of one `poll_pairing` to
 /// the start of the next; the first turn of a call records none, so no stretch spans a restart)
 /// and the save step (the `saves`' tick: on the box, which saves on its own thread, one that
@@ -156,6 +202,7 @@ pub fn run_metered<T: RadioTransport, C: FnMut() -> u64>(
     radio: &mut Radio<T, C>,
     home: &Mutex<Home>,
     saver: &mut dyn LoopSaves,
+    recipes: &mut dyn LoopRecipes,
     clocks: &Clocks,
     stop: &AtomicBool,
     fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>,
@@ -210,12 +257,13 @@ pub fn run_metered<T: RadioTransport, C: FnMut() -> u64>(
                 fill,
                 sink,
             )?;
-            // The recipes get the events of this batch (and of the API's edits since the last
-            // turn), then the timers that are due fire. Their orders join the queue below.
-            guard.run_recipes((clocks.monotonic)(), now);
             (guard.devices.due_pings(now), held)
         };
         load.record_lock_held(held.elapsed());
+        // The recipes get the events of this batch and the timers that are due fire, on their own
+        // task (spec 099): the lock is released, the loop goes on reading the radio. Their orders
+        // join the queue below.
+        recipes.after_turn(home);
         // A quiet mains device is pinged before it is called offline; the answer comes through
         // the polls as any message. Best effort: a ping that fails is logged, the loop goes on
         // (a dead radio link is caught by the next poll).

@@ -19,7 +19,7 @@ pub use event::{Event, EventValue, ListenEntry};
 pub use host::{Host, OrderStatus};
 pub use recipe::{
     Change, ChangedEquipment, Clock, Deadline, ErrorKind, LogLine, Pruned, Recipe, RecipeError,
-    RunStats, Update,
+    RunStats, StateSource, Update,
 };
 pub use view::{DataBindingView, EquipmentView, OrderBindingView, Sunlight, ZoneData};
 

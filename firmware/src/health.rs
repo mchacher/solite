@@ -140,7 +140,13 @@ fn run(port: u16) {
 /// Starts the `health` thread for the server on `port`, once it runs. When it cannot start, logged:
 /// the server is then not watched.
 pub fn start(port: u16) {
-    let started = job_thread::spawn(c"health", STACK_BYTES, StackPlace::Psram, move || run(port));
+    let started = job_thread::spawn(
+        c"health",
+        STACK_BYTES,
+        StackPlace::Psram,
+        job_thread::Placement::CORE_0,
+        move || run(port),
+    );
     if let Err(e) = started {
         log::error!("health: {e}, the server is not watched");
     }

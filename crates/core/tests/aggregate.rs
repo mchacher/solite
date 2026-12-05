@@ -304,11 +304,8 @@ fn after_a_restart_the_first_computation_gives_the_time_of_motion_since() {
         rig.home.equipments().list().to_vec(),
         T0 + 100_000,
     );
-    let mut restarted = Rig {
-        home,
-        now: T0 + 100_000,
-        random: counter(),
-    };
+    let mut restarted = Rig::of(home);
+    restarted.now = T0 + 100_000;
     let data = aggregate(&mut restarted, &zone);
     assert_eq!(data["motion"], true);
     assert_eq!(data["motionSince"], format_iso(T0 + 100_000).as_str());

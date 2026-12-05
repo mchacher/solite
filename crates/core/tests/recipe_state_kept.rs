@@ -38,8 +38,7 @@ fn clock() -> ScriptClock {
 }
 
 fn load_keeper(rig: &mut Rig) {
-    rig.home
-        .load_script_recipe(KEEPER, Arc::new(SystemRuntimes), clock())
+    rig.load_script(KEEPER, Arc::new(SystemRuntimes), clock())
         .unwrap();
 }
 
@@ -70,7 +69,7 @@ fn restarted(storage: &MemStorage) -> Rig {
     let mut rig = Rig::new();
     rig.home = load_home(&storage, T0).unwrap();
     load_keeper(&mut rig);
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     rig
 }
 
@@ -309,13 +308,12 @@ recipe({
 
 fn load_hostile(rig: &mut Rig) {
     for k in 0..4 {
-        rig.home
-            .load_script_recipe(
-                &HOSTILE.replace("ID", &format!("hostile{k}")),
-                Arc::new(SystemRuntimes),
-                clock(),
-            )
-            .unwrap();
+        rig.load_script(
+            &HOSTILE.replace("ID", &format!("hostile{k}")),
+            Arc::new(SystemRuntimes),
+            clock(),
+        )
+        .unwrap();
     }
 }
 
@@ -359,7 +357,7 @@ fn sixteen_instances_of_quotes_and_newlines_never_write_a_file_over_the_cap() {
     let mut rig = Rig::new();
     rig.home = load_home(&&storage, T0).unwrap();
     load_hostile(&mut rig);
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     for id in &ids {
         assert_eq!(state(&mut rig, id), json!({"n": 2}), "{id}");
         assert!(log(&mut rig, id).len() > 1);
@@ -431,8 +429,7 @@ recipe({
 fn a_start_that_throws_leaves_the_kept_state_for_the_next_try() {
     let mut rig = Rig::new();
     let g = rig.garage();
-    rig.home
-        .load_script_recipe(POISONED, Arc::new(SystemRuntimes), clock())
+    rig.load_script(POISONED, Arc::new(SystemRuntimes), clock())
         .unwrap();
     let (status, body) = rig.post(
         "/api/v1/recipe-instances",
@@ -448,10 +445,9 @@ fn a_start_that_throws_leaves_the_kept_state_for_the_next_try() {
         .insert(RECIPE_STATE_FILE.into(), kept.to_string());
     let mut rig = Rig::new();
     rig.home = load_home(&&storage, T0).unwrap();
-    rig.home
-        .load_script_recipe(POISONED, Arc::new(SystemRuntimes), clock())
+    rig.load_script(POISONED, Arc::new(SystemRuntimes), clock())
         .unwrap();
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     assert!(
         !rig.home
             .recipes()

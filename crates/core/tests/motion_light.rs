@@ -753,6 +753,7 @@ fn the_only_light_deleted_disables_the_instance_with_its_reason() {
     r.start(json!({}));
     let (status, _) = r.rig.delete(&format!("/api/v1/equipments/{}", r.g.light));
     assert_eq!(status, 204);
+    r.rig.settle();
     let (_, list) = r.rig.get(BASE);
     assert_eq!(list[0]["enabled"], false);
     r.rig.report(&motion(PIR, true));
@@ -779,6 +780,7 @@ fn the_lights_state_order_binding_removed_disables_the_instance() {
         r.g.light
     ));
     assert_eq!(status, 204);
+    r.rig.settle();
     let (_, list) = r.rig.get(BASE);
     assert_eq!(list[0]["enabled"], false);
     assert_eq!(
@@ -1099,6 +1101,7 @@ fn a_deleted_equipment_leaves_the_settings_by_the_generic_settle_and_a_button_wi
     // The equipment deleted: gone from the settings, the instance runs on.
     let (status, _) = r.rig.delete(&format!("/api/v1/equipments/{other}"));
     assert_eq!(status, 204);
+    r.rig.settle();
     let (_, list) = r.rig.get(BASE);
     assert_eq!(list[0]["enabled"], true);
     assert_eq!(list[0]["params"]["buttons"], json!([button]));
@@ -1110,6 +1113,7 @@ fn a_deleted_equipment_leaves_the_settings_by_the_generic_settle_and_a_button_wi
         "/api/v1/equipments/{button}/data-bindings/{binding}"
     ));
     assert_eq!(status, 204);
+    r.rig.settle();
     let (_, list) = r.rig.get(BASE);
     assert_eq!(list[0]["enabled"], false);
     assert_eq!(
@@ -1176,13 +1180,13 @@ fn the_echo_window_is_counted_on_the_wall_clock() {
         .measures(&state(RELAY, false), mono, &mut *random)
         .unwrap();
     r.rig.home.recompute(mono);
-    r.rig.home.run_recipes(mono, wall);
+    r.rig.step_all_at(mono, wall);
     r.rig
         .home
         .measures(&motion(PIR, true), mono, &mut *random)
         .unwrap();
     r.rig.home.recompute(mono);
-    r.rig.home.run_recipes(mono, wall);
+    r.rig.step_all_at(mono, wall);
     r.rig.now = mono;
     let sent = r.rig.sent();
     assert_eq!(sent.len(), 1, "the script switches on: {sent:?}");
@@ -1241,7 +1245,7 @@ fn instances_saved_with_the_recipe_not_installed_stay_stopped_with_their_setting
     rig.home
         .load_recipes(ids.iter().map(|id| stored(id, params.clone())).collect());
     // The boot with nothing installed.
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     let (_, list) = rig.get(BASE);
     assert_eq!(list.as_array().unwrap().len(), 3);
     for id in &ids {
@@ -1256,7 +1260,7 @@ fn instances_saved_with_the_recipe_not_installed_stay_stopped_with_their_setting
     }
     // The recipe is installed: the next start (or the install itself) brings them up.
     rig.load_motion_light();
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     for id in &ids {
         assert!(running(&rig, id), "{:?}", rig.messages(id));
     }
@@ -1276,7 +1280,7 @@ fn an_instance_with_only_the_legacy_light_key_stays_stopped_with_sowels_text() {
         &id,
         json!({"zone": g.zone, "light": g.light, "timeout": "20s"}),
     )]);
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     assert!(!running(&rig, &id));
     assert_eq!(
         rig.messages(&id).last().unwrap(),
@@ -1294,7 +1298,7 @@ fn at_boot_the_fifth_instance_and_the_later_ones_stay_stopped() {
     let ids: Vec<String> = (1..=10).map(nth_id).collect();
     rig.home
         .load_recipes(ids.iter().map(|id| stored(id, params.clone())).collect());
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     for id in &ids[..4] {
         assert!(running(&rig, id), "{id}");
     }
@@ -1340,7 +1344,7 @@ fn a_boot_by_day_starts_the_recipe_with_the_daylight_before_any_aggregate() {
     rig.now += 1_000;
     rig.home = load_home(&&storage, rig.now).unwrap();
     rig.load_motion_light();
-    rig.home.start_recipes(rig.now, rig.now);
+    rig.start_recipes();
     assert!(!rig.sent().contains(&Command::On));
     assert_eq!(
         rig.messages(&id).last().unwrap(),

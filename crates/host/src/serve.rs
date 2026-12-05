@@ -29,14 +29,20 @@ use solite_core::api::{
 use solite_core::auth::AlwaysConfirmed;
 use solite_core::backup::{ArchiveReader, MAX_ARCHIVE_BYTES};
 use solite_core::devices::lock;
-use solite_core::engine::{self, Clocks, DEFINITION_DELAY_MS, LoadMeter, Saver, load_line};
+use solite_core::engine::{
+    self, Clocks, DEFINITION_DELAY_MS, Doorbell, LoadMeter, Saver, load_line,
+};
 use solite_core::home::Home;
 use solite_core::portal::sim::SimulatedWifi;
 use solite_core::portal::{Opening, Portal};
 use solite_core::radio::{Radio, RadioTransport, identity_lines, network_line};
 use solite_core::recipes::ScriptClock;
-use solite_core::recipes::install::{Inline, JobEnv, RecipeInstalls};
+use solite_core::recipes::install::{JobEnv, RecipeInstalls};
+use solite_core::recipes::runners::RecipeRunners;
 use solite_core::recipes::script::{ScriptRuntimes, SystemRuntimes};
+use solite_core::recipes::task::{
+    RecipeTask, TaskClocks, TaskInbox, serve as serve_recipes, write_wait,
+};
 use solite_core::supervisor::{Mode, Status};
 use solite_core::update::release::Limits;
 use solite_core::update::{Health as CoreHealth, MAX_UPLOAD_BYTES, Updates};
@@ -58,12 +64,18 @@ const UPDATE_PUBLIC_KEY: Option<&str> = option_env!("SOLITE_UPDATE_PUBLIC_KEY");
 /// The recipe key of this build (spec 042, R1.5): 64 hexadecimal characters, or absent.
 const RECIPE_PUBLIC_KEY: Option<&str> = option_env!("SOLITE_RECIPE_PUBLIC_KEY");
 
+/// The stack of the recipes' thread: QuickJS runs on it, with room to spare on the Mac.
+const RECIPES_STACK_BYTES: usize = 8 * 1024 * 1024;
+
 /// What the API's workers need for the two streamed routes: the update's state and files, and
 /// the data folder of the full backup.
 struct UpdateParts {
     updates: Updates,
     adapter: FileAdapter,
     data: PathBuf,
+    /// The recipes' task (spec 099): the instance writes and the recipe jobs' steps go to it, and
+    /// the doorbell is rung after any change.
+    recipes: TaskInbox,
 }
 
 /// What the probation reads (R5): the engine's loop is running, the API server is listening.
@@ -298,6 +310,19 @@ fn answer(
             None => handle_guarded(home, &view, now_ms(), &mut fill),
         }
     };
+    // A change may leave work for the recipes' task (a settle after a deletion): it is rung, and
+    // sleeps at most a second without it.
+    if method != "GET" {
+        update.recipes.ring();
+    }
+    // A write of an instance goes to the recipes' task, the home's lock released; the worker
+    // waits for it (5 s to be taken, then for the answer).
+    let reply = match reply {
+        Reply::RecipeWrite(ticket) => {
+            Reply::Whole(update.recipes.submit_write(ticket, write_wait()))
+        }
+        other => other,
+    };
     // A download holds no body to skip, but is streamed all the same.
     if streaming
         || matches!(
@@ -361,6 +386,7 @@ fn answer(
         | Reply::VersionCheck(_)
         | Reply::RecipeJob(_)
         | Reply::CatalogueRefresh(_)
+        | Reply::RecipeWrite(_)
         | Reply::BackupExport(_)
         | Reply::BackupRestore { .. } => request.respond(Response::empty(500)),
         Reply::Whole(response) => match response.body {
@@ -491,7 +517,7 @@ fn answer_streamed(
                 storage: &store,
                 runtimes,
                 clock: Arc::new(monotonic_ms),
-                script_thread: &Inline,
+                script_thread: &update.recipes,
                 check_limits: Limits::CHECK,
                 download_limits: Limits::DOWNLOAD,
             };
@@ -525,6 +551,7 @@ fn answer_streamed(
         | Reply::Order(_)
         | Reply::ZoneOrder(_)
         | Reply::Hang(_)
+        | Reply::RecipeWrite(_)
         | Reply::Static(_) => solite_core::api::Response {
             status: 500,
             body: Some(r#"{"error":"Internal error"}"#.to_string()),
@@ -613,7 +640,11 @@ fn http_loop(
 /// Loads the script recipes of `--recipe-script` into the home, in the order given, and gives the
 /// line to print for each (spec 041, R4.1): `recipes: script <id> <version> from <file> (<KB> KB
 /// of source, <KB> KB in its runtime)`. The error is the reason, with the file's name.
-pub fn load_scripts(home: &mut Home, files: &[PathBuf]) -> Result<Vec<String>, String> {
+pub fn load_scripts(
+    home: &mut Home,
+    runners: &mut RecipeRunners,
+    files: &[PathBuf],
+) -> Result<Vec<String>, String> {
     let runtimes: Arc<dyn solite_core::recipes::script::ScriptRuntimes> =
         Arc::new(solite_core::recipes::script::SystemRuntimes);
     let mut lines = Vec::new();
@@ -622,7 +653,12 @@ pub fn load_scripts(home: &mut Home, files: &[PathBuf]) -> Result<Vec<String>, S
         let source = std::fs::read_to_string(file)
             .map_err(|e| format!("--recipe-script {name}: cannot read it: {e}"))?;
         let summary = home
-            .load_script_recipe(&source, Arc::clone(&runtimes), Arc::new(monotonic_ms))
+            .load_script_recipe(
+                runners,
+                &source,
+                Arc::clone(&runtimes),
+                Arc::new(monotonic_ms),
+            )
             .map_err(|reason| format!("--recipe-script {name}: {reason}"))?;
         lines.push(format!(
             "recipes: script {} {} from {name} ({:.1} KB of source, {:.1} KB in its runtime)",
@@ -640,7 +676,9 @@ pub fn check_scripts(files: &[PathBuf]) -> Result<(), String> {
     if files.is_empty() {
         return Ok(());
     }
-    load_scripts(&mut Home::new(0), files).map(|_| ())
+    let mut home = Home::new(0);
+    let mut runners = RecipeRunners::for_engine(home.recipes());
+    load_scripts(&mut home, &mut runners, files).map(|_| ())
 }
 
 /// Runs until Ctrl-C. `Ok(true)` when Ctrl-C stopped it.
@@ -659,7 +697,7 @@ pub fn serve<T: RadioTransport>(
 ) -> Result<bool, String> {
     let store = FileStore::new(data);
     let home = Arc::new(Mutex::new(store.load_home(now_ms())?));
-    {
+    let runners = {
         // The recipes' timers and the orders' deadlines run on the same monotonic clock from the
         // first moment, API calls included.
         let mut guard = lock(&home);
@@ -677,12 +715,15 @@ pub fn serve<T: RadioTransport>(
         }
         // At the host the person is at the keyboard: no button to press (spec 029 R6).
         guard.set_presence(AlwaysConfirmed);
+        // What runs the recipes is made here, outside the home, and handed to the recipes' task
+        // below (spec 099).
+        let mut runners = RecipeRunners::for_engine(guard.recipes());
         guard
             .pairing_mut()
             .set_grace_ms(u64::try_from(crate::close_grace().as_millis()).unwrap_or(u64::MAX));
         // The script recipes are loaded before the instances start, so an instance of one
         // that was saved starts with the others.
-        for line in load_scripts(&mut guard, scripts)? {
+        for line in load_scripts(&mut guard, &mut runners, scripts)? {
             println!("{line}");
         }
         // The installed script recipes (spec 042 R3.7): checked again and loaded after those,
@@ -699,15 +740,49 @@ pub fn serve<T: RadioTransport>(
         guard.set_impact_storage(Arc::new(FileStore::new(data)));
         let runtimes: Arc<dyn ScriptRuntimes> = Arc::new(SystemRuntimes);
         for line in guard.load_installed_scripts(
+            &mut runners,
             &store,
             &runtimes,
             &(Arc::new(monotonic_ms) as ScriptClock),
         ) {
             println!("{line}");
         }
-        // The recipe instances start once the home is loaded: their start sync queues its
-        // orders, which wait for the radio.
-        guard.start_recipes(monotonic_ms(), now_ms());
+        runners
+    };
+    // The recipes' task, on a thread of its own with a large stack: the only thing that calls a
+    // recipe, no lock held while it does (spec 099). Its first unit starts the recipe instances
+    // once the home is loaded: their start queues its orders, which wait for the radio, and the
+    // engine's loop waits for it so that the interest is known before the first event.
+    // One meter for the run, kept for the whole process (the recipes' task holds it).
+    let load: &'static LoadMeter = Box::leak(Box::new(LoadMeter::new()));
+    let inbox = TaskInbox::new();
+    let recipes_thread = {
+        let mut task = RecipeTask::new(
+            runners,
+            TaskClocks {
+                wall: Arc::new(now_ms),
+                mono: Arc::new(monotonic_ms),
+            },
+            Some(load),
+        );
+        let (home, inbox) = (Arc::clone(&home), inbox.clone());
+        thread::Builder::new()
+            .name("recipes".to_string())
+            .stack_size(RECIPES_STACK_BYTES)
+            .spawn(move || {
+                serve_recipes(
+                    &mut task,
+                    &*home,
+                    &inbox,
+                    1,
+                    Duration::from_millis(10),
+                    &mut |_| {},
+                );
+            })
+            .map_err(|e| format!("serve: cannot start the recipes' thread: {e}"))?
+    };
+    if !inbox.wait_started(Duration::from_secs(60)) {
+        return Err("serve: the recipes' task did not start".to_string());
     }
     let random = Arc::new(Mutex::new(SystemRandom::open()?));
     let (listener, server, backend) = bind(port)?;
@@ -745,6 +820,7 @@ pub fn serve<T: RadioTransport>(
         updates,
         adapter,
         data: data.to_path_buf(),
+        recipes: inbox.clone(),
     });
     let health = Arc::new(Health::default());
     let watch_stop = Arc::new(AtomicBool::new(false));
@@ -846,8 +922,13 @@ pub fn serve<T: RadioTransport>(
         .with_sink(show_on_stderr)
         .with_definition_delay(DEFINITION_DELAY_MS);
     let result = radio_loop(
-        transport, label, port, verbose, data, stop, &home, &random, &mut saver, &health,
+        transport, label, port, verbose, data, stop, &home, &random, &mut saver, &health, &inbox,
+        load,
     );
+    // The recipes' task ends after the unit in progress (at most a call), before the last save of
+    // the instances' state.
+    inbox.stop();
+    let _ = recipes_thread.join();
     watch_stop.store(true, Ordering::SeqCst);
     // The WebSocket clients are told (close 1001) as the host stops. The store is written
     // first, and the HTTP threads are never waited for: a client that stalls cannot keep the
@@ -874,6 +955,8 @@ fn radio_loop<T: RadioTransport>(
     random: &Mutex<SystemRandom>,
     saver: &mut Saver<FileStore>,
     health: &Health,
+    inbox: &TaskInbox,
+    load: &LoadMeter,
 ) -> Result<bool, String> {
     let mut fill = |buffer: &mut [u8]| lock(random).fill(buffer);
     let mut radio = Radio::new(transport, clock());
@@ -894,17 +977,17 @@ fn radio_loop<T: RadioTransport>(
         monotonic: Arc::new(monotonic_ms),
     };
     health.engine.store(true, Ordering::SeqCst);
-    let load = LoadMeter::new();
     let result = engine::run_metered(
         &mut radio,
         home,
         saver,
+        &mut Doorbell(inbox.clone()),
         &clocks,
         stop,
         &mut fill,
         verbose,
         &mut |line| println!("{line}"),
-        &load,
+        load,
     )
     .map_err(String::from);
     log::info!("{}", load_line(&load.snapshot()));

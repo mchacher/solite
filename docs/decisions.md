@@ -1442,7 +1442,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   (cannot hold motion-light's state machine; rejected by Sowel's own draft); native recipes delivered
   by firmware updates only (no recipe without a release).
 
-## D74: One QuickJS runtime per script recipe, its bounds and where it lives on the box (spec 041; the `script` thread's internal stack: replaced by D83; 16 KB of source, 2 recipes and 8 instances: replaced by D85)
+## D74: One QuickJS runtime per script recipe, its bounds and where it lives on the box (spec 041; the `script` thread's internal stack: replaced by D83; 16 KB of source, 2 recipes and 8 instances: replaced by D85; the calls on the `script` thread on core 1 with no lock: amended by D124)
 
 - **Date**: 2026-11-26 (decided in an autonomous run, for the user's review)
 - **Choice**: one runtime and one context per script recipe, shared by its instances (Sowel's draft:
@@ -1664,7 +1664,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   the keys in the password manager only (typed back by hand, mode and path by hand); a secret store
   of a cloud service (one more account holding the keys).
 
-## D83: The `script` thread's stack in PSRAM, the `recipe` thread made once (replaces D74's internal stack for the script thread and D78's per-job recipe thread on the box, spec 045)
+## D83: The `script` thread's stack in PSRAM, the `recipe` thread made once (replaces D74's internal stack for the script thread and D78's per-job recipe thread on the box, spec 045; the thread's role and core: amended by D124)
 
 - **Date**: 2026-11-27
 - **Choice**: the permanent `script` thread's 32 KB stack is in PSRAM (`MALLOC_CAP_SPIRAM`, as the
@@ -2408,7 +2408,7 @@ and its timeout, idle time; what K4 to K6 must shorten is the time the loop read
 `AtomicU32` of microseconds (the ESP32 has no 64-bit atomics), saturating at 71 minutes. No burst
 against the box (D39): the 16-instance burst runs on the Mac.
 
-## D109: Every permanent thread watched by liveness counters, limits in ticks, proved on the box (spec 081, amends D58)
+## D109: Every permanent thread watched by liveness counters, limits in ticks, proved on the box (spec 081, amends D58; a sixth reason `api-stuck`: amended by D124)
 
 2026-11-30. Besides the engine (D58's task watchdog), the radio image watches its `script`,
 `recipe`, `live` and HTTP worker threads by a beat counter and a count of the work waiting for
@@ -2444,7 +2444,7 @@ marker written by this build (a `remove device-values.json` line, 11 steps for a
 refused by an older release: only reachable when the restart that applies a restore boots an older
 image (an unconfirmed update rolled back at that very restart); the current home then stays.
 
-## D111: On the box the saves run on a `saver` thread, before the recipes leave the home lock (spec 083)
+## D111: On the box the saves run on a `saver` thread, before the recipes leave the home lock (spec 083; the recipes have left it: D124)
 
 2026-12-01. The periodic saves of the radio image run on a `saver` thread of their own (12 KB in
 internal RAM, the task watchdog's, ticking the shared `Saver` every 200 ms); the engine's loop no
@@ -2841,6 +2841,79 @@ books' 36 KB, a worst-case margin of +26 KB, with the heap's own block headers (
 - **Not as the spec said**: the runtime after the 8 scripts are unloaded is compared with the empty
   context kept first plus 12 KB (7,688 B measured: atoms and tables QuickJS never shrinks), not
   equal to it.
+
+## D124: The recipes off the home lock: the task note's target, and step 1 as the `script` thread sole owner of QuickJS on core 1, a short lock per host call (spec 099; amends D74, D83, D109, D111)
+
+2026-12-02, decided in autonomy for the user's review.
+
+- **Context**: the recipes' calls (up to 200 ms each, 300 ms per turn, a failed script's reload up
+  to 1000 ms) ran under the home's lock on the engine's thread, and the API's writes ran on the
+  `script` thread holding the lock for the whole request. The radio, the API and the live thread
+  waited for any of them (spec 080 measured 12.8 ms at most on the box with 3 instances; D111 put
+  the saves first, spec 083 did). The user lifted the wait on 2026-12-01.
+- **The target** (the task note of 2026-11-30, for every later step): each task owns its data;
+  another reaches it by a message or, until step 3, by the home lock held for one short operation
+  (never across a call into a script, a flash write or a network wait). Every queue is bounded with
+  its policy written next to it (drop the oldest and count it, keep the last value, or wait with a
+  bound and answer 503). Explicit priorities on core 1: the `engine` (the radio, ESP-IDF's default
+  5) above the `script` thread (2); the engine may be raised only while its serial read blocks (the
+  two-core rule of 2026-11-22). Message rules: (1) bounded queues, a policy each; (2) the radio
+  never waits on a queue; (3) no two tasks each waiting for room in the other's queue, an answer
+  comes back on a channel of its own, and a rendezvous channel (capacity 0) is never used between
+  threads of different priorities on one core (it livelocks on ESP-IDF); (4) short messages of
+  fixed size, the large contents in a buffer the message names. **Lock order**: the home lock,
+  then the orders queue's or a book's lock, never the reverse, and never the home lock taken while
+  a book's lock is held. **Migration**: step 0 (measures, spec 080) and step 2 (the `saver`
+  thread, spec 083) are done; step 1 is this spec; step 3 (a home task, no lock at all, the API by
+  messages) only when the `load:` line on the box shows `lock wait` above 20 ms after this spec;
+  step 4's watchdog part is done (spec 081), its priorities part is done here for core 1.
+- **Options for step 1**: (A) copies and intentions, as the note writes it: a snapshot of what an
+  instance can reach before each call, orders returned as intentions: up to about 64 KB of PSRAM per
+  call, and `order()` could no longer answer `value refused` or `queue full` at once, which changes
+  what Sowel's recipes see; rejected. **(A2) chosen**: no lock while QuickJS runs, a short lock per
+  host call (a read or an order, copying out what `NativeHost` already returns), the call's other
+  results (state, listen set, log lines, deadlines, a failure) applied as intentions under one
+  short lock after it: no snapshot, about 0.4 KB per unit, the script API unchanged; the cost is
+  more lock traffic and a call that can see a change between two reads. (B) the lock split per
+  zone: ruled out by the note (deadlocks), and a script reads across zones. (C) as is with shorter
+  limits: still holds the radio and changes the recipes' limits.
+- **Threads** (box): `engine` core 1, priority 5, **24 KB** of internal RAM (32 KB before: no script
+  runs on it; the 16 KB the spec hoped for left 3,832 bytes unused in QEMU, 300 under its gate, so
+  the fallback of 24 KB: the internal saving is 8 KB); `script` core 1, priority 2, 32 KB of PSRAM, the recipes' task, sole owner of QuickJS
+  (the runtime is made at boot on another thread: QuickJS measures its stack limit from the calling
+  thread at each `Context::with`); `api` (new) core 0, default priority, PSRAM, 16 KB, the API's writes
+  but `/api/v1/auth/*`; `recipe` unchanged. A recipe write's ticket goes back to the HTTP worker
+  that received the request, which hands it to the `script` thread (5 s to be taken, else 503
+  `Recipes busy` and nothing done; once taken it is answered when done), so no other write queues
+  behind a recipe call. The unpinned system tasks (lwIP at 18, the event loop at 20) can preempt the
+  `script` thread on core 1; the box check reads their cost in `lock wait`.
+- **Read in ESP-IDF 5.5.5 and the radio image's sdkconfig** (2026-12-02): a thread's default priority is 5 (`CONFIG_PTHREAD_TASK_PRIO_DEFAULT`); `pthread_mutex_init` makes a FreeRTOS mutex (`xSemaphoreCreateMutex`, `components/pthread/pthread.c:650`), which lends the waiting task's priority to the holder, so a `script` thread holding the home's lock for one read runs at the engine's priority until it lets go; core 1's idle task is on the task watchdog (`CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=y`); QuickJS measures its stack limit from the calling thread's stack at each `Context::with` (`rquickjs-core` `update_stack_top`), so a runtime made on another thread is safe to call from the task.
+- **Gates and the way back**: the `engine` keeps at least 4,096 B unused of its stack (16 KB asked, 24 KB kept), the `script`
+  thread at least 2,048 B with `depth-host` at its depth limit, the `api` thread at least 4,096 B
+  with the deepest write and a body at the JSON depth guard's limit, read in QEMU and
+  on the box (`heap:` line). **Measured 2026-12-02 (QEMU)**: the engine used 12.5 KB; the `script`
+  thread left 7,788 B; the `api` thread's router create used 4 KB, but a body nested 127 levels
+  (serde_json's own limit) about 64 KB (65,232 B), more than any stack the box can spare: **a JSON
+  depth guard** came first (decided the same day): the router refuses with 400 `JSON nested too
+  deeply`, before any parse, a body declared JSON that nests `[` or `{` beyond 16 levels
+  (`MAX_JSON_DEPTH`; Sowel's real bodies stay under 8: a mode's actions, a recipe's parameters
+  with a list of schedules), one pass over the bytes with no allocation, on every route that reads a
+  JSON body. At 16 levels the router needs 10,128 B (create alone 4,048 B): the 10 KB workers
+  would keep none, so the writes stay on the `api` thread, which keeps **16 KB** and 6,256 B
+  unused (gate 4,096). A gate that fails raises its stack and says so (the engine 24 KB); one
+  that fails at its cap stops the merge. The restart of
+  2026-11-27 (`TG1WDT_SYS_RESET`, PSRAM traffic of core 1): QEMU does not model the cache, its
+  run is a smoke check; if the restart comes back with this layout, the `script` thread's stack
+  moves to internal RAM (32 KB, paid by the engine's 8 KB saving and 24 KB of the internal margin),
+  by one constant (`SCRIPT_PLACEMENT`, `StackPlace`).
+- **Amends**: D74 ("every call into a script runs on a stack in internal RAM: the engine thread's,
+  and a `script` thread for the API's non-`GET` requests") becomes the `script` thread's, PSRAM,
+  core 1, and its 300 ms per turn a 300 ms burst bound; D83 (the `script` thread's role and core);
+  D109 (a sixth watched reason, `api-stuck`, code 16; the `script` counter counts the units waiting);
+  D111 ("before the recipes leave the home lock": they have).
+- **Deviations from Sowel**: a recipe instance's write answers 503 `{"error": "Recipes busy"}` when
+  the recipes have not taken it in 5 s, and the settle after a deletion is applied a few
+  milliseconds after the answer (`docs/sowel-subset.md`).
 
 ## D125: The link with Sowel, box side: the box stays editable while attached, and Sowel's token is a standard session plus its own detach (spec 100, replaces D91's, D104's and D105's "attached" bullets)
 

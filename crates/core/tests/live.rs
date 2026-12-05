@@ -1062,7 +1062,7 @@ fn an_instance_that_cannot_be_restored_is_logged_and_is_never_an_error_event() {
         created_at: T0,
     };
     rig.home.load_recipes(vec![broken]);
-    rig.home.start_recipes(1, T0);
+    rig.start_recipes();
     let events = batch(&hub, c);
     assert!(
         events

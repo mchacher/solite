@@ -13,6 +13,11 @@
 //! twelve per update, and each client's queue is bounded already (256 events, 8 KB); `GET /health`
 //! holds one `Instant`. The 1 MiB ceiling is unchanged.
 //!
+//! - `recipes/units.rs::MAX_PENDING_WRITES` (not a `pub const`, listed for the same reason): the
+//!   runs of a mode's recipe actions waiting for the task, 8, ids only (the actions are read again
+//!   from the impacts' file): every mode is turned on below after the task ran the first ones.
+//! - `recipes/mod.rs::MAX_PENDING_SETTLES`: 8 changes of the home waiting for the recipes' task,
+//!   a ninth merged into the check of every instance (spec 099).
 //! - `devices/registry.rs::MAX_DEVICES`: 64 devices; a 65th is refused at the end.
 //! - `devices/registry.rs::MAX_DATA`: 8 data on each device, keys of 32 characters.
 //! - `devices/registry.rs::MAX_ORDERS`: 4 orders on each device.
@@ -388,6 +393,9 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         .map(|d| d.device.id.to_string())
         .collect();
     let mut home = Home::from_devices(devices, T0);
+    // The recipes' task (spec 099): it owns the scripts' runtimes, the home only describes them.
+    let clock = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(T0));
+    let mut task = realistic::task_for(&home, &clock);
 
     // Zones: the root and 31 others, with the longest name, icon and description.
     let mut zone_ids = Vec::new();
@@ -596,6 +604,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         // on the box: the source is not kept (spec 058).
         realistic::install_motion_light_as(
             &mut home,
+            task.runners_mut(),
             id,
             solite_core::recipes::script::MAX_INFO_BYTES - 2_800,
         );
@@ -621,8 +630,9 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         );
         let recipe_id = recipe_ids[n / (MAX_INSTANCES / recipe_ids.len())];
         let body = format!(r#"{{"recipeId":"{recipe_id}","params":{params}}}"#);
-        let created = handle(
+        let created = realistic::answer(
             &mut home,
+            &mut task,
             &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
             T0,
             &mut random,
@@ -652,7 +662,20 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         now += 1000;
         home.measures(&press, now, &mut random).unwrap();
         home.recompute(now);
-        home.run_recipes(now, now);
+        realistic::run_recipes(&mut task, &clock, &mut home, now);
+    }
+    // Spec 099: the recipes' task is behind and the changes of the home wait for it, at their bound:
+    // 8 deletions of equipments named with 64 letters, a ninth merged into the generic check.
+    for n in 0..=solite_core::recipes::MAX_PENDING_SETTLES {
+        // Names of 64 letters of 2 bytes: the settle keeps 64 bytes of them.
+        let name = format!("{n:02}{}", "é".repeat(62));
+        home.settle_recipes(
+            solite_core::recipes::Settle {
+                equipment: Some((Id::from_random([u8::try_from(n).unwrap_or(0); 16]), name)),
+                zone: None,
+            },
+            T0,
+        );
     }
     // The queue of events full: more reports than it holds, not handed over.
     for _ in 0..MAX_EVENTS + 2 {
@@ -1039,6 +1062,23 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         let answer = handle(&mut home, &request("POST", &path, b""), T0, &mut random);
         assert_eq!(answer.status, 200, "{verb}: {answer:?}");
     }
+    // A mode's actions on instances are the recipes' task's (spec 099): the toggle that stops an
+    // instance runs now, as it would a few milliseconds after the request (the events waiting stay
+    // where they are, in the home's queue: the test keeps it full).
+    realistic::run_waiting(&mut task, &clock, &mut home, T0);
+    // Then the task is behind again and the modes' recipe actions wait at their bound
+    // (`MAX_PENDING_WRITES`, 8: one run a mode, ids only; the actions stay in the impacts' file and
+    // are read again when the task runs them): every mode is turned off and on, and the runs stay.
+    for mode_id in &mode_ids {
+        for verb in ["deactivate", "activate"] {
+            let path = format!("/api/v1/modes/{mode_id}/{verb}");
+            let answer = handle(&mut home, &request("POST", &path, b""), T0, &mut random);
+            assert_eq!(answer.status, 200, "{verb}: {answer:?}");
+        }
+    }
+    // Only the modes that have impacts queue a run: the file's 8 KB cap leaves them to the first
+    // modes. The queue's bound (8 runs of 40 bytes) is a third of a KB.
+    assert!(home.recipes().writes_waiting() >= 2);
 
     // Spec 075: the dashboard's widgets, the file at its cap, read and written by requests while
     // everything above is alive. They go through the same storage handle; the file is on the disk.
@@ -1296,8 +1336,9 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         "params": {"zone": zone_ids[0], "lights": lights}
     })
     .to_string();
-    let recipe = handle(
+    let recipe = realistic::answer(
         &mut home,
+        &mut task,
         &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
         T0,
         &mut random,
@@ -1371,8 +1412,9 @@ fn books_at_every_bound() {
         let mut built = realistic::build(&mut random);
         for id in built.instance_ids.drain(..) {
             let path = format!("/api/v1/recipe-instances/{id}");
-            let gone = handle(
+            let gone = realistic::answer(
                 &mut built.home,
+                &mut built.task,
                 &request("DELETE", &path, b""),
                 T0,
                 &mut random,
@@ -1380,7 +1422,9 @@ fn books_at_every_bound() {
             assert_eq!(gone.status, 204);
         }
         // The 8 recipes of the worst case are these: the home's own script goes.
-        built.home.unload_script_recipe("motion-light");
+        built
+            .home
+            .unload_script_recipe(built.task.runners_mut(), "motion-light");
         let base = ALLOCATOR.current_usage();
         ALLOCATOR.reset_peak_usage();
         let source = include_str!("fixtures/scripts/book-bounds.js");
@@ -1399,6 +1443,7 @@ fn books_at_every_bound() {
             built
                 .home
                 .load_installed_script_recipe(
+                    built.task.runners_mut(),
                     &source.replace("id: \"book-bounds\"", &format!("id: \"{id}\"")),
                     solite_core::update::Version::new(1, 0, 0),
                     std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
@@ -1413,8 +1458,9 @@ fn books_at_every_bound() {
                     "params": {"zone": built.zone_ids[0], "light": built.lights[0], "fill": fill}
                 })
                 .to_string();
-                let created = handle(
+                let created = realistic::answer(
                     &mut built.home,
+                    &mut built.task,
                     &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
                     T0,
                     &mut random,

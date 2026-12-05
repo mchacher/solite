@@ -1,6 +1,8 @@
 //! The threads a heavy request runs on (D59, D60): started for the job, their stack in internal
-//! RAM, or in PSRAM where the caller says so (`StackPlace`: the `script` threads, D83), pinned to core 0 with the API
-//! workers, ended with the job. The worker that took the request
+//! RAM, or in PSRAM where the caller says so (`StackPlace`: the `script` and `api` threads, D83),
+//! pinned to core 0 with the API workers (a permanent thread says its core and priority:
+//! `Placement`, the recipes' `script` thread runs on core 1 below the engine, spec 099), ended
+//! with the job. The worker that took the request
 //! lends it and waits. A thread started and joined loses 160 to 176 bytes of internal RAM for
 //! good on ESP-IDF (D128): a job that runs more than about once a day goes to a permanent thread. An API worker's stack is 12 KB in PSRAM: a job that touches the flash (the
 //! backup's) or that needs more stack than a worker has left (the update's signature check) runs
@@ -58,6 +60,27 @@ pub enum StackPlace {
     /// Only the images with `scripts` make a thread with it (the `script` thread).
     #[cfg_attr(not(feature = "scripts"), allow(dead_code))]
     Psram,
+}
+
+/// Where a permanent thread runs (spec 099): its core and its FreeRTOS priority (`None`: ESP-IDF's
+/// default for a thread, 5). The jobs' threads are on core 0 at the default priority.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(any(feature = "radio", feature = "sim")), allow(dead_code))]
+pub struct Placement {
+    pub core: Core,
+    pub priority: Option<u8>,
+}
+
+impl Placement {
+    /// Core 0, the default priority: where the API workers run.
+    #[cfg_attr(
+        not(any(feature = "radio", feature = "sim", feature = "power-cut-probe")),
+        allow(dead_code)
+    )]
+    pub const CORE_0: Placement = Placement {
+        core: Core::Core0,
+        priority: None,
+    };
 }
 
 /// Runs `job` on a thread named `name` whose stack (`stack_bytes`) is in `place`, on core 0,
@@ -154,20 +177,24 @@ pub fn spawn(
     name: &'static CStr,
     stack_bytes: usize,
     place: StackPlace,
+    placement: Placement,
     job: impl FnOnce() + Send + 'static,
 ) -> Result<(), String> {
     let label = name.to_str().unwrap_or("job");
-    let configured = ThreadSpawnConfiguration {
+    let mut configuration = ThreadSpawnConfiguration {
         name: Some(name),
         stack_size: stack_bytes,
-        pin_to_core: Some(Core::Core0),
+        pin_to_core: Some(placement.core),
         stack_alloc_caps: match place {
             StackPlace::Internal => MallocCap::Internal | MallocCap::Cap8bit,
             StackPlace::Psram => MallocCap::Spiram | MallocCap::Cap8bit,
         },
         ..Default::default()
+    };
+    if let Some(priority) = placement.priority {
+        configuration.priority = priority;
     }
-    .set();
+    let configured = configuration.set();
     if let Err(e) = configured {
         return Err(format!("{label}: cannot configure its job thread: {e}"));
     }

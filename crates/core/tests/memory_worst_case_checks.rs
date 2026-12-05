@@ -3,6 +3,7 @@
 //! core and the recipe SDK is named in that file's header, and the script recipes pushed to their
 //! memory limit (QuickJS's own count, per runtime).
 
+mod realistic;
 mod worst_case;
 
 use std::path::{Path, PathBuf};
@@ -90,6 +91,9 @@ fn scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances() {
     use solite_core::recipes::script::{
         SYSTEM_MEMORY_LIMIT, ScriptRecipe, ScriptRuntimes, SystemRuntimes,
     };
+    use std::sync::atomic::AtomicU64;
+
+    use solite_core::recipes::runners::RecipeRunners;
     use solite_core::recipes::{MAX_INSTANCES, MAX_SCRIPT_RECIPES, RecipeEngine, ScriptClock};
     use solite_recipe_sdk::{Clock, Recipe};
     use std::sync::Arc;
@@ -154,11 +158,19 @@ fn scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances() {
     };
     // What eight scripts hold with no ballast and no instance.
     let mut bare = RecipeEngine::new();
+    let mut bare_runners = RecipeRunners::for_engine(&bare);
     for k in 0..MAX_SCRIPT_RECIPES {
-        bare.load_script(&source(k, 0), Arc::clone(&runtimes), Arc::clone(&clock))
+        bare_runners
+            .load_script(
+                &mut bare,
+                &source(k, 0),
+                Arc::clone(&runtimes),
+                Arc::clone(&clock),
+            )
             .unwrap();
     }
     let (bare_total, limit) = bare.script_runtime_figures().unwrap();
+    drop(bare_runners);
     drop(bare);
     // The ballast takes the runtime to about 77 % of its limit; the 16 instances add about 9 points
     // on the Mac (about 86 % in all, about 3 points less on Linux, whose allocations are smaller: the
@@ -167,17 +179,27 @@ fn scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances() {
     // measured on a probe of eight scripts with 50 chunks each, not guessed: it differs between the
     // Mac and Linux.
     let mut probe = RecipeEngine::new();
+    let mut probe_runners = RecipeRunners::for_engine(&probe);
     for k in 0..MAX_SCRIPT_RECIPES {
-        probe
-            .load_script(&source(k, 50), Arc::clone(&runtimes), Arc::clone(&clock))
+        probe_runners
+            .load_script(
+                &mut probe,
+                &source(k, 50),
+                Arc::clone(&runtimes),
+                Arc::clone(&clock),
+            )
             .unwrap();
     }
     let (probe_total, _) = probe.script_runtime_figures().unwrap();
+    drop(probe_runners);
     drop(probe);
     let per_chunk = (probe_total - bare_total) / (MAX_SCRIPT_RECIPES * 50);
     let ballast = (limit / 100 * 77 - bare_total) / MAX_SCRIPT_RECIPES / per_chunk;
+    let task_clock = Arc::new(AtomicU64::new(T0));
+    let mut task = realistic::task_for(&home, &task_clock);
     for k in 0..MAX_SCRIPT_RECIPES {
         home.load_script_recipe(
+            task.runners_mut(),
             &source(k, ballast),
             Arc::clone(&runtimes),
             Arc::clone(&clock),
@@ -189,8 +211,9 @@ fn scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances() {
         let body =
             json!({"recipeId": format!("motion-light-{}", n / per_recipe), "params": params})
                 .to_string();
-        let created = handle(
+        let created = realistic::answer(
             &mut home,
+            &mut task,
             &request("POST", "/api/v1/recipe-instances", body.as_bytes()),
             T0,
             &mut random,
@@ -212,7 +235,7 @@ fn scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances() {
     assert!(total >= limit / 100 * 80, "{total} of {limit}");
     assert!(total < limit / 100 * 90, "{total} of {limit}");
     // The engine runs on in that state: a motion event reaches every instance without a failure.
-    home.run_recipes(T0 + 1000, T0 + 1000);
+    realistic::run_recipes(&mut task, &task_clock, &mut home, T0 + 1000);
     assert_eq!(home.script_stats().len(), MAX_SCRIPT_RECIPES);
 
     // A script of about 32 KB of real code (spec 053), loaded with no ballast and 4 instances: the

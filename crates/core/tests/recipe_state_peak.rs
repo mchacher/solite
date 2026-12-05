@@ -41,8 +41,7 @@ fn the_snapshot_asks_each_instances_state_one_at_a_time_and_writes_each_as_it_is
     let mut rig = Rig::new();
     let g = rig.garage();
     let clock: ScriptClock = Arc::new(|| 0);
-    rig.home
-        .load_script_recipe(KEEPER, Arc::new(SystemRuntimes), clock)
+    rig.load_script(KEEPER, Arc::new(SystemRuntimes), clock)
         .unwrap();
     let tags = ["a1", "b2", "c3", "d4"];
     for tag in tags {

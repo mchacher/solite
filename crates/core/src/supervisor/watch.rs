@@ -20,8 +20,11 @@
 use super::Reason;
 use crate::api::MAX_WORKERS;
 
-/// `Script`'s limit, in ticks: every write of the API runs on it, a restore included.
+/// `Script`'s limit, in ticks: the recipes' task (spec 099), whose units waiting are its work.
 pub const SCRIPT_LIMIT: u32 = 300;
+/// `Api`'s limit, in ticks: every write of the API but the account's runs on it, a restore
+/// included.
+pub const API_LIMIT: u32 = 300;
 /// `Recipe`'s limit, in ticks: a recipe download may take 600 s.
 pub const RECIPE_LIMIT: u32 = 900;
 /// `Live`'s limit, in ticks: one turn may take about 40 s.
@@ -36,20 +39,22 @@ pub const SERVER_SILENT_LIMIT: u32 = 120;
 pub const WORKERS_ALL_TAKEN: u32 = MAX_WORKERS as u32;
 
 /// The watched threads, in the order the check reads them: the root causes first (a hung script
-/// thread blocks the workers that wait on it, which must read `script-stuck`).
+/// `api` thread blocks the workers that wait on it, which must read `api-stuck`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Watched {
     Script = 0,
-    Recipe = 1,
-    Live = 2,
-    Workers = 3,
-    Server = 4,
+    Api = 1,
+    Recipe = 2,
+    Live = 3,
+    Workers = 4,
+    Server = 5,
 }
 
 impl Watched {
     /// Every thread, in the order of the check.
-    pub const ALL: [Watched; 5] = [
+    pub const ALL: [Watched; 6] = [
         Watched::Script,
+        Watched::Api,
         Watched::Recipe,
         Watched::Live,
         Watched::Workers,
@@ -60,6 +65,7 @@ impl Watched {
     pub fn name(self) -> &'static str {
         match self {
             Watched::Script => "script",
+            Watched::Api => "api",
             Watched::Recipe => "recipe",
             Watched::Live => "live",
             Watched::Workers => "workers",
@@ -76,6 +82,7 @@ impl Watched {
     pub fn reason(self) -> Reason {
         match self {
             Watched::Script => Reason::ScriptStuck,
+            Watched::Api => Reason::ApiStuck,
             Watched::Recipe => Reason::RecipeStuck,
             Watched::Live => Reason::LiveStuck,
             Watched::Workers => Reason::WorkersStuck,
@@ -87,6 +94,7 @@ impl Watched {
     pub fn limit(self) -> u32 {
         match self {
             Watched::Script => SCRIPT_LIMIT,
+            Watched::Api => API_LIMIT,
             Watched::Recipe => RECIPE_LIMIT,
             Watched::Live => LIVE_LIMIT,
             Watched::Workers => WORKERS_LIMIT,
@@ -130,8 +138,8 @@ pub struct Stuck {
 /// The check. One per box, kept by the supervisor.
 #[derive(Debug, Clone, Default)]
 pub struct Watch {
-    last_beats: [Option<u32>; 4],
-    still: [u32; 4],
+    last_beats: [Option<u32>; 5],
+    still: [u32; 5],
     last_ended: Option<u32>,
     silent: u32,
     latched: bool,
@@ -142,10 +150,10 @@ impl Watch {
         Watch::default()
     }
 
-    /// One tick: `snapshots` are the threads `Script`, `Recipe`, `Live`, `Workers`, in that order.
+    /// One tick: `snapshots` are the threads `Script`, `Api`, `Recipe`, `Live`, `Workers`, in that order.
     /// Returns the first stuck thread; once one is returned the watch is latched and returns
     /// nothing more (the restart is under way, or a stop asked delays it).
-    pub fn check(&mut self, snapshots: [Snapshot; 4], health: HealthFigures) -> Option<Stuck> {
+    pub fn check(&mut self, snapshots: [Snapshot; 5], health: HealthFigures) -> Option<Stuck> {
         if self.latched {
             return None;
         }
@@ -153,10 +161,11 @@ impl Watch {
         for (i, snap) in snapshots.iter().enumerate() {
             let watched = Watched::ALL[i];
             let waits = match watched {
-                // The slots fill behind a hung script or recipe thread (their limit is longer):
-                // while one of them waits and is still, the workers are a symptom, not counted.
+                // The slots fill behind a hung script, api or recipe thread (their limit is
+                // longer): while one of them waits and is still, the workers are a symptom, not
+                // counted.
                 Watched::Workers => {
-                    let root_cause = (0..2).any(|r| snapshots[r].waiting > 0 && self.still[r] > 0);
+                    let root_cause = (0..3).any(|r| snapshots[r].waiting > 0 && self.still[r] > 0);
                     snap.waiting == WORKERS_ALL_TAKEN && !root_cause
                 }
                 _ => snap.waiting > 0,

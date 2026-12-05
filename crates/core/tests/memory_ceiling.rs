@@ -29,6 +29,8 @@ fn a_home_of_fifty_devices_ten_zones_and_fifty_equipments_answers_under_300_kb()
 
     let Realistic {
         mut home,
+        mut task,
+        clock,
         lights: _,
         instance_ids,
         ..
@@ -93,7 +95,7 @@ fn a_home_of_fifty_devices_ten_zones_and_fifty_equipments_answers_under_300_kb()
         now += 1000;
         home.measures(&press, now, &mut random).unwrap();
         home.recompute(now);
-        home.run_recipes(now, now);
+        realistic::run_recipes(&mut task, &clock, &mut home, now);
     }
     // The queue of events full: more reports than it holds, not handed over.
     for _ in 0..130 {

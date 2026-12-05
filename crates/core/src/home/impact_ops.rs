@@ -17,6 +17,7 @@ use crate::failure::{Failure, Outcome};
 use crate::modes::impacts::{self, Action, Kind, ZoneModeImpact};
 use crate::modes::{MAX_IMPACTS_FILE_BYTES, Mode};
 use crate::orders::prepare;
+use crate::recipes::units::{InternalWrite, ModeRun};
 
 /// The storage the impacts are read from and written to: the program's, shared with the engine
 /// (a file system takes no `&mut`). Behind a handle so that `Home` stays `Debug`.
@@ -259,7 +260,15 @@ impl Home {
             .iter()
             .find(|i| i.mode_id == found.id && i.zone_id == zone)
             .ok_or_else(none)?;
-        self.run_impact(impact, &found.name, now);
+        let deferred = self.run_impact(impact, &found.name, now);
+        if deferred
+            && !self.recipes.request_mode_run(ModeRun {
+                mode: found.id,
+                zone: Some(zone),
+            })
+        {
+            return Err(Failure::new(503, "Recipes busy"));
+        }
         log::info!("mode {} applied to a zone", found.name);
         Ok(())
     }
@@ -272,25 +281,44 @@ impl Home {
         };
         let mut list = self.impacts_or_none(&*files.0);
         list.retain(|i| i.mode_id == mode.id);
+        let mut deferred = false;
         for impact in &list {
-            self.run_impact(impact, &mode.name, now);
+            deferred |= self.run_impact(impact, &mode.name, now);
+        }
+        // The recipe actions run on the recipes' task, a moment later (spec 099).
+        if deferred
+            && !self.recipes.request_mode_run(ModeRun {
+                mode: mode.id,
+                zone: None,
+            })
+        {
+            log::warn!(
+                "mode {}: the recipes' actions were not run, the task has too many waiting",
+                mode.name
+            );
         }
         list.len()
     }
 
     /// Sowel's `executeImpact`: each action in order; one that cannot run is logged and the
-    /// others still run.
-    fn run_impact(&mut self, impact: &ZoneModeImpact, mode_name: &str, now: u64) {
+    /// others still run. The recipe actions are not run here (they call recipes, which run on the
+    /// task, spec 099): `true` when the impact has some.
+    fn run_impact(&mut self, impact: &ZoneModeImpact, mode_name: &str, now: u64) -> bool {
         let actions = match impact.parsed_actions() {
             Ok(actions) => actions,
             Err(reason) => {
                 log::warn!(
                     "mode {mode_name}: an impact was skipped, its actions are not valid: {reason}"
                 );
-                return;
+                return false;
             }
         };
+        let mut deferred = false;
         for action in &actions {
+            if action.kind != Kind::Order {
+                deferred = true;
+                continue;
+            }
             if let Err(e) = self.run_action(action, now) {
                 log::warn!(
                     "mode {mode_name}: an action was skipped: {} ({})",
@@ -299,6 +327,80 @@ impl Home {
                 );
             }
         }
+        deferred
+    }
+
+    /// What the recipes' task asks of the instances for a mode run waiting: the impacts of the
+    /// mode (or of the one zone) read again, their recipe actions merged per instance in the order
+    /// of the actions (the last toggle wins, the params merge key by key). An action that cannot
+    /// run is logged and the others run.
+    pub(crate) fn mode_recipe_writes(&mut self, run: ModeRun, _now: u64) -> Vec<InternalWrite> {
+        let Some(files) = self.impact_files.clone() else {
+            return Vec::new();
+        };
+        let name = self
+            .modes
+            .list()
+            .iter()
+            .find(|m| m.id == run.mode)
+            .map_or_else(|| "?".to_string(), |m| m.name.clone());
+        let mut list = self.impacts_or_none(&*files.0);
+        list.retain(|i| i.mode_id == run.mode && run.zone.is_none_or(|z| z == i.zone_id));
+        let mut writes: Vec<InternalWrite> = Vec::new();
+        for impact in &list {
+            let Ok(actions) = impact.parsed_actions() else {
+                continue;
+            };
+            for action in actions.iter().filter(|a| a.kind != Kind::Order) {
+                if let Err(e) = self.merge_recipe_action(action, &mut writes) {
+                    log::warn!(
+                        "mode {name}: an action was skipped: {} ({})",
+                        e.message,
+                        e.status
+                    );
+                }
+            }
+        }
+        writes
+    }
+
+    /// One recipe action, validated as the routes of the instance do and merged into `writes`.
+    fn merge_recipe_action(&self, action: &Action, writes: &mut Vec<InternalWrite>) -> Outcome<()> {
+        let instance = action.instance_id.as_deref().unwrap_or("");
+        let id = Id::parse(instance)
+            .filter(|id| self.recipes.get(id).is_some())
+            .ok_or_else(|| Failure::new(404, "Recipe instance not found"))?;
+        let at = match writes.iter().position(|w| w.id == id) {
+            Some(at) => at,
+            None => {
+                writes.push(InternalWrite {
+                    id,
+                    enabled: None,
+                    params: None,
+                });
+                writes.len() - 1
+            }
+        };
+        let write = &mut writes[at];
+        match action.kind {
+            Kind::RecipeToggle => write.enabled = Some(action.enabled.unwrap_or(false)),
+            _ => {
+                let mut given: Map<String, Value> = Map::new();
+                if let Some(raw) = &action.params
+                    && let Ok(Value::Object(part)) = serde_json::from_str(raw.get())
+                {
+                    given = part;
+                }
+                let given = Value::Object(given);
+                crate::recipes::params_text(&given)
+                    .ok_or_else(|| Failure::new(400, "Invalid params: params too large"))?;
+                crate::recipes::check_depth(&given)?;
+                if let Value::Object(given) = given {
+                    write.params.get_or_insert_with(Map::new).extend(given);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Sowel's `executeAction`. An order goes the way `POST /equipments/:id/orders/:alias` goes
@@ -319,28 +421,8 @@ impl Home {
                     .push_unattended(request, at)
                     .map_err(|_| Failure::new(503, "Busy"))
             }
-            Kind::RecipeToggle => {
-                let instance = action.instance_id.as_deref().unwrap_or("");
-                self.set_recipe_enabled(instance, action.enabled.unwrap_or(false), now)
-            }
-            Kind::RecipeParams => {
-                let instance = action.instance_id.as_deref().unwrap_or("");
-                let id = Id::parse(instance)
-                    .ok_or_else(|| Failure::new(404, "Recipe instance not found"))?;
-                let current = self
-                    .recipes
-                    .get(&id)
-                    .ok_or_else(|| Failure::new(404, "Recipe instance not found"))?;
-                let mut merged: Map<String, Value> =
-                    serde_json::from_str(&current.params).unwrap_or_default();
-                if let Some(raw) = &action.params
-                    && let Ok(Value::Object(given)) = serde_json::from_str(raw.get())
-                {
-                    merged.extend(given);
-                }
-                self.update_recipe_instance(instance, Value::Object(merged), now)
-                    .map(|_| ())
-            }
+            // The recipe actions are the task's (`mode_recipe_writes`).
+            Kind::RecipeToggle | Kind::RecipeParams => Ok(()),
         }
     }
 }

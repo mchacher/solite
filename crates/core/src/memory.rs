@@ -102,11 +102,19 @@ pub struct HeapStats {
     /// The HTTP workers' stack, `(unused, total)` in bytes: the smallest high-water mark of the
     /// workers. `None` when the image serves no HTTP (spec 022).
     pub http_stack: Option<(usize, usize)>,
+    /// The `script` thread's stack (the recipes' task, spec 099), `(unused, total)` in bytes; `None`
+    /// when the image runs no script.
+    pub script_stack: Option<(usize, usize)>,
+    /// The `api` thread's stack (the requests that change something, spec 099), `(unused, total)`
+    /// in bytes; `None` when the image serves no HTTP.
+    pub api_stack: Option<(usize, usize)>,
 }
 
 /// The line the radio image logs every few minutes: `heap: internal 120 KB free (min 90 KB),
 /// largest block 60 KB, psram 1700 KB free (min 1650 KB), largest block 1500 KB, engine stack 20 KB
-/// unused of 32 KB`, followed by `, http stack 6 KB unused of 12 KB` when the image serves HTTP. Sizes in KiB, rounded down.
+/// unused of 16 KB`, followed by `, http stack 6 KB unused of 12 KB` when the image serves HTTP, and
+/// `, script stack 20 KB unused of 32 KB, api stack 10 KB unused of 16 KB` when it runs scripts and
+/// the API's writes (spec 099). Sizes in KiB, rounded down.
 pub fn heap_line(stats: &HeapStats) -> String {
     let http = stats
         .http_stack
@@ -117,8 +125,19 @@ pub fn heap_line(stats: &HeapStats) -> String {
                 kib(total)
             )
         });
+    let stack = |name: &str, stack: Option<(usize, usize)>| {
+        stack.map_or_else(String::new, |(unused, total)| {
+            format!(
+                ", {name} stack {} KB unused of {} KB",
+                kib(unused),
+                kib(total)
+            )
+        })
+    };
+    let script = stack("script", stats.script_stack);
+    let api = stack("api", stats.api_stack);
     format!(
-        "heap: internal {} KB free (min {} KB), largest block {} KB, psram {} KB free (min {} KB), largest block {} KB, engine stack {} KB unused of {} KB{http}",
+        "heap: internal {} KB free (min {} KB), largest block {} KB, psram {} KB free (min {} KB), largest block {} KB, engine stack {} KB unused of {} KB{http}{script}{api}",
         kib(stats.internal_free),
         kib(stats.internal_min),
         kib(stats.internal_largest),
@@ -167,16 +186,21 @@ pub struct ScriptPhase {
     pub internal_min: usize,
     /// The engine thread's stack: `(unused, total)`, the lowest after the deep recursion.
     pub engine_stack: (usize, usize),
-    /// The `script` job thread's stack: `(unused, total)`, after the deep recursion.
+    /// The `script` thread's stack (the recipes' task, spec 099): `(unused, total)`, the least
+    /// after the deep recursion.
     pub script_stack: (usize, usize),
+    /// The `api` thread's stack: `(unused, total)`, after the deepest write and a body nested to
+    /// the router's depth guard.
+    pub api_stack: (usize, usize),
 }
 
 /// The line the QEMU image logs after its script phase: `recipes: script motion-light <KB> KB
 /// source; psram +<KB> KB (peak +<KB> KB); internal +<KB> KB (min <KB> KB free); engine stack <n>
-/// of <n> unused; script thread stack <n> of <n> unused; heap peak <KB> KB` (stacks in bytes).
+/// of <n> unused; script thread stack <n> of <n> unused; api thread stack <n> of <n> unused; heap peak
+/// <KB> KB` (stacks in bytes).
 pub fn script_phase_line(id: &str, phase: &ScriptPhase) -> String {
     format!(
-        "recipes: script {id} {} KB source; psram +{} KB (peak +{} KB); internal +{} KB (min {} KB free); engine stack {} of {} unused; script thread stack {} of {} unused; heap peak {} KB",
+        "recipes: script {id} {} KB source; psram +{} KB (peak +{} KB); internal +{} KB (min {} KB free); engine stack {} of {} unused; script thread stack {} of {} unused; api thread stack {} of {} unused; heap peak {} KB",
         kib(phase.source),
         kib(phase.psram_used),
         kib(phase.psram_peak),
@@ -186,6 +210,8 @@ pub fn script_phase_line(id: &str, phase: &ScriptPhase) -> String {
         phase.engine_stack.1,
         phase.script_stack.0,
         phase.script_stack.1,
+        phase.api_stack.0,
+        phase.api_stack.1,
         kib(phase.heap_peak),
     )
 }
@@ -292,6 +318,18 @@ pub struct Resources {
     pub runtime: Option<RuntimeResources>,
     /// The recipe catalogue's last read (moved here from the store's answer, spec 059 R2).
     pub catalogue: CatalogueResources,
+    /// The recipes' task's queues (spec 099, R10): the deliveries waiting, the events dropped since
+    /// the boot, the settles merged.
+    pub recipe_queue: RecipeQueueResources,
+}
+
+/// The recipes' task's queue figures, as `GET /system/resources` gives them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeQueueResources {
+    pub waiting: u32,
+    pub dropped: u32,
+    pub settles_merged: u32,
 }
 
 /// When the recipe catalogue was last read, and why the last read failed, if it did.

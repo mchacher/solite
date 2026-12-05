@@ -4,10 +4,11 @@
 
 use serde_json::{Map, Value};
 
-use super::{Request, Response, error, failure, json, method_not_allowed, no_content};
+use super::{Reply, Request, Response, error, failure, json, method_not_allowed};
 use crate::devices::Random;
-use crate::home::Home;
+use crate::home::{Home, new_id};
 use crate::recipes::MAX_LOG_ENTRIES;
+use crate::recipes::task::RecipeWriteTicket;
 
 /// The text of a body that is not what the route takes (Sowel's Fastify says more; the text is
 /// not part of the contract).
@@ -32,13 +33,7 @@ fn limit_of(query: &str) -> usize {
         .map_or(MAX_LOG_ENTRIES, |n| n.min(MAX_LOG_ENTRIES))
 }
 
-pub fn route(
-    home: &mut Home,
-    segments: &[&str],
-    request: &Request,
-    now: u64,
-    random: Random,
-) -> Response {
+pub fn route(home: &mut Home, segments: &[&str], request: &Request) -> Response {
     let query = request.path.split_once('?').map_or("", |(_, query)| query);
     match (segments, request.method) {
         (["recipes"], "GET") => json(200, &home.recipes().recipe_infos()),
@@ -48,16 +43,16 @@ pub fn route(
             None => error(404, "Recipe not found"),
         },
         (["recipes", _], _) => method_not_allowed(),
-        (["recipe-instances"], "POST") => create(home, request.body, now, random),
+        // The writes of an instance are `write`'s: tickets for the recipes' task, answered by the
+        // caller of the router (`dispatch` returns them before it gets here).
+        (["recipe-instances"], "POST") | (["recipe-instances", _], "PUT" | "DELETE") => {
+            error(501, "Recipe writes need the recipes task")
+        }
         (["recipe-instances"], _) => method_not_allowed(),
-        (["recipe-instances", id], "PUT") => update(home, id, request.body, now),
-        (["recipe-instances", id], "DELETE") => match home.delete_recipe_instance(id) {
-            Ok(()) => no_content(),
-            Err(e) => failure(&e),
-        },
         (["recipe-instances", _], _) => method_not_allowed(),
-        (["recipe-instances", id, "enable"], "POST") => set_enabled(home, id, true, now),
-        (["recipe-instances", id, "disable"], "POST") => set_enabled(home, id, false, now),
+        (["recipe-instances", _, "enable" | "disable"], "POST") => {
+            error(501, "Recipe writes need the recipes task")
+        }
         (["recipe-instances", id, "actions"], "POST") => action(home, id, request.body),
         (["recipe-instances", id, "log"], "GET") => {
             json(200, &home.recipes().log(id, limit_of(query)))
@@ -86,41 +81,57 @@ pub fn plugins(home: &mut Home, segments: &[&str], request: &Request) -> Respons
     }
 }
 
-fn create(home: &mut Home, body: &[u8], now: u64, random: Random) -> Response {
+/// The writes of a recipe instance, checked as before (the body: 400 `Invalid body`) and turned into
+/// a ticket for the recipes' task (spec 099, R6): `POST /recipe-instances`, `PUT` and `DELETE
+/// /recipe-instances/:id`, `POST .../enable` and `.../disable`. `None` for any other route. The id
+/// of a new instance is made here, under the lock the router holds.
+pub fn write(
+    segments: &[&str],
+    request: &Request,
+    random: Random,
+    _home: &mut Home,
+) -> Option<Reply> {
+    let ticket = match (segments, request.method) {
+        (["recipe-instances"], "POST") => create(request.body, random),
+        (["recipe-instances", id], "PUT") => update(id, request.body),
+        (["recipe-instances", id], "DELETE") => Ok(RecipeWriteTicket::delete((*id).to_string())),
+        (["recipe-instances", id, "enable"], "POST") => {
+            Ok(RecipeWriteTicket::set_enabled((*id).to_string(), true))
+        }
+        (["recipe-instances", id, "disable"], "POST") => {
+            Ok(RecipeWriteTicket::set_enabled((*id).to_string(), false))
+        }
+        _ => return None,
+    };
+    Some(match ticket {
+        Ok(ticket) => Reply::RecipeWrite(ticket),
+        Err(response) => Reply::Whole(response),
+    })
+}
+
+fn create(body: &[u8], random: Random) -> Result<RecipeWriteTicket, Response> {
     let Some(mut fields) = object(body) else {
-        return error(400, INVALID_BODY);
+        return Err(error(400, INVALID_BODY));
     };
     let recipe_id = match fields.get("recipeId") {
         Some(Value::String(text)) if !text.is_empty() => text.clone(),
-        _ => return error(400, INVALID_BODY),
+        _ => return Err(error(400, INVALID_BODY)),
     };
     let Some(params @ Value::Object(_)) = fields.remove("params") else {
-        return error(400, INVALID_BODY);
+        return Err(error(400, INVALID_BODY));
     };
-    match home.create_recipe_instance(&recipe_id, params, now, random) {
-        Ok(instance) => json(201, &instance),
-        Err(e) => failure(&e),
-    }
+    let id = new_id(random).map_err(|e| failure(&e))?;
+    Ok(RecipeWriteTicket::create(recipe_id, params, id))
 }
 
-fn update(home: &mut Home, id: &str, body: &[u8], now: u64) -> Response {
+fn update(id: &str, body: &[u8]) -> Result<RecipeWriteTicket, Response> {
     let Some(mut fields) = object(body) else {
-        return error(400, INVALID_BODY);
+        return Err(error(400, INVALID_BODY));
     };
     let Some(params @ Value::Object(_)) = fields.remove("params") else {
-        return error(400, INVALID_BODY);
+        return Err(error(400, INVALID_BODY));
     };
-    match home.update_recipe_instance(id, params, now) {
-        Ok(instance) => json(200, &instance),
-        Err(e) => failure(&e),
-    }
-}
-
-fn set_enabled(home: &mut Home, id: &str, enabled: bool, now: u64) -> Response {
-    match home.set_recipe_enabled(id, enabled, now) {
-        Ok(()) => json(200, &serde_json::json!({ "success": true })),
-        Err(e) => failure(&e),
-    }
+    Ok(RecipeWriteTicket::update(id.to_string(), params))
 }
 
 fn action(home: &mut Home, id: &str, body: &[u8]) -> Response {

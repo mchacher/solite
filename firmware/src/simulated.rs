@@ -25,7 +25,7 @@ use solite_core::devices::lock;
 #[cfg(feature = "flash-saves")]
 use solite_core::engine::DEVICE_VALUES_FILE;
 use solite_core::engine::{
-    self, Clocks, DEVICES_FILE, LoadMeter, Saver, Storage, load_home, load_line,
+    self, Clocks, DEVICES_FILE, LoadMeter, NoRecipes, Saver, Storage, load_home, load_line,
 };
 use solite_core::radio::{Radio, RadioTransport, TransportError};
 use solite_sim::{Clock, Scenario, SimTransport};
@@ -55,7 +55,7 @@ const MEMORY_NAME: &str = "sim-realistic.json";
 /// The scenario's clock runs this many times faster than the real one: 120 s in 12 s.
 const SPEED: u32 = 10;
 /// The engine's thread stack, in bytes (spec 016 R3.4).
-pub const STACK_BYTES: usize = 32 * 1024;
+pub const STACK_BYTES: usize = 24 * 1024;
 
 /// The simulator's clock: it counts the time the simulator really waits (a sleep), nothing
 /// else. The emulator writes the flash far slower than the box does (a save of the home takes
@@ -243,9 +243,8 @@ pub fn run(before: usize) -> Result<(), String> {
         monotonic: Arc::new(monotonic),
     };
     let mut lows = Lows::new();
-    let home = Mutex::new(load_home(&storage, wall_ms())?);
+    let home = Arc::new(Mutex::new(load_home(&storage, wall_ms())?));
     lows.mark();
-    lock(&home).start_recipes(monotonic(), wall_ms());
     let scenario = Scenario::parse(SCENARIO, SCENARIO_NAME)?;
     let memory_file = format!("{BASE}/{MEMORY_NAME}");
     let stop = Arc::new(AtomicBool::new(false));
@@ -313,7 +312,16 @@ pub fn run(before: usize) -> Result<(), String> {
     go.store(true, Ordering::SeqCst);
     let load = LoadMeter::new();
     engine::run_metered(
-        &mut radio, &home, &mut saver, &clocks, &stop, &mut fill, true, &mut count, &load,
+        &mut radio,
+        &home,
+        &mut saver,
+        &mut NoRecipes,
+        &clocks,
+        &stop,
+        &mut fill,
+        true,
+        &mut count,
+        &load,
     )?;
     #[cfg(not(feature = "flash-saves"))]
     {

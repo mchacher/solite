@@ -389,6 +389,8 @@ Differences of value in the history (D94), no new name: `aggregation=raw` answer
 
 Difference of value in the health (D92), no new name: another method than `GET` on `/api/v1/health` answers 405, as every route of the box (Sowel's server answers 404); a request with a token is refused the extra fields while no account exists.
 
+Differences of value in a recipe instance's write (D124, spec 099), none a new name or shape: `POST`, `PUT`, `DELETE /api/v1/recipe-instances` and `POST .../enable` and `.../disable` answer `503 {"error": "Recipes busy"}` when the box's recipes have not taken the write within 5 seconds (nothing was done), which Sowel's routes never answer; and the settle after the deletion of an equipment or a zone (an instance's settings pruned, an instance disabled) is applied a few milliseconds after the answer, where Sowel's runs in the request; the recipe actions of a mode (toggle, params) run a few milliseconds after the activation, and `POST /api/v1/modes/:id/apply-to-zone/:zoneId` answers `503 {"error": "Recipes busy"}` when 8 other pairs wait for the recipes' task, and any request body nested over 16 levels of arrays and objects answers `400 {"error": "JSON nested too deeply"}` before it is parsed, which Sowel's routes never answer (its real bodies stay under 8 levels).
+
 A field of Solite's own in the health (D129): with a live token the answer adds `"mode"`, `"normal"` or `"safe"` (both safe modes), which Sowel's health does not have: the Sowel the box is attached to tells the box's safe mode from it. Sent only where `version` is, never to a stranger.
 
 Differences of value in the restart (D79), none a new name or shape: `POST /api/v1/system/restart` is Sowel's

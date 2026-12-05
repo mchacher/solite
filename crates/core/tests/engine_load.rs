@@ -19,7 +19,7 @@ use mem_storage::MemStorage;
 use solite_core::devices::lock;
 use solite_core::engine::{
     self, Clocks, DEFINITION_DELAY_MS, DEVICE_VALUES_FILE, LoadMeter, LoadSnapshot, LoopSaves,
-    RETRY_MS, Saver, Storage, ZONES_FILE,
+    NoRecipes, RETRY_MS, Saver, Storage, ZONES_FILE,
 };
 use solite_core::home::Home;
 use solite_core::radio::{NetworkSettings, Radio, RadioTransport, TransportError};
@@ -191,6 +191,7 @@ fn run<S: Storage>(
         &mut bench.radio,
         home,
         &mut saver,
+        &mut NoRecipes,
         &clocks,
         &bench.stop,
         &mut scripted(),
@@ -360,6 +361,7 @@ fn run_with(
         &mut bench.radio,
         home,
         saves,
+        &mut NoRecipes,
         &clocks,
         &bench.stop,
         &mut scripted(),
