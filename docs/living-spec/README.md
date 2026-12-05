@@ -691,7 +691,8 @@ connection (`Connection: close`).
 The radio image serves on port 80 of the local network, over IPv4. The box is kept on the home's
 own network (not a guest network) with no router port forwarded to it (decided by the user,
 2026-11-22, decision D33). The `Host` rule accepts private IPv4 addresses, the box's name
-(`solite-<6 hex digits>`) and its suffixes. The routes and errors are those of the Mac host,
+(`solite-<6 hex digits>`) and its suffixes; the name is the box's DHCP host name and its mDNS
+host name (`solite-<6 hex digits>.local`, see "Attaches to Sowel"). The routes and errors are those of the Mac host,
 except:
 
 - `GET` and `POST /api/v1/integrations/solite/permit-join` answer as on the Mac, behind the token
@@ -880,7 +881,15 @@ part). The box needs to know nothing of Sowel but the pairing.
   with the code; attached, the card names the Sowel, its address and the date and offers "Detach"
   (with a confirmation). Attached or not, no banner and no write refused: every page behaves as
   detached.
-- mDNS is not announced: the card shows the address to type in Sowel with the code.
+- **The announce** (spec 102, increment 110b): the radio image announces the mDNS service
+  `_solite._tcp` on port 80 through ESP-IDF's `mdns` component once the box has an address and its
+  server, with its name as host name (`solite-<6 hex>.local` resolves to it) and instance, and
+  the TXT Sowel's attach form reads: `name=solite-<6 hex>`, `version=<the running version>`,
+  `attached=1` or `0`. The serving loop reads the link's state every 2 s and sets `attached` again
+  when it changed, so an attach or a detach is announced within 2 s. A failure of the announce is
+  one logged line (`mdns: <what failed>`) and the box serves as before; without Wi-Fi nothing
+  announces; in safe mode the announce runs (the server does), in the bare safe mode with
+  `attached=0`. The card keeps showing the address: typing it in Sowel works as before.
 
 ### Counts energy
 
