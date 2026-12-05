@@ -551,9 +551,15 @@ Found by searching `script\` thread`, `home's lock`, `home lock`, `run_recipes`,
       `RecipeRig`, its expectations kept (the settle tests add one `step_all()`); `lock_time.rs`
       rewritten to measure the engine's turn and the recipes' holds apart, its old figures the
       baseline before spec 099.
-- [ ] Box, with the user: the `load:` line after a pass of the interface and a motion that wakes the
+- [x] Box, with the user: the `load:` line after a pass of the interface and a motion that wakes the
       box's recipes reads `lock held` under the 12.3 ms of spec 080 and shows `recipe call`; no
       `TG1WDT` restart in the session; the three stack figures in the `heap:` line pass their gates.
+      Done on 2026-12-05 (radio image with main merged in, fat LTO): after two passes over the
+      interface's routes, a motion (the light on 170 ms after it) and one settings write,
+      `load:` lock held 5.8 ms, away from the radio 8.3 ms, recipe call 53.5 ms with 5.6 ms of
+      recipe lock; `heap:` engine 9 KB unused of 24, `script` 19 of 32, `api` 10 of 16, http 7 of
+      12, internal RAM lowest 92 KB; no restart. One `motion-light` instance, not the burst of 16
+      the pull request also named (the Mac's and QEMU's run it).
 
 ## Edge cases
 

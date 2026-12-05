@@ -52,7 +52,7 @@ threaded test with its own timeout (docs/agents.md, "No hang").
       spec's "No longer true", plus the code's doc comments.
 - [ ] 13. **Validate** (2026-12-02: after the JSON depth guard, see spec.md, Build notes): `sh scripts/validate.sh --changed` while building, `--pre-merge` before the
       pull request; QEMU (`sh scripts/quiet.sh sh scripts/qemu.sh`).
-- [ ] 14. **Box check with the user** (flash only on their yes): one pass of the interface and a
+- [x] 14. **Box check with the user** (flash only on their yes): one pass of the interface and a
       motion; the `load:`, `heap:` lines and the supervisor's reason; the result written in
       spec.md.
 
@@ -105,6 +105,6 @@ threaded test with its own timeout (docs/agents.md, "No hang").
 
 - [ ] `sh scripts/validate.sh --pre-merge` green
 - [ ] QEMU run green with the stack gates
-- [ ] Agent review (Opus `code-reviewer`) done, blocking findings fixed
-- [ ] Box check with the user (flash on their yes): `load:`, `heap:`, no `TG1WDT`
+- [x] Agent review (Opus `code-reviewer`) done, blocking findings fixed (2026-12-02, in the pull request)
+- [x] Box check with the user (flash on their yes): `load:`, `heap:`, no `TG1WDT` (2026-12-05, spec.md)
 - [ ] Demo seen and approved by the user
