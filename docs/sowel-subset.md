@@ -75,6 +75,7 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 | Event | Why |
 | ----- | --- |
 | `device.discovered` | A device joined |
+| `device.updated` | A device renamed or moved to a zone, the whole device (Solite's own, D129: the Sowel the box is attached to mirrors the name from it) |
 | `device.removed` | A device deleted |
 | `device.status_changed` | Online, offline |
 | `device.data.updated` | A measure |
@@ -330,7 +331,7 @@ pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119, D125, D127).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119, D125, D127, D129).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -341,6 +342,7 @@ D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D1
 | route | `POST /api/v1/integrations/solite/permit-join` | D28 |
 | route | `POST /api/v1/system/factory-reset` | D48 |
 | event | `system.sowel.changed` | D91 |
+| event | `device.updated` | D129 |
 | route | `GET /api/v1/system/sowel` | D91 |
 | route | `DELETE /api/v1/system/sowel` | D91 |
 | route | `POST /api/v1/system/sowel/pairing-code` | D91 |
@@ -386,6 +388,8 @@ above the running version (Sowel has no such rule). The settings `update.manifes
 Differences of value in the history (D94), no new name: `aggregation=raw` answers the half-hour means (`resolution` says `raw`), the `min` and `max` of an hour or a day are those of the half-hour means, days are UTC; Sowel's `status`, `retention`, `bindings`, the `PUT` flag and the zone sparkline are not served.
 
 Difference of value in the health (D92), no new name: another method than `GET` on `/api/v1/health` answers 405, as every route of the box (Sowel's server answers 404); a request with a token is refused the extra fields while no account exists.
+
+A field of Solite's own in the health (D129): with a live token the answer adds `"mode"`, `"normal"` or `"safe"` (both safe modes), which Sowel's health does not have: the Sowel the box is attached to tells the box's safe mode from it. Sent only where `version` is, never to a stranger.
 
 Differences of value in the restart (D79), none a new name or shape: `POST /api/v1/system/restart` is Sowel's
 route (it restarts Sowel's container through docker, answers `{success, message}` and refuses with 400, 403, 409 and 503

@@ -39,3 +39,9 @@ CONFIG_ESP_TASK_WDT_PANIC=y
 # pull verify the server with it (`esp_crt_bundle_attach`).
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+# The mDNS announce (spec 102, increment 110b): ESP-IDF's `mdns` managed component. Its task's
+# stack (4 KB) and its records, services and packet buffers in PSRAM: the task never touches the
+# flash (D59's rule, as the API workers'), and the internal RAM is the tight resource the box's
+# measure of this spec is about. lwIP's own buffers stay internal (the component is lwIP's client).
+CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
+CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y

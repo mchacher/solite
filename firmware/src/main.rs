@@ -25,6 +25,8 @@ mod job_thread;
 mod live_ws;
 #[cfg(feature = "radio")]
 mod liveness;
+#[cfg(feature = "radio")]
+mod mdns;
 #[cfg(feature = "sim")]
 mod measure;
 mod memory;

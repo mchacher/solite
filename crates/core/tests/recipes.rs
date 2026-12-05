@@ -304,23 +304,22 @@ fn params_nested_8_levels_deep_are_accepted_and_9_or_100_are_refused_before_vali
         json!({"params": nested_params(&g, 8)}),
     );
     assert_eq!(status, 200);
-    // 9 and 100 levels, 2 KB: refused, on a create and on an update, the instance untouched.
-    for levels in [9, 100] {
-        assert_eq!(
-            refused(&mut rig, nested_params(&g, levels)),
-            too_deep,
-            "{levels}"
-        );
-        assert_eq!(
-            rig.refused(
-                "PUT",
-                &format!("{}/{id}", base()),
-                &json!({"params": nested_params(&g, levels)}).to_string()
-            ),
-            too_deep,
-            "{levels}"
-        );
-    }
+    // 9 levels, 2 KB: refused by the params' own check, on a create and on an update, the
+    // instance untouched.
+    assert_eq!(refused(&mut rig, nested_params(&g, 9)), too_deep);
+    assert_eq!(
+        rig.refused(
+            "PUT",
+            &format!("{}/{id}", base()),
+            &json!({"params": nested_params(&g, 9)}).to_string()
+        ),
+        too_deep
+    );
+    // 100 levels never reach the params' check: the router's depth guard refuses the body first.
+    assert_eq!(
+        refused(&mut rig, nested_params(&g, 100)),
+        (400, "JSON nested too deeply".to_string())
+    );
     let (_, list) = rig.get(&base());
     assert_eq!(list.as_array().unwrap().len(), 1);
     // The depth comes before the recipe's own checks: params with no zone at all say it too.

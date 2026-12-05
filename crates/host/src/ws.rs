@@ -4,8 +4,8 @@
 //! a read timeout of that), flushes the batch of events waiting as one fragmented text message
 //! written straight from the queue (one event alive at a time, no copy), pings every 30 s, and drops a
 //! client from which nothing came for 60 s. A write gives up after 5 s and drops the client
-//! without a close frame. At most four clients; a client holds a thread of its own, no HTTP
-//! worker.
+//! without a close frame. At most four page clients and one for the Sowel the box is attached
+//! to; a client holds a thread of its own, no HTTP worker.
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
@@ -19,7 +19,7 @@ use solite_core::home::Home;
 use solite_core::live::session::{
     CLOSE_UNAUTHENTICATED, MAX_INCOMING_BYTES, PING_SECONDS, REASON_AUTHENTICATION_REQUIRED,
     REASON_INVALID_TOKEN, SILENCE_SECONDS, TICK_MS, WRITE_TIMEOUT_SECONDS, bearer_token,
-    close_reason, origin_allowed, pick_subprotocol,
+    close_reason, origin_allowed, pick_subprotocol, welcome,
 };
 use solite_core::live::{ClientId, LiveHandle};
 use tungstenite::protocol::frame::coding::{CloseCode, Data, OpCode};
@@ -41,8 +41,6 @@ const FRAGMENT_BYTES: usize = 1024;
 const MAX_WRITE_BUFFER_BYTES: usize = 4 * 1024;
 /// How long a closing client is given to answer the close frame, in milliseconds.
 const CLOSE_GRACE_MS: u64 = 1000;
-const WELCOME: &str =
-    r#"{"type":"connected","message":"Connected to Sowel engine","version":"0.1.0"}"#;
 
 /// The ping and silence delays.
 #[derive(Debug, Clone, Copy)]
@@ -202,9 +200,40 @@ pub fn serve_request(mut stream: TcpStream, head: &Head, rest: Vec<u8>, ctx: &Co
             "Sec-WebSocket-Version: 13\r\n",
         );
     }
-    let Some(client) = ctx.hub.connect() else {
+    // The token, from the `Authorization` header or the subprotocols (the core's rule), read
+    // before the seat is taken: the Sowel the box is attached to has a seat of its own beside
+    // the four pages' (D129). Noted before it is checked, so that a detach or the end of the
+    // account's sessions between the two closes the socket (spec 064, D91; spec 076, as Sowel's
+    // `onSessionsRevoked`). A session that merely expires does not close it.
+    let token = bearer_token(
+        head.all("Sec-WebSocket-Protocol"),
+        head.header("Authorization"),
+    );
+    let (via_sowel, account) = match &token {
+        Some(token) => {
+            let home = lock(&ctx.home);
+            if home.is_sowel_token(token) {
+                (true, None)
+            } else {
+                (false, home.session_account(token, crate::serve::now_ms()))
+            }
+        }
+        None => (false, None),
+    };
+    // A socket whose `Origin` is refused (4003 after the upgrade, as Sowel does) takes no seat
+    // from Sowel's live socket: it is seated as a page, to be closed.
+    let allowed = origin_allowed(head.header("Origin"), head.header("Host"));
+    let seat = if via_sowel && allowed {
+        ctx.hub.connect_sowel()
+    } else {
+        ctx.hub.connect()
+    };
+    let Some(client) = seat else {
         return refuse(&mut stream, 503, "Service Unavailable", "Busy", "");
     };
+    if let Some(account) = account {
+        ctx.hub.mark_account(client, account);
+    }
     // From here the slot is freed, whatever happens, by the guard.
     let guard = Session::new(ctx, client);
     let accept = tungstenite::handshake::derive_accept_key(key.as_bytes());
@@ -232,12 +261,6 @@ pub fn serve_request(mut stream: TcpStream, head: &Head, rest: Vec<u8>, ctx: &Co
     } else {
         WebSocket::from_partially_read(stream, rest, Role::Server, Some(config))
     };
-    let allowed = origin_allowed(head.header("Origin"), head.header("Host"));
-    // The token, from the `Authorization` header or the subprotocols (the core's rule).
-    let token = bearer_token(
-        head.all("Sec-WebSocket-Protocol"),
-        head.header("Authorization"),
-    );
     session(socket, &guard, allowed, token);
 }
 
@@ -295,17 +318,6 @@ fn session(
     if !origin_ok {
         return finish(&mut socket, 4003, "Origin not allowed");
     }
-    // Sowel's token, or the account of a session's: noted before it is checked, so that a detach
-    // or the end of the account's sessions between the two closes the socket (spec 064, D91; spec
-    // 076, as Sowel's `onSessionsRevoked`). A session that merely expires does not close it.
-    if let Some(token) = &token {
-        let home = lock(&ctx.home);
-        if home.is_sowel_token(token) {
-            ctx.hub.mark_via_sowel(client);
-        } else if let Some(account) = home.session_account(token, crate::serve::now_ms()) {
-            ctx.hub.mark_account(client, account);
-        }
-    }
     let reason = match token {
         None => Some(REASON_AUTHENTICATION_REQUIRED),
         Some(token) if !token_valid(&ctx.home, &token) => Some(REASON_INVALID_TOKEN),
@@ -314,7 +326,7 @@ fn session(
     if let Some(reason) = reason {
         return finish(&mut socket, CLOSE_UNAUTHENTICATED, reason);
     }
-    if socket.send(Message::Text(WELCOME.into())).is_err() {
+    if socket.send(Message::Text(welcome().into())).is_err() {
         return;
     }
     let end = run(&mut socket, ctx, client);

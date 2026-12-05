@@ -417,13 +417,43 @@ pub fn handle_stream(home: &mut Home, request: &Request, now: u64, random: Rando
 /// other path of `/api/v1` after the gate (403 `Setup required`, 401 `Authentication required`,
 /// 401 `Invalid or expired token`), before its body is read. A path outside `/api/v1` is 404. The
 /// reply is returned with the lock released: serve a list's chunks and wait for an order as with
-/// `handle_stream`.
+/// `handle_stream`. A pairing or a detach is written to `sowel.json` before the reply is returned
+/// (D129), through the home's impact storage, with the lock released.
 pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: Random) -> Reply {
     // A request of the setup hotspot never reaches the home, whatever its token: a caller that
     // forgot `handle_setup` gets a refusal.
     if matches!(request.reach, Reach::Setup { .. }) {
         return Reply::Whole(error(403, "Wi-Fi setup only"));
     }
+    let reply = guarded(home, request, now, random);
+    if request.method != "GET" && is_sowel_link_path(request.path) {
+        write_sowel_link(home);
+    }
+    reply
+}
+
+/// True for `/api/v1/system/sowel` and the paths under it.
+fn is_sowel_link_path(path: &str) -> bool {
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    path == "/api/v1/system/sowel" || path.starts_with("/api/v1/system/sowel/")
+}
+
+/// Writes the link now if the request changed it (nothing is written otherwise), so a box switched
+/// off as Sowel reads the answer keeps the link Sowel was told of (D129). Both programs give the
+/// home an impact storage in every mode; without one (a test) the saver writes it. A failure is
+/// logged and the change stays marked for the saver (in safe mode, for the next change).
+fn write_sowel_link(home: &Mutex<Home>) {
+    let Some(storage) = lock(home).impact_storage() else {
+        return;
+    };
+    match crate::engine::save_sowel_link(storage.as_ref(), home) {
+        Ok(true) => log::info!("sowel: link written"),
+        Ok(false) => {}
+        Err(e) => log::error!("sowel: {e}"),
+    }
+}
+
+fn guarded(home: &Mutex<Home>, request: &Request, now: u64, random: Random) -> Reply {
     if !host_allowed(request.host, request.port, request.reach) {
         return Reply::Whole(error(403, "Forbidden host"));
     }
@@ -445,6 +475,9 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
         if request.method == "POST" && !json_content_type(request.content_type) {
             return Reply::Whole(error(415, "Unsupported Media Type"));
         }
+        if let Some(refusal) = depth_refusal(request) {
+            return Reply::Whole(refusal);
+        }
         return Reply::Whole(auth::route(
             &mut auth::Access::Shared(home),
             &segments,
@@ -460,6 +493,9 @@ pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: R
         }
         if request.method == "POST" && !json_content_type(request.content_type) {
             return Reply::Whole(error(415, "Unsupported Media Type"));
+        }
+        if let Some(refusal) = depth_refusal(request) {
+            return Reply::Whole(refusal);
         }
         let mut guard = lock(home);
         if let Some(refusal) = safe_mode_refusal(&guard, request) {
@@ -594,9 +630,11 @@ fn hang_reply(request: &Request) -> Option<Reply> {
 }
 
 /// The 503 of the safe mode (spec 036 R5, D58): every request that is not a `GET` but the
-/// account's (`/auth/*`), the update's (`/system/update`, `/system/version/check`) and the
-/// restart's (`/system/restart`, spec 043, D79), while the engine is stopped. `None`
-/// otherwise.
+/// account's (`/auth/*`), the update's (`/system/update`, `/system/version/check`), the
+/// restart's (`/system/restart`, spec 043, D79) and the link with Sowel's (`/system/sowel`, its
+/// pairing code and its pairing: the link is made and broken from either side in safe mode too,
+/// D129; `handle_guarded` writes the file before it answers, in every mode), while the engine is
+/// stopped. `None` otherwise.
 fn safe_mode_refusal(home: &Home, request: &Request) -> Option<Response> {
     if home.supervision().mode == Mode::Normal || request.method == "GET" {
         return None;
@@ -612,6 +650,9 @@ fn safe_mode_refusal(home: &Home, request: &Request) -> Option<Response> {
         || rest == "system/update"
         || rest == "system/version/check"
         || rest == "system/restart"
+        || rest == "system/sowel"
+        || rest == "system/sowel/pairing-code"
+        || rest == "system/sowel/pair"
     {
         return None;
     }
@@ -759,6 +800,9 @@ fn recipe_job_reply(home: &Home, request: &Request, now: u64) -> Option<Reply> {
                     bytes: request.body.to_vec(),
                 }
             } else if json_content_type(request.content_type) {
+                if let Some(refusal) = depth_refusal(request) {
+                    return Some(Reply::Whole(refusal));
+                }
                 // Sowel's body: `{repo, confirmed?, expectedSha256?}`; the last two are ignored.
                 let repo = serde_json::from_slice::<Value>(request.body)
                     .ok()
@@ -838,7 +882,53 @@ fn body_refusal(request: &Request) -> Option<Response> {
     if matches!(request.method, "POST" | "PUT") && !json_content_type(request.content_type) {
         return Some(error(415, "Unsupported Media Type"));
     }
-    None
+    depth_refusal(request)
+}
+
+/// The deepest nesting of arrays and objects a JSON body may have (found while building spec 099).
+/// Sowel's real bodies nest at most 9 levels (a recipe's params at their limit of 8, plus the
+/// `{"params": ...}` envelope; the others are shallower); 16 leaves a margin of 7 levels. The
+/// parser (serde_json) recurses once per level, on the stack of the thread that serves the request
+/// (about 0.5 KB a level in the router): a limit keeps that stack bounded, a body of 32 KB nested
+/// 127 levels no longer reaches the parser.
+pub const MAX_JSON_DEPTH: usize = 16;
+
+/// True when `body` nests `[` or `{` deeper than `MAX_JSON_DEPTH`: one pass over the bytes, no
+/// allocation, brackets inside a string (and its escapes) not counted. Not a validator: a body
+/// that is not JSON is the parser's 400 to give.
+pub(crate) fn json_too_deep(body: &[u8]) -> bool {
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    for &byte in body {
+        if in_string {
+            match (escaped, byte) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > MAX_JSON_DEPTH {
+                    return true;
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The 400 of a body nested beyond `MAX_JSON_DEPTH`, before any parse. Whatever the method and
+/// the declared content type: a PATCH, or a body sent as `text/plain`, still reaches serde_json.
+/// Called only where a JSON body is read; the binary bodies (update, backup restore, recipe
+/// upload) never pass through it.
+pub(crate) fn depth_refusal(request: &Request) -> Option<Response> {
+    json_too_deep(request.body).then(|| error(400, "JSON nested too deeply"))
 }
 
 fn dispatch(

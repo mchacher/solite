@@ -20,8 +20,13 @@ use tungstenite::protocol::{Role, WebSocket};
 use tungstenite::{Bytes, Error, Message};
 
 const GARAGE: &str = "../../scenarios/garage.json";
-const WELCOME: &str =
-    r#"{"type":"connected","message":"Connected to Sowel engine","version":"0.1.0"}"#;
+/// The welcome carries the running version, the one `/api/v1/health` gives (spec 110's review).
+fn welcome() -> String {
+    format!(
+        r#"{{"type":"connected","message":"Connected to Sowel engine","version":"{}"}}"#,
+        solite_core::VERSION
+    )
+}
 /// RFC 6455's example key, and the accept key it gives.
 const KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";
 const ACCEPT: &str = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
@@ -507,7 +512,7 @@ impl Client {
     }
 
     fn welcome(&mut self) {
-        assert_eq!(self.text(Duration::from_secs(5)).as_deref(), Some(WELCOME));
+        assert_eq!(self.text(Duration::from_secs(5)), Some(welcome()));
     }
 
     fn subscribe(&mut self, topics: &[&str]) {
@@ -602,7 +607,7 @@ fn a_client_gets_the_subprotocol_echoed_the_right_accept_key_and_the_welcome_fir
     );
     // The welcome is one object, not an array, and comes first.
     let first = client.text(Duration::from_secs(5)).unwrap();
-    assert_eq!(first, WELCOME);
+    assert_eq!(first, welcome());
     assert!(serde_json::from_str::<Value>(&first).unwrap().is_object());
     drop(client);
     // No subprotocol offered: none echoed. Several: the first with `bearer.`.
@@ -1388,6 +1393,65 @@ fn a_logout_leaves_an_open_socket_open_and_the_next_one_is_refused() {
     let (_, mut next) = connect_with(serving.port, &[("Authorization", bearer.as_str())]);
     assert_eq!(
         next.closed_with(Duration::from_secs(5)),
+        Some((4001, "Invalid token".to_string()))
+    );
+}
+
+#[test]
+fn four_pages_open_never_keep_sowels_socket_out_and_a_newer_one_replaces_it() {
+    // Spec 110's review (D129): the seat is Sowel's own, taken after the token is read.
+    let serving = started();
+    let (status, _, body) = serving.http("POST", "/api/v1/system/sowel/pairing-code", &json!({}));
+    assert_eq!(status, 201, "{body}");
+    let code = serde_json::from_str::<Value>(&body).unwrap()["code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, _, body) = serving.http(
+        "POST",
+        "/api/v1/system/sowel/pair",
+        &json!({"code": code, "name": "Sowel"}),
+    );
+    assert_eq!(status, 201, "{body}");
+    let sowel = serde_json::from_str::<Value>(&body).unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut pages: Vec<Client> = (0..4).map(|_| connect(serving.port)).collect();
+    for page in &mut pages {
+        page.welcome();
+    }
+    let (answer, _, _) = open(
+        serving.port,
+        &upgrade_request(serving.port, "/ws", "GET", &[]),
+    );
+    assert_eq!(answer.status, 503, "a fifth page");
+    let header = format!("Bearer {sowel}");
+    let (_, mut first) = connect_with(
+        serving.port,
+        &[("Authorization", header.as_str()), ("Origin", "")],
+    );
+    first.welcome();
+    // A second socket with the token takes the seat: the first is closed 1001.
+    let (_, mut second) = connect_with(
+        serving.port,
+        &[("Authorization", header.as_str()), ("Origin", "")],
+    );
+    second.welcome();
+    assert_eq!(
+        first.closed_with(Duration::from_secs(5)),
+        Some((1001, "Going away".to_string()))
+    );
+    // The pages are untouched, and a fifth is still refused.
+    let (answer, _, _) = open(
+        serving.port,
+        &upgrade_request(serving.port, "/ws", "GET", &[]),
+    );
+    assert_eq!(answer.status, 503);
+    let (status, _, _) = serving.http("DELETE", "/api/v1/system/sowel", &Value::Null);
+    assert_eq!(status, 204);
+    assert_eq!(
+        second.closed_with(Duration::from_secs(5)),
         Some((4001, "Invalid token".to_string()))
     );
 }

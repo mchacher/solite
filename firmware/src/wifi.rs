@@ -31,6 +31,7 @@ use esp_idf_svc::wifi::{
     WifiDeviceId, WifiDriver, WifiEvent,
 };
 use solite_core::devices::lock;
+use solite_core::home::Home;
 use solite_core::network::{
     Backoff, WifiSettings, ap_ssid, connected_line, retry_line, wifi_reason,
 };
@@ -41,6 +42,7 @@ use solite_core::portal::{
 use crate::captive_dns;
 use crate::console::WIFI_FILE;
 use crate::http_server::{self, Server};
+use crate::mdns;
 use crate::memory;
 use crate::radio_engine::Shared;
 
@@ -385,11 +387,25 @@ pub fn run(mut station: Station, events: &Receiver<Event>) -> ! {
     let mut up: Option<Up> = None;
     let mut server: Option<Server> = None;
     let mut snapshot_at: Option<Instant> = None;
+    // The home, for the announce's `attached` (spec 102): read every `mdns::POLL_MS` once the
+    // announce runs, and announced again when it changed.
+    let mut home: Option<Arc<Mutex<Home>>> = None;
+    let mut announced_attached: Option<bool> = None;
+    let mut announce_retry_at: Option<Instant> = None;
+    let mut announce_txt_failed = false;
     let clock_deadline = started + Duration::from_millis(CLOCK_WAIT_MS);
     loop {
         let now = Instant::now();
         let mut next = now + Duration::from_secs(60);
         for at in [link.retry_at, snapshot_at].into_iter().flatten() {
+            next = next.min(at);
+        }
+        if mdns::running() {
+            next = next.min(now + Duration::from_millis(mdns::POLL_MS));
+        }
+        if let Some(at) = announce_retry_at
+            && !mdns::running()
+        {
             next = next.min(at);
         }
         if !CLOCK_SET.load(Ordering::SeqCst) {
@@ -493,6 +509,7 @@ pub fn run(mut station: Station, events: &Receiver<Event>) -> ! {
                 }
             }
             Some(Event::Home(shared)) => {
+                home = Some(Arc::clone(&shared.home));
                 match http_server::start(shared, station.name, HTTP_PORT, station.portal()) {
                     Ok(started) => {
                         server = Some(started);
@@ -506,6 +523,40 @@ pub fn run(mut station: Station, events: &Receiver<Event>) -> ! {
             Some(Event::NoHome(reason)) => log::error!("serving: none ({reason})"),
         }
         drive_portal(&mut station, &mut link);
+        // The announce (spec 102): started on the turn that gives the box both its address and
+        // its server; its `attached` follows the link. A start that fails is logged once and
+        // tried again every `mdns::RETRY_MS`; a TXT that cannot be set is logged once and tried
+        // again at the next poll.
+        if let (true, true, Some(home)) = (up.is_some(), server.is_some(), &home) {
+            let attached = lock(home).sowel_link().is_some();
+            if !mdns::running() {
+                if announce_retry_at.is_none_or(|at| now >= at) {
+                    match mdns::start(station.name, attached) {
+                        Ok(()) => announced_attached = Some(attached),
+                        Err(e) => {
+                            if announce_retry_at.is_none() {
+                                log::warn!("{e}, tried again every {} s", mdns::RETRY_MS / 1000);
+                            }
+                            announce_retry_at =
+                                Some(Instant::now() + Duration::from_millis(mdns::RETRY_MS));
+                        }
+                    }
+                }
+            } else if announced_attached != Some(attached) {
+                match mdns::set_attached(attached) {
+                    Ok(()) => {
+                        announced_attached = Some(attached);
+                        announce_txt_failed = false;
+                    }
+                    Err(e) => {
+                        if !announce_txt_failed {
+                            log::warn!("{e}, tried again every {} s", mdns::POLL_MS / 1000);
+                        }
+                        announce_txt_failed = true;
+                    }
+                }
+            }
+        }
     }
 }
 

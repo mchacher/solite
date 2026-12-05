@@ -2948,3 +2948,94 @@ later.
   layout); a patched `std` or ESP-IDF (not ours to ship). To report upstream (esp-rs, ESP-IDF).
 - **Checked by**: the QEMU run (`scripts/qemu.sh`, in `validate.sh`) calls the impacts' storage 200
   times and fails when the internal RAM loses more than 512 bytes (`fw_check_impacts_leak`).
+
+## D129: The link with Sowel survives the safe mode, a renamed device is an event, Sowel has its own live seat and queue, the welcome carries the version, the link is written as it is made, the health tells the safe mode (the cross-repository review of spec 110, 2026-12-05; refines D58, D18, D23)
+
+- **Date**: 2026-12-05, from the review of the link with Sowel read on both sides (the box at
+  spec 100, Sowel's spec 230 slices A to E on their branch). Four findings, fixed on both sides;
+  the box's side here. Decided in autonomy, as the user asked.
+- **The safe mode lets the link through** (refines D58's 503 gate): `DELETE /system/sowel`,
+  `POST /system/sowel/pairing-code` and `POST /system/sowel/pair` pass in safe mode. A box stuck
+  in safe mode must be breakable from Sowel's page and from its own card, and attachable again:
+  nothing of it runs the engine. The spec 100 reading (the 503 keeps a stolen token from
+  detaching then) is given up: a detach costs an attach again, a link that cannot be broken costs
+  a Sowel that shows a box it cannot reach. The safe mode runs no saver (spec 036), so the server
+  writes `sowel.json` itself right after the request, on the `impacts` thread (the flash is never
+  touched from a worker's PSRAM stack, D59); on the Mac the saver runs in the forced safe mode
+  and nothing changes. The bare safe mode has no account, so no code and no pairing: nothing is
+  written there.
+- **`device.updated` `{device}`** on the `devices` topic when a device is renamed or moved to a
+  zone, the whole device as `device.discovered` carries it: Sowel's bus has no event for a
+  device's name (`src/shared/types.ts`), and without one the Sowel the box is attached to kept
+  the old name until its next read. Solite's own name, listed as a deviation (D18's rule) with
+  the shape Sowel's `zone.updated` and `equipment.updated` have, so that Sowel can take the same
+  name the day it adds the event. Sowel's spec 230 reads it.
+- **A seat of its own for Sowel's live client**, beside the four pages' (`SOWEL_SEATS`): spec 110
+  weighed and left it out, and the review found the case: four tabs open on the box and Sowel's
+  reconnect refused (1013) every 10 s. The token is read before the seat is taken (it was read
+  after, which is why spec 110 left it out). A second socket with the token replaces the first
+  (closed 1001 `Going away`, its queue dropped) rather than sitting beside it or being refused:
+  Sowel opens a new socket only once it has given the old one up, so the code reaches a socket it
+  no longer follows, and the live stream never waits the 60 s of silence that a dead first
+  socket would cost. Sowel clients alive at once are bounded at two (the seated one and the
+  replaced one until its thread drops it): a third is refused as a fifth page is, so a token in
+  a reconnect loop, or stolen, cannot grow the hub or the host's threads. A socket with the token
+  and an `Origin` that is refused takes no seat from Sowel's (it is closed 4003 as before). A
+  stolen token can take the seat; Sowel takes it back at its next try, as for every other right
+  of the token (D125).
+- **Sowel's queue is bounded at 32 KB** (`MAX_SOWEL_QUEUED_BYTES`), the pages' at 8 KB as before:
+  Sowel listens to six topics, and a pairing's burst in one 200 ms tick (a `device.discovered`,
+  eight `device.data.updated`, the equipment's and the zone's events, about 4 KB) or one
+  `equipment.updated` of an equipment at its bounds (about 10 KB) closed it with 1013, after
+  which Sowel reconnected and read everything again. 32 KB holds three of the largest events or
+  about eight pairings; a larger bound was not asked by any event the box sends. On the box its
+  texts over 512 bytes and its slots are in PSRAM (the allocator's rule).
+- **The engine's ceiling is raised once, by exactly that bound**: from 1 MiB (D23) to 1 MiB plus
+  32 KB (1,081,344 bytes). The worst case read 1,047,653 bytes before (923 under the ceiling) and
+  reads 1,077,733 bytes with Sowel's seat, its 32 KB queue full of events the pages do not
+  listen to (Sowel picks its own topics, so nothing is shared) and one event in flight (3,611
+  bytes under the new ceiling). Every earlier bound was paid for without raising it; this one is
+  a whole new client and nothing of the engine's could pay 30 KB. The PSRAM table
+  (`docs/memory-budget.md`) still sums under the 2 MB, by 18 KB.
+- **The welcome message carries the running version** (the one `/api/v1/health` gives), not the
+  literal `0.1.0` written at spec 013.
+- **The link is written as it is made or broken** (amended the same day, after an end-to-end test
+  of Sowel against the host program): the saver wrote `sowel.json` about 2 s after a pairing (its
+  settle delay), and a host killed within that window restarted unattached, refused Sowel's token
+  (401) and Sowel showed the box detached; a box switched off at the plug would do the same.
+  `handle_guarded` now writes the file after any request on `/system/sowel` that changed the link
+  (the pairing, the detach by the administrator or by Sowel's token) and before it returns the
+  answer, in every mode, through the home's impact storage (the `impacts` thread on the box, so
+  the flash is still never touched from a worker's PSRAM stack; the firmware's own safe-mode
+  write is gone, the core does it for both programs). One writer at a time: the saver and the
+  request share a lock on `sowel.json`'s write, held from the taking of the change to the rename,
+  so a request that finds the change already taken by the saver answers only once the saver's
+  write has ended, and the saver finds nothing left to write after a request (it would write the
+  same content). During an export the request leaves the change marked and the saver writes it
+  after the export (in safe mode, which runs no saver, it waits for the next change of the link:
+  an export and a pairing in the same instant were judged too rare to refuse the pairing).
+  The backup's `writing` mark becomes a count: with the saver and a request writing at once, the
+  first to end cleared the other's mark and an export could start under the other's write (the
+  users', the impacts' and the energy's writes had the same flaw, unseen).
+- **The health tells the safe mode** (amended the same day, agreed with Sowel's side): Sowel saw
+  `{"status":"ok"}` and kept the box Connected while only its orders failed. With a live token
+  (a session's or Sowel's) the health adds `"mode": "normal"` or `"mode": "safe"` (both safe
+  modes), sent exactly where `version` is: never to a stranger, never a 401. Solite's own field,
+  listed in `docs/sowel-subset.md`; `integrations.solite.status` (`error` in safe mode) stays, as
+  Sowel's shape has it, but a field named for the mode is what Sowel reads.
+- **Alternatives**: a 16 KB queue for Sowel (one `equipment.updated` at its bounds and a burst
+  would not fit, and the ceiling was over anyway); refusing a second Sowel socket (up to 60 s
+  with no live stream after a silent TCP death); the detach allowed in safe mode but not the
+  pairing (a box detached by mistake in safe mode could not be attached again before its retry
+  restart); `device.renamed` with the id and the name only (a name Sowel is even less likely to
+  take; the zone move was missing too).
+- **Checked by**: `crates/core/tests/sowel_link.rs` (the three `in_safe_mode_*` tests,
+  `the_pairing_and_the_detach_are_written_before_they_answer_in_every_mode`,
+  `sowels_own_detach_is_written_before_it_answers`,
+  `a_request_on_the_link_answers_after_the_savers_write_of_it_ends`,
+  `during_an_export_the_link_is_left_to_the_saver`,
+  `a_write_that_ends_keeps_the_mark_of_another_still_running`),
+  `crates/core/tests/monitoring.rs` (the `mode` in both modes, none for a stranger),
+  `crates/core/tests/live.rs` (`sowels_seat_*`, `sowels_queue_*`, `a_device_renamed_*`),
+  `crates/core/tests/memory_worst_case.rs`, `crates/host/tests/ws.rs` (the welcome),
+  `crates/core/tests/sowel_contract.rs` (the deviation row).
