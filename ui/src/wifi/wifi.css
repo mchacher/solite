@@ -1,0 +1,8 @@
+/* The setup hotspot's page (spec 101): the same tokens and theme as the application, with
+   Tailwind reading only this folder, so that the page's own stylesheet stays small. */
+@import "tailwindcss" source(none);
+@source "./";
+@import "../styles/tokens.css";
+@import "../styles/embedded.css";
+@import "../styles/theme.css";
+@import "../styles/utilities.css";

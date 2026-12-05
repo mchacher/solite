@@ -10,8 +10,8 @@ use solite_core::devices::{DeviceStatus, Id};
 use solite_core::equipments::EquipmentStatus;
 use solite_core::live::session::{DEV_ORIGINS, close_reason, origin_allowed, pick_subprotocol};
 use solite_core::live::{
-    CLOSE_TRY_AGAIN_LATER, ClientId, EngineEvent, LiveHandle, LiveHub, MAX_CLIENTS,
-    MAX_QUEUED_EVENTS, Topic, topic_of_type,
+    CLOSE_REPLACED, CLOSE_TRY_AGAIN_LATER, ClientId, EngineEvent, LiveHandle, LiveHub, MAX_CLIENTS,
+    MAX_QUEUED_BYTES, MAX_QUEUED_EVENTS, MAX_SOWEL_QUEUED_BYTES, Topic, topic_of_type,
 };
 use solite_core::orders::OrderSource;
 use support::{Rig, T0, eui, motion, temperature};
@@ -579,6 +579,107 @@ fn a_fifth_client_is_refused_and_a_removed_client_frees_its_slot() {
     let again = hub.connect().expect("the slot is free again");
     assert!(!ids.contains(&again), "numbers are not reused");
     assert_eq!(hub.connect(), None);
+}
+
+#[test]
+fn sowels_seat_is_kept_beside_the_four_pages_and_a_newer_sowel_replaces_the_older() {
+    // Spec 110's review (D129): four pages open on the box must not keep Sowel out.
+    let hub = LiveHub::handle();
+    let pages: Vec<ClientId> = (0..MAX_CLIENTS).map(|_| hub.connect().unwrap()).collect();
+    assert_eq!(hub.connect(), None, "a fifth page is refused");
+    let sowel = hub.connect_sowel().expect("Sowel's seat");
+    assert_eq!(hub.client_count(), MAX_CLIENTS + 1);
+    assert_eq!(hub.connect(), None, "Sowel's seat is not a page's");
+    // A second socket with Sowel's token takes the seat: the older one is closed, its queue
+    // dropped (Sowel opens a new socket only once it has given up the old one).
+    let again = hub.connect_sowel().expect("the seat again");
+    assert_ne!(again, sowel);
+    assert_eq!(hub.close_request(sowel), Some(CLOSE_REPLACED));
+    assert_eq!(hub.close_request(again), None);
+    assert_eq!(
+        hub.client_count(),
+        MAX_CLIENTS + 2,
+        "until its thread drops it"
+    );
+    // A third while the replaced one is not gone: refused, as a fifth page (a token in a loop
+    // cannot grow the hub).
+    assert_eq!(hub.connect_sowel(), None);
+    hub.disconnect(sowel);
+    assert_eq!(hub.client_count(), MAX_CLIENTS + 1);
+    assert!(
+        hub.connect_sowel().is_some(),
+        "the replaced one gone, the seat moves again"
+    );
+    // A page's seat freed is a page's again, and Sowel's stays Sowel's.
+    hub.disconnect(pages[0]);
+    assert!(hub.connect().is_some());
+    assert_eq!(hub.connect(), None);
+}
+
+#[test]
+fn sowels_queue_holds_32_kb_where_a_page_holds_8() {
+    let hub = LiveHub::handle();
+    let page = client(&hub, &["devices"]);
+    let sowel = hub.connect_sowel().expect("Sowel's seat");
+    assert!(hub.subscribe(sowel, r#"{"type":"subscribe","topics":["devices"]}"#));
+    let device = id(1).to_string();
+    // Distinct keys: nothing is deduped. Each event costs about 200 bytes.
+    let mut n = 0;
+    while hub.close_request(page).is_none() {
+        hub.emit(Topic::Devices, || device_data(&device, &format!("k{n}"), 1));
+        n += 1;
+        assert!(n < 100, "the page's queue never filled");
+    }
+    assert_eq!(hub.close_request(page), Some(CLOSE_TRY_AGAIN_LATER));
+    assert_eq!(
+        hub.close_request(sowel),
+        None,
+        "Sowel's queue holds the burst"
+    );
+    let (events, bytes) = hub.queued(sowel);
+    assert_eq!(events, n);
+    assert!(bytes > MAX_QUEUED_BYTES, "{bytes} bytes queued for Sowel");
+    while hub.close_request(sowel).is_none() {
+        hub.emit(Topic::Devices, || device_data(&device, &format!("k{n}"), 1));
+        n += 1;
+        assert!(
+            n < MAX_QUEUED_EVENTS,
+            "Sowel's byte bound comes before the count's"
+        );
+    }
+    assert_eq!(hub.close_request(sowel), Some(CLOSE_TRY_AGAIN_LATER));
+    assert_eq!(hub.queued(sowel), (0, 0), "the queue is freed");
+    assert_eq!(MAX_SOWEL_QUEUED_BYTES, 4 * MAX_QUEUED_BYTES);
+}
+
+#[test]
+fn a_device_renamed_or_moved_is_a_device_updated_event_with_the_whole_device() {
+    // Spec 110's review: without it, Sowel's mirror kept the old name until its next read.
+    let mut rig = Rig::new();
+    let relay = rig.relay(0x7A);
+    let zone = rig.zone("Garage");
+    let hub = rig.home.live();
+    let c = client(&hub, &["devices"]);
+    let path = format!("/api/v1/devices/{relay}");
+    let (status, body) = rig.put(&path, json!({"name": "Door relay"}));
+    assert_eq!(status, 200, "{body}");
+    let events = batch(&hub, c);
+    assert_eq!(types(&events), ["device.updated"]);
+    assert_eq!(events[0]["device"]["id"], relay);
+    assert_eq!(events[0]["device"]["name"], "Door relay");
+    assert!(
+        events[0]["device"].get("data").is_none(),
+        "as `device.discovered`: no data"
+    );
+    let (status, body) = rig.put(&path, json!({"zoneId": zone}));
+    assert_eq!(status, 200, "{body}");
+    let events = batch(&hub, c);
+    assert_eq!(types(&events), ["device.updated"]);
+    assert_eq!(events[0]["device"]["zoneId"], zone);
+    // The same name again: nothing changed, no event.
+    let (status, _) = rig.put(&path, json!({"name": "Door relay"}));
+    assert_eq!(status, 200);
+    assert!(batch(&hub, c).is_empty());
 }
 
 #[test]
@@ -1172,7 +1273,7 @@ fn only_a_bearer_subprotocol_is_echoed() {
 }
 
 #[test]
-fn a_devices_zone_change_emits_no_live_event_and_answers_with_the_device() {
+fn a_devices_zone_change_emits_device_updated_only_and_answers_with_the_device() {
     let mut rig = Rig::new();
     let zone = rig.zone("Garage");
     let sensor = rig.sensor(0x10);
@@ -1186,11 +1287,17 @@ fn a_devices_zone_change_emits_no_live_event_and_answers_with_the_device() {
     assert_eq!(status, 200);
     assert_eq!(body["id"], sensor.as_str());
     assert_eq!(body["zoneId"], zone.as_str());
-    assert_eq!(batch(&hub, c), Vec::<Value>::new(), "no event of any topic");
-    // A rename emits none either, as Sowel's update.
+    // One `device.updated` (D129) and no event of another topic: the zone's aggregate does not
+    // move for a device alone.
+    let events = batch(&hub, c);
+    assert_eq!(types(&events), ["device.updated"]);
+    assert_eq!(events[0]["device"], body);
+    // A rename is the same event.
     rig.put(
         &format!("/api/v1/devices/{sensor}"),
         json!({"name": "Shed"}),
     );
-    assert_eq!(batch(&hub, c), Vec::<Value>::new());
+    let events = batch(&hub, c);
+    assert_eq!(types(&events), ["device.updated"]);
+    assert_eq!(events[0]["device"]["name"], "Shed");
 }

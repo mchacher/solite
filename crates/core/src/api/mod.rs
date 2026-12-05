@@ -25,6 +25,7 @@ mod users;
 mod zones;
 
 pub use crate::home::{CHUNK_ITEMS, ListCursor};
+pub use crate::portal::routes::SetupReply;
 pub use orders::{WAIT_MS, order_response, zone_order_response};
 pub use slots::{MAX_WORKERS, SlotGuard, Slots};
 pub use static_files::{StaticFile, content_type};
@@ -165,6 +166,9 @@ pub enum Reach<'a> {
     /// The box, on the home's network: private addresses and the box's own name (`solite-<6
     /// hex>`) are accepted.
     Lan { name: &'a str },
+    /// A request that came in through the setup hotspot (spec 101, D127): any `Host`, served by
+    /// `handle_setup` only; the home's router answers it 403.
+    Setup { name: &'a str },
 }
 
 /// One HTTP request, as the host read it.
@@ -346,6 +350,9 @@ pub fn host_allowed(host: Option<&str>, port: u16, reach: Reach) -> bool {
         Reach::Loopback => {
             host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
         }
+        // The hotspot's captive DNS sends every name to the box; `handle_setup` decides what to do
+        // with the host.
+        Reach::Setup { .. } => true,
         Reach::Lan { name } => {
             let (name_part, given_port) = match host.split_once(':') {
                 Some((name_part, given)) => (name_part, Some(given)),
@@ -425,8 +432,43 @@ pub fn handle_stream(home: &mut Home, request: &Request, now: u64, random: Rando
 /// other path of `/api/v1` after the gate (403 `Setup required`, 401 `Authentication required`,
 /// 401 `Invalid or expired token`), before its body is read. A path outside `/api/v1` is 404. The
 /// reply is returned with the lock released: serve a list's chunks and wait for an order as with
-/// `handle_stream`.
+/// `handle_stream`. A pairing or a detach is written to `sowel.json` before the reply is returned
+/// (D129), through the home's impact storage, with the lock released.
 pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: Random) -> Reply {
+    // A request of the setup hotspot never reaches the home, whatever its token: a caller that
+    // forgot `handle_setup` gets a refusal.
+    if matches!(request.reach, Reach::Setup { .. }) {
+        return Reply::Whole(error(403, "Wi-Fi setup only"));
+    }
+    let reply = guarded(home, request, now, random);
+    if request.method != "GET" && is_sowel_link_path(request.path) {
+        write_sowel_link(home);
+    }
+    reply
+}
+
+/// True for `/api/v1/system/sowel` and the paths under it.
+fn is_sowel_link_path(path: &str) -> bool {
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    path == "/api/v1/system/sowel" || path.starts_with("/api/v1/system/sowel/")
+}
+
+/// Writes the link now if the request changed it (nothing is written otherwise), so a box switched
+/// off as Sowel reads the answer keeps the link Sowel was told of (D129). Both programs give the
+/// home an impact storage in every mode; without one (a test) the saver writes it. A failure is
+/// logged and the change stays marked for the saver (in safe mode, for the next change).
+fn write_sowel_link(home: &Mutex<Home>) {
+    let Some(storage) = lock(home).impact_storage() else {
+        return;
+    };
+    match crate::engine::save_sowel_link(storage.as_ref(), home) {
+        Ok(true) => log::info!("sowel: link written"),
+        Ok(false) => {}
+        Err(e) => log::error!("sowel: {e}"),
+    }
+}
+
+fn guarded(home: &Mutex<Home>, request: &Request, now: u64, random: Random) -> Reply {
     if !host_allowed(request.host, request.port, request.reach) {
         return Reply::Whole(error(403, "Forbidden host"));
     }
@@ -603,9 +645,11 @@ fn hang_reply(request: &Request) -> Option<Reply> {
 }
 
 /// The 503 of the safe mode (spec 036 R5, D58): every request that is not a `GET` but the
-/// account's (`/auth/*`), the update's (`/system/update`, `/system/version/check`) and the
-/// restart's (`/system/restart`, spec 043, D79), while the engine is stopped. `None`
-/// otherwise.
+/// account's (`/auth/*`), the update's (`/system/update`, `/system/version/check`), the
+/// restart's (`/system/restart`, spec 043, D79) and the link with Sowel's (`/system/sowel`, its
+/// pairing code and its pairing: the link is made and broken from either side in safe mode too,
+/// D129; `handle_guarded` writes the file before it answers, in every mode), while the engine is
+/// stopped. `None` otherwise.
 fn safe_mode_refusal(home: &Home, request: &Request) -> Option<Response> {
     if home.supervision().mode == Mode::Normal || request.method == "GET" {
         return None;
@@ -621,6 +665,9 @@ fn safe_mode_refusal(home: &Home, request: &Request) -> Option<Response> {
         || rest == "system/update"
         || rest == "system/version/check"
         || rest == "system/restart"
+        || rest == "system/sowel"
+        || rest == "system/sowel/pairing-code"
+        || rest == "system/sowel/pair"
     {
         return None;
     }
@@ -709,6 +756,17 @@ pub fn static_reply(request: &Request) -> Option<Reply> {
         return Some(Reply::Whole(error(403, "Forbidden host")));
     }
     Some(reply)
+}
+
+/// Answers a request that came in through the setup hotspot (spec 101): the Wi-Fi page and its
+/// files, a redirect for another host, the three routes of `portal::ROUTES`, 403 for anything
+/// else. It takes the portal's lock only, never the home's.
+pub fn handle_setup(
+    portal: &Mutex<crate::portal::Portal>,
+    request: &Request,
+    now: u64,
+) -> SetupReply {
+    crate::portal::routes::handle(portal, request, now)
 }
 
 /// What the plain handlers answer to the update route: they cannot stream a body.
@@ -823,7 +881,7 @@ const ORDERS_NEED_STREAMING: &str = "Orders need the streaming handler";
 /// True when the body of a POST or PUT is declared as JSON (`application/json`, parameters such
 /// as `charset` allowed), the only type Fastify's JSON parser takes. A request of another type
 /// cannot come from a cross-origin "simple" form POST.
-fn json_content_type(value: Option<&str>) -> bool {
+pub(crate) fn json_content_type(value: Option<&str>) -> bool {
     value.is_some_and(|v| {
         v.split(';')
             .next()
@@ -897,6 +955,9 @@ fn dispatch(
     random: Random,
     streaming: bool,
 ) -> Reply {
+    if matches!(request.reach, Reach::Setup { .. }) {
+        return Reply::Whole(error(403, "Wi-Fi setup only"));
+    }
     if !host_allowed(request.host, request.port, request.reach) {
         return Reply::Whole(error(403, "Forbidden host"));
     }

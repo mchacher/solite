@@ -282,6 +282,7 @@ fn group_in(dir: &Path, name: &str, addr: &str, envs: &[(&str, &str)]) -> Out {
         .env("SOLITE_SESSION_DIR", dir)
         .env("SOLITE_BOX_ADDRESS", addr)
         .env("SOLITE_PASSWORD_FILE", dir.join("password"))
+        .env("SOLITE_SESSION_HEAP_WAIT", "0")
         .envs(envs.iter().copied());
     let output = command.output().expect("sh runs the script");
     Out {
@@ -545,6 +546,12 @@ fn the_home_group_with_the_location_in_the_environment_sets_it_and_reads_it_back
     out.skipped("B7.6", "box only");
     out.skipped("B7.7", "box only");
     assert_eq!(
+        out.status("B7.8"),
+        "OK (11 pages answered 200)",
+        "{}",
+        out.text
+    );
+    assert_eq!(
         fs::read_to_string(dir.path().join("location")).unwrap(),
         "45.0\n5.0\nEurope/Paris\n"
     );
@@ -573,6 +580,21 @@ fn the_home_group_without_a_location_puts_the_settings_back_and_skips_the_sun_ti
     out.ok("B7.5");
     assert!(!dir.path().join("location").exists());
 }
+
+/// The lists the interface's pages read, which the home group's check 8 asks for (spec 095).
+const PAGES: [&str; 11] = [
+    "/api/v1/dashboard/widgets",
+    "/api/v1/devices",
+    "/api/v1/equipments",
+    "/api/v1/zones",
+    "/api/v1/modes",
+    "/api/v1/recipes",
+    "/api/v1/recipe-instances",
+    "/api/v1/users",
+    "/api/v1/settings",
+    "/api/v1/system/resources",
+    "/api/v1/plugins",
+];
 
 /// A box whose settings hold a location and whose clock never sets: the aggregation's `sunrise`
 /// stays `null`.
@@ -615,6 +637,7 @@ fn home_fake(devices: Arc<Mutex<String>>, sunrise: &'static str) -> Handler {
             }
         }
         ("GET", "/api/v1/devices") => (200, devices.lock().unwrap().clone()),
+        ("GET", page) if PAGES.contains(&page) => (200, "[]".into()),
         _ => (404, r#"{"error":"Not found"}"#.into()),
     }
     })
@@ -655,6 +678,36 @@ fn a_restore_refused_for_presence_or_pairing_is_not_checked_rather_than_ko() {
         );
         out.skipped("B7.1", &format!("exported; restore not checked ({reason})"));
     }
+}
+
+#[test]
+fn a_page_that_does_not_answer_200_is_a_ko_of_check_8_naming_it() {
+    let devices = Arc::new(Mutex::new("[]".to_string()));
+    let inner = home_fake(devices, "none");
+    let handler: Handler = Arc::new(move |r: &Req| {
+        if r.method == "GET" && r.path == "/api/v1/dashboard/widgets" {
+            (500, r#"{"error":"Internal error"}"#.to_string())
+        } else {
+            inner(r)
+        }
+    });
+    let port = fake_server(handler);
+    let (out, _dir) = group(
+        "home",
+        &format!("127.0.0.1:{port}"),
+        &[
+            ("SOLITE_PASSWORD", PASSWORD),
+            ("SOLITE_SESSION_API_ONLY", "1"),
+            ("SOLITE_SESSION_CLOCK_WAIT", "1"),
+        ],
+    );
+    assert_eq!(
+        out.status("B7.8"),
+        "KO (/dashboard/widgets 500)",
+        "{}",
+        out.text
+    );
+    assert_eq!(out.code, 1, "{}", out.text);
 }
 
 #[test]
@@ -747,6 +800,7 @@ fn busy_fake(fifth_answers_200: bool) -> Handler {
         ),
         // A script the client never reads: the answer is larger than any buffer.
         ("GET", "/assets/index-abc123.js") => (200, "x".repeat(8 * 1024 * 1024)),
+        ("GET", page) if PAGES.contains(&page) => (200, "[]".into()),
         _ => (404, r#"{"error":"Not found"}"#.into()),
     })
 }
@@ -1084,7 +1138,8 @@ write_serial() {
     echo "I (200) storage: /data, 40 KB used of 8064 KB"
     [ -n "$FAKE_NO_RESUMED" ] || echo "I (300) network: resumed, channel 15, PAN 0x3C3D"
     echo "I (400) memory-network: internal 120 KB free (largest block 60 KB), psram 1800 KB free of 2048 KB"
-    echo "I (500) heap: internal 90 KB free (min 80 KB), largest block 45 KB, psram 1900 KB free (min 1850 KB), largest block 1800 KB, engine stack 20 KB unused of 32 KB"
+    echo "I (500) heap: internal 90 KB free (min 80 KB), largest block 45 KB, psram 1900 KB free (min 1850 KB), largest block 1800 KB, engine stack 20 KB unused of 32 KB, http stack ${FAKE_HTTP_STACK:-5} KB unused of 12 KB"
+    [ -z "$FAKE_OVERFLOW" ] || echo "***ERROR*** A stack overflow in task http-worker has been detected."
     [ -z "$FAKE_LEAK" ] || echo "I (600) leak: $FAKE_LEAK"
   } > "$1"
 }
@@ -1300,6 +1355,7 @@ impl Session {
             .env("SOLITE_SESSION_ROLLBACK_WAIT", "2")
             .env("SOLITE_SESSION_POLL", "1")
             .env("SOLITE_SESSION_CLOCK_WAIT", "1")
+            .env("SOLITE_SESSION_HEAP_WAIT", "0")
             .env("FAKE_LOG", root.join("log"))
             .env("FAKE_STATE", root.join("state"))
             .env("FAKE_DATA", root.join("data"))
@@ -1312,7 +1368,9 @@ impl Session {
             .env_remove("FAKE_WRITES")
             .env_remove("FAKE_NO_RESUMED")
             .env_remove("FAKE_BUILD_FAIL")
-            .env_remove("FAKE_LEAK");
+            .env_remove("FAKE_LEAK")
+            .env_remove("FAKE_HTTP_STACK")
+            .env_remove("FAKE_OVERFLOW");
         for (key, value) in &self.extra {
             command.env(key, value);
         }
@@ -1517,6 +1575,14 @@ fn the_nominal_pass_flashes_once_runs_the_groups_inside_saves_and_gives_a_verdic
     assert!(
         calls.contains(&format!("builder rollback {} key:", tree_version_plus(2))),
         "{calls}"
+    );
+    // B7.9 reads the http stack of B7's serial log, after the pages (B7.8).
+    out.ok("B7.8");
+    assert_eq!(
+        out.status("B7.9"),
+        "OK (5 KB unused of 12 KB after the pages)",
+        "{}",
+        out.text
     );
     // B8 against the simulator: no key, the checks after the 401 are skipped.
     out.ok("B8.1");
@@ -1754,6 +1820,38 @@ fn a_missing_version_line_in_the_copy_of_head_is_a_ko_of_p4_naming_the_line() {
 }
 
 #[test]
+fn an_http_stack_below_2_kb_after_the_pages_is_a_ko_of_b7() {
+    let session = Session::new()
+        .with("FAKE_HTTP_STACK", "1")
+        .with("SOLITE_SESSION_TEST_HOST", "1")
+        .with("SOLITE_SESSION_RATE_WAIT", "0");
+    let out = session.flash(&[]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert_eq!(
+        out.status("B7.9"),
+        "KO (1 KB unused of 12 KB, below 2 KB)",
+        "{}",
+        out.text
+    );
+    out.ko("B7");
+}
+
+#[test]
+fn a_stack_overflow_in_the_serial_log_is_a_ko_of_b7_whatever_the_heap_line_says() {
+    let session = Session::new()
+        .with("FAKE_OVERFLOW", "1")
+        .with("SOLITE_SESSION_TEST_HOST", "1")
+        .with("SOLITE_SESSION_RATE_WAIT", "0");
+    let out = session.flash(&[]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    let status = out.ko("B7.9");
+    assert!(
+        status.contains("A stack overflow in task http-worker"),
+        "{status}"
+    );
+}
+
+#[test]
 fn a_serial_log_without_network_resumed_is_a_ko_of_b5_and_the_run_goes_on() {
     let session = Session::new()
         .with("FAKE_NO_RESUMED", "1")
@@ -1889,7 +1987,7 @@ fn a_password_in_the_environment_sets_up_the_account_and_measure_api_logs_in_wit
 fn the_gesture_steps_are_skipped_with_what_a_person_does_unless_asked() {
     let session = Session::new();
     let out = session.run(&[], Tty::None);
-    for n in 1..=11 {
+    for n in 1..=12 {
         let status = out.status(&format!("H{n}"));
         assert!(
             status.starts_with("skipped (needs a person: "),
@@ -1903,7 +2001,7 @@ fn asked_for_the_gestures_with_no_terminal_each_is_skipped_for_it() {
     let session = Session::new();
     let out = session.run(&["--with-gestures"], Tty::None);
     assert_eq!(out.code, 0, "{}", out.text);
-    for n in 1..=11 {
+    for n in 1..=12 {
         out.skipped(&format!("H{n}"), "no terminal");
     }
 }
@@ -2028,15 +2126,99 @@ fn size_line(bytes: usize) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
+const CEILING_ERROR: &str = " ERROR: above the 80 % ceiling of the slot";
+
 #[test]
-fn an_image_above_75_percent_of_the_slot_gets_a_warning_and_a_small_one_does_not() {
+fn the_largest_image_not_above_the_ceiling_warns_without_an_error() {
+    assert_eq!(
+        size_line(3_355_443),
+        "box: 3276 KB, 79 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
+    );
+}
+
+#[test]
+fn the_first_byte_above_the_ceiling_adds_the_error_to_the_warning() {
     assert_eq!(
         size_line(3_355_444),
-        "box: 3276 KB, 80 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
+        format!(
+            "box: 3276 KB, 80 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot{CEILING_ERROR}"
+        )
     );
+}
+
+#[test]
+fn a_quarter_and_exactly_three_quarters_of_the_slot_get_no_warning_and_no_error() {
     assert_eq!(
         size_line(1_048_576),
         "box: 1024 KB, 25 % of the 4096 KB ota_0 slot"
+    );
+    assert_eq!(
+        size_line(3_145_728),
+        "box: 3072 KB, 75 % of the 4096 KB ota_0 slot"
+    );
+}
+
+/// `fw_size_above_ceiling` on `image` (or a path): its exit code and its stderr.
+fn above_ceiling(image: &Path) -> (Option<i32>, String) {
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg(r#". "$1"; SLOT_BYTES=4194304; fw_size_above_ceiling "$2""#)
+        .arg("sh")
+        .arg(FIRMWARE_LIB)
+        .arg(image)
+        .output()
+        .unwrap();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr).trim().to_string(),
+    )
+}
+
+#[test]
+fn the_ceiling_rule_says_above_from_the_first_byte_past_it_and_a_missing_file_is_not_a_pass() {
+    let dir = TempDir::new("ceiling");
+    let image = dir.path().join("app.bin");
+    for (bytes, code) in [(3_355_443, 1), (3_355_444, 0), (0, 1)] {
+        fs::write(&image, vec![0u8; bytes]).unwrap();
+        assert_eq!(above_ceiling(&image).0, Some(code), "{bytes} bytes");
+    }
+    let (code, message) = above_ceiling(&dir.path().join("missing.bin"));
+    assert_eq!(code, Some(2));
+    assert!(message.contains("not found"), "{message}");
+}
+
+/// `fw_size_verdict`, the box session's P5 choice, on an image of `bytes`.
+fn size_verdict(bytes: usize) -> String {
+    let dir = TempDir::new("verdict");
+    let image = dir.path().join("app.bin");
+    fs::write(&image, vec![0u8; bytes]).unwrap();
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg(r#". "$1"; SLOT_BYTES=4194304; fw_size_verdict radio "$2""#)
+        .arg("sh")
+        .arg(FIRMWARE_LIB)
+        .arg(&image)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+#[test]
+fn the_box_sessions_size_step_is_ko_above_the_ceiling_and_ok_below_it() {
+    let ko = size_verdict(3_355_444);
+    assert!(ko.starts_with("KO 3276 KB, 80 % of the"), "{ko}");
+    assert!(
+        ko.ends_with("ERROR: above the 80 % ceiling of the slot"),
+        "{ko}"
+    );
+    assert_eq!(
+        size_verdict(3_355_443),
+        "OK 3276 KB, 79 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
+    );
+    assert_eq!(
+        size_verdict(1_048_576),
+        "OK 1024 KB, 25 % of the 4096 KB ota_0 slot"
     );
 }
 

@@ -407,6 +407,8 @@ impl<S: Storage> Saver<S> {
                 skipped = true;
                 continue;
             };
+            // `sowel.json` is also written by the pairing and the detach themselves (D129).
+            let _sowel = (name == SOWEL_FILE).then(super::storage::sowel_write_lock);
             let cursor = take(&mut lock(home));
             let Some(cursor) = cursor else {
                 continue;

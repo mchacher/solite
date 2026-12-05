@@ -15,6 +15,10 @@ harness = false # no std test harness on the ESP32: the logic is tested on the M
 
 [profile.release]
 opt-level = "s"
+# Spec 095: link-time optimisation across all the crates and one codegen unit make the image about
+# 175 KB smaller (measured on the radio image). The cost is a longer link (about 25 s).
+lto = "fat"
+codegen-units = 1
 
 [profile.dev]
 debug = true
@@ -58,7 +62,9 @@ solite-core = { path = "../crates/core" }
 rquickjs = { version = "=0.14.0", default-features = false, features = ["bindgen", "allocator", "parallel"], optional = true }
 solite-sim = { path = "../crates/sim", optional = true }
 esp-idf-svc = "0.53"
-log = "0.4"
+# Spec 095: `release_max_level_info` compiles out `debug!` and `trace!` (the box logger prints info
+# and above only); no debug output can be turned on in a release image.
+log = { version = "0.4", features = ["release_max_level_info"] }
 # The QEMU image's script phase reads the realistic home's instances and builds the requests.
 serde_json = { version = "1", optional = true }
 # Signs the throwaway update files of the QEMU image's stack check (`update_check.rs`, D60).
@@ -76,6 +82,13 @@ unsafe_code = "deny"
 # workspace patches it too.
 [patch.crates-io]
 rquickjs-sys = { path = "../vendor/rquickjs-sys" }
+
+# ESP-IDF's `mdns` managed component (spec 102, increment 110b): the box announces `_solite._tcp`
+# so that Sowel's attach form lists it. A metadata entry is not feature-gated: every image builds
+# the component, only the radio image calls it (`src/mdns.rs`); the flash it costs is measured in
+# `docs/memory-budget.md`. Pinned to a minor: a component upgrade is a decision, as ESP-IDF's.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/mdns", version = "1.8" }
 
 # Its own workspace, also when the repository is checked out inside another checkout (an agent's
 # worktree under .claude/worktrees/), where Cargo would otherwise take the outer workspace.

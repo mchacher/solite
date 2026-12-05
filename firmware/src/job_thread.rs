@@ -4,7 +4,7 @@
 //! `Placement`, the recipes' `script` thread runs on core 1 below the engine, spec 099), ended
 //! with the job. The worker that took the request
 //! lends it and waits. A thread started and joined loses 160 to 176 bytes of internal RAM for
-//! good on ESP-IDF (D128): a job that runs more than about once a day goes to a permanent thread. An API worker's stack is 10 KB in PSRAM: a job that touches the flash (the
+//! good on ESP-IDF (D128): a job that runs more than about once a day goes to a permanent thread. An API worker's stack is 12 KB in PSRAM: a job that touches the flash (the
 //! backup's) or that needs more stack than a worker has left (the update's signature check) runs
 //! here. Each thread logs `<name>: thread stack <n> of <m> bytes never used` at its end.
 
@@ -15,7 +15,7 @@ use esp_idf_svc::hal::task::thread::{MallocCap, ThreadSpawnConfiguration};
 use esp_idf_svc::sys::uxTaskGetStackHighWaterMark2;
 
 /// The stack of the thread a backup's export or restore runs on, taken for the job only (spec
-/// 035, D59): the worker's size, for the same code.
+/// 035, D59): 10 KB, the worker's size when it was set (12 KB since spec 095), for the same code.
 #[cfg(feature = "radio")]
 pub const BACKUP_STACK_BYTES: usize = 10 * 1024;
 
@@ -86,7 +86,10 @@ impl Placement {
 /// Runs `job` on a thread named `name` whose stack (`stack_bytes`) is in `place`, on core 0,
 /// and waits for it. `Err` when the thread cannot start (no free block of that size there):
 /// `job` did not run. `Ok(None)` when `job` panicked.
+/// Out of line (spec 095): fat LTO otherwise merges the thread's start and join into the API
+/// worker's own frame, which every request then carries on its stack.
 #[cfg_attr(not(any(feature = "radio", feature = "sim")), allow(dead_code))]
+#[inline(never)]
 pub fn run<T: Send>(
     name: &'static CStr,
     stack_bytes: usize,

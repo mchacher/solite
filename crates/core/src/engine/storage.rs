@@ -387,6 +387,48 @@ pub fn load_sowel_link(storage: &dyn Storage) -> Option<SowelLink> {
     }
 }
 
+/// One writer of `sowel.json` at a time: the saver and `save_sowel_link` both write it, under the
+/// same fixed `.tmp` and `.new` names. Held from the taking of the cursor to the rename, so a
+/// request that finds the change already taken by the saver waits for the saver's write to end.
+static SOWEL_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The lock of `sowel.json`'s write (`SOWEL_WRITE`). Taken before the home's, never under it.
+pub(crate) fn sowel_write_lock() -> std::sync::MutexGuard<'static, ()> {
+    crate::devices::lock(&SOWEL_WRITE)
+}
+
+/// Writes `sowel.json` now if the link changed since it was last taken, outside the saver: the
+/// pairing and the detach write it before they answer, in every mode (D129), so a box switched
+/// off right after keeps what Sowel was told (the saver would write it seconds later, and the
+/// safe mode runs none). `Ok(true)` when the file was written, `Ok(false)` when nothing changed or
+/// an export reads the files (the change stays marked: the saver writes it after); on a failure
+/// the change stays marked for the next try. The home's lock is taken for the cursor and let go
+/// while the file is written, as the saver does; a write of the saver in progress is waited for.
+pub fn save_sowel_link(
+    storage: &dyn Storage,
+    home: &std::sync::Mutex<Home>,
+) -> Result<bool, String> {
+    let _sowel = sowel_write_lock();
+    let state = crate::devices::lock(home).backup_state();
+    let Some(_writing) = state.try_write() else {
+        return Ok(false);
+    };
+    let cursor = crate::devices::lock(home).take_sowel_cursor();
+    let Some(mut cursor) = cursor else {
+        return Ok(false);
+    };
+    let written = storage.write(SOWEL_FILE, &mut || {
+        cursor.next_chunk(&crate::devices::lock(home))
+    });
+    match written {
+        Ok(()) => Ok(true),
+        Err(e) => {
+            crate::devices::lock(home).mark_sowel_changed();
+            Err(e)
+        }
+    }
+}
+
 /// Removes `users.json` when it belongs to another first account than the home's (or when there
 /// is none): a reset made by a build that does not know the file, then a new setup, must not bring
 /// the old accounts back (D91's reasoning, as `sowel.json`). A file that cannot be understood is

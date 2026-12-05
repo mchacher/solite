@@ -3,11 +3,14 @@
 // Spec 075: the dashboard's edit mode (dnd-kit) is a lazy chunk, loaded when the administrator
 // presses Edit; the check also fails when the first load holds dnd-kit, directly (index.html
 // references the chunk) or through a static import of a first-load script.
+// Spec 101: the setup hotspot's page (wifi.html, a second entry) has a first load of its own, under
+// 25 KB gzip: a phone's sign-in sheet loads it, and the box serves it from its flash.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const BUDGET_BYTES = 170 * 1024;
+const WIFI_BUDGET_BYTES = 25 * 1024;
 const dist = new URL("../dist/", import.meta.url).pathname;
 
 // Strings of dnd-kit's own code (its accessibility announcer and instructions), which a minifier
@@ -62,5 +65,23 @@ for (const file of dndKitChunks) {
   }
 }
 
+// The setup hotspot's page: wifi.html and every script and style it references.
+const wifiHtml = readFileSync(join(dist, "wifi.html"), "utf8");
+const wifiAssets = [...wifiHtml.matchAll(/(?:src|href)="\/([^"]+\.(?:js|css))"/g)].map((m) => m[1]);
+let wifiTotal = 0;
+for (const file of ["wifi.html", ...new Set(wifiAssets)]) {
+  const size = gzipSync(readFileSync(join(dist, file)), { level: 9 }).length;
+  wifiTotal += size;
+  console.log(`${(size / 1024).toFixed(1).padStart(7)} KB  ${file} (wifi.html)`);
+}
+const wifiKb = (wifiTotal / 1024).toFixed(1);
+if (wifiTotal > WIFI_BUDGET_BYTES) {
+  console.error(
+    `wifi.html first load ${wifiKb} KB gzip: over the budget of ${WIFI_BUDGET_BYTES / 1024} KB.`,
+  );
+  failed = true;
+}
+
 if (failed) process.exit(1);
 console.log(`First load ${kb} KB gzip, budget ${BUDGET_BYTES / 1024} KB: OK.`);
+console.log(`wifi.html first load ${wifiKb} KB gzip, budget ${WIFI_BUDGET_BYTES / 1024} KB: OK.`);

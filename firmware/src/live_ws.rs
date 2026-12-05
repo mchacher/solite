@@ -32,9 +32,9 @@ use solite_core::devices::lock;
 use solite_core::home::Home;
 use solite_core::live::session::{
     CLOSE_UNAUTHENTICATED, MAX_INCOMING_BYTES, PING_SECONDS, REASON_AUTHENTICATION_REQUIRED,
-    REASON_INVALID_TOKEN, TICK_MS, bearer_token, close_reason, origin_allowed,
+    REASON_INVALID_TOKEN, TICK_MS, bearer_token, close_reason, origin_allowed, welcome,
 };
-use solite_core::live::{ClientId, LiveHandle, MAX_CLIENTS};
+use solite_core::live::{ClientId, LiveHandle, MAX_CLIENTS, SOWEL_SEATS};
 use solite_core::supervisor::Watched;
 
 /// The live thread's stack, in internal RAM.
@@ -45,10 +45,6 @@ const MAX_HEADER_BYTES: usize = 1024;
 /// (`ui/src/store/useLive.ts`): ESP-IDF echoes only this fixed one, and reads at most 49
 /// characters of the header it matches, so the token is read whole from the header (spec 029 R5).
 const SUBPROTOCOL: &CStr = c"bearer.none";
-/// The first message, as the host sends it (spec 013, `crates/host/src/ws.rs`).
-const WELCOME: &str =
-    r#"{"type":"connected","message":"Connected to Sowel engine","version":"0.1.0"}"#;
-
 /// What the handlers and the live thread share.
 struct Live {
     hub: LiveHandle,
@@ -78,7 +74,8 @@ struct Session {
     incoming: Vec<u8>,
 }
 
-/// The sessions, at most `MAX_CLIENTS` (the hub refuses a 5th).
+/// The sessions, at most `MAX_CLIENTS` pages and `SOWEL_SEATS` for Sowel (the hub refuses a 5th
+/// page; a replaced Sowel socket stays until the server deletes it).
 static SESSIONS: Mutex<Vec<Session>> = Mutex::new(Vec::new());
 
 /// The frame kinds the live events send.
@@ -237,6 +234,11 @@ extern "C" fn after_handshake(request: *mut httpd_req_t) -> esp_err_t {
     let fd = socket_of(request);
     let handshake = handshake_headers(request);
     let (host, origin) = (&handshake.host, &handshake.origin);
+    // Through the setup hotspot nothing of the home is served, `/ws` included (spec 101).
+    if crate::http_server::setup_reach(fd) {
+        refuse(request, live.server, fd, 4003, "Wi-Fi setup only");
+        return ESP_OK;
+    }
     if !host_allowed(host.as_deref(), live.port, Reach::Lan { name: live.name }) {
         refuse(request, live.server, fd, 4003, "Forbidden host");
         return ESP_OK;
@@ -245,24 +247,39 @@ extern "C" fn after_handshake(request: *mut httpd_req_t) -> esp_err_t {
         refuse(request, live.server, fd, 4003, "Origin not allowed");
         return ESP_OK;
     }
-    let Some(client) = live.hub.connect() else {
-        refuse(request, live.server, fd, 1013, close_reason(1013));
-        return ESP_OK;
-    };
-    // Sowel's token (spec 064, D91) or the account of a session's token (spec 077): noted before
-    // it is checked, as the host does, so that a detach or the end of the account's sessions
-    // between the two closes the socket (here, or later through the hub's close request, read by
-    // `live_loop`).
-    if let Some(token) = bearer_token(
+    // Sowel's token (spec 064, D91) or the account of a session's token (spec 077): read before
+    // the seat is taken, since the Sowel the box is attached to has a seat of its own beside the
+    // four pages' (D129); noted before it is checked, as the host does, so that a detach or the
+    // end of the account's sessions between the two closes the socket (here, or later through
+    // the hub's close request, read by `live_loop`).
+    let (via_sowel, account) = match bearer_token(
         handshake.protocols.iter().map(String::as_str),
         handshake.authorization.as_deref(),
     ) {
-        let home = lock(&live.home);
-        if home.is_sowel_token(&token) {
-            live.hub.mark_via_sowel(client);
-        } else if let Some(account) = home.session_account(&token, crate::radio_engine::wall_ms()) {
-            live.hub.mark_account(client, account);
+        Some(token) => {
+            let home = lock(&live.home);
+            if home.is_sowel_token(&token) {
+                (true, None)
+            } else {
+                (
+                    false,
+                    home.session_account(&token, crate::radio_engine::wall_ms()),
+                )
+            }
         }
+        None => (false, None),
+    };
+    let seat = if via_sowel {
+        live.hub.connect_sowel()
+    } else {
+        live.hub.connect()
+    };
+    let Some(client) = seat else {
+        refuse(request, live.server, fd, 1013, close_reason(1013));
+        return ESP_OK;
+    };
+    if let Some(account) = account {
+        live.hub.mark_account(client, account);
     }
     if let Some(reason) = token_refusal(live, &handshake) {
         live.hub.disconnect(client);
@@ -283,7 +300,7 @@ extern "C" fn after_handshake(request: *mut httpd_req_t) -> esp_err_t {
         (*request).sess_ctx = Arc::into_raw(closed).cast_mut().cast();
         (*request).free_ctx = Some(session_closed);
     }
-    send_on(request, Frame::Text(false), WELCOME.as_bytes())
+    send_on(request, Frame::Text(false), welcome().as_bytes())
 }
 
 /// One data frame (ESP-IDF answers the control frames itself): kept until its message ends, then
@@ -550,7 +567,7 @@ pub fn register(
     if LIVE.set(live).is_err() {
         return Err("the live events are already started".to_string());
     }
-    lock(&SESSIONS).reserve_exact(MAX_CLIENTS);
+    lock(&SESSIONS).reserve_exact(MAX_CLIENTS + SOWEL_SEATS);
     let conf = httpd_uri_t {
         uri: c"/ws".as_ptr(),
         method: http_method_HTTP_GET,

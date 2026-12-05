@@ -2946,6 +2946,80 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
   for a fact that no longer changes what a page does); editing D91, D104 and D105 (a decision is
   replaced, never edited).
 
+## D126: A firmware built for size, an 80 % ceiling of the slot, and big cold helpers kept out of line (spec 095)
+
+2026-12-02. The radio image filled 83 % of its 4 MB `ota_0` slot and each feature added to it; a
+larger slot needs a new partition table, which only a USB flash of every box writes (D25).
+
+- **Decided**: the Rust release build uses `lto = "fat"` and `codegen-units = 1` (`opt-level` stays
+  `"s"`); `std` is built with `build-std-features = []` (no backtrace symbolizer, and not
+  `optimize_for_size`: see the stack rule); `log` has `release_max_level_info`; ESP-IDF's assertions
+  lose their text (`CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y`). On the tree of 2026-12-02
+  the radio image goes from 3506 KB (85 %) to 3140 KB (76 %), with the same log lines, API and
+  partition table. Every image must stay under 80 %
+  of its slot (`SIZE_CEILING_PERCENT` in `scripts/lib/firmware.sh`): `validate.sh` fails, the box
+  session's P5 is KO, `release.sh` refuses to sign; raising it is a decision, never a silent edit.
+- **Stack rule**: fat LTO inlined cold helpers with large locals into frames that stay live while
+  a script runs, and the engine thread's 32 KB stack was overrun by a script at QuickJS's limit (a
+  silent heap corruption, seen as an `xQueueSemaphoreTake` assertion in QEMU). A big helper on the
+  path above the scripts is `#[inline(never)]` (`apply_batch` in `run_metered`, `install_step` in the
+  script phase), and the engine stack's unused bytes in the QEMU run are the check for the sim path only (it does
+  not pass through `run_metered`): the radio image's `engine stack` and `http stack` are read on the
+  box, at least 2 KB unused each, and spec 095 does not merge before that session. The same holds
+  for the HTTP workers: on the box the LTO image overflowed a worker's 10 KB on the dashboard's
+  `GET` (`std`'s `optimize_for_size` gives every stable sort a 4 KB buffer on the stack, and LTO
+  merged it into about fifteen callers, `Home::list_widgets` among them; the worker's loop had the
+  job threads and the recipe thread's channel merged in, 3136 B against 1936 B without LTO). So
+  `std` is built without `optimize_for_size` (75 KB larger; its sort takes the buffer only past 20
+  items, out of line), the worker's cold paths (`job_thread::run`, `run_on_recipe_thread`,
+  `run_on_script_thread`, the order's wait) are `#[inline(never)]`, and each worker has 12 KB of
+  PSRAM (8 KB more in all): by the frames' sum the deepest `GET`, a list of more than 20 items,
+  leaves about 4.9 KB. The box session's B7.9 reads the `http stack` after a pass through the
+  interface's pages (at least `HTTP_STACK_MIN_KB`, 2).
+- **Rejected**: `std`'s `optimize_for_size` (75 KB, a 4 KB stack buffer in every stable sort),
+  `opt-level = "z"` (112 KB more, a speed risk before a box timing), `-Zlocation-detail=none`,
+  `-Cpanic=immediate-abort` (no place or message for a panic), `ESP_ERR_TO_NAME_LOOKUP=n` (8 KB,
+  unreadable errors), IPv6 off (changes the network), enterprise Wi-Fi off (no gain).
+- **Why**: size is bought where nothing the user or the scripts see changes; a ceiling makes the
+  next feature face the limit while it is built, not at an update that does not fit.
+- **Alternatives**: a larger slot (a USB flash of every box); removing a feature.
+
+## D127: The box gives itself a Wi-Fi network from a phone through an open setup hotspot, bounded by the power-on window (spec 101)
+
+2026-12-02. A box with no usable Wi-Fi settings, started by a power-on, opens an open Wi-Fi hotspot
+`Solite-<6 hex>` for at most 10 minutes (the first account's window, D47 to D49); so does a box
+whose stored network is not joined 120 s after a power-on, for the rest of the window. A phone that
+joins it is sent to `wifi.html` (a captive DNS answers every name with the box, a 302 sends any other
+host to the page), picks the home network and types its password; the box joins it, writes
+`/data/wifi.json` only then, keeps the link without restarting, and closes the hotspot 2 minutes
+later.
+
+- **Decided**: the hotspot is open (no WPA2 password). Its risk is bounded by four rules: time (only
+  inside the 10 minutes after a power-on, the same proof of a person at the box as the first
+  account), scope (a request through the hotspot, decided by its peer address or its local address,
+  reaches only the Wi-Fi page and three routes; every other route is 403 `Wi-Fi setup only`, the
+  home's API, `/ws`, the backup, the first account and the factory reset included), one phone at a
+  time, and no write before success. Its address is `172.31.255.1/24`, not ESP-IDF's default
+  `192.168.4.1` (a home can use that block, and both are up during the 2 minutes after a join). The
+  SSID carries the host name's 6 digits. The three routes (`GET`, `POST /api/v1/system/wifi`, `GET
+  .../networks`) are Solite's own, a deviation from Sowel (which has no Wi-Fi setup), served only in
+  the setup reach and 404 elsewhere. Ethernet is not part of it (its own roadmap row).
+- **Accepted, to review with the user**: a person within range during those minutes can read the
+  password typed (it travels unencrypted), and can join the hotspot first and point the box at a
+  network of their own; on a box with no account yet they can then make its first account from that
+  network within the same 10 minutes. The way back is the USB cable. Mitigations weighed: a WPA2
+  password made at the first boot (needs a way to show it to a user with no computer), or refusing
+  the first account on a network joined through the hotspot until the next power-on (one more
+  unplug for every user).
+- **Why**: the Dongle Max has no screen and no label of Solite's, a per-box password would have to be
+  read on the serial console (the computer this removes), and a fixed password known to all protects
+  nothing. The first account already trusts a power-on within 10 minutes; no restart after the join
+  keeps that window running, so the account can be made right away.
+- **Alternatives**: a WPA2 hotspot with a password printed by `box.sh flash` (a lost one sends the
+  user back to USB); a button to open the hotspot (not wired, D48); a route of the main page instead
+  of a second page (the phone's sign-in sheet would load the whole application); restarting after the
+  join (ends the presence window, D48).
+
 ## D128: No Rust thread started per call on the box: a job called more than about once a day runs on a permanent thread (fix of the thread leak, replaces D98's "a thread started for it")
 
 - **Date**: 2026-12-02. Found while reading a QEMU crash: every Rust `std::thread` the firmware
@@ -2985,3 +3059,122 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
   layout); a patched `std` or ESP-IDF (not ours to ship). To report upstream (esp-rs, ESP-IDF).
 - **Checked by**: the QEMU run (`scripts/qemu.sh`, in `validate.sh`) calls the impacts' storage 200
   times and fails when the internal RAM loses more than 512 bytes (`fw_check_impacts_leak`).
+
+## D129: The link with Sowel survives the safe mode, a renamed device is an event, Sowel has its own live seat and queue, the welcome carries the version, the link is written as it is made, the health tells the safe mode (the cross-repository review of spec 110, 2026-12-05; refines D58, D18, D23)
+
+- **Date**: 2026-12-05, from the review of the link with Sowel read on both sides (the box at
+  spec 100, Sowel's spec 230 slices A to E on their branch). Four findings, fixed on both sides;
+  the box's side here. Decided in autonomy, as the user asked.
+- **The safe mode lets the link through** (refines D58's 503 gate): `DELETE /system/sowel`,
+  `POST /system/sowel/pairing-code` and `POST /system/sowel/pair` pass in safe mode. A box stuck
+  in safe mode must be breakable from Sowel's page and from its own card, and attachable again:
+  nothing of it runs the engine. The spec 100 reading (the 503 keeps a stolen token from
+  detaching then) is given up: a detach costs an attach again, a link that cannot be broken costs
+  a Sowel that shows a box it cannot reach. The safe mode runs no saver (spec 036), so the server
+  writes `sowel.json` itself right after the request, on the `impacts` thread (the flash is never
+  touched from a worker's PSRAM stack, D59); on the Mac the saver runs in the forced safe mode
+  and nothing changes. The bare safe mode has no account, so no code and no pairing: nothing is
+  written there.
+- **`device.updated` `{device}`** on the `devices` topic when a device is renamed or moved to a
+  zone, the whole device as `device.discovered` carries it: Sowel's bus has no event for a
+  device's name (`src/shared/types.ts`), and without one the Sowel the box is attached to kept
+  the old name until its next read. Solite's own name, listed as a deviation (D18's rule) with
+  the shape Sowel's `zone.updated` and `equipment.updated` have, so that Sowel can take the same
+  name the day it adds the event. Sowel's spec 230 reads it.
+- **A seat of its own for Sowel's live client**, beside the four pages' (`SOWEL_SEATS`): spec 110
+  weighed and left it out, and the review found the case: four tabs open on the box and Sowel's
+  reconnect refused (1013) every 10 s. The token is read before the seat is taken (it was read
+  after, which is why spec 110 left it out). A second socket with the token replaces the first
+  (closed 1001 `Going away`, its queue dropped) rather than sitting beside it or being refused:
+  Sowel opens a new socket only once it has given the old one up, so the code reaches a socket it
+  no longer follows, and the live stream never waits the 60 s of silence that a dead first
+  socket would cost. Sowel clients alive at once are bounded at two (the seated one and the
+  replaced one until its thread drops it): a third is refused as a fifth page is, so a token in
+  a reconnect loop, or stolen, cannot grow the hub or the host's threads. A socket with the token
+  and an `Origin` that is refused takes no seat from Sowel's (it is closed 4003 as before). A
+  stolen token can take the seat; Sowel takes it back at its next try, as for every other right
+  of the token (D125).
+- **Sowel's queue is bounded at 32 KB** (`MAX_SOWEL_QUEUED_BYTES`), the pages' at 8 KB as before:
+  Sowel listens to six topics, and a pairing's burst in one 200 ms tick (a `device.discovered`,
+  eight `device.data.updated`, the equipment's and the zone's events, about 4 KB) or one
+  `equipment.updated` of an equipment at its bounds (about 10 KB) closed it with 1013, after
+  which Sowel reconnected and read everything again. 32 KB holds three of the largest events or
+  about eight pairings; a larger bound was not asked by any event the box sends. On the box its
+  texts over 512 bytes and its slots are in PSRAM (the allocator's rule).
+- **The engine's ceiling is raised once, by exactly that bound**: from 1 MiB (D23) to 1 MiB plus
+  32 KB (1,081,344 bytes). The worst case read 1,047,653 bytes before (923 under the ceiling) and
+  reads 1,077,733 bytes with Sowel's seat, its 32 KB queue full of events the pages do not
+  listen to (Sowel picks its own topics, so nothing is shared) and one event in flight (3,611
+  bytes under the new ceiling). Every earlier bound was paid for without raising it; this one is
+  a whole new client and nothing of the engine's could pay 30 KB. The PSRAM table
+  (`docs/memory-budget.md`) still sums under the 2 MB, by 18 KB.
+- **The welcome message carries the running version** (the one `/api/v1/health` gives), not the
+  literal `0.1.0` written at spec 013.
+- **The link is written as it is made or broken** (amended the same day, after an end-to-end test
+  of Sowel against the host program): the saver wrote `sowel.json` about 2 s after a pairing (its
+  settle delay), and a host killed within that window restarted unattached, refused Sowel's token
+  (401) and Sowel showed the box detached; a box switched off at the plug would do the same.
+  `handle_guarded` now writes the file after any request on `/system/sowel` that changed the link
+  (the pairing, the detach by the administrator or by Sowel's token) and before it returns the
+  answer, in every mode, through the home's impact storage (the `impacts` thread on the box, so
+  the flash is still never touched from a worker's PSRAM stack; the firmware's own safe-mode
+  write is gone, the core does it for both programs). One writer at a time: the saver and the
+  request share a lock on `sowel.json`'s write, held from the taking of the change to the rename,
+  so a request that finds the change already taken by the saver answers only once the saver's
+  write has ended, and the saver finds nothing left to write after a request (it would write the
+  same content). During an export the request leaves the change marked and the saver writes it
+  after the export (in safe mode, which runs no saver, it waits for the next change of the link:
+  an export and a pairing in the same instant were judged too rare to refuse the pairing).
+  The backup's `writing` mark becomes a count: with the saver and a request writing at once, the
+  first to end cleared the other's mark and an export could start under the other's write (the
+  users', the impacts' and the energy's writes had the same flaw, unseen).
+- **The health tells the safe mode** (amended the same day, agreed with Sowel's side): Sowel saw
+  `{"status":"ok"}` and kept the box Connected while only its orders failed. With a live token
+  (a session's or Sowel's) the health adds `"mode": "normal"` or `"mode": "safe"` (both safe
+  modes), sent exactly where `version` is: never to a stranger, never a 401. Solite's own field,
+  listed in `docs/sowel-subset.md`; `integrations.solite.status` (`error` in safe mode) stays, as
+  Sowel's shape has it, but a field named for the mode is what Sowel reads.
+- **Alternatives**: a 16 KB queue for Sowel (one `equipment.updated` at its bounds and a burst
+  would not fit, and the ceiling was over anyway); refusing a second Sowel socket (up to 60 s
+  with no live stream after a silent TCP death); the detach allowed in safe mode but not the
+  pairing (a box detached by mistake in safe mode could not be attached again before its retry
+  restart); `device.renamed` with the id and the name only (a name Sowel is even less likely to
+  take; the zone move was missing too).
+- **Checked by**: `crates/core/tests/sowel_link.rs` (the three `in_safe_mode_*` tests,
+  `the_pairing_and_the_detach_are_written_before_they_answer_in_every_mode`,
+  `sowels_own_detach_is_written_before_it_answers`,
+  `a_request_on_the_link_answers_after_the_savers_write_of_it_ends`,
+  `during_an_export_the_link_is_left_to_the_saver`,
+  `a_write_that_ends_keeps_the_mark_of_another_still_running`),
+  `crates/core/tests/monitoring.rs` (the `mode` in both modes, none for a stranger),
+  `crates/core/tests/live.rs` (`sowels_seat_*`, `sowels_queue_*`, `a_device_renamed_*`),
+  `crates/core/tests/memory_worst_case.rs`, `crates/host/tests/ws.rs` (the welcome),
+  `crates/core/tests/sowel_contract.rs` (the deviation row).
+
+## D130: No firmware function both realigns its stack and reads an argument passed on the stack (fix of spec 101's first box test)
+
+- **Date**: 2026-12-05. Found at spec 101's box test: the radio image panicked (`LoadProhibited`,
+  then a FreeRTOS assert in `xQueueSemaphoreTake`) on the first request of a phone through the
+  setup hotspot, twice, in `portal::routes::handle` locking the portal.
+- **Cause**: `http_server::start` held the workers' channel (`sync_channel`), whose counters are
+  aligned on 64 bytes. The Xtensa compiler realigns such a frame by moving `a1` up after `entry`,
+  then reads an incoming stack argument (`start`'s seventh word, the portal's `Arc`) from the
+  moved `a1`, 0 to 63 bytes off its slot. The server's `Api` kept a pointer that was never the
+  portal (logged on the box: the station's portal at `0x3ffcf4b8`, `start` received
+  `0x3ffc0450`; an earlier build received `0xa`). Every image was exposed; only the hotspot's
+  route ever used that argument.
+- **Choice**: the channel is made in a function of its own (`worker_queue`, `#[inline(never)]`),
+  so `start` no longer realigns. The rule: a function that holds a local aligned over 16 bytes
+  takes no argument on the stack (at most six words in registers), or the local moves out.
+- **Checked by**: `fw_check_stack_args` (`scripts/lib/firmware.sh`), run by `validate.sh` on every
+  image it builds: it reads the ELF's disassembly and fails on a function whose first
+  instructions realign `a1` and that loads from `a1` at an offset of its frame size or more. On
+  2026-12-05, 16 functions of the radio image realigned their stack, `start` alone read a stack
+  argument; none after the fix. It fails closed: an ELF objdump cannot read, a disassembly with no
+  function, or a function that masks `a1` at its start in a form it does not follow (it could
+  not see the reads that come after). It also runs on the images `release.sh` and
+  `box-session.sh` build. With spec 095's fat LTO the channel is allocated on the heap directly
+  and no function of the radio image realigns its stack: the check stays for the next one.
+- **Alternatives**: fewer arguments to `start` (the next argument would bring it back, unseen);
+  a newer esp toolchain (not checked to fix it; the check stays either way). To report upstream
+  (esp-rs's LLVM fork).

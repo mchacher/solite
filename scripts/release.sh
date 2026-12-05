@@ -577,6 +577,7 @@ own_builder() {
     grep -aqF 'radio: uart ' "$_elf" || fw_fail "the build is not the radio image (feature radio)."
     ! grep -aqF 'probe: started at boot' "$_elf" || fw_fail "the build holds the power-cut probe (feature power-cut-probe): never released."
     grep -aqF 'solite-ui ' "$_elf" || fw_fail "the radio build has no embedded interface (no solite-ui marker)."
+    _why=$(fw_check_stack_args "$_elf") || fw_fail "$_why"
     grep -aqF "$_k" "$_elf" || fw_fail "the prebuilt image does not carry $PUB_FILE's key"
     grep -aqF "$RECIPE_PUB" "$_elf" || fw_fail "the prebuilt image does not carry $RECIPE_PUB_FILE's key"
     grep -aqs '^CONFIG_UART_ISR_IN_IRAM=y' "$_image_dir"/build/esp-idf-sys-*/out/sdkconfig \
@@ -604,6 +605,11 @@ fi
 [ -s "$BUILD/flash.bin" ] || fail1 "the build wrote no flash.bin"
 APP_BYTES=$(wc -c <"$BUILD/app.bin" | tr -d ' ')
 [ "$APP_BYTES" -le "$SLOT_BYTES" ] || fail1 "app.bin ($APP_BYTES bytes) is larger than the ota_0 slot ($SLOT_BYTES bytes)"
+# Spec 095 R5.5: the size ceiling. Checked here, on the application image every way of building
+# gives (the script's builder, the test seam, a prebuilt folder), before anything is signed.
+if fw_size_above_ceiling "$BUILD/app.bin"; then
+  fail1 "the radio image is above the $SIZE_CEILING_PERCENT % ceiling of the slot ($((APP_BYTES / 1024)) KB)"
+fi
 echo "release: radio image built ($((APP_BYTES / 1024)) KB, $((APP_BYTES * 100 / SLOT_BYTES)) % of the $((SLOT_BYTES / 1024)) KB ota_0 slot)"
 
 # A build-only run stops here: app.bin and flash.bin, nothing signed, nothing secret.

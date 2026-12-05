@@ -939,7 +939,8 @@ fn solite_names() -> Vec<Name> {
     for key in settings::KEYS {
         names.push(name("setting", key));
     }
-    for (method, path) in ROUTES {
+    // The home's routes and the setup hotspot's three (spec 101).
+    for (method, path) in ROUTES.iter().chain(solite_core::portal::ROUTES) {
         names.push(name("route", &route_key(method, path)));
     }
     let (fields, slot_types) = solite_fields();
@@ -1137,6 +1138,7 @@ fn check_subset(doc: &str) -> Vec<String> {
     let tables = tables(doc);
     let routes: BTreeSet<String> = ROUTES
         .iter()
+        .chain(solite_core::portal::ROUTES)
         .map(|(method, path)| format!("{method} {path}"))
         .collect();
     let behaviour: BTreeSet<String> = EquipmentType::ALL

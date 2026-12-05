@@ -254,12 +254,17 @@ elif want firmware; then
   measure_image() {
     _why=$(fw_check_quickjs "$2" "$1" "$3") || { echo "validate: $_why" >&2; exit 1; }
     _why=$(fw_check_script_source "$2" "$1" "$4") || { echo "validate: $_why" >&2; exit 1; }
+    _why=$(fw_check_stack_args "$2") || { echo "validate: the $1 image: $_why" >&2; exit 1; }
     if [ ! -f "$sizes_dir/table.bin" ]; then
       fw_find_tools
       fw_build_table partitions.csv "$sizes_dir/table.bin"
     fi
     fw_elf2image "$2" "$sizes_dir/app.bin"
     fw_size_line "$1" "$sizes_dir/app.bin" >>"$sizes_dir/lines"
+    # Spec 095 R5.3: this runs in a subshell, so the images above the ceiling go through a file.
+    if fw_size_above_ceiling "$sizes_dir/app.bin"; then
+      printf '%s %s %s\n' "$1" "$(wc -c < "$sizes_dir/app.bin" | tr -d ' ')" "$SLOT_BYTES" >>"$sizes_dir/above"
+    fi
   }
   # A build is never `build && lint`: `set -e` does not stop on a failure left of `&&`.
   # Which images (scope.sh's `images`, spec 074 R3): all, the five with the firmware's clippy;
@@ -271,7 +276,10 @@ elif want firmware; then
       [ "$images" = all ] || return 0
       cargo clippy --release --quiet "$@" -- -D warnings
     }
+    # ESP-IDF and its headers first, alone, in each target folder: on a cold cache QuickJS's bindings
+    # are made in parallel with ESP-IDF's download and miss its headers (as release.sh and qemu.sh).
     if [ "$images" != radio ]; then
+      cargo build --release -p esp-idf-sys --quiet || exit 1
       cargo build --release --quiet || exit 1
       lint || exit 1
       measure_image box target/xtensa-esp32-espidf/release/solite-firmware without without
@@ -292,6 +300,7 @@ elif want firmware; then
     # The radio image has its own target folder and its own ESP-IDF settings (spec 021 R1.1): the
     # other images keep theirs.
     export CARGO_TARGET_DIR=target/radio ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.radio.defaults"
+    cargo build --release -p esp-idf-sys --quiet || exit 1
     cargo build --release --features radio --quiet || exit 1
     lint --features radio || exit 1
     measure_image radio target/radio/xtensa-esp32-espidf/release/solite-firmware with without
@@ -318,6 +327,9 @@ elif want firmware; then
       || { echo "validate: the radio build lacks CONFIG_ESP_TASK_WDT_PANIC=y (sdkconfig.radio.defaults was not read)" >&2; exit 1; }
     [ "$images" = radio ] || ! grep -aqs '^CONFIG_ESP_TASK_WDT_PANIC=y' target/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
       || { echo "validate: the other images' build holds CONFIG_ESP_TASK_WDT_PANIC=y: they must keep their settings" >&2; exit 1; }
+    # ESP-IDF's assertions without their text (spec 095 R4).
+    grep -aqs '^CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y' target/radio/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
+      || { echo "validate: the radio build lacks CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y (sdkconfig.defaults was not read)" >&2; exit 1; }
     # The certificate bundle the box's https check and pull verify with (spec 039 R8): the common list.
     grep -aqs '^CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y' target/radio/xtensa-esp32-espidf/release/build/esp-idf-sys-*/out/sdkconfig \
       || { echo "validate: the radio build lacks CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y (sdkconfig.radio.defaults was not read)" >&2; exit 1; }
@@ -329,8 +341,17 @@ elif want firmware; then
 
   step "Firmware: image sizes"
   cat "$sizes_dir/lines"
+  # Spec 095 R5.3: an image above the ceiling fails the run, after every size line is printed.
+  above_failed=0
+  if [ -f "$sizes_dir/above" ]; then
+    while read -r _name _bytes _slot; do
+      echo "validate: $_name is above the $SIZE_CEILING_PERCENT % ceiling of the $((_slot / 1024)) KB ota_0 slot ($((_bytes / 1024)) KB): make room (docs/memory-budget.md lists the levers) or raise the ceiling by a decision" >&2
+      above_failed=1
+    done <"$sizes_dir/above"
+  fi
   rm -rf "$sizes_dir"
   trap - EXIT
+  [ "$above_failed" = 0 ] || exit 1
 fi
 
 # The qemu group (spec 074 R1): the engine's run in QEMU, in its own CI job; qemu.sh builds the

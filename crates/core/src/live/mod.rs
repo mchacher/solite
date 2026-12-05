@@ -20,25 +20,45 @@ use crate::devices::Id;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// Clients connected at once; one more is refused (the host answers 503).
+/// Page clients connected at once; one more is refused (the host answers 503, the box closes
+/// 1013). The Sowel the box is attached to has a seat of its own beside them (`SOWEL_SEATS`).
 pub const MAX_CLIENTS: usize = 4;
+/// The seat kept for the client that comes with Sowel's token (spec 110's review, D129): four
+/// pages open on the box never keep Sowel out. One: a second socket with the token replaces the
+/// first (`CLOSE_REPLACED`), it does not sit beside it. Sowel clients alive at once, the replaced
+/// one included until its thread drops it: `SOWEL_SEATS + 1`; a third is refused as a fifth page
+/// is (a token in a reconnect loop, or stolen, cannot grow the hub or the host's threads).
+pub const SOWEL_SEATS: usize = 1;
 /// Events waiting for one client, at most (after dedup).
 pub const MAX_QUEUED_EVENTS: usize = 256;
-/// The bytes one client's waiting events take, at most: their JSON, their dedup key, and
+/// The bytes one page client's waiting events take, at most: their JSON, their dedup key, and
 /// `ENTRY_OVERHEAD` for each entry. One past it, the client is closed with 1013.
 pub const MAX_QUEUED_BYTES: usize = 8 * 1024;
+/// The same bound for Sowel's client, which listens to six topics and must not be closed by a
+/// burst the pages never see whole (D129): 32 KB holds three `equipment.updated` of an equipment
+/// at its bounds (8 + 8 bindings and 8 KB of optional fields, about 10 KB each, the largest
+/// event), or about eight pairings in one 200 ms tick (a `device.discovered` of about 600 bytes,
+/// eight `device.data.updated` of about 250, the equipment's and the zone's events, about 4 KB).
+/// On the box the queue's texts over 512 bytes and its slots are in PSRAM (the allocator's rule).
+pub const MAX_SOWEL_QUEUED_BYTES: usize = 32 * 1024;
 /// What a queue entry costs besides its text: its slot (two shared pointers, 32 bytes) and the
 /// headers of the two shared allocations, rounded up.
 pub const ENTRY_OVERHEAD: usize = 64;
 /// The close code of a client whose queue overflowed ("try again later").
 pub const CLOSE_TRY_AGAIN_LATER: u16 = 1013;
-// Worst case of these bounds, for each client (the host's `ws.rs` sets the buffers): its queue,
-// 8 KB; the event its thread is writing, 8 KB at most (it left the queue, which can fill again
-// while a blocked write waits; the frames share its text, nothing is copied); the library's
-// write buffer, 1 KB to flush plus one 1 KB fragment and its header, so 5 KB of capacity at
-// worst; its read buffer, 2 KB to 4 KB at worst. That is about 25 KB, and 4 clients make about
-// 100 KB. A batch is never built: the host takes the events one at a time (`pop`). The kernel's
-// send buffer (16 KB each) is not on this heap.
+/// The close code of the older Sowel socket when a newer one with the token takes the seat
+/// ("going away"): Sowel opens a new socket only once it has given the old one up, so the code
+/// reaches a socket it no longer follows.
+pub const CLOSE_REPLACED: u16 = 1001;
+// Worst case of these bounds, for each page client (the host's `ws.rs` sets the buffers): its
+// queue, 8 KB; the event its thread is writing, 8 KB at most (it left the queue, which can fill
+// again while a blocked write waits; the frames share its text, nothing is copied); the
+// library's write buffer, 1 KB to flush plus one 1 KB fragment and its header, so 5 KB of
+// capacity at worst; its read buffer, 2 KB to 4 KB at worst. That is about 25 KB, and 4 clients
+// make about 100 KB; Sowel's seat adds its 32 KB queue and a 10 KB event in flight, about 50 KB
+// (the texts a page's queue and Sowel's share are counted once in memory, twice in the bounds).
+// A batch is never built: the host takes the events one at a time (`pop`). The kernel's send
+// buffer (16 KB each) is not on this heap.
 
 /// The hub every part of the home shares.
 pub type LiveHandle = Arc<LiveHub>;
@@ -61,9 +81,11 @@ impl Queued {
 struct Client {
     id: ClientId,
     topics: TopicSet,
-    /// At most `MAX_QUEUED_EVENTS` entries and `MAX_QUEUED_BYTES`.
+    /// At most `MAX_QUEUED_EVENTS` entries and `bound` bytes.
     queue: VecDeque<Queued>,
     bytes: usize,
+    /// `MAX_QUEUED_BYTES` for a page, `MAX_SOWEL_QUEUED_BYTES` for Sowel's client.
+    bound: usize,
     /// The first entries of the queue belong to the batch being sent: they are not deduped any
     /// more (the host has begun to write them).
     batch_left: usize,
@@ -77,7 +99,8 @@ struct Client {
 }
 
 struct Hub {
-    /// At most `MAX_CLIENTS`.
+    /// At most `MAX_CLIENTS` pages and `SOWEL_SEATS + 1` Sowel clients (the replaced one until
+    /// its thread drops it).
     clients: Vec<Client>,
     next_id: ClientId,
     /// Events built since the start (a test counts them: with no listener it stays 0). Kept
@@ -108,7 +131,7 @@ impl LiveHub {
     pub fn new() -> Self {
         LiveHub {
             inner: Mutex::new(Hub {
-                clients: Vec::with_capacity(MAX_CLIENTS),
+                clients: Vec::with_capacity(MAX_CLIENTS + SOWEL_SEATS),
                 next_id: 1,
                 built: 0,
             }),
@@ -126,25 +149,31 @@ impl LiveHub {
 
     // ---- Clients ----
 
-    /// Adds a client, listening to `system` only; `None` when `MAX_CLIENTS` are connected.
+    /// Adds a page client, listening to `system` only; `None` when `MAX_CLIENTS` pages are
+    /// connected (Sowel's seat is not a page's).
     pub fn connect(&self) -> Option<ClientId> {
         let mut hub = self.hub();
-        if hub.clients.len() >= MAX_CLIENTS {
+        if hub.clients.iter().filter(|c| !c.via_sowel).count() >= MAX_CLIENTS {
             return None;
         }
-        let id = hub.next_id;
-        hub.next_id += 1;
-        hub.clients.push(Client {
-            id,
-            topics: TopicSet::system_only(),
-            queue: VecDeque::new(),
-            bytes: 0,
-            batch_left: 0,
-            close: None,
-            via_sowel: false,
-            account: None,
-        });
-        Some(id)
+        Some(hub.add(false))
+    }
+
+    /// Adds the client opened with the token of the Sowel the box is attached to (spec 064,
+    /// D91; its seat, D129). A Sowel client already seated is to be closed with
+    /// `CLOSE_REPLACED` at its next turn, its queue dropped: the newer socket is the one Sowel
+    /// follows. `None` only while a replaced client has not been dropped yet and another is
+    /// seated (`SOWEL_SEATS + 1` alive): the caller refuses as for a fifth page. The caller has
+    /// checked the token.
+    pub fn connect_sowel(&self) -> Option<ClientId> {
+        let mut hub = self.hub();
+        if hub.clients.iter().filter(|c| c.via_sowel).count() > SOWEL_SEATS {
+            return None;
+        }
+        for client in hub.clients.iter_mut().filter(|c| c.via_sowel) {
+            client.drop_queue_and_close(CLOSE_REPLACED);
+        }
+        Some(hub.add(true))
     }
 
     /// Removes a client and frees its queue; its slot is free again.
@@ -229,13 +258,6 @@ impl LiveHub {
 
     // ---- What the host's thread does for a client ----
 
-    /// Notes that the client was opened with Sowel's token (spec 064, D91).
-    pub fn mark_via_sowel(&self, id: ClientId) {
-        if let Some(client) = self.hub().clients.iter_mut().find(|c| c.id == id) {
-            client.via_sowel = true;
-        }
-    }
-
     /// Notes that the client was opened with this account's access token (spec 077).
     pub fn mark_account(&self, id: ClientId, account: Id) {
         if let Some(client) = self.hub().clients.iter_mut().find(|c| c.id == id) {
@@ -252,10 +274,7 @@ impl LiveHub {
             .iter_mut()
             .filter(|c| c.account.as_ref() == Some(account))
         {
-            client.queue = VecDeque::new();
-            client.bytes = 0;
-            client.batch_left = 0;
-            client.close = Some(session::CLOSE_UNAUTHENTICATED);
+            client.drop_queue_and_close(session::CLOSE_UNAUTHENTICATED);
         }
     }
 
@@ -263,10 +282,7 @@ impl LiveHub {
     /// `CLOSE_UNAUTHENTICATED`, its queue dropped (nothing more is sent to it).
     pub fn close_via_sowel(&self) {
         for client in self.hub().clients.iter_mut().filter(|c| c.via_sowel) {
-            client.queue = VecDeque::new();
-            client.bytes = 0;
-            client.batch_left = 0;
-            client.close = Some(session::CLOSE_UNAUTHENTICATED);
+            client.drop_queue_and_close(session::CLOSE_UNAUTHENTICATED);
         }
     }
 
@@ -335,7 +351,40 @@ impl LiveHub {
     }
 }
 
+impl Hub {
+    /// Adds a client, listening to `system` only, with the bound of its kind; its number.
+    fn add(&mut self, via_sowel: bool) -> ClientId {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.clients.push(Client {
+            id,
+            topics: TopicSet::system_only(),
+            queue: VecDeque::new(),
+            bytes: 0,
+            bound: if via_sowel {
+                MAX_SOWEL_QUEUED_BYTES
+            } else {
+                MAX_QUEUED_BYTES
+            },
+            batch_left: 0,
+            close: None,
+            via_sowel,
+            account: None,
+        });
+        id
+    }
+}
+
 impl Client {
+    /// Marks the client to be closed with this code at its next turn, its queue freed (nothing
+    /// more is sent to it).
+    fn drop_queue_and_close(&mut self, code: u16) {
+        self.queue = VecDeque::new();
+        self.bytes = 0;
+        self.batch_left = 0;
+        self.close = Some(code);
+    }
+
     /// Queues an event; an event with a dedup key replaces the one with the same key that is
     /// still waiting (it moves to the last position). Past the bounds the client is marked to be
     /// closed and its queue freed.
@@ -355,12 +404,9 @@ impl Client {
         }
         let queued = Queued { key, json };
         let cost = queued.cost();
-        if self.queue.len() >= MAX_QUEUED_EVENTS || self.bytes + cost > MAX_QUEUED_BYTES {
+        if self.queue.len() >= MAX_QUEUED_EVENTS || self.bytes + cost > self.bound {
             log::warn!("live: client {} is too slow, closing it", self.id);
-            self.queue = VecDeque::new();
-            self.bytes = 0;
-            self.batch_left = 0;
-            self.close = Some(CLOSE_TRY_AGAIN_LATER);
+            self.drop_queue_and_close(CLOSE_TRY_AGAIN_LATER);
             return;
         }
         self.bytes += cost;
