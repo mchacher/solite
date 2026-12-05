@@ -75,6 +75,7 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 | Event | Why |
 | ----- | --- |
 | `device.discovered` | A device joined |
+| `device.updated` | A device renamed or moved to a zone, the whole device (Solite's own, D129: the Sowel the box is attached to mirrors the name from it) |
 | `device.removed` | A device deleted |
 | `device.status_changed` | Online, offline |
 | `device.data.updated` | A measure |
@@ -327,7 +328,7 @@ pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119, D125).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119, D125, D129).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -338,6 +339,7 @@ D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D1
 | route | `POST /api/v1/integrations/solite/permit-join` | D28 |
 | route | `POST /api/v1/system/factory-reset` | D48 |
 | event | `system.sowel.changed` | D91 |
+| event | `device.updated` | D129 |
 | route | `GET /api/v1/system/sowel` | D91 |
 | route | `DELETE /api/v1/system/sowel` | D91 |
 | route | `POST /api/v1/system/sowel/pairing-code` | D91 |

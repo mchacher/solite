@@ -667,8 +667,8 @@ and a setup cut short at the cap is abandoned. The route needs the token (decisi
 
 #### Live events
 
-`GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token` (the `Host` and `Origin` checks, 4003, come first, the 5th client's 1013 after); a session that merely expires later does not close an open socket, but the end of its account's sessions does (a role or `enabled` change, a deletion, a password change: closed with 4001 within a second, as a detach closes Sowel's). The first message is `{"type":"connected","message":"Connected to Sowel engine",
-"version":"0.1.0"}`. A client sends `{"type":"subscribe","topics":[...]}`, which replaces its
+`GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token` (the `Host` and `Origin` checks, 4003, come first, the 5th page client's 1013 after); a session that merely expires later does not close an open socket, but the end of its account's sessions does (a role or `enabled` change, a deletion, a password change: closed with 4001 within a second, as a detach closes Sowel's). The first message is `{"type":"connected","message":"Connected to Sowel engine",
+"version":"<the running version, the one /api/v1/health gives>"}`. A client sends `{"type":"subscribe","topics":[...]}`, which replaces its
 topics (`system` always included; unknown names ignored), and then receives, every 200 ms when
 there is something, one JSON array of Sowel's events in the order they happened, keeping only
 the last event of a device data, an equipment binding, a status or a zone within the 200 ms.
@@ -676,8 +676,9 @@ Fed topics: `devices` (discovered, data updated, status changed, removed), `zone
 removed, aggregate changed), `equipments` (created, updated, removed, data changed, status
 changed, order executed or failed, with the recipe as source when a recipe sent it), `recipes`
 (instance created, removed, started, stopped, state changed, error), `modes` (created, updated,
-removed, activated, deactivated), `system` (settings changed, sunlight changed, `system.sowel.changed`: Solite's own, spec 064; `system.update.available`, `.progress` and `.error`: Sowel's, spec 065, see "Updates itself from a signed file"). At most 4 clients; a client
-whose queue passes 256 events or 8 KB is closed (1013) and reconnects; one silent for 60 s, or
+removed, activated, deactivated), `system` (settings changed, sunlight changed, `system.sowel.changed`: Solite's own, spec 064; `system.update.available`, `.progress` and `.error`: Sowel's, spec 065, see "Updates itself from a signed file"). At most 4 page clients, and one seat
+of its own for the client that comes with the token of the Sowel the box is attached to (decision D129): four open pages never keep Sowel out, and a second socket with Sowel's token takes the seat (the older one is closed 1001 `Going away`, its queue dropped). A client
+whose queue passes 256 events or 8 KB (32 KB for Sowel's client, which listens to six topics and must get a pairing's burst whole) is closed (1013) and reconnects; one silent for 60 s, or
 that cannot be written to for 5 s, is dropped; a message over 1 KB closes it (1009); an `Origin`
 other than the API's own address or the interface's development server closes it (4003).
 `GET /ws` without an upgrade answers 426 `Upgrade Required`, a WebSocket version other than 13
@@ -698,7 +699,7 @@ except:
   (decision D49); pairing also opens at a power-on boot or from the serial console's `pair` line,
   over the USB cable (decision D36).
 - On `/ws` the refusals come after the upgrade, as close codes: 4003 for a wrong host, 4003 for an
-  origin not allowed, 1013 for a 5th client. The development origins (`http://localhost:5173`,
+  origin not allowed, 1013 for a 5th page client (Sowel's seat is its own, as on the Mac). The development origins (`http://localhost:5173`,
   `http://127.0.0.1:5173`) are accepted as on the Mac. The subprotocol `bearer.none` is echoed; the token is read from the second subprotocol (or the `Authorization` header), so a client that offers only `bearer.<token>` gets no subprotocol echoed and its browser drops the socket.
   A dead client is found by TCP keep-alive (about 45 s) instead of 60 s of silence.
 - A body sent without a length is answered 411 `Length required` (the update route is the exception: with neither `Content-Length` nor `Transfer-Encoding` its body is empty, which pulls the latest release; a chunked upload to it is 411, and the backup restore keeps its 411); a body over 16 KB, 413 (except
@@ -715,7 +716,7 @@ except:
 - On the box the server is one task (ESP-IDF's): it waits at most 2 s for the next bytes of a request (an inactivity gap, so a large upload that keeps flowing is not cut), and a connection that sent its headers and never its body holds that task for 2 s, during which every other request waits. The task answers 408 and moves on.
 - In safe mode (see "Supervises its engine") every request that is not a `GET` answers 503
   `{"error": "Safe mode: the engine is stopped"}`, except the account's routes (`/auth/*`),
-  `POST /api/v1/system/update`, `POST /api/v1/system/version/check`, `POST /api/v1/system/restart` and `POST /api/v1/plugins/:id/uninstall` (the way out of a script that breaks the engine); a restore and a factory reset are refused too.
+  `POST /api/v1/system/update`, `POST /api/v1/system/version/check`, `POST /api/v1/system/restart`, `POST /api/v1/plugins/:id/uninstall` (the way out of a script that breaks the engine) and the link with Sowel's (`DELETE /api/v1/system/sowel`, `POST /api/v1/system/sowel/pairing-code`, `POST /api/v1/system/sowel/pair`: the link is made and broken from either side in safe mode too, D129); a restore and a factory reset are refused too.
 - At most 12 connections are open; beyond, the least recently used is closed. At most 4 requests
   are answered at once; a 5th gets 503 `{"error":"Busy"}`.
 
@@ -863,6 +864,13 @@ part). The box needs to know nothing of Sowel but the pairing.
   account behind it).
   A detach (or a factory reset) closes at once every live connection opened with it: close code
   4001 `Invalid token`, within a second, on the host and on the box; the other connections stay.
+  On `/ws` the token has a seat of its own beside the four pages' (see "Live events", D129), and
+  its queue holds 32 KB where a page's holds 8.
+  A device renamed or moved to a zone on the box is the live event `device.updated` `{device}`
+  (topic `devices`, the whole device as `device.discovered` carries it; Solite's own, D129), so
+  that the Sowel the box is attached to follows the name without reading the lists again.
+  In safe mode the detach, the pairing code and the pairing pass (the link is breakable from
+  either side even then, D129) and `sowel.json` is written at once, without the saver.
   Attach and detach are the live event `system.sowel.changed` `{attached}` (topic `system`, Solite's
   own), which makes an open page's card follow an attach made from Sowel's side.
   The box keeps its SHA-256 only, in `sowel.json` (`tokenHash`, `name`, `url`, `attachedAt`),
@@ -2678,8 +2686,8 @@ the flash.
   no recipe). The home is loaded (on a `safe-home` thread whose 32 KB stack is in internal RAM, as
   the engine thread's, logged `safe-home: thread stack <n> of 32768 bytes never used` by the job thread) and served, so one can log in, look for a release and install an update; a home that
   cannot be loaded is replaced in RAM by an empty one (logged), and the stored files are never
-  touched. Every request that is not a `GET` is refused with 503 but the account's, the update's, the release check's (`POST /api/v1/system/version/check`),
-  the restart's (`POST /api/v1/system/restart`, D79) and a script recipe's uninstall (`POST /api/v1/plugins/:id/uninstall`);
+  touched but `sowel.json` after a detach or a pairing (D129). Every request that is not a `GET` is refused with 503 but the account's, the update's, the release check's (`POST /api/v1/system/version/check`),
+  the restart's (`POST /api/v1/system/restart`, D79), a script recipe's uninstall (`POST /api/v1/plugins/:id/uninstall`) and the link with Sowel's (the detach, the pairing code and the pairing, D129; `sowel.json` is then written by the server itself, through the `impacts` thread, right after the request, since no saver runs);
   no installed script recipe is loaded (each is shown `refused`, `Safe mode: not loaded`);
   a restore and a factory reset need the presence a power-on gives, so they are refused too: the
   restart and the update are the ways out over the network (a restart asked for clears the safe
@@ -3135,10 +3143,10 @@ fills them). The same image pulls a release from an in-memory fetch adapter on a
 and must leave 8 KB of that stack unused, the room for the TLS handshake the box runs. Script
 recipes have a ceiling of their own, 784 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 8 recipes of at most 224 KB each, their instances' bookkeeping and the heap's block headers included), counted beside the
 engine's in both the realistic home and the worst case. It stays
-under 1 MB with every bound of the core at its maximum (64 devices of 8 data, 5 energy meters
+under 1056 KB (1 MiB and the 32 KB of Sowel's live seat, D129) with every bound of the core at its maximum (64 devices of 8 data, 5 energy meters
 and `energy.json` at its largest, 32 zones, 64
-equipments of 8 bindings and 8192 bytes of Sowel's optional equipment fields, 16 recipe instances of 16 lights and 16 buttons, 4 live clients with
-full queues, the orders queues full). Both are checked by tests on the Mac, whose 64-bit figures
+equipments of 8 bindings and 8192 bytes of Sowel's optional equipment fields, 16 recipe instances of 16 lights and 16 buttons, 4 page live clients with
+full queues and Sowel's with its 32 KB queue full, the orders queues full). Both are checked by tests on the Mac, whose 64-bit figures
 are upper estimates of the ESP32's; a test fails when a bound is added to the core without being
 counted in the worst case. The tooling measures the engine's figures on the Dongle Max with the
 measuring image; they are written in `docs/memory-budget.md`, "On the box". The recipe jobs

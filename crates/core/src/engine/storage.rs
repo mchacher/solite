@@ -387,6 +387,31 @@ pub fn load_sowel_link(storage: &dyn Storage) -> Option<SowelLink> {
     }
 }
 
+/// Writes `sowel.json` now if the link changed since it was last taken, outside the saver: the
+/// box's safe mode runs none (spec 036), and a detach or a pairing made then must survive the
+/// restart that ends it (spec 110's review, D129). `Ok(true)` when the file was written,
+/// `Ok(false)` when nothing changed; on a failure the change stays marked for the next try. The
+/// lock is taken for the cursor and let go while the file is written, as the saver does.
+pub fn save_sowel_link(
+    storage: &dyn Storage,
+    home: &std::sync::Mutex<Home>,
+) -> Result<bool, String> {
+    let cursor = crate::devices::lock(home).take_sowel_cursor();
+    let Some(mut cursor) = cursor else {
+        return Ok(false);
+    };
+    let written = storage.write(SOWEL_FILE, &mut || {
+        cursor.next_chunk(&crate::devices::lock(home))
+    });
+    match written {
+        Ok(()) => Ok(true),
+        Err(e) => {
+            crate::devices::lock(home).mark_sowel_changed();
+            Err(e)
+        }
+    }
+}
+
 /// Removes `users.json` when it belongs to another first account than the home's (or when there
 /// is none): a reset made by a build that does not know the file, then a new setup, must not bring
 /// the old accounts back (D91's reasoning, as `sowel.json`). A file that cannot be understood is

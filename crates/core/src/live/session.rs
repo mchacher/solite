@@ -75,6 +75,15 @@ pub fn bearer_token<'a>(
         .map(str::to_string)
 }
 
+/// The first message of a client, Sowel's `connected` (`src/api/websocket.ts`), with the running
+/// version, the one `/api/v1/health` gives (spec 110's review).
+pub fn welcome() -> String {
+    format!(
+        r#"{{"type":"connected","message":"Connected to Sowel engine","version":"{}"}}"#,
+        crate::VERSION
+    )
+}
+
 /// The close code and reason of a socket that came without a token (R5.3).
 pub const CLOSE_UNAUTHENTICATED: u16 = 4001;
 /// The reason when no token was offered.

@@ -588,9 +588,11 @@ fn hang_reply(request: &Request) -> Option<Reply> {
 }
 
 /// The 503 of the safe mode (spec 036 R5, D58): every request that is not a `GET` but the
-/// account's (`/auth/*`), the update's (`/system/update`, `/system/version/check`) and the
-/// restart's (`/system/restart`, spec 043, D79), while the engine is stopped. `None`
-/// otherwise.
+/// account's (`/auth/*`), the update's (`/system/update`, `/system/version/check`), the
+/// restart's (`/system/restart`, spec 043, D79) and the link with Sowel's (`/system/sowel`, its
+/// pairing code and its pairing: the link is made and broken from either side in safe mode too,
+/// D129; the file is written by the server itself where no saver runs), while the engine is
+/// stopped. `None` otherwise.
 fn safe_mode_refusal(home: &Home, request: &Request) -> Option<Response> {
     if home.supervision().mode == Mode::Normal || request.method == "GET" {
         return None;
@@ -606,6 +608,9 @@ fn safe_mode_refusal(home: &Home, request: &Request) -> Option<Response> {
         || rest == "system/update"
         || rest == "system/version/check"
         || rest == "system/restart"
+        || rest == "system/sowel"
+        || rest == "system/sowel/pairing-code"
+        || rest == "system/sowel/pair"
     {
         return None;
     }
