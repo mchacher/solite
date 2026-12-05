@@ -22,6 +22,11 @@ pub enum EngineEvent {
     /// data and orders (`Device` serialises as `GET /devices/:id` gives it, minus those two).
     #[serde(rename = "device.discovered")]
     DeviceDiscovered { device: Device },
+    /// A device renamed or moved to a zone: the whole `Device` as `device.discovered` carries it.
+    /// Solite's own (D129): Sowel's bus has no event for a device's name, and the Sowel the box
+    /// is attached to mirrors the name from this one (spec 110's review).
+    #[serde(rename = "device.updated")]
+    DeviceUpdated { device: Device },
     #[serde(rename = "device.removed")]
     DeviceRemoved { device_id: Id, device_name: String },
     #[serde(rename = "device.status_changed")]
@@ -161,6 +166,7 @@ impl EngineEvent {
     /// complete (one name per variant); the contract check (spec 027) compares it with Sowel's.
     pub const NAMES: &'static [&'static str] = &[
         "device.discovered",
+        "device.updated",
         "device.removed",
         "device.status_changed",
         "device.data.updated",
@@ -198,6 +204,7 @@ impl EngineEvent {
     pub fn type_name(&self) -> &'static str {
         match self {
             EngineEvent::DeviceDiscovered { .. } => "device.discovered",
+            EngineEvent::DeviceUpdated { .. } => "device.updated",
             EngineEvent::DeviceRemoved { .. } => "device.removed",
             EngineEvent::DeviceStatusChanged { .. } => "device.status_changed",
             EngineEvent::DeviceDataUpdated { .. } => "device.data.updated",
@@ -275,42 +282,43 @@ mod tests {
     fn index(event: &EngineEvent) -> usize {
         match event {
             EngineEvent::DeviceDiscovered { .. } => 0,
-            EngineEvent::DeviceRemoved { .. } => 1,
-            EngineEvent::DeviceStatusChanged { .. } => 2,
-            EngineEvent::DeviceDataUpdated { .. } => 3,
-            EngineEvent::ZoneCreated { .. } => 4,
-            EngineEvent::ZoneUpdated { .. } => 5,
-            EngineEvent::ZoneRemoved { .. } => 6,
-            EngineEvent::ZoneDataChanged { .. } => 7,
-            EngineEvent::ModeCreated { .. } => 8,
-            EngineEvent::ModeUpdated { .. } => 9,
-            EngineEvent::ModeRemoved { .. } => 10,
-            EngineEvent::ModeActivated { .. } => 11,
-            EngineEvent::ModeDeactivated { .. } => 12,
-            EngineEvent::EquipmentCreated { .. } => 13,
-            EngineEvent::EquipmentUpdated { .. } => 14,
-            EngineEvent::EquipmentRemoved { .. } => 15,
-            EngineEvent::EquipmentDataChanged { .. } => 16,
-            EngineEvent::EquipmentStatusChanged { .. } => 17,
-            EngineEvent::EquipmentOrderExecuted { .. } => 18,
-            EngineEvent::EquipmentOrderFailed { .. } => 19,
-            EngineEvent::RecipeInstanceCreated { .. } => 20,
-            EngineEvent::RecipeInstanceRemoved { .. } => 21,
-            EngineEvent::RecipeInstanceStarted { .. } => 22,
-            EngineEvent::RecipeInstanceStopped { .. } => 23,
-            EngineEvent::RecipeInstanceStateChanged { .. } => 24,
-            EngineEvent::RecipeInstanceError { .. } => 25,
-            EngineEvent::SettingsChanged { .. } => 26,
-            EngineEvent::SunlightChanged => 27,
-            EngineEvent::SowelChanged { .. } => 28,
-            EngineEvent::UpdateAvailable { .. } => 29,
-            EngineEvent::UpdateProgress { .. } => 30,
-            EngineEvent::UpdateError { .. } => 31,
+            EngineEvent::DeviceUpdated { .. } => 1,
+            EngineEvent::DeviceRemoved { .. } => 2,
+            EngineEvent::DeviceStatusChanged { .. } => 3,
+            EngineEvent::DeviceDataUpdated { .. } => 4,
+            EngineEvent::ZoneCreated { .. } => 5,
+            EngineEvent::ZoneUpdated { .. } => 6,
+            EngineEvent::ZoneRemoved { .. } => 7,
+            EngineEvent::ZoneDataChanged { .. } => 8,
+            EngineEvent::ModeCreated { .. } => 9,
+            EngineEvent::ModeUpdated { .. } => 10,
+            EngineEvent::ModeRemoved { .. } => 11,
+            EngineEvent::ModeActivated { .. } => 12,
+            EngineEvent::ModeDeactivated { .. } => 13,
+            EngineEvent::EquipmentCreated { .. } => 14,
+            EngineEvent::EquipmentUpdated { .. } => 15,
+            EngineEvent::EquipmentRemoved { .. } => 16,
+            EngineEvent::EquipmentDataChanged { .. } => 17,
+            EngineEvent::EquipmentStatusChanged { .. } => 18,
+            EngineEvent::EquipmentOrderExecuted { .. } => 19,
+            EngineEvent::EquipmentOrderFailed { .. } => 20,
+            EngineEvent::RecipeInstanceCreated { .. } => 21,
+            EngineEvent::RecipeInstanceRemoved { .. } => 22,
+            EngineEvent::RecipeInstanceStarted { .. } => 23,
+            EngineEvent::RecipeInstanceStopped { .. } => 24,
+            EngineEvent::RecipeInstanceStateChanged { .. } => 25,
+            EngineEvent::RecipeInstanceError { .. } => 26,
+            EngineEvent::SettingsChanged { .. } => 27,
+            EngineEvent::SunlightChanged => 28,
+            EngineEvent::SowelChanged { .. } => 29,
+            EngineEvent::UpdateAvailable { .. } => 30,
+            EngineEvent::UpdateProgress { .. } => 31,
+            EngineEvent::UpdateError { .. } => 32,
         }
     }
 
     /// How many arms `index` has: one more than its last number.
-    const VARIANTS: usize = 32;
+    const VARIANTS: usize = 33;
 
     /// One event of each variant, in the order of `index`.
     fn samples() -> Vec<EngineEvent> {
@@ -360,7 +368,10 @@ mod tests {
             .expect("the root zone has an aggregate");
         let text = String::new;
         vec![
-            EngineEvent::DeviceDiscovered { device },
+            EngineEvent::DeviceDiscovered {
+                device: device.clone(),
+            },
+            EngineEvent::DeviceUpdated { device },
             EngineEvent::DeviceRemoved {
                 device_id: id,
                 device_name: text(),

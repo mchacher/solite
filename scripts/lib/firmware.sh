@@ -264,6 +264,91 @@ fw_has_quickjs() {
   fi
 }
 
+# No function of the ELF $1 both realigns its stack and reads an argument passed on the stack
+# (D130, spec 101's box test): the Xtensa compiler realigns a frame that holds a local aligned
+# over 16 bytes (a channel's `CachePadded` counters, 64) by moving `a1` up after `entry`, then
+# reads an incoming stack argument from the moved `a1`, 0 to 63 bytes off its slot: the argument
+# is garbage. A realigning function is `entry a1, N` with `and aX, a1, aY` and `add a1, a1, aZ`
+# among its next six instructions. A stack argument is reached at an offset of N or more from
+# `a1`: a load (`l32i aX, a1, M`), an address (`addi`/`addmi aX, a1, M`), or, past a load's
+# 1020-byte range, `movi aY, M` then `add aX, a1, aY`. $2, when given, names a function that must
+# be among the realigning ones (the positive control: the radio image's `worker_queue`, which
+# holds the channel). Fails closed: an ELF objdump cannot read, or no function at all, fails.
+# Prints the reason and returns 1; ESP-IDF's own `objdump`, found beside its compiler, is needed.
+fw_check_stack_args() {
+  ESPRESSIF=${ESPRESSIF:-${SOLITE_ESPRESSIF:-$ROOT/firmware/.embuild/espressif}}
+  objdump=$(ls "$ESPRESSIF"/tools/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32-elf-objdump 2>/dev/null | tail -n 1)
+  [ -n "$objdump" ] || { echo "no xtensa-esp32-elf-objdump under $ESPRESSIF: cannot check the stack arguments."; return 1; }
+  [ -f "$1" ] || { echo "the stack-argument check found no ELF at $1."; return 1; }
+  _asm=$(mktemp "${TMPDIR:-/tmp}/solite-asm.XXXXXX")
+  "$objdump" -d --no-show-raw-insn "$1" >"$_asm" 2>/dev/null || { rm -f "$_asm"; echo "objdump could not read $1."; return 1; }
+  _found=$(python3 -I - "$_asm" "${2:-}" <<'EOF'
+import re, sys
+asm, control = sys.argv[1], sys.argv[2]
+NUM = r"(0x[0-9a-f]+|-?\d+)"
+name = frame = None
+body = []
+functions = 0
+realigning = []
+found = []
+def close():
+    global functions
+    if name is None or frame is None:
+        return
+    functions += 1
+    head = " ".join(body[:6])
+    if not (re.search(r"\band\s+a\d+, a1, a\d+", head) and re.search(r"\badd(\.n)?\s+a1, a1, a\d+", head)):
+        return
+    realigning.append(name)
+    after = next(i for i, l in enumerate(body[:6]) if re.search(r"\badd(\.n)?\s+a1, a1, a\d+", l)) + 1
+    movi = {}
+    for line in body[after:]:
+        m = re.match(r"movi(\.n)?\s+(a\d+), " + NUM + r"$", line)
+        if m:
+            movi[m.group(2)] = int(m.group(3), 0)
+            continue
+        m = re.match(r"l(32|16[su]|8u)i(\.n)?\s+a\d+, a1, " + NUM, line) or re.match(r"addmi?\s+a\d+, a1, " + NUM, line) \
+            or re.match(r"addi(\.n)?\s+a\d+, a1, " + NUM, line)
+        if m and int(m.groups()[-1], 0) >= frame:
+            found.append(name); return
+        m = re.match(r"add(\.n)?\s+(a\d+), a1, (a\d+)$", line) or re.match(r"add(\.n)?\s+(a\d+), (a\d+), a1$", line)
+        if m and m.group(2) != "a1" and movi.get(m.group(3), -1) >= frame:
+            found.append(name); return
+        m = re.match(r"\S+\s+(a\d+)", line)
+        if m:
+            movi.pop(m.group(1), None)
+for line in open(asm):
+    m = re.match(r"^[0-9a-f]+ <(.+)>:", line)
+    if m:
+        close()
+        name, frame, body = m.group(1), None, []
+        continue
+    m = re.match(r"^\s*[0-9a-f]+:\s+(.*)", line)
+    if not m or name is None:
+        continue
+    text = m.group(1).strip()
+    e = re.match(r"entry\s+a1, " + NUM, text)
+    if e and frame is None:
+        frame = int(e.group(1), 0)
+    elif frame is not None:
+        body.append(text)
+close()
+if functions == 0:
+    print("NOFUNC"); sys.exit(0)
+if control and not any(control in n for n in realigning):
+    print("NOCONTROL"); sys.exit(0)
+print("\n".join(found))
+EOF
+) || { rm -f "$_asm"; echo "the stack-argument check could not read $1."; return 1; }
+  rm -f "$_asm"
+  case $_found in
+    NOFUNC) echo "the stack-argument check found no function in $1's disassembly."; return 1 ;;
+    NOCONTROL) echo "the stack-argument check did not see $2 realign its stack (its positive control): the check no longer recognises a realignment."; return 1 ;;
+  esac
+  [ -z "$_found" ] || { echo "a function realigns its stack and reads an argument passed on the stack (the argument is read off its slot, D130): $_found. Move the over-aligned local into a function of its own (#[inline(never)]), or pass fewer arguments."; return 1; }
+  return 0
+}
+
 # The measuring and the box's images carry no QuickJS, the radio image and the QEMU image's script
 # build do: $1 the ELF, $2 the image's name, $3 `with` or `without`. Prints the reason and returns 1
 # when it is not so (a search that finds nothing anywhere would pass for the wrong reason).

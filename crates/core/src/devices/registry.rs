@@ -303,8 +303,20 @@ impl Devices {
         if self.items[index].device.zone_id != zone {
             self.items[index].device.zone_id = zone;
             self.touch(index, now);
+            self.emit_updated(index);
         }
         Some(self.items[index].device.clone())
+    }
+
+    /// `device.updated` with the whole device (D129): the Sowel the box is attached to mirrors
+    /// the name and the zone from it, where Sowel's own bus has no event for them.
+    fn emit_updated(&self, index: usize) {
+        if let Some(live) = &self.live {
+            let device = &self.items[index].device;
+            live.emit(Topic::Devices, || EngineEvent::DeviceUpdated {
+                device: device.clone(),
+            });
+        }
     }
 
     /// Every device in a zone `known` does not accept goes in none (a file edited by hand, a
@@ -333,6 +345,7 @@ impl Devices {
             {
                 self.items[index].device.zone_id = None;
                 self.touch(index, now);
+                self.emit_updated(index);
             }
         }
     }
@@ -1355,6 +1368,7 @@ impl Devices {
         if *self.items[index].device.name != *name {
             self.items[index].device.name = name.into();
             self.touch(index, now);
+            self.emit_updated(index);
         }
         Some(self.items[index].device.clone())
     }

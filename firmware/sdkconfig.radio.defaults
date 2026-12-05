@@ -16,9 +16,10 @@ CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 # bytes) rides in the head with the browser's own headers and the token (spec 035).
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=4096
 # The server uses its 12 connections plus 3 sockets of its own (its listener and two UDP control
-# sockets), and refuses to start on a smaller table: 15, one spare (10 by default). DHCP, DNS and
-# SNTP use lwIP's raw API, no socket.
-CONFIG_LWIP_MAX_SOCKETS=16
+# sockets), and refuses to start on a smaller table: 15, one spare (10 by default), plus the setup
+# hotspot's DNS server (one UDP socket, spec 101): 17, and 18 with the spare kept. DHCP, the DNS
+# client and SNTP use lwIP's raw API, no socket.
+CONFIG_LWIP_MAX_SOCKETS=18
 # lwIP's task on core 0, with Wi-Fi and the server, off the engine's core 1.
 CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 # The 4 API workers' stacks are in PSRAM (they never touch the flash, a read neither: D59).
@@ -38,3 +39,9 @@ CONFIG_ESP_TASK_WDT_PANIC=y
 # pull verify the server with it (`esp_crt_bundle_attach`).
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+# The mDNS announce (spec 102, increment 110b): ESP-IDF's `mdns` managed component. Its task's
+# stack (4 KB) and its records, services and packet buffers in PSRAM: the task never touches the
+# flash (D59's rule, as the API workers'), and the internal RAM is the tight resource the box's
+# measure of this spec is about. lwIP's own buffers stay internal (the component is lwIP's client).
+CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
+CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y

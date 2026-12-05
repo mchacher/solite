@@ -36,6 +36,7 @@ pub mod live;
 pub mod modes;
 pub mod network;
 pub mod orders;
+pub mod portal;
 pub mod recipes;
 pub mod settings;
 pub mod storage_mount;

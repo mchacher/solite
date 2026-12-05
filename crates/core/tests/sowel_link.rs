@@ -3,6 +3,7 @@
 
 mod mem_storage;
 mod support;
+mod sync_storage;
 
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex};
@@ -15,10 +16,13 @@ use solite_core::auth::{
     link_file_json, parse_link_file, to_file_json,
 };
 use solite_core::devices::{Id, lock};
-use solite_core::engine::{AUTH_FILE, DEFINITION_DELAY_MS, SOWEL_FILE, Saver, load_home};
+use solite_core::engine::{
+    AUTH_FILE, DEFINITION_DELAY_MS, SOWEL_FILE, Saver, load_home, save_sowel_link,
+};
 use solite_core::home::Home;
 use solite_core::supervisor::{Mode, Status};
 use support::{HOST, PORT, Random, Rig, T0, counter};
+use sync_storage::SyncStorage;
 
 const PASSWORD: &str = "correct horse battery";
 const CODE: &str = "/api/v1/system/sowel/pairing-code";
@@ -543,8 +547,7 @@ fn attach_and_detach_are_live_events_on_the_system_topic() {
 fn a_detach_asks_the_clients_of_sowels_token_to_close_and_no_other() {
     let (server, admin, token) = Server::attached();
     let hub = lock(&server.home).live();
-    let (sowel_client, page) = (hub.connect().unwrap(), hub.connect().unwrap());
-    hub.mark_via_sowel(sowel_client);
+    let (sowel_client, page) = (hub.connect_sowel().unwrap(), hub.connect().unwrap());
     assert!(lock(&server.home).is_sowel_token(&token));
     assert!(!lock(&server.home).is_sowel_token(&admin));
     assert_eq!(hub.close_request(sowel_client), None);
@@ -554,8 +557,7 @@ fn a_detach_asks_the_clients_of_sowels_token_to_close_and_no_other() {
     // A factory reset of an attached box does the same.
     let (server, admin, _) = Server::attached();
     let hub = lock(&server.home).live();
-    let client = hub.connect().unwrap();
-    hub.mark_via_sowel(client);
+    let client = hub.connect_sowel().unwrap();
     server.json(
         "POST",
         "/api/v1/system/factory-reset",
@@ -672,8 +674,7 @@ fn sowels_token_switches_a_mode_and_runs_a_recipe_action() {
 fn sowels_token_detaches_the_box_and_is_refused_at_once() {
     let l = linked();
     let hub = lock(&l.server.home).live();
-    let client = hub.connect().unwrap();
-    hub.mark_via_sowel(client);
+    let client = hub.connect_sowel().unwrap();
     assert_eq!(
         l.server.call("DELETE", LINK, Some(&l.token), None, ""),
         (204, Value::Null)
@@ -797,16 +798,20 @@ fn sowels_token_has_no_account_behind_it() {
     );
 }
 
-#[test]
-fn in_safe_mode_the_token_reads_but_orders_and_detach_are_503_and_refusals_stay_403() {
-    let l = linked();
-    lock(&l.server.home).set_supervision(Status {
+fn safe_mode(server: &Server) {
+    lock(&server.home).set_supervision(Status {
         mode: Mode::Safe,
         boot_cause: "panic",
         last_incident: Some("panic"),
         restarts_last_hour: 3,
         restarts_last_day: 3,
     });
+}
+
+#[test]
+fn in_safe_mode_the_token_reads_orders_are_503_refusals_stay_403_and_the_detach_passes() {
+    let l = linked();
+    safe_mode(&l.server);
     assert_eq!(l.server.get("/api/v1/zones", Some(&l.token)).0, 200);
     let path = format!("/api/v1/equipments/{}/orders/state", l.light);
     assert_eq!(
@@ -826,16 +831,167 @@ fn in_safe_mode_the_token_reads_but_orders_and_detach_are_503_and_refusals_stay_
             .0,
         403
     );
-    let (status, body) = l.server.call("DELETE", LINK, Some(&l.token), None, "");
+    // The link is breakable from Sowel's side in safe mode too (spec 110 review, D129): a Sowel
+    // whose box is stuck must not be stuck with it.
     assert_eq!(
-        (status, body["error"].as_str()),
-        (503, Some("Safe mode: the engine is stopped"))
+        l.server.call("DELETE", LINK, Some(&l.token), None, ""),
+        (204, Value::Null)
     );
+    assert_eq!(l.server.get("/api/v1/zones", Some(&l.token)).0, 401);
+    assert_eq!(l.server.get(LINK, Some(&l.admin)).1["attached"], false);
+}
+
+#[test]
+fn in_safe_mode_the_administrator_detaches_and_attaches_again() {
+    let (server, admin, token) = Server::attached();
+    safe_mode(&server);
+    assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 204);
+    assert_eq!(server.get("/api/v1/zones", Some(&token)).0, 401);
+    // The pairing code and the pairing are not the engine's: they pass in safe mode.
+    let code = server.code(&admin);
+    let (status, body) = server.pair(&code);
+    assert_eq!(status, 201, "{body}");
+    let token = body["token"].as_str().unwrap();
+    assert_eq!(server.get("/api/v1/zones", Some(token)).0, 200);
+    assert_eq!(server.get(LINK, Some(&admin)).1["attached"], true);
+    // The other writes of the safe mode stay refused.
     assert_eq!(
-        l.server.get(LINK, Some(&l.admin)).1["attached"],
-        true,
-        "the link is kept"
+        server
+            .json("POST", "/api/v1/zones", Some(&admin), json!({"name": "x"}))
+            .0,
+        503
     );
+}
+
+#[test]
+fn in_safe_mode_the_detach_and_the_pairing_are_written_without_the_saver() {
+    // The box's safe mode runs no saver (spec 036): the link's file is written on its own, by the
+    // server, right after the request that changed it.
+    let storage = MemStorage::default();
+    let (server, admin, _token) = Server::attached();
+    assert_eq!(
+        save_sowel_link(&&storage, &server.home),
+        Ok(true),
+        "the pairing is written"
+    );
+    let text = storage.files.borrow().get(SOWEL_FILE).cloned().unwrap();
+    assert!(text.contains("tokenHash"), "{text}");
+    assert_eq!(
+        save_sowel_link(&&storage, &server.home),
+        Ok(false),
+        "nothing changed: nothing written"
+    );
+    safe_mode(&server);
+    assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 204);
+    assert_eq!(save_sowel_link(&&storage, &server.home), Ok(true));
+    let text = storage.files.borrow().get(SOWEL_FILE).cloned().unwrap();
+    assert_eq!(text, r#"{"version":1}"#);
+    // A restart reads the box detached.
+    let after = Server::with_home(load_home(&&storage, T0).unwrap());
+    assert_eq!(lock(&after.home).sowel_link(), None);
+}
+
+/// The server's files, as the host and the box give the home: the link is written through them.
+fn with_files(server: &Server) -> SyncStorage {
+    let files = SyncStorage::default();
+    lock(&server.home).set_impact_storage(Arc::new(files.clone()));
+    files
+}
+
+#[test]
+fn the_pairing_and_the_detach_are_written_before_they_answer_in_every_mode() {
+    // A box switched off as Sowel reads the answer keeps what Sowel was told (D129): the file is
+    // read straight after the answer, before any saver's tick.
+    for safe in [false, true] {
+        let server = Server::new();
+        let files = with_files(&server);
+        if safe {
+            safe_mode(&server);
+        }
+        let admin = server.admin();
+        let code = server.code(&admin);
+        assert_eq!(files.text(SOWEL_FILE), None, "a code is not the link");
+        let (status, body) = server.pair(&code);
+        assert_eq!(status, 201, "{body}");
+        let text = files.text(SOWEL_FILE).expect("the pairing is written");
+        assert!(text.contains("tokenHash"), "{text}");
+        // Nothing left for the saver: its own write, would it come, is the same content.
+        assert!(!lock(&server.home).sowel_changed(), "safe: {safe}");
+        assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 204);
+        assert_eq!(files.text(SOWEL_FILE).as_deref(), Some(r#"{"version":1}"#));
+        assert!(!lock(&server.home).sowel_changed(), "safe: {safe}");
+        // A restart reads the box detached.
+        let after = Server::with_home(load_home(&files, T0).unwrap());
+        assert_eq!(lock(&after.home).sowel_link(), None);
+    }
+}
+
+#[test]
+fn sowels_own_detach_is_written_before_it_answers() {
+    let (server, _admin, token) = Server::attached();
+    let files = with_files(&server);
+    assert_eq!(server.call("DELETE", LINK, Some(&token), None, "").0, 204);
+    assert_eq!(files.text(SOWEL_FILE).as_deref(), Some(r#"{"version":1}"#));
+}
+
+#[test]
+fn a_request_on_the_link_answers_after_the_savers_write_of_it_ends() {
+    // The saver took the change first and is writing the file: the request waits for that write
+    // rather than answer while it is in flight (one writer of the file at a time, D129).
+    let server = Server::new();
+    let files = with_files(&server);
+    let admin = server.admin();
+    lock(&server.home).mark_sowel_changed();
+    files.set_delay(std::time::Duration::from_millis(300));
+    let (tx, rx) = std::sync::mpsc::channel();
+    files.notify(tx);
+    let home = Arc::clone(&server.home);
+    let saver_files = files.clone();
+    let saver = std::thread::spawn(move || {
+        Saver::new(saver_files, T0)
+            .tick(&home, T0 + DEFINITION_DELAY_MS, true)
+            .unwrap();
+    });
+    while rx.recv().unwrap() != SOWEL_FILE {}
+    // Not attached: the detach changes nothing, and still answers only once the file is written.
+    assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 404);
+    // The saver's write sleeps 300 ms before it stores the file: answered earlier, there would be
+    // none yet.
+    assert_eq!(files.text(SOWEL_FILE).as_deref(), Some(r#"{"version":1}"#));
+    saver.join().unwrap();
+}
+
+#[test]
+fn during_an_export_the_link_is_left_to_the_saver() {
+    let server = Server::new();
+    let files = with_files(&server);
+    let admin = server.admin();
+    let code = server.code(&admin);
+    let ticket = lock(&server.home).backup_begin(false).unwrap();
+    assert!(ticket.hold_for_export());
+    let (status, body) = server.pair(&code);
+    assert_eq!(status, 201, "{body}");
+    // The export reads the files: nothing is written under it, the change stays marked.
+    assert_eq!(files.text(SOWEL_FILE), None);
+    assert!(lock(&server.home).sowel_changed());
+    drop(ticket);
+    assert_eq!(save_sowel_link(&files, &server.home), Ok(true));
+    assert!(files.text(SOWEL_FILE).unwrap().contains("tokenHash"));
+}
+
+#[test]
+fn a_write_that_ends_keeps_the_mark_of_another_still_running() {
+    // The saver and a request may write at once (D129): the first to end must not let an export
+    // start under the other's write.
+    let server = Server::new();
+    let state = lock(&server.home).backup_state();
+    let first = state.try_write().unwrap();
+    let second = state.try_write().unwrap();
+    drop(first);
+    let ticket = lock(&server.home).backup_begin(false).unwrap();
+    assert!(!ticket.hold_for_export(), "a write is still running");
+    drop(second);
+    assert!(ticket.hold_for_export());
 }
 
 #[test]

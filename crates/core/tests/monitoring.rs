@@ -147,6 +147,7 @@ fn with_a_token_the_health_adds_the_integration_the_device_counts_and_the_versio
         json!({"total": 2, "online": 2, "offline": 0, "unknown": 0})
     );
     assert_eq!(body["version"], solite_core::VERSION);
+    assert_eq!(body["mode"], "normal");
     let keys: Vec<&str> = body
         .as_object()
         .unwrap()
@@ -156,7 +157,14 @@ fn with_a_token_the_health_adds_the_integration_the_device_counts_and_the_versio
     // The order of keys is not part of JSON; the set is Sowel's.
     assert_eq!(
         keys,
-        ["devices", "integrations", "status", "uptime", "version"]
+        [
+            "devices",
+            "integrations",
+            "mode",
+            "status",
+            "uptime",
+            "version"
+        ]
     );
 }
 
@@ -173,8 +181,15 @@ fn in_safe_mode_the_integration_is_in_error_and_the_route_still_answers() {
     let (status, body) = server.health(Some(&server.bearer()));
     assert_eq!(status, 200);
     assert_eq!(body["integrations"]["solite"]["status"], "error");
-    let (status, _) = server.health(None);
+    // Solite's own field (D129): Sowel sees the safe mode before an order fails.
+    assert_eq!(body["mode"], "safe");
+    // A stranger still learns nothing of it: no version, no mode.
+    let (status, body) = server.health(None);
     assert_eq!(status, 200);
+    liveness_only(&body);
+    let (status, body) = server.health(Some("Bearer nope"));
+    assert_eq!(status, 200);
+    liveness_only(&body);
 }
 
 #[test]

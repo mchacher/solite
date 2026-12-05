@@ -83,6 +83,13 @@ unsafe_code = "deny"
 [patch.crates-io]
 rquickjs-sys = { path = "../vendor/rquickjs-sys" }
 
+# ESP-IDF's `mdns` managed component (spec 102, increment 110b): the box announces `_solite._tcp`
+# so that Sowel's attach form lists it. A metadata entry is not feature-gated: every image builds
+# the component, only the radio image calls it (`src/mdns.rs`); the flash it costs is measured in
+# `docs/memory-budget.md`. Pinned to a minor: a component upgrade is a decision, as ESP-IDF's.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/mdns", version = "1.8" }
+
 # Its own workspace, also when the repository is checked out inside another checkout (an agent's
 # worktree under .claude/worktrees/), where Cargo would otherwise take the outer workspace.
 [workspace]

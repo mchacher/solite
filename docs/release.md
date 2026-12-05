@@ -236,7 +236,7 @@ firmware is replaced). Download two assets of the release into one folder:
    `0xFF`), so a box whose `storage` still holds other bytes (the original firmware's) is kept
    unformatted, logs `storage: cannot mount /data ... kept, not formatted` and starts nothing else.
    The erase above is the way out.
-5. The box starts. Give it its Wi-Fi settings with `sh scripts/box.sh wifi` (see `docs/hardware.md`);
+5. The box starts. Give it its Wi-Fi network from a phone (join the hotspot `Solite-<6 hex>` within 10 minutes of plugging it in), or with `sh scripts/box.sh wifi` (see `docs/hardware.md`);
    the interface then asks for a password at the first start.
 
 A box that already runs Solite is **never** flashed this way: it would lose its home and its

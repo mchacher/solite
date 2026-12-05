@@ -1987,7 +1987,7 @@ fn a_password_in_the_environment_sets_up_the_account_and_measure_api_logs_in_wit
 fn the_gesture_steps_are_skipped_with_what_a_person_does_unless_asked() {
     let session = Session::new();
     let out = session.run(&[], Tty::None);
-    for n in 1..=11 {
+    for n in 1..=12 {
         let status = out.status(&format!("H{n}"));
         assert!(
             status.starts_with("skipped (needs a person: "),
@@ -2001,7 +2001,7 @@ fn asked_for_the_gestures_with_no_terminal_each_is_skipped_for_it() {
     let session = Session::new();
     let out = session.run(&["--with-gestures"], Tty::None);
     assert_eq!(out.code, 0, "{}", out.text);
-    for n in 1..=11 {
+    for n in 1..=12 {
         out.skipped(&format!("H{n}"), "no terminal");
     }
 }

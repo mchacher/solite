@@ -150,10 +150,13 @@
 //! - `orders/queue.rs::MAX_UNATTENDED`: 32 orders of the core waiting, 16 commands each.
 //! - `orders/zone.rs::MAX_ZONE_ORDER_TARGETS`: 32 targets of a zone order (an id, an alias and a value
 //!   each, about 100 bytes), held for the request only, so under the HTTP worker's transient use.
-//! - `live/mod.rs::MAX_CLIENTS`: 4 clients connected; a 5th is refused.
+//! - `live/mod.rs::MAX_CLIENTS`: 4 page clients connected; a 5th page is refused.
 //! - `live/mod.rs::MAX_QUEUED_EVENTS`: a count of 256 events; the bytes bound below is reached
 //!   first (an event is far larger than 32 bytes), so the count is never the limit.
-//! - `live/mod.rs::MAX_QUEUED_BYTES`: each client's queue full, and one batch in flight.
+//! - `live/mod.rs::MAX_QUEUED_BYTES`: each page client's queue full, and one batch in flight.
+//! - `live/mod.rs::MAX_SOWEL_QUEUED_BYTES`: Sowel's client (its own seat, D129) with its 32 KB
+//!   queue full of events the pages do not listen to (nothing shared with them: Sowel picks its
+//!   own topics), and one batch in flight.
 //! - `api/mod.rs::MAX_JSON_DEPTH`: the nesting of a JSON body, 16 levels; it bounds the parser's
 //!   stack, not a collection: nothing is held, the body is refused before any parse
 //!   (`json_depth.rs`).
@@ -239,6 +242,11 @@
 //! - `update/mod.rs::MAX_UPLOAD_BYTES`: the longest update file an upload may declare; it is
 //!   streamed through one 4096-byte buffer, never held (`update_memory.rs` measures a 1 MB
 //!   installation under 32 KB), so the worst case does not drive it.
+//! - `portal/mod.rs::MAX_NETWORKS`, `portal/mod.rs::MAX_SCAN_RECORDS`,
+//!   `portal/mod.rs::MAX_BODY_BYTES` (spec 101): the setup hotspot's list of 20 networks (about 1 KB),
+//!   the 40 records one scan reads and the 1 KB body of its join, in the portal's own state, held
+//!   only while the hotspot is open: not held by the engine, so the worst case does not drive them
+//!   (`tests/portal.rs` tests the bounds).
 //! - `supervisor/mod.rs::MAX_KEPT`: six restart times (48 bytes) in the supervisor's record, which
 //!   lives in RTC memory (96 bytes in all), not in the heap: nothing to drive here.
 
@@ -266,7 +274,9 @@ use solite_core::equipments::{
 use solite_core::history::{BUCKET_MS, MAX_HISTORY_BUCKETS, MAX_HISTORY_SERIES};
 use solite_core::home::events::{Event, EventQueue, EventValue, MAX_EVENTS, MAX_TEXT_BYTES};
 use solite_core::home::{Home, ListCursor};
-use solite_core::live::{MAX_CLIENTS, MAX_QUEUED_BYTES};
+use solite_core::live::{
+    EngineEvent, MAX_CLIENTS, MAX_QUEUED_BYTES, MAX_SOWEL_QUEUED_BYTES, Topic,
+};
 use solite_core::modes::{MAX_IMPACT_ACTIONS, MAX_IMPACTS, MAX_IMPACTS_FILE_BYTES, MAX_MODES};
 use solite_core::orders::{
     DeviceCommand, MAX_ORDERS as MAX_API_ORDERS, MAX_UNATTENDED, OrderRequest, OrderSource,
@@ -285,8 +295,9 @@ use worst_case::{T0, created_id, device, is_meter_device, key, request};
 #[global_allocator]
 static ALLOCATOR: PeakAlloc = PeakAlloc;
 
-/// The ceiling of the engine with every bound at its maximum, decision D23.
-const CEILING_BYTES: usize = 1024 * 1024;
+/// The ceiling of the engine with every bound at its maximum, decision D23: 1 MiB, raised once
+/// by the 32 KB of Sowel's own live seat (its queue, `MAX_SOWEL_QUEUED_BYTES`, D129).
+const CEILING_BYTES: usize = 1024 * 1024 + MAX_SOWEL_QUEUED_BYTES;
 const MAX_EQUIPMENTS_API: usize = 64;
 /// HTTP workers of the host, each reading one body at most `api::MAX_BODY_BYTES` long.
 const HTTP_WORKERS: usize = 4;
@@ -344,7 +355,7 @@ fn voltage(device: usize, value: f64) -> MeasureEvent {
 }
 
 #[test]
-fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
+fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
     // An output is one order of the registry (spec 093): the two bounds are one.
     assert_eq!(
         solite_core::radio::MAX_OUTPUTS,
@@ -740,13 +751,32 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     }
     assert_eq!(full, MAX_HISTORY_SERIES);
 
-    // Live clients: all four, listening to everything, queues full (a report from a new device
-    // away from overflowing), and a batch being written by each: an event taken and held, while
-    // the queue fills up again.
+    // Live clients: the four pages, listening to everything, queues full (a report from a new
+    // device away from overflowing), and a batch being written by each: an event taken and held,
+    // while the queue fills up again. Sowel's client on its own seat (D129), its 32 KB queue
+    // full of mode events the pages do not listen to (nothing shared with them: Sowel picks its
+    // own topics), the same event in flight and the queue filled again.
     let hub = home.live();
+    let sowel = hub.connect_sowel().expect("Sowel's seat");
+    assert!(hub.subscribe(sowel, r#"{"type":"subscribe","topics":["modes"]}"#));
+    let mut mode_events = 0usize;
+    let mut fill_sowel = || {
+        while hub.queued(sowel).1 + 750 <= MAX_SOWEL_QUEUED_BYTES {
+            mode_events += 1;
+            hub.emit(Topic::Modes, || EngineEvent::ModeActivated {
+                mode_id: Id::from_random([u8::try_from(mode_events % 256).unwrap_or(0); 16]),
+                mode_name: format!(
+                    "Mode {mode_events} of the worst case, a name of sixty-four chars"
+                ),
+            });
+            assert!(mode_events < 512, "Sowel's queue never filled");
+        }
+    };
+    fill_sowel();
     let clients: Vec<_> = (0..MAX_CLIENTS)
         .map(|_| hub.connect().expect("a free slot"))
         .collect();
+    assert_eq!(hub.connect(), None, "a fifth page is refused");
     for client in &clients {
         assert!(hub.subscribe(
             *client,
@@ -781,6 +811,17 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     }
     fill_queues(&mut home);
     let (queued_events, queued_bytes) = hub.queued(clients[0]);
+    assert_eq!(hub.close_request(sowel), None, "Sowel not overflowed");
+    let (sowel_events, sowel_bytes) = hub.queued(sowel);
+    assert!(
+        sowel_bytes + 750 > MAX_SOWEL_QUEUED_BYTES,
+        "Sowel's queue is full: {sowel_bytes} bytes"
+    );
+    assert_eq!(hub.begin_batch(sowel), sowel_events);
+    in_flight.push(hub.pop(sowel).expect("an event to write"));
+    fill_sowel();
+    assert_eq!(hub.close_request(sowel), None, "Sowel not overflowed");
+    let (sowel_events, sowel_bytes) = hub.queued(sowel);
 
     // The logs: `MAX_LOG_ENTRIES` entries each; the worst case (every entry 200 bytes) is added to the peak.
     let mut log_bytes = 0usize;
@@ -1285,7 +1326,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
     );
 
     // Everything built above stays alive until here.
-    assert_eq!(in_flight.len(), MAX_CLIENTS);
+    assert_eq!(in_flight.len(), MAX_CLIENTS + 1);
     assert_eq!(waits.len(), MAX_API_ORDERS);
     assert_eq!(bodies.len(), HTTP_WORKERS);
     assert_eq!(texts.len(), MAX_EVENTS);
@@ -1294,7 +1335,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_1_mb() {
         "memory worst case, spec 077: users.json {users_file} bytes, {accounts} accounts, {MAX_SESSIONS} sessions"
     );
     println!(
-        "memory worst case: measured peak {measured} bytes ({} KB), with the radio's estimate {peak} bytes ({} KB), with every log entry at 200 bytes {worst} bytes ({} KB), of which the optional equipment fields {extras_json_bytes} bytes of JSON; {MAX_CLIENTS} clients of {queued_events} events and {queued_bytes} bytes; logs {log_bytes} bytes; GET /equipments {} bytes, GET /devices {} bytes (streamed); settings.json {} bytes; ceiling {CEILING_BYTES}",
+        "memory worst case: measured peak {measured} bytes ({} KB), with the radio's estimate {peak} bytes ({} KB), with every log entry at 200 bytes {worst} bytes ({} KB), of which the optional equipment fields {extras_json_bytes} bytes of JSON; {MAX_CLIENTS} page clients of {queued_events} events and {queued_bytes} bytes, Sowel's of {sowel_events} events and {sowel_bytes} bytes; logs {log_bytes} bytes; GET /equipments {} bytes, GET /devices {} bytes (streamed); settings.json {} bytes; ceiling {CEILING_BYTES}",
         measured / 1024,
         peak / 1024,
         worst / 1024,
