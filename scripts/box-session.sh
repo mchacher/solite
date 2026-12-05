@@ -1366,6 +1366,7 @@ own_builder() {
       recipe_key_env
       SOLITE_UPDATE_PUBLIC_KEY=$_key CARGO_TARGET_DIR=target/radio ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.radio.defaults" \
         cargo build --release --features radio || exit 1
+      _why=$(fw_check_stack_args "$ROOT/firmware/target/radio/xtensa-esp32-espidf/release/solite-firmware" worker_queue) || { echo "$_why"; exit 1; }
       fw_find_tools
       fw_build_table "$ROOT/firmware/partitions.csv" "$RUN/table.bin"
       fw_elf2image "$ROOT/firmware/target/radio/xtensa-esp32-espidf/release/solite-firmware" "$_out"
@@ -1391,6 +1392,7 @@ own_builder() {
     recipe_key_env
     SOLITE_UPDATE_PUBLIC_KEY=$_key SOLITE_UI_DIST=$ROOT/ui/dist CARGO_TARGET_DIR=$SROOT/target \
       ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.radio.defaults" cargo build --release --features radio || exit 1
+    _why=$(fw_check_stack_args "$SROOT/target/xtensa-esp32-espidf/release/solite-firmware" worker_queue) || { echo "$_why"; exit 1; }
     fw_find_tools
     fw_build_table "$_tree/firmware/partitions.csv" "$RUN/table.bin"
     fw_elf2image "$SROOT/target/xtensa-esp32-espidf/release/solite-firmware" "$_out"

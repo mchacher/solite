@@ -1482,6 +1482,15 @@ fn start_httpd(port: u16) -> Result<httpd_handle_t, String> {
     }
 }
 
+/// The workers' queue, made in a frame of its own: the channel's counters are aligned on 64
+/// bytes, and the Xtensa compiler realigns a frame that holds them, then reads an argument passed
+/// on the stack from the moved stack pointer, off its slot (`start`'s `portal` arrived as garbage
+/// and the first request through the hotspot panicked; `fw_check_stack_args` checks every image).
+#[inline(never)]
+fn worker_queue() -> (SyncSender<Job>, Receiver<Job>) {
+    sync_channel(MAX_WORKERS)
+}
+
 /// Starts the server for the shared home: `/ws`, the interface, then the API on every other
 /// path (ESP-IDF tries the handlers in the order they were registered).
 pub fn start(
@@ -1490,7 +1499,7 @@ pub fn start(
     port: u16,
     portal: Arc<Mutex<Portal>>,
 ) -> Result<Server, String> {
-    let (queue, jobs) = sync_channel(MAX_WORKERS);
+    let (queue, jobs) = worker_queue();
     let api = Api {
         home: Arc::clone(&shared.home),
         portal,

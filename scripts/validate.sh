@@ -254,6 +254,9 @@ elif want firmware; then
   measure_image() {
     _why=$(fw_check_quickjs "$2" "$1" "$3") || { echo "validate: $_why" >&2; exit 1; }
     _why=$(fw_check_script_source "$2" "$1" "$4") || { echo "validate: $_why" >&2; exit 1; }
+    # The radio image holds the workers' channel: `worker_queue` realigns, the positive control.
+    _control=; [ "$1" = radio ] && _control=worker_queue
+    _why=$(fw_check_stack_args "$2" $_control) || { echo "validate: the $1 image: $_why" >&2; exit 1; }
     if [ ! -f "$sizes_dir/table.bin" ]; then
       fw_find_tools
       fw_build_table partitions.csv "$sizes_dir/table.bin"

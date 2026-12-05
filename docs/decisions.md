@@ -3039,3 +3039,27 @@ later.
   `crates/core/tests/live.rs` (`sowels_seat_*`, `sowels_queue_*`, `a_device_renamed_*`),
   `crates/core/tests/memory_worst_case.rs`, `crates/host/tests/ws.rs` (the welcome),
   `crates/core/tests/sowel_contract.rs` (the deviation row).
+
+## D130: No firmware function both realigns its stack and reads an argument passed on the stack (fix of spec 101's first box test)
+
+- **Date**: 2026-12-05. Found at spec 101's box test: the radio image panicked (`LoadProhibited`,
+  then a FreeRTOS assert in `xQueueSemaphoreTake`) on the first request of a phone through the
+  setup hotspot, twice, in `portal::routes::handle` locking the portal.
+- **Cause**: `http_server::start` held the workers' channel (`sync_channel`), whose counters are
+  aligned on 64 bytes. The Xtensa compiler realigns such a frame by moving `a1` up after `entry`,
+  then reads an incoming stack argument (`start`'s seventh word, the portal's `Arc`) from the
+  moved `a1`, 0 to 63 bytes off its slot. The server's `Api` kept a pointer that was never the
+  portal (logged on the box: the station's portal at `0x3ffcf4b8`, `start` received
+  `0x3ffc0450`; an earlier build received `0xa`). Every image was exposed; only the hotspot's
+  route ever used that argument.
+- **Choice**: the channel is made in a function of its own (`worker_queue`, `#[inline(never)]`),
+  so `start` no longer realigns. The rule: a function that holds a local aligned over 16 bytes
+  takes no argument on the stack (at most six words in registers), or the local moves out.
+- **Checked by**: `fw_check_stack_args` (`scripts/lib/firmware.sh`), run by `validate.sh` on every
+  image it builds: it reads the ELF's disassembly and fails on a function whose first
+  instructions realign `a1` and that loads from `a1` at an offset of its frame size or more. On
+  2026-12-05, 16 functions of the radio image realigned their stack, `start` alone read a stack
+  argument; none after the fix.
+- **Alternatives**: fewer arguments to `start` (the next argument would bring it back, unseen);
+  a newer esp toolchain (not checked to fix it; the check stays either way). To report upstream
+  (esp-rs's LLVM fork).
