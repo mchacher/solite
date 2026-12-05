@@ -29,7 +29,7 @@
 # (box.sh), SOLITE_HOST_BIN (the host program), SOLITE_SESSION_BUILDER (the firmware builds),
 # SOLITE_RADIO_TARGET_DIR (the radio build folder), SOLITE_PYTHON (python3 for /ws, busy, reader),
 # SOLITE_HOME_LATITUDE, SOLITE_HOME_LONGITUDE, SOLITE_HOME_TIMEZONE (the home's location, never in
-# the repository), SOLITE_SESSION_{CLOCK,BOOT,CONFIRM,ROLLBACK,RATE}_WAIT and SOLITE_SESSION_POLL
+# the repository), SOLITE_SESSION_{CLOCK,BOOT,CONFIRM,ROLLBACK,RATE,HEAP}_WAIT and SOLITE_SESSION_POLL
 # (seconds).
 #
 # `--group auth|home|update|reset|permit|script` is how the script calls itself inside `box.sh saves` (and
@@ -652,6 +652,27 @@ print(json.dumps({"home.latitude": sys.argv[1], "home.longitude": sys.argv[2], "
       if [ "$status" = 200 ]; then check 7 "client that stops reading" OK "the API answered 200 in $took s"; else check 7 "client that stops reading" KO "the API answered $status while a client read nothing"; fi
     fi
   fi
+
+  # 8. The interface's pages (spec 095): every list a page reads, the dashboard's widgets first
+  # (the interface's home page; fat LTO once overflowed an HTTP worker's stack on it). The outer
+  # step then reads the `http stack` of the next `heap:` line (B7.9), so on a box the group waits
+  # for that line: printed every 240 s, and the session's log is written only when it ends.
+  _pages=0
+  _failed=
+  for _page in /dashboard/widgets /devices /equipments /zones /modes /recipes /recipe-instances /users /settings /system/resources /plugins; do
+    http GET "$_page" -H "@$AUTH_FILE"
+    if [ "$CODE" = 200 ]; then
+      _pages=$((_pages + 1))
+    else
+      _failed="${_failed:+$_failed, }$_page $CODE"
+    fi
+  done
+  if [ -z "$_failed" ]; then
+    check 8 "interface pages" OK "$_pages pages answered 200"
+  else
+    check 8 "interface pages" KO "$_failed"
+  fi
+  [ -n "${SOLITE_SESSION_API_ONLY:-}" ] || sleep "${SOLITE_SESSION_HEAP_WAIT:-250}"
 }
 
 # ---- update (J5, spec 032) ----
@@ -1366,7 +1387,7 @@ own_builder() {
       recipe_key_env
       SOLITE_UPDATE_PUBLIC_KEY=$_key CARGO_TARGET_DIR=target/radio ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.radio.defaults" \
         cargo build --release --features radio || exit 1
-      _why=$(fw_check_stack_args "$ROOT/firmware/target/radio/xtensa-esp32-espidf/release/solite-firmware" worker_queue) || { echo "$_why"; exit 1; }
+      _why=$(fw_check_stack_args "$ROOT/firmware/target/radio/xtensa-esp32-espidf/release/solite-firmware") || { echo "$_why"; exit 1; }
       fw_find_tools
       fw_build_table "$ROOT/firmware/partitions.csv" "$RUN/table.bin"
       fw_elf2image "$ROOT/firmware/target/radio/xtensa-esp32-espidf/release/solite-firmware" "$_out"
@@ -1392,7 +1413,7 @@ own_builder() {
     recipe_key_env
     SOLITE_UPDATE_PUBLIC_KEY=$_key SOLITE_UI_DIST=$ROOT/ui/dist CARGO_TARGET_DIR=$SROOT/target \
       ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.radio.defaults" cargo build --release --features radio || exit 1
-    _why=$(fw_check_stack_args "$SROOT/target/xtensa-esp32-espidf/release/solite-firmware" worker_queue) || { echo "$_why"; exit 1; }
+    _why=$(fw_check_stack_args "$SROOT/target/xtensa-esp32-espidf/release/solite-firmware") || { echo "$_why"; exit 1; }
     fw_find_tools
     fw_build_table "$_tree/firmware/partitions.csv" "$RUN/table.bin"
     fw_elf2image "$SROOT/target/xtensa-esp32-espidf/release/solite-firmware" "$_out"
@@ -1482,10 +1503,11 @@ step_p5() {
     fw_find_tools
     fw_build_table "$ROOT/firmware/partitions.csv" "$RUN/table.bin"
     fw_elf2image "$_elf" "$RUN/size.bin"
-    fw_size_line radio "$RUN/size.bin"
+    fw_size_verdict radio "$RUN/size.bin"
   ) 2>&1 | tail -n 1)
   case "$_line" in
-    "radio: "*" KB, "*" % of the "*) report P5 "image size" OK "${_line#radio: }" ;;
+    "OK "*" KB, "*" % of the "*) report P5 "image size" OK "${_line#OK }" ;;
+    "KO "*" KB, "*" % of the "*) report P5 "image size" KO "${_line#KO }" ;;
     *) report P5 "image size" KO "$_line" ;;
   esac
 }
@@ -1640,7 +1662,33 @@ step_b7() {
   account_usable B7 "home (026, 027, 028, 023)" || return
   refresh_password
   via_saves B7 5 sh "$SELF" --group home
+  http_stack_check
   finish_group B7 "home (026, 027, 028, 023)" "$SV_OUT" "$SV_RC"
+}
+
+# B7.9 (spec 095): after the interface's pages (B7.8), the HTTP workers keep at least
+# HTTP_STACK_MIN_KB of their stack unused, read from the last `heap:` line of B7's serial log; a
+# stack overflow in that log is a KO whatever the line says (the box restarted, its count with it).
+http_stack_check() {
+  _name="box-session: B7.9 http stack"
+  if $API_ONLY; then
+    printf '%s: skipped (box only)\n' "$_name" >>"$SV_OUT"
+  elif [ -z "$SV_LOG" ] || [ ! -f "$SV_LOG" ]; then
+    printf '%s: KO (no serial log)\n' "$_name" >>"$SV_OUT"
+  elif _over=$(grep -a 'stack overflow in task' "$SV_LOG" | tail -n 1) && [ -n "$_over" ]; then
+    printf '%s: KO (%s)\n' "$_name" "$(printf '%s' "$_over" | sed 's/^[^A-Za-z*]*//')" >>"$SV_OUT"
+  else
+    _h=$(grep -a 'heap: internal.*http stack' "$SV_LOG" | tail -n 1)
+    _kb=$(printf '%s' "$_h" | sed -n 's/.*http stack \([0-9]*\) KB unused of \([0-9]*\) KB.*/\1/p')
+    _of=$(printf '%s' "$_h" | sed -n 's/.*http stack \([0-9]*\) KB unused of \([0-9]*\) KB.*/\2/p')
+    if [ -z "$_kb" ]; then
+      printf '%s: KO (no heap: line with the http stack in the serial log)\n' "$_name" >>"$SV_OUT"
+    elif [ "$_kb" -lt "$HTTP_STACK_MIN_KB" ]; then
+      printf '%s: KO (%s KB unused of %s KB, below %s KB)\n' "$_name" "$_kb" "$_of" "$HTTP_STACK_MIN_KB" >>"$SV_OUT"
+    else
+      printf '%s: OK (%s KB unused of %s KB after the pages)\n' "$_name" "$_kb" "$_of" >>"$SV_OUT"
+    fi
+  fi
 }
 
 step_b8() {

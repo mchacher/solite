@@ -2698,7 +2698,7 @@ application image of the slot, as `esptool elf2image` writes it, the same as `sc
   The installation itself (the body read, the header's signature check, the image's hash, the
   answer) runs on an `update` thread started for the request, its 16 KB stack in internal RAM,
   while the API worker that took the request waits: the signature check alone needs about 9 KB of
-  stack, more than a worker's 10 KB holds with the request's own frames. When the thread cannot
+  stack, more than a worker's 12 KB holds with the request's own frames. When the thread cannot
   start, the answer is 503 `Busy, try again` and the connection closes. The thread logs `update:
   thread stack <n> of 16384 bytes never used` at the end of every attempt, accepted or refused
   (D60). A check (`POST /system/version/check`, or the automatic one) and a pull (an empty `POST
@@ -3185,7 +3185,9 @@ Without it nothing is flashed and nothing is written through the API: preflight,
   location and time zone set from `SOLITE_HOME_LATITUDE`, `SOLITE_HOME_LONGITUDE` and
   `SOLITE_HOME_TIMEZONE` and read back, the sun times after the clock is set, `GET
   /api/v1/system/timezone`, the devices' dates and status, and on the box the 5th request `Busy`
-  and a client that stops reading); update (401 without a token, a flipped signature refused, the
+  and a client that stops reading; then every list the interface's pages read, the dashboard's
+  widgets first, each answered 200, and on the box the `http stack` of the next `heap:` line at
+  least 2 KB unused, no stack overflow in the serial log); update (401 without a token, a flipped signature refused, the
   next version installed and running within 180 s with the settings kept, confirmed after 75 s, the
   rollback image installed and rolled back after a restart is proven); reset (204, setup required,
   setup again). Every group closes, as soon as it holds a token, the pairing window that each power-on boot
@@ -3214,7 +3216,9 @@ Without it nothing is flashed and nothing is written through the API: preflight,
 
 `sh scripts/validate.sh` prints, after the firmware builds, each image's size and its share of the
 4 MB `ota_0` slot (`<image>: <n> KB, <p> % of the 4096 KB ota_0 slot`), with `WARNING: above 75 %
-of the slot` past three quarters.
+of the slot` past three quarters, and fails when an image passes the ceiling of 80 % of the slot
+(the line ends with `ERROR: above the 80 % ceiling of the slot`); the box session's step P5 is KO
+then, and `scripts/release.sh` refuses to sign such an image.
 
 ### Measures the coverage of Zigbee2MQTT's definitions
 
@@ -3268,7 +3272,10 @@ them; `docs/memory-budget.md`).
 `docs/memory-budget.md` has a row for the internal RAM with Wi-Fi up (the `memory-network:`
 snapshot measured on the box; the network's cost as a difference of two `heap:` minima and the
 projection for the realistic home are not computed) and one for the 17 requests' time on the box,
-not measured (it needs a relay paired). `docs/memory-budget.md` also has the time the engine holds the home lock for one batch of
+not measured (it needs a relay paired). The firmware is built for size (link-time optimisation
+across all its crates, Rust's standard library without its backtrace symbolizer, ESP-IDF's
+assertions without their text), and every image must stay under 80 % of its 4 MB slot, so an update always fits;
+`docs/memory-budget.md` keeps the radio image's size and what takes it. `docs/memory-budget.md` also has the time the engine holds the home lock for one batch of
 measures, measured on the Mac. It shares the box's 2 MB
 of PSRAM and its internal RAM item by item, and `docs/hardware.md` is the sheet of the Dongle Max's
 wiring and its risks.

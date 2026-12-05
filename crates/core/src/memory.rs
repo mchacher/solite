@@ -106,7 +106,7 @@ pub struct HeapStats {
 
 /// The line the radio image logs every few minutes: `heap: internal 120 KB free (min 90 KB),
 /// largest block 60 KB, psram 1700 KB free (min 1650 KB), largest block 1500 KB, engine stack 20 KB
-/// unused of 32 KB`, followed by `, http stack 6 KB unused of 10 KB` when the image serves HTTP. Sizes in KiB, rounded down.
+/// unused of 32 KB`, followed by `, http stack 6 KB unused of 12 KB` when the image serves HTTP. Sizes in KiB, rounded down.
 pub fn heap_line(stats: &HeapStats) -> String {
     let http = stats
         .http_stack

@@ -10,6 +10,13 @@
 # The engine's limits, in KB (spec 016 R4.4): heap peak (D27) and internal RAM minimum free.
 PEAK_LIMIT_KB=350
 INTERNAL_MIN_KB=64
+# The HTTP workers' stack kept unused after a pass through the interface's pages, in KB (spec 095:
+# the box session's B7.9, read from the `heap:` line's `http stack`).
+HTTP_STACK_MIN_KB=2
+# The ceiling of an image's size, in percent of the ota_0 slot (spec 095): above it validate.sh
+# fails, the box session's P5 is KO and release.sh refuses to sign. Raised by a decision, never by
+# a silent edit.
+SIZE_CEILING_PERCENT=80
 
 # The version is the workspace's, not written anywhere else.
 fw_version() {
@@ -81,14 +88,32 @@ fw_elf2image() {
   [ "$APP_SIZE" -le "$SLOT_BYTES" ] || fw_fail "app.bin ($APP_SIZE bytes) is larger than the ota_0 slot ($SLOT_BYTES bytes)."
 }
 
+# Whether an image is above the size ceiling (spec 095 R5.1): $1 its application image; needs
+# SLOT_BYTES (fw_build_table). Exit 0 above, 1 not above, 2 when the file is missing. The rule is
+# written here only.
+fw_size_above_ceiling() {
+  if [ ! -f "$1" ]; then echo "fw_size_above_ceiling: $1 not found" >&2; return 2; fi
+  _size=$(wc -c < "$1" | tr -d ' ')
+  [ $((_size * 100)) -gt $((SLOT_BYTES * SIZE_CEILING_PERCENT)) ]
+}
+
 # One line of the image sizes (spec 033 R7): $1 the image's name, $2 its application image; needs
 # SLOT_BYTES (fw_build_table). `<name>: <n> KB, <p> % of the <s> KB ota_0 slot`, with a warning
-# above 75 % of the slot.
+# above 75 % of the slot and an error above the ceiling (spec 095).
 fw_size_line() {
   size=$(wc -c < "$2" | tr -d ' ')
   line="$1: $((size / 1024)) KB, $((size * 100 / SLOT_BYTES)) % of the $((SLOT_BYTES / 1024)) KB ota_0 slot"
   [ $((size * 100)) -gt $((SLOT_BYTES * 75)) ] && line="$line WARNING: above 75 % of the slot"
+  if fw_size_above_ceiling "$2"; then line="$line ERROR: above the $SIZE_CEILING_PERCENT % ceiling of the slot"; fi
   echo "$line"
+}
+
+# The verdict of the box session's P5 on an image (spec 095 R5.4): `OK <text>` or, above the size
+# ceiling, `KO <text>`, the text being the size line without the image's name. $1 the name, $2 the
+# application image.
+fw_size_verdict() {
+  _vline=$(fw_size_line "$1" "$2")
+  if fw_size_above_ceiling "$2"; then echo "KO ${_vline#"$1": }"; else echo "OK ${_vline#"$1": }"; fi
 }
 
 # A broken boot. $1 the log, $2 the way to count resets: `qemu` (the ROM's reset line, "rst:", seen
@@ -246,9 +271,10 @@ fw_has_quickjs() {
 # is garbage. A realigning function is `entry a1, N` with `and aX, a1, aY` and `add a1, a1, aZ`
 # among its next six instructions. A stack argument is reached at an offset of N or more from
 # `a1`: a load (`l32i aX, a1, M`), an address (`addi`/`addmi aX, a1, M`), or, past a load's
-# 1020-byte range, `movi aY, M` then `add aX, a1, aY`. $2, when given, names a function that must
-# be among the realigning ones (the positive control: the radio image's `worker_queue`, which
-# holds the channel). Fails closed: an ELF objdump cannot read, or no function at all, fails.
+# 1020-byte range, `movi aY, M` then `add aX, a1, aY`. Fails closed: an ELF objdump cannot read,
+# no function at all, or a function that masks `a1` in its first six instructions without the
+# `add a1, a1, aZ` this check knows, or that moves `a1` there by `movsp`, `sub` or a positive `addi`
+# (a realignment in another form, which it could not follow), fails. With fat LTO (spec 095) no function of the radio image realigns at all.
 # Prints the reason and returns 1; ESP-IDF's own `objdump`, found beside its compiler, is needed.
 fw_check_stack_args() {
   ESPRESSIF=${ESPRESSIF:-${SOLITE_ESPRESSIF:-$ROOT/firmware/.embuild/espressif}}
@@ -257,14 +283,15 @@ fw_check_stack_args() {
   [ -f "$1" ] || { echo "the stack-argument check found no ELF at $1."; return 1; }
   _asm=$(mktemp "${TMPDIR:-/tmp}/solite-asm.XXXXXX")
   "$objdump" -d --no-show-raw-insn "$1" >"$_asm" 2>/dev/null || { rm -f "$_asm"; echo "objdump could not read $1."; return 1; }
-  _found=$(python3 -I - "$_asm" "${2:-}" <<'EOF'
+  _found=$(python3 -I - "$_asm" <<'EOF'
 import re, sys
-asm, control = sys.argv[1], sys.argv[2]
+asm = sys.argv[1]
 NUM = r"(0x[0-9a-f]+|-?\d+)"
 name = frame = None
 body = []
 functions = 0
 realigning = []
+unknown = []
 found = []
 def close():
     global functions
@@ -272,10 +299,15 @@ def close():
         return
     functions += 1
     head = " ".join(body[:6])
-    if not (re.search(r"\band\s+a\d+, a1, a\d+", head) and re.search(r"\badd(\.n)?\s+a1, a1, a\d+", head)):
+    masks = re.search(r"\band\s+a\d+, (a1, a\d+|a\d+, a1)\b", head)
+    known = re.search(r"\badd(\.n)?\s+a1, (a1, a\d+|a\d+, a1)\b", head)
+    other = re.search(r"\b(movsp\s+a1,|sub\s+a1,|addi(\.n)?\s+a1, a1, [1-9])", head)
+    if (masks and not known) or other:
+        unknown.append(name)
+    if not (masks and known):
         return
     realigning.append(name)
-    after = next(i for i, l in enumerate(body[:6]) if re.search(r"\badd(\.n)?\s+a1, a1, a\d+", l)) + 1
+    after = next(i for i, l in enumerate(body[:6]) if re.search(r"\badd(\.n)?\s+a1, (a1, a\d+|a\d+, a1)\b", l)) + 1
     movi = {}
     for line in body[after:]:
         m = re.match(r"movi(\.n)?\s+(a\d+), " + NUM + r"$", line)
@@ -310,15 +342,15 @@ for line in open(asm):
 close()
 if functions == 0:
     print("NOFUNC"); sys.exit(0)
-if control and not any(control in n for n in realigning):
-    print("NOCONTROL"); sys.exit(0)
+if unknown:
+    print("UNKNOWN " + " ".join(unknown)); sys.exit(0)
 print("\n".join(found))
 EOF
 ) || { rm -f "$_asm"; echo "the stack-argument check could not read $1."; return 1; }
   rm -f "$_asm"
   case $_found in
     NOFUNC) echo "the stack-argument check found no function in $1's disassembly."; return 1 ;;
-    NOCONTROL) echo "the stack-argument check did not see $2 realign its stack (its positive control): the check no longer recognises a realignment."; return 1 ;;
+    UNKNOWN*) echo "a function masks its stack pointer in a form the stack-argument check does not follow (${_found#UNKNOWN }): extend the check before trusting it (D130)."; return 1 ;;
   esac
   [ -z "$_found" ] || { echo "a function realigns its stack and reads an argument passed on the stack (the argument is read off its slot, D130): $_found. Move the over-aligned local into a function of its own (#[inline(never)]), or pass fewer arguments."; return 1; }
   return 0

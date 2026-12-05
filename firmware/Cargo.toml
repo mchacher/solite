@@ -15,6 +15,10 @@ harness = false # no std test harness on the ESP32: the logic is tested on the M
 
 [profile.release]
 opt-level = "s"
+# Spec 095: link-time optimisation across all the crates and one codegen unit make the image about
+# 175 KB smaller (measured on the radio image). The cost is a longer link (about 25 s).
+lto = "fat"
+codegen-units = 1
 
 [profile.dev]
 debug = true
@@ -58,7 +62,9 @@ solite-core = { path = "../crates/core" }
 rquickjs = { version = "=0.14.0", default-features = false, features = ["bindgen", "allocator", "parallel"], optional = true }
 solite-sim = { path = "../crates/sim", optional = true }
 esp-idf-svc = "0.53"
-log = "0.4"
+# Spec 095: `release_max_level_info` compiles out `debug!` and `trace!` (the box logger prints info
+# and above only); no debug output can be turned on in a release image.
+log = { version = "0.4", features = ["release_max_level_info"] }
 # The QEMU image's script phase reads the realistic home's instances and builds the requests.
 serde_json = { version = "1", optional = true }
 # Signs the throwaway update files of the QEMU image's stack check (`update_check.rs`, D60).
