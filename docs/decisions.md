@@ -2879,10 +2879,11 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
 larger slot needs a new partition table, which only a USB flash of every box writes (D25).
 
 - **Decided**: the Rust release build uses `lto = "fat"` and `codegen-units = 1` (`opt-level` stays
-  `"s"`); `std` is built with `build-std-features = ["optimize_for_size"]` (no backtrace
-  symbolizer); `log` has `release_max_level_info`; ESP-IDF's assertions lose their text
-  (`CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y`). The radio image goes from 3447 KB (84 %) to
-  3004 KB (73 %), with the same log lines, API and partition table. Every image must stay under 80 %
+  `"s"`); `std` is built with `build-std-features = []` (no backtrace symbolizer, and not
+  `optimize_for_size`: see the stack rule); `log` has `release_max_level_info`; ESP-IDF's assertions
+  lose their text (`CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y`). On the tree of 2026-12-02
+  the radio image goes from 3506 KB (85 %) to 3140 KB (76 %), with the same log lines, API and
+  partition table. Every image must stay under 80 %
   of its slot (`SIZE_CEILING_PERCENT` in `scripts/lib/firmware.sh`): `validate.sh` fails, the box
   session's P5 is KO, `release.sh` refuses to sign; raising it is a decision, never a silent edit.
 - **Stack rule**: fat LTO inlined cold helpers with large locals into frames that stay live while
@@ -2891,8 +2892,19 @@ larger slot needs a new partition table, which only a USB flash of every box wri
   path above the scripts is `#[inline(never)]` (`apply_batch` in `run_metered`, `install_step` in the
   script phase), and the engine stack's unused bytes in the QEMU run are the check for the sim path only (it does
   not pass through `run_metered`): the radio image's `engine stack` and `http stack` are read on the
-  box, at least 2 KB unused each, and spec 095 does not merge before that session.
-- **Rejected**: `opt-level = "z"` (112 KB more, a speed risk before a box timing), `-Zlocation-detail=none`,
+  box, at least 2 KB unused each, and spec 095 does not merge before that session. The same holds
+  for the HTTP workers: on the box the LTO image overflowed a worker's 10 KB on the dashboard's
+  `GET` (`std`'s `optimize_for_size` gives every stable sort a 4 KB buffer on the stack, and LTO
+  merged it into about fifteen callers, `Home::list_widgets` among them; the worker's loop had the
+  job threads and the recipe thread's channel merged in, 3136 B against 1936 B without LTO). So
+  `std` is built without `optimize_for_size` (75 KB larger; its sort takes the buffer only past 20
+  items, out of line), the worker's cold paths (`job_thread::run`, `run_on_recipe_thread`,
+  `run_on_script_thread`, the order's wait) are `#[inline(never)]`, and each worker has 12 KB of
+  PSRAM (8 KB more in all): by the frames' sum the deepest `GET`, a list of more than 20 items,
+  leaves about 4.9 KB. The box session's B7.9 reads the `http stack` after a pass through the
+  interface's pages (at least `HTTP_STACK_MIN_KB`, 2).
+- **Rejected**: `std`'s `optimize_for_size` (75 KB, a 4 KB stack buffer in every stable sort),
+  `opt-level = "z"` (112 KB more, a speed risk before a box timing), `-Zlocation-detail=none`,
   `-Cpanic=immediate-abort` (no place or message for a panic), `ESP_ERR_TO_NAME_LOOKUP=n` (8 KB,
   unreadable errors), IPv6 off (changes the network), enterprise Wi-Fi off (no gain).
 - **Why**: size is bought where nothing the user or the scripts see changes; a ceiling makes the

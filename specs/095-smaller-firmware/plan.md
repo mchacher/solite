@@ -52,9 +52,11 @@ sources `scripts/lib/firmware.sh`); builds and QEMU through `validate.sh`.
 | 11 | Radio ELF (by hand, once) | `log::debug!` text of the core, e.g. `ping: no address for a device` | Present in step 0's radio ELF (`grep -ac`), absent after (R3; seen in the spec's measures: 1 before, 0 with the kept set) |
 | 12 | Panic and abort diagnostics (R2, R4), by hand once | The kept radio ELF: `grep -ac 'panicked at'` (the spec's measure: 2 before and with the kept set); then a scratch QEMU image of the box's build with a `panic!` at start (as `box-session.sh`'s rollback image does, line 1382, not committed) | The string is in the ELF; the QEMU log holds `panicked at <file>:<line>` and `fw_broken` returns 0 on it. An ESP-IDF assertion is not provoked (no cheap way); its `abort() was called` comes from the panic handler, which R4 does not touch |
 | 13 | `release.sh` (R5.5) | A test of the release's size step with an image above the ceiling, as the other release checks are tested (`crates/host/tests/release_workflow.rs` or the release script's own test) | The release fails with R5.5's message; under the ceiling it goes on |
-| 14 | No test (named) | The CI's ESP-IDF cache downloaded once (D84), observed on the pull request; the toolchain dropping `optimize_for_size` (Cargo's error) | Noted in the report |
+| 14 | No test (named) | The CI's ESP-IDF cache downloaded once (D84), observed on the pull request | Noted in the report |
 | 16 | `validate.sh --only qemu` with fat LTO and the two `#[inline(never)]` (Found while building) | Green; the engine thread's unused stack bytes (`engine stack N of 32768 unused`) noted against 3292 B on record (2026-11-27) |
 | 15 | Unchanged | `cargo test -p solite-host --test box_session_script`, `--test release_workflow` | Green apart from rows 1 to 6's and 13's changes |
+| 17 | `box_session_script.rs` (Found on the box) | The home group reads the 11 lists (B7.8 OK on the simulator; a page answering 500 is KO naming it); the outer run's B7.9 OK with `http stack 5 KB unused of 12 KB`, KO at 1 KB, KO on a `stack overflow in task` line | Green |
+| 18 | Frames (Found on the box) | `objdump -d` of the radio ELF: `entry a1, <n>` along the worker's `GET` paths, against `main`'s and the flashed LTO image's | The deepest `GET` under 7.5 KB by the sum (12 KB stack); then the box: B7.9 at least 2 KB |
 
 ## Validation
 

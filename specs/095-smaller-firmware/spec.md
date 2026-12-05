@@ -36,12 +36,13 @@ Two of the roadmap's levers are **already in place**: ESP-IDF is compiled for si
 (`CONFIG_COMPILER_OPTIMIZATION_SIZE=y` is in the built `sdkconfig`: `esp-idf-sys` sets it for a
 release build, so it is absent from `sdkconfig.defaults` but not unset), and ESP-IDF's debug and
 verbose log strings are already left out (`CONFIG_LOG_MAXIMUM_LEVEL=3`, info). The gain is in the
-Rust build: link-time optimisation, one codegen unit, and a `std` built for size.
+Rust build: link-time optimisation, one codegen unit, and a `std` without its backtrace symbolizer.
 
 ## Goals
 
 1. The radio image is about 434 KB smaller (83 % → 73 % of the slot) with no change the user
-   or the scripts can see: same log lines, same API, same partition table, same speed class
+   or the scripts can see (366 KB, 85 % → 76 %, on the tree of 2026-12-02 once `optimize_for_size`
+   was dropped after the box run: see "Found on the box"): same log lines, same API, same partition table, same speed class
    (`opt-level` stays `"s"`).
 2. The image stays small: `scripts/validate.sh` fails when any firmware image passes a ceiling
    of **80 % of the slot** (3,276 KB), as the interface's first load fails above its 170 KB budget.
@@ -69,16 +70,18 @@ Rust build: link-time optimisation, one codegen unit, and a `std` built for size
 Every firmware image is built with it (the box's, the QEMU images, the measuring image, the radio
 image, the release). Measured on the radio image: **−179,120 bytes (−175 KB)** alone.
 
-### R2: Rust's standard library built for size (`firmware/.cargo/config.toml`)
+### R2: Rust's standard library without its backtrace symbolizer (`firmware/.cargo/config.toml`)
 
-`[unstable]` keeps `build-std = ["std", "panic_abort"]` and adds
-`build-std-features = ["optimize_for_size"]`. Listing the features replaces Cargo's default ones,
-so `std` is built without its `backtrace` feature: the symbolizer of a panic's backtrace (`gimli`,
-`addr2line`, `miniz_oxide`, `rustc-demangle`) goes, which the box never runs (no
-`RUST_BACKTRACE`, no unwinder); `optimize_for_size` chooses the smaller algorithms of `core` and
-`alloc` (sorting, formatting), for the same results. A panic still prints
+`[unstable]` keeps `build-std = ["std", "panic_abort"]` and adds `build-std-features = []`.
+Listing the features replaces Cargo's default ones, so `std` is built without its `backtrace`
+feature: the symbolizer of a panic's backtrace (`gimli`, `addr2line`, `miniz_oxide`,
+`rustc-demangle`) goes, which the box never runs (no `RUST_BACKTRACE`, no unwinder). Not
+`optimize_for_size` (the smaller algorithms of `core` and `alloc`): it was in the list until the box
+run of 2026-12-02, and its stable sort keeps a 4 KB buffer on the stack at every call ("Found on
+the box"). A panic still prints
 `panicked at <file>:<line>:<column>:` and its message (the scripts' `fw_broken` reads it).
-Measured with R3, on top of R1: **−217,184 bytes (−212 KB)**.
+Measured with R3, on top of R1: **−217,184 bytes (−212 KB)** with `optimize_for_size`, of which
+75,104 bytes were `optimize_for_size`'s (measured on the tree of 2026-12-02).
 
 ### R3: The `log` crate's debug and trace calls compiled out (`firmware/Cargo.toml`)
 
@@ -173,6 +176,40 @@ then a reset. Not R2, R3 or R4 (they pass with R1 off).
 - Not done: a check of the radio image's frame sizes above `run_recipes`, and a depth script run
   on the radio image (an inbox line); the QEMU depth test runs on the sim harness's frames.
 
+## Found on the box
+
+The box session of 2026-12-02, radio image built with the release keys: every page of the
+interface passed but the home page. `GET /api/v1/dashboard/widgets` stopped the chip with
+`***ERROR*** A stack overflow in task http-worker has been detected.` and a restart; the `heap:`
+line before it read `http stack 0 KB unused of 10 KB`. `main`'s image on the same box (no LTO,
+same features): the dashboard 200, `http stack 5 KB unused of 10 KB`, engine stack 16 KB unused of
+32, internal RAM minimum 85 KB, PSRAM minimum 1644 KB.
+
+- **Cause** (the frames, `entry a1, <n>` in the radio ELFs, `objdump -d`): two things fat LTO did
+  to the worker's path. R2's `optimize_for_size` gives `std`'s stable sort (`sort`, `sort_by_key`,
+  and the `BTreeMap` `serde_json` collects for an object) a 4 KB buffer on the stack at every
+  call, even for two items (without it the buffer is in `driftsort_main`, `#[inline(never)]`,
+  taken past 20 items only); fat LTO merged that buffer into about fifteen callers, so
+  `Home::list_widgets` was 4176 B (96 B on `main`) and stayed live under the file's read and parse
+  (`read_file_widgets` 960 B, the storage's channel, `serde_json`); `api::failure` 4272 B,
+  `Home::list_users` 4240 B, `ListCursor::devices` 4160 B, `engine::apply_batch` 4784 B likewise.
+  And the worker's loop took `answer` with every job thread, the recipe thread's channel and the
+  order's wait: 3136 B against 1936 B on `main`. By the frames' sum the dashboard's `GET` needed
+  about 10.6 KB of the 10 KB.
+- **Fix**: `build-std-features = []` (R2 above; the image 75,104 bytes larger); `#[inline(never)]` on
+  `job_thread::run`, `run_on_recipe_thread`, `run_on_script_thread` and a new `order_reply`
+  (`firmware/src/http_server.rs`, `job_thread.rs`), the worker's loop 1488 B; and each worker's
+  stack 12 KB instead of 10 (`WORKER_STACK_BYTES`, PSRAM, 4 × 2 KB more): a list of more than 20
+  items still takes `driftsort_main`'s 4 KB, about 7.3 KB by the sum, which would leave 2.9 KB of 10.
+- **Expected** (frames' sum, an upper bound): the dashboard about 4.8 KB used (about 7.2 KB unused
+  of 12), the users, the failure answer and the lists of at most 20 items under 6 KB, a list of
+  more than 20 items about 7.3 KB (about 4.9 KB unused). The 4 KB merged frames are gone from the
+  engine thread too (`apply_batch` 800 B).
+- **Check**: the box session's B7.8 reads every list the interface's pages read (the dashboard's
+  widgets first) and B7.9 needs the next `heap:` line's `http stack` at least `HTTP_STACK_MIN_KB`
+  (2, `scripts/lib/firmware.sh`) unused, with no stack overflow in B7's serial log; the merge gate
+  below reads it.
+
 ## Levers measured and rejected
 
 | Lever | Saving (bytes) | Why rejected |
@@ -185,6 +222,7 @@ then a reset. Not R2, R3 or R4 (they pass with R1 off).
 | `-Zlocation-detail=none` (Rust) | −34,992 | A panic would no longer say where it happened, the first clue of a crash in the field |
 | `-Cpanic=immediate-abort` (Rust) | −52,528 | No panic message at all, nor the `panicked at` line `fw_broken` reads |
 | `CONFIG_LWIP_IPV6=n` | −24,048 | Changes what the box does on the network |
+| `build-std-features = ["optimize_for_size"]` (kept until the box run) | −75,104 (3,216,176 → 3,141,072 on the tree of 2026-12-02) | Its stable sort keeps 4 KB of stack at every call, which fat LTO merges into its callers: an HTTP worker overflowed on the box ("Found on the box") |
 
 ## Living spec delta
 
@@ -197,9 +235,15 @@ then a reset. Not R2, R3 or R4 (they pass with R1 off).
 - New ("Stays within a memory budget", line 2888 on `1e9fe9a`, after the sentence ending "one
   for the 17 requests' time on the box, not measured (it needs a relay paired)."):
   "The firmware is built for size (link-time optimisation across all its crates, Rust's standard
-  library built for size, ESP-IDF's assertions without their text), and every image must stay
+  library without its backtrace symbolizer, ESP-IDF's assertions without their text), and every image must stay
   under 80 % of its 4 MB slot, so an update always fits; `docs/memory-budget.md` keeps the radio
   image's size and what takes it."
+
+- Changed ("Runs a box session in one command", the home group's checks, after "a client that
+  stops reading"): "; then every list the interface's pages read, the dashboard's widgets first,
+  each answered 200, and on the box the `http stack` of the next `heap:` line at least 2 KB unused,
+  no stack overflow in the serial log" (found on the box, B7.8 and B7.9).
+- Changed (the update's installation): "more than a worker's 10 KB holds" → "12 KB".
 
 ### docs/memory-budget.md
 
@@ -231,8 +275,9 @@ Found by searching `75 %`, `75 percent`, `82 %`, `opt-level`, `build-std`, `ota_
 ## Acceptance criteria
 
 - [ ] `sh scripts/validate.sh --pre-merge` builds the four images (five builds) and is green; its
-      size lines show the radio image at least 400 KB below the same tree without R1 to R4 (the
-      criterion; about 3,000 KB, 73 %, as an indication: the tree moves as other specs merge).
+      size lines show the radio image at least 350 KB below the same tree without R1 to R4 (the
+      criterion: 400 KB before `optimize_for_size` was dropped; 366 KB measured, 3140 KB, 76 %, on
+      the tree of 2026-12-02).
 - [ ] `release.sh` refuses an image above the ceiling (test).
 - [ ] The engine's run in QEMU passes (`--only qemu`): heap peak, internal RAM minimum, the script
       phase, the stacks, as before; the figures are noted before and after.
@@ -248,7 +293,7 @@ Found by searching `75 %`, `75 percent`, `82 %`, `opt-level`, `build-std`, `ota_
       least 2 KB with a depth script recipe running (QEMU's figure is the sim path's only: it does
       not pass through `run_metered`), and the `http stack` unused of the `heap:` line at least
       2 KB after a login and a pass through the interface's pages (fat LTO changed every thread's
-      frames; QEMU has no HTTP server).
+      frames; QEMU has no HTTP server): the session's B7.8 and B7.9.
 
 ## Edge cases
 
@@ -258,16 +303,12 @@ Found by searching `75 %`, `75 percent`, `82 %`, `opt-level`, `build-std`, `ota_
   raises the ceiling, never a silent edit of the constant.
 - **The radio image alone was built** (`scope.sh` chose `radio`): its line is checked; the others
   were not built and are not checked.
-- **The toolchain drops or renames `optimize_for_size`** (an `esp` toolchain upgrade): the build
-  fails with Cargo's error, it does not silently grow.
 - **The CI's ESP-IDF cache**: its fallback key is `firmware/.cargo/config.toml` (D84); R2 changes
   that file, so the first CI run after the merge downloads ESP-IDF once.
 - **Build time**: fat LTO links longer (the radio image from clean: 104 s → 128 s on the Mac);
   the CI's firmware job time is noted before and after.
 - **An ESP-IDF assertion fails on a box**: `assert failed: 0x<PC>` without the expression;
   decoded with the ELF of that build (adding `assert failed` to `fw_broken` is a separate fix).
-- **QEMU's heap figures**: `optimize_for_size` changes `alloc`'s sort, which may allocate less
-  scratch; the QEMU limits (350 KB peak, 64 KB internal minimum) are the check.
 
 ## Sowel contract
 

@@ -4,7 +4,7 @@
 
 ```
 firmware/Cargo.toml          [profile.release] lto, codegen-units; log's max level   ─┐
-firmware/.cargo/config.toml  build-std-features = ["optimize_for_size"]               ├─► every firmware image
+firmware/.cargo/config.toml  build-std-features = []                                 ├─► every firmware image
 firmware/sdkconfig.defaults  CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y         ─┘   (box, QEMU, measuring, radio, release)
 
 app.bin (esptool elf2image) ─► fw_size_line (75 % warning, 80 % ERROR) ─► validate.sh fails above 80 %
@@ -70,7 +70,9 @@ No data. One constant: `SIZE_CEILING_PERCENT=80` in `scripts/lib/firmware.sh`, n
 | File | Change |
 | ---- | ------ |
 | `firmware/Cargo.toml` | `[profile.release]`: `lto = "fat"`, `codegen-units = 1` beside `opt-level = "s"`; `log = { version = "0.4", features = ["release_max_level_info"] }`; comments citing spec 095 |
-| `firmware/.cargo/config.toml` | `[unstable]`: `build-std-features = ["optimize_for_size"]`, with the comment (no `backtrace`: the box never prints one) |
+| `firmware/.cargo/config.toml` | `[unstable]`: `build-std-features = []`, with the comment (no `backtrace`: the box never prints one; no `optimize_for_size`: its sort's 4 KB stack buffer, found on the box) |
+| `firmware/src/http_server.rs`, `firmware/src/job_thread.rs` | After the box run: `WORKER_STACK_BYTES` 12 KB; `#[inline(never)]` on `job_thread::run`, `run_on_recipe_thread`, `run_on_script_thread` and the new `order_reply` |
+| `scripts/box-session.sh`, `scripts/lib/firmware.sh`, `crates/host/tests/box_session_script.rs` | After the box run: the home group's check 8 (the interface's lists, then a wait of `SOLITE_SESSION_HEAP_WAIT`, 250 s, on a box) and B7.9 (`http stack` of the last `heap:` line at least `HTTP_STACK_MIN_KB`, 2; no stack overflow in the log); tests for both |
 | `firmware/sdkconfig.defaults` | `CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y`, with the comment (for every image) |
 | `firmware/Cargo.lock` | Unchanged expected (`log`'s feature adds no crate); committed if Cargo rewrites it |
 | `scripts/lib/firmware.sh` | `SIZE_CEILING_PERCENT=80`; `fw_size_line` appends `ERROR: above the 80 % ceiling of the slot` above it; a function `fw_size_above_ceiling <app.bin>` (exit 0 when above), used by the two callers so the rule is written once |

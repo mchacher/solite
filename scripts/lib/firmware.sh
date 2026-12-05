@@ -10,6 +10,9 @@
 # The engine's limits, in KB (spec 016 R4.4): heap peak (D27) and internal RAM minimum free.
 PEAK_LIMIT_KB=350
 INTERNAL_MIN_KB=64
+# The HTTP workers' stack kept unused after a pass through the interface's pages, in KB (spec 095:
+# the box session's B7.9, read from the `heap:` line's `http stack`).
+HTTP_STACK_MIN_KB=2
 # The ceiling of an image's size, in percent of the ota_0 slot (spec 095): above it validate.sh
 # fails, the box session's P5 is KO and release.sh refuses to sign. Raised by a decision, never by
 # a silent edit.

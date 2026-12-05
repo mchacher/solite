@@ -68,7 +68,7 @@ stay on the `backup` thread's stack, inside its 10 KB.
 | The engine: devices, zones, equipments, recipes, events, live queues, orders, largest answer, save path | the core's `MAX_*` (`devices::MAX_DEVICES` 64, `zones::MAX_ZONES` 32, `equipments::MAX_EQUIPMENTS` 64, `recipes::MAX_INSTANCES` 16, ...) | 1024 KB (ceiling; measured 676 KB, spec 044). Realistic home: 300 KB (ceiling; measured 173 KB), shown beside, not added | Large allocations in PSRAM; small ones first in internal RAM, see below | M |
 | Transport buffers outside the core: the HTTP server's and the WebSocket's read and write buffers | 4 HTTP workers, `live::MAX_CLIENTS` 4 clients, about 8 KB each | 64 KB | PSRAM | E, from the ESP-IDF HTTP server's default buffer sizes; the box holds no `tungstenite` buffers (the Mac host's WebSocket library): its WebSocket is ESP-IDF's, inside the server's own buffers; the request head's scratch, `CONFIG_HTTPD_MAX_REQ_HDR_LEN` 4096 (1024 before spec 035, for the backup's password header), held by ESP-IDF's server (one per server as far as the sources are remembered, not per socket): at most 3 KB more, inside the 64 KB (E, not read in the sources here) |
 | The radio image's HTTP body buffers: one per worker, `MAX_BODY_BYTES` + 1 each, allocated once in PSRAM (spec 023) | 4 workers × (32 KB + 128 bytes) (spec 053: 16 KB before) | 128 KB, **not added**: the engine's worst case already counts 4 bodies of 32 KB (above); beside the realistic home, which does not count them, they add 128 KB | PSRAM | E, from the bound |
-| The radio image's HTTP workers' stacks (`CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY`, spec 023) | 4 workers × 10 KB | 40 KB | PSRAM | E, from the setting |
+| The radio image's HTTP workers' stacks (`CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY`, spec 023; 12 KB each since spec 095, 10 KB before) | 4 workers × 12 KB | 48 KB | PSRAM | E, from the setting |
 | One TLS session at a time (mbedTLS, buffers in PSRAM by `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`): the release check and pull of spec 039, through ESP-IDF's HTTP client; the 409s of the core forbid a second session (a check, a pull, the automatic check, a recipe job, a catalogue refresh: one job at a time, spec 042) | 1 session; default 16 KB input and 16 KB output records | 64 KB (about 40 to 50 KB steady, more during the handshake that parses a certificate) | PSRAM | E, ESP-IDF and mbedTLS documentation figures; the on-box check of spec 039 reads the internal RAM minimum during a check, and this row is filled from it |
 | Update: the one 4096-byte chunk buffer of the OTA thread, allocated once (spec 032); the image is streamed and never held whole, and ESP-IDF's flash write copies from PSRAM through its own internal bounce buffer | 1 update at a time (`update::CHUNK_BYTES`) | 4 KB | PSRAM | M for the core's part (1 MB through a counting fake peaks at under 5 KB of heap), E for the box |
 | Backup (spec 035): one job at a time (export or restore), each with one 4096-byte chunk buffer on the heap (`backup::CHUNK_BYTES`; the box's export holds two, the archive reader's and the HTTP server's send buffer, `http_server.rs`) and the manifest (under 4 KB, `MAX_MANIFEST_BYTES`); the archive is streamed and never held whole; the hash, MAC and cipher states and the key derivation (under 1 KB in all) are on the stack of the `backup` thread that runs the job (internal RAM, see the internal RAM table) | 1 job (`backup::MAX_FILES` 9 files, 2 MiB at most) | 10 KB | PSRAM | M for the core's part (a 1 MB archive through counting fakes peaks at about 5 KB of heap exported and about 10 KB restored, `full_backup_memory`, bound 32 KB), E for the box |
@@ -103,7 +103,7 @@ never taken by an allocation that may go to PSRAM.
 | Task stacks: main (8 KB, `CONFIG_ESP_MAIN_TASK_STACK_SIZE`), 4 HTTP workers, the radio loop, the WebSocket writer | 64 KB | E, usual ESP-IDF stack sizes; the firmware sets only the main task's stack |
 | The radio image: the engine thread's stack (32 KB) and the UART's two rings (4 KB receive, 1 KB transmit), all internal RAM | 37 KB, inside the 64 KB of task stacks above for the stack; measured on the box: engine stack 27 KB unused of 32 KB, receive ring highest use 262 B of 4096 B; script calls run on this stack too (spec 041): a script recursing to its 16 KB stack limit and calling the engine at its deepest leaves 5808 bytes of the 32 KB unused in QEMU (the sim image's engine thread, 2026-11-26), so the stack stays 32 KB | E (set in `firmware/src/radio_engine.rs` and `radio_uart.rs`), M for the use (2026-11-22) |
 | The radio image's OTA thread's stack (spec 032): every flash call of an update and the probation's tick, in internal RAM for the whole run because the flash cannot be written from a PSRAM stack; it never runs the signature check (the `update` thread does) | 6 KB, **not added**: one more thread inside the 64 KB of task stacks above, and the 99 KB left below absorbs it; the box run of spec 032 reads the internal RAM free after an update. Its heaviest call, ESP-IDF's image check at the end of an installation (`esp_ota_end` runs `esp_image_verify`), used 2.45 KB of a stack in QEMU (2026-11-25, on the running image) | E, from the setting in `firmware/src/ota.rs`; M in QEMU for the image check |
-| The radio image's `update` thread's stack (spec 032, D60): an update's installation runs on it (the body read, the header's Ed25519 check, the image's SHA-256, the answer), because the signature check needs about 9 KB of stack and an API worker has 10 KB with its own frames (the box overflowed on 2026-11-25); started for the request and ended with it; it logs `update: thread stack <n> of 16384 bytes never used` at its end | 16 KB during an update, **not added**: the 99 KB left below absorbs it; a request whose thread cannot get the block answers 503. Simultaneous uploads each take their 16 KB before the second is refused 409 (at most 4, one per worker, 64 KB for a moment). The whole installation used 9.8 KB of an Xtensa stack in QEMU (a bare thread 0.76 KB, the signature check alone 9.2 KB); the QEMU run's check (three installations on this thread) leaves 5940 of 16384 bytes unused and fails below 2048 | E, from the setting in `firmware/src/job_thread.rs`; M in QEMU (2026-11-25) |
+| The radio image's `update` thread's stack (spec 032, D60): an update's installation runs on it (the body read, the header's Ed25519 check, the image's SHA-256, the answer), because the signature check needs about 9 KB of stack and an API worker has 12 KB with its own frames (10 KB when the box overflowed on 2026-11-25); started for the request and ended with it; it logs `update: thread stack <n> of 16384 bytes never used` at its end | 16 KB during an update, **not added**: the 99 KB left below absorbs it; a request whose thread cannot get the block answers 503. Simultaneous uploads each take their 16 KB before the second is refused 409 (at most 4, one per worker, 64 KB for a moment). The whole installation used 9.8 KB of an Xtensa stack in QEMU (a bare thread 0.76 KB, the signature check alone 9.2 KB); the QEMU run's check (three installations on this thread) leaves 5940 of 16384 bytes unused and fails below 2048 | E, from the setting in `firmware/src/job_thread.rs`; M in QEMU (2026-11-25) |
 | The radio image's `backup` thread's stack (spec 035, D59): an export or a restore runs on it, because every flash access, a read too, turns the caches off, which ESP-IDF refuses from a PSRAM stack (the API workers'); started for the job and ended with it, one job at a time (the `impacts` thread of spec 071 can run beside it); it logs `backup: thread stack <n> of 10240 bytes never used` at its end | 10 KB during a job, **not added**: the 99 KB left below absorbs it; a job whose thread cannot get the block answers 503 | E, from the setting in `firmware/src/job_thread.rs` |
 | The radio image's `impacts` thread's stack (spec 071, D98, spec 075, D128): every call of the impacts' storage handle (`JobStorage`): the reads and writes of `mode-impacts.json`, `dashboard-widgets.json` (the dashboard's five routes and the drop of an equipment's or a zone's widgets), `users.json` (a login, the accounts' routes) and the energy file's removal (a zone page's modes, a mode's answer, an impact set or removed, the read when a mode turns on) runs on it, because the flash cannot be touched from a PSRAM stack (the API workers', the `script` thread's); **one thread made at boot, for the whole run** (D128), the calls handed to it through a channel of one call, one at a time (each call already held the home's lock): a thread started and joined for each call lost 176 bytes of internal RAM for good (below); it logs `impacts: thread stack <n> of 10240 bytes never used` at each new low | 10 KB **added**, permanent (a line of the sum below; before D128 it was held during each call only); QEMU's check, a write then 200 reads: **7244 of 10240 bytes unused**, 0 bytes of internal RAM lost over the 200 calls (2026-12-02); when the boot cannot make the thread it is logged and every call fails (a change answers 500, a read gets no impacts) | E for the size, M in QEMU for the use (`firmware/src/storage.rs`, `JobStorage`) |
 | The radio image's `script` thread's stack (spec 041, D74; in PSRAM since spec 045, D83): the handler of every non-`GET` `/api/v1/*` request but the account's (`/api/v1/auth/*`, which stay on the worker) runs on it (a create, an update, a settle or a validation can start or call a script, which must not run on an API worker's 10 KB stack in PSRAM: the JavaScript stack alone is 16 KB), the request's body, the gate and the router above. **One thread made at boot, for the whole run**, the requests handed to it through a channel, one at a time: a thread started for each request needed a free internal block of 32 KB each time, which the fragmentation of the internal RAM could refuse for every write (503). Its stack is in PSRAM (`MALLOC_CAP_SPIRAM`, as the API workers'; nothing it runs touches the flash, and `storage.rs` refuses a flash call from a PSRAM stack) | 32 KB of PSRAM, **0 of the internal RAM** (spec 045: the line of the sum below is gone, and the 44 KB internal minimum seen on the box with two script recipes is 32 KB higher at its lowest, during a recipe job, and about 12 KB higher with no job, the permanent `recipe` thread's 20 KB being held; its box figure is in spec 045's result); measured in QEMU running the router's create of an instance whose `start` recurses to the stack limit and calls the engine at its deepest, on this PSRAM stack: 7512 bytes of the 32 KB unused (2026-11-27; 8016 on an internal stack, 2026-11-26) | M in QEMU, from the setting in `firmware/src/scripts.rs` |
@@ -152,14 +152,17 @@ The radio image's application, as `esptool elf2image` writes it (the size line o
 | With spec 042 (2026-11-27): the install, update and removal code, the catalogue and the file checks, minus the script's 15 KB of source | 2966 KB | 72 % |
 | With spec 046 (2026-11-27): the native `motion-light` recipe's code (its crate, its registration) gone from the radio image, 34 KB smaller | 2932 KB | 71 % |
 | Before spec 095 (`main` at the merge of spec 093, 2026-12-02, `opt-level = "s"`, no LTO) | 3447 KB (3,512,336 bytes at `1e9fe9a`, 3430 KB) | 84 % (83 % at `1e9fe9a`) |
-| With spec 095 (2026-12-02): built for size, 440 KB smaller | 3,076,512 bytes (3004 KB) | 73 % |
+| With spec 095 (2026-12-02, before the box run): built for size, 440 KB smaller, `std` with `optimize_for_size` | 3,076,512 bytes (3004 KB) | 73 % |
+| `main` at `4525b5d` (2026-12-02, no LTO, with the update and recipe keys) | 3,590,992 bytes (3506 KB) | 85 % |
+| With spec 095 on that tree, after the box run (2026-12-02, with the keys): `std` without `optimize_for_size`, 366 KB smaller than `main` | 3,216,176 bytes (3140 KB) | 76 % |
 
 The difference, **134,560 bytes (131 KB)**, is the TLS client (ESP-IDF's HTTP client, `esp-tls`, the
 client side of mbedTLS), the common certificate bundle (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN`,
 the authorities of most of the web in one table in the flash) and the release code of the core and
 `fetch.rs`; the split between them is not measured. The bundle is in flash only (a verification
-reads it there). With spec 095 the image is under the 75 % the size line warns about and under the
-80 % ceiling `validate.sh` enforces; the update's slot fits it.
+reads it there). With spec 095 the image is under the 80 % ceiling `validate.sh` enforces, above
+the 75 % the size line warns about (since `optimize_for_size` was dropped for the stack, below); the
+update's slot fits it.
 
 The scripts' share (spec 041, R6.4): the QEMU image's script build (`sim,scripts`) is 2,298,608 bytes against
 1,528,656 for the same image without them (`sim`), **769,952 bytes (752 KB)** for QuickJS, `rquickjs`, the shim
@@ -193,7 +196,7 @@ Levers kept, measured on the radio image of `1e9fe9a` (3,512,336 bytes before):
 | Lever | Saving |
 | ----- | ------ |
 | `lto = "fat"`, `codegen-units = 1` (`firmware/Cargo.toml`) | 179,120 bytes |
-| `build-std-features = ["optimize_for_size"]` (no backtrace symbolizer) and `log`'s `release_max_level_info` (`firmware/.cargo/config.toml`, `firmware/Cargo.toml`) | 217,184 bytes together |
+| `build-std-features = []` (no backtrace symbolizer) and `log`'s `release_max_level_info` (`firmware/.cargo/config.toml`, `firmware/Cargo.toml`) | 217,184 bytes together with `optimize_for_size`, of which 75,104 bytes were `optimize_for_size`'s (measured on the tree of 2026-12-02: 3,141,072 bytes with it, 3,216,176 without), dropped after the box run |
 | `CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y` (`firmware/sdkconfig.defaults`) | 48,048 bytes |
 | Together | 444,352 bytes (434 KB) |
 
@@ -201,16 +204,48 @@ Levers measured and rejected: `opt-level = "z"` (another 112 KB, slower on login
 a box timing), `CONFIG_ESP_ERR_TO_NAME_LOOKUP=n` (7,904 bytes, unreadable error lines),
 `CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n` (528 bytes), `-Zlocation-detail=none` (34,992 bytes, a panic
 without its place), `-Cpanic=immediate-abort` (52,528 bytes, no panic message), `CONFIG_LWIP_IPV6=n`
-(24,048 bytes, changes the network). ESP-IDF's size optimisation and its log level were already in place.
+(24,048 bytes, changes the network), `build-std-features = ["optimize_for_size"]` (75,104 bytes: kept
+until the box run of 2026-12-02, dropped for the stack, below). ESP-IDF's size optimisation and its
+log level were already in place.
 
 The ceiling: `SIZE_CEILING_PERCENT=80` in `scripts/lib/firmware.sh`, 3,355,443 bytes of the 4 MB slot.
 `validate.sh` fails, the box session's P5 is KO and `release.sh` refuses to sign above it.
 
-The engine thread's stack with fat LTO (D126): `engine stack 4984 of 32768 unused` in the QEMU run under
-a script at QuickJS's limit (3292 B on 2026-11-27 without LTO). That figure is the sim path's only
-(`script_phase::run`, not `run_metered`); the radio image's `engine stack` and `http stack` under fat
-LTO are read on the box (spec 095's merge gate: at least 2 KB unused each, with a depth script
-recipe running, and after a login and a pass through the interface's pages).
+The stacks with fat LTO (D126). Fat LTO inlines a cold helper with large locals into its caller,
+whose frame then stays live under everything the caller calls; and `std` built with
+`optimize_for_size` gives every stable sort (`sort`, `sort_by_key`, a `BTreeMap` collected from an
+iterator, as `serde_json` builds an object) a 4 KB buffer on the stack at every call, even for two
+items, which LTO merged into about fifteen callers. On the box (2026-12-02) the dashboard's `GET
+/api/v1/dashboard/widgets` then overflowed an HTTP worker's 10 KB (`A stack overflow in task
+http-worker`, a restart; the `heap:` line before it read `http stack 0 KB unused of 10 KB`;
+`main`'s image, no LTO, read 5 KB unused, engine stack 16 KB unused of 32). The frames, summed
+from `entry a1, <n>` in the radio ELF (`objdump -d`), on the worker's path:
+
+| Frame | `main` (no LTO) | Fat LTO, as flashed | Spec 095 now |
+| ----- | --------------- | ------------------- | ------------ |
+| The worker's loop and `answer` (`start_workers`' closure) | 1936 B | 3136 B (the job threads, the recipe thread's channel and the order wait merged in) | 1488 B |
+| `handle_guarded`, `dispatch` | 848 B | 928 B | 928 B |
+| `Home::list_widgets` | 96 B | 4176 B (the sort's 4 KB) | 96 B |
+| `api::failure`, `Home::list_users`, `ListCursor::devices` | 224, 96, 64 B | 4272, 4240, 4160 B | 224, 224, 80 B |
+| `engine::apply_batch` (engine thread) | inlined | 4784 B | 800 B |
+| The dashboard's `GET`, by the frames' sum | about 5 KB (the box read 5 KB unused) | about 10.6 KB, over the 10 KB (the box overflowed) | about 4.8 KB |
+| Deepest `GET`: a list of more than 20 items (`std`'s `driftsort_main`, 4144 B, out of line) | about 7.6 KB | about 8.7 KB | about 7.3 KB |
+
+The sums take the deepest path the disassembly shows below each handler, the storage's channel and
+`serde_json` included, but not the heap's error logging or a panic, and they count a handler's
+`POST` branches too: an upper bound, which the box's two readings agree with (`main`'s 5 KB used,
+the LTO image's overflow). Spec 095 keeps `std` without `optimize_for_size`
+(its stable sort takes the 4 KB buffer only past 20 items, in `driftsort_main`, never inlined),
+keeps `job_thread::run`, `run_on_recipe_thread`, `run_on_script_thread` and the order's wait out of
+line, and gives each worker 12 KB (4 × 2 KB more of PSRAM): the deepest `GET`, a list of more than
+20 items, leaves about 4.9 KB unused by the sum (2.9 KB with 10 KB). The box session checks it:
+B7.8 reads every list the interface's pages read, then B7.9 needs at least `HTTP_STACK_MIN_KB` (2)
+of `http stack` unused in the next `heap:` line, and no stack overflow in the serial log.
+
+The engine thread: `engine stack 4984 of 32768 unused` in the QEMU run under a script at QuickJS's
+limit with `optimize_for_size` (3292 B on 2026-11-27 without LTO). That figure is the sim path's
+only (`script_phase::run`, not `run_metered`); the radio image's `engine stack` under fat LTO is
+read on the box (spec 095's merge gate: at least 2 KB unused with a depth script recipe running).
 
 ## Not counted
 

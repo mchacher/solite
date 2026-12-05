@@ -282,6 +282,7 @@ fn group_in(dir: &Path, name: &str, addr: &str, envs: &[(&str, &str)]) -> Out {
         .env("SOLITE_SESSION_DIR", dir)
         .env("SOLITE_BOX_ADDRESS", addr)
         .env("SOLITE_PASSWORD_FILE", dir.join("password"))
+        .env("SOLITE_SESSION_HEAP_WAIT", "0")
         .envs(envs.iter().copied());
     let output = command.output().expect("sh runs the script");
     Out {
@@ -545,6 +546,12 @@ fn the_home_group_with_the_location_in_the_environment_sets_it_and_reads_it_back
     out.skipped("B7.6", "box only");
     out.skipped("B7.7", "box only");
     assert_eq!(
+        out.status("B7.8"),
+        "OK (11 pages answered 200)",
+        "{}",
+        out.text
+    );
+    assert_eq!(
         fs::read_to_string(dir.path().join("location")).unwrap(),
         "45.0\n5.0\nEurope/Paris\n"
     );
@@ -573,6 +580,21 @@ fn the_home_group_without_a_location_puts_the_settings_back_and_skips_the_sun_ti
     out.ok("B7.5");
     assert!(!dir.path().join("location").exists());
 }
+
+/// The lists the interface's pages read, which the home group's check 8 asks for (spec 095).
+const PAGES: [&str; 11] = [
+    "/api/v1/dashboard/widgets",
+    "/api/v1/devices",
+    "/api/v1/equipments",
+    "/api/v1/zones",
+    "/api/v1/modes",
+    "/api/v1/recipes",
+    "/api/v1/recipe-instances",
+    "/api/v1/users",
+    "/api/v1/settings",
+    "/api/v1/system/resources",
+    "/api/v1/plugins",
+];
 
 /// A box whose settings hold a location and whose clock never sets: the aggregation's `sunrise`
 /// stays `null`.
@@ -615,6 +637,7 @@ fn home_fake(devices: Arc<Mutex<String>>, sunrise: &'static str) -> Handler {
             }
         }
         ("GET", "/api/v1/devices") => (200, devices.lock().unwrap().clone()),
+        ("GET", page) if PAGES.contains(&page) => (200, "[]".into()),
         _ => (404, r#"{"error":"Not found"}"#.into()),
     }
     })
@@ -655,6 +678,36 @@ fn a_restore_refused_for_presence_or_pairing_is_not_checked_rather_than_ko() {
         );
         out.skipped("B7.1", &format!("exported; restore not checked ({reason})"));
     }
+}
+
+#[test]
+fn a_page_that_does_not_answer_200_is_a_ko_of_check_8_naming_it() {
+    let devices = Arc::new(Mutex::new("[]".to_string()));
+    let inner = home_fake(devices, "none");
+    let handler: Handler = Arc::new(move |r: &Req| {
+        if r.method == "GET" && r.path == "/api/v1/dashboard/widgets" {
+            (500, r#"{"error":"Internal error"}"#.to_string())
+        } else {
+            inner(r)
+        }
+    });
+    let port = fake_server(handler);
+    let (out, _dir) = group(
+        "home",
+        &format!("127.0.0.1:{port}"),
+        &[
+            ("SOLITE_PASSWORD", PASSWORD),
+            ("SOLITE_SESSION_API_ONLY", "1"),
+            ("SOLITE_SESSION_CLOCK_WAIT", "1"),
+        ],
+    );
+    assert_eq!(
+        out.status("B7.8"),
+        "KO (/dashboard/widgets 500)",
+        "{}",
+        out.text
+    );
+    assert_eq!(out.code, 1, "{}", out.text);
 }
 
 #[test]
@@ -747,6 +800,7 @@ fn busy_fake(fifth_answers_200: bool) -> Handler {
         ),
         // A script the client never reads: the answer is larger than any buffer.
         ("GET", "/assets/index-abc123.js") => (200, "x".repeat(8 * 1024 * 1024)),
+        ("GET", page) if PAGES.contains(&page) => (200, "[]".into()),
         _ => (404, r#"{"error":"Not found"}"#.into()),
     })
 }
@@ -1084,7 +1138,8 @@ write_serial() {
     echo "I (200) storage: /data, 40 KB used of 8064 KB"
     [ -n "$FAKE_NO_RESUMED" ] || echo "I (300) network: resumed, channel 15, PAN 0x3C3D"
     echo "I (400) memory-network: internal 120 KB free (largest block 60 KB), psram 1800 KB free of 2048 KB"
-    echo "I (500) heap: internal 90 KB free (min 80 KB), largest block 45 KB, psram 1900 KB free (min 1850 KB), largest block 1800 KB, engine stack 20 KB unused of 32 KB"
+    echo "I (500) heap: internal 90 KB free (min 80 KB), largest block 45 KB, psram 1900 KB free (min 1850 KB), largest block 1800 KB, engine stack 20 KB unused of 32 KB, http stack ${FAKE_HTTP_STACK:-5} KB unused of 12 KB"
+    [ -z "$FAKE_OVERFLOW" ] || echo "***ERROR*** A stack overflow in task http-worker has been detected."
     [ -z "$FAKE_LEAK" ] || echo "I (600) leak: $FAKE_LEAK"
   } > "$1"
 }
@@ -1300,6 +1355,7 @@ impl Session {
             .env("SOLITE_SESSION_ROLLBACK_WAIT", "2")
             .env("SOLITE_SESSION_POLL", "1")
             .env("SOLITE_SESSION_CLOCK_WAIT", "1")
+            .env("SOLITE_SESSION_HEAP_WAIT", "0")
             .env("FAKE_LOG", root.join("log"))
             .env("FAKE_STATE", root.join("state"))
             .env("FAKE_DATA", root.join("data"))
@@ -1312,7 +1368,9 @@ impl Session {
             .env_remove("FAKE_WRITES")
             .env_remove("FAKE_NO_RESUMED")
             .env_remove("FAKE_BUILD_FAIL")
-            .env_remove("FAKE_LEAK");
+            .env_remove("FAKE_LEAK")
+            .env_remove("FAKE_HTTP_STACK")
+            .env_remove("FAKE_OVERFLOW");
         for (key, value) in &self.extra {
             command.env(key, value);
         }
@@ -1517,6 +1575,14 @@ fn the_nominal_pass_flashes_once_runs_the_groups_inside_saves_and_gives_a_verdic
     assert!(
         calls.contains(&format!("builder rollback {} key:", tree_version_plus(2))),
         "{calls}"
+    );
+    // B7.9 reads the http stack of B7's serial log, after the pages (B7.8).
+    out.ok("B7.8");
+    assert_eq!(
+        out.status("B7.9"),
+        "OK (5 KB unused of 12 KB after the pages)",
+        "{}",
+        out.text
     );
     // B8 against the simulator: no key, the checks after the 401 are skipped.
     out.ok("B8.1");
@@ -1749,6 +1815,38 @@ fn a_missing_version_line_in_the_copy_of_head_is_a_ko_of_p4_naming_the_line() {
     let status = out.ko("P4");
     assert!(
         status.contains("no version line under [package] in box-session-tree/firmware/Cargo.toml"),
+        "{status}"
+    );
+}
+
+#[test]
+fn an_http_stack_below_2_kb_after_the_pages_is_a_ko_of_b7() {
+    let session = Session::new()
+        .with("FAKE_HTTP_STACK", "1")
+        .with("SOLITE_SESSION_TEST_HOST", "1")
+        .with("SOLITE_SESSION_RATE_WAIT", "0");
+    let out = session.flash(&[]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert_eq!(
+        out.status("B7.9"),
+        "KO (1 KB unused of 12 KB, below 2 KB)",
+        "{}",
+        out.text
+    );
+    out.ko("B7");
+}
+
+#[test]
+fn a_stack_overflow_in_the_serial_log_is_a_ko_of_b7_whatever_the_heap_line_says() {
+    let session = Session::new()
+        .with("FAKE_OVERFLOW", "1")
+        .with("SOLITE_SESSION_TEST_HOST", "1")
+        .with("SOLITE_SESSION_RATE_WAIT", "0");
+    let out = session.flash(&[]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    let status = out.ko("B7.9");
+    assert!(
+        status.contains("A stack overflow in task http-worker"),
         "{status}"
     );
 }

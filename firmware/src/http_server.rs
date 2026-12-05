@@ -10,7 +10,7 @@
 //! its stack in internal RAM, while the worker waits for it. The handler of every request that is not a
 //! `GET` (it can start or call a script recipe, spec 041) runs on the `script` thread, made once at
 //! boot, its 32 KB stack in PSRAM (nothing it runs touches the flash, D83), one request at a time: a
-//! worker's 10 KB cannot hold the script's 16 KB stack.
+//! worker's 12 KB cannot hold the script's 16 KB stack.
 
 use std::ffi::{CStr, CString};
 use std::io::Read;
@@ -62,8 +62,11 @@ use crate::ui_files::UI_FILES;
 
 /// Each worker's stack, in PSRAM (R9.4): the workers never touch the flash (a read neither: it
 /// turns the caches off, which ESP-IDF refuses from a stack in PSRAM), and never run the update's
-/// signature check (9 KB of stack alone, D60).
-pub const WORKER_STACK_BYTES: usize = 10 * 1024;
+/// signature check (9 KB of stack alone, D60). 12 KB since spec 095 (10 KB before): a `GET` of a
+/// list of more than 20 items sorts it with `std`'s stable sort, whose 4 KB buffer on the stack
+/// sits under the worker's own frames, about 7.3 KB by the frames' sum; 12 KB leaves about 4.9 KB
+/// of it unused, where the box session's check asks for 2 KB (D126).
+pub const WORKER_STACK_BYTES: usize = 12 * 1024;
 /// Each worker's body buffer, in PSRAM (R4.4): one byte more than a body may hold.
 const BODY_BUFFER_BYTES: usize = MAX_BODY_BYTES + 1;
 /// The server's task stack, in internal RAM.
@@ -267,7 +270,9 @@ pub fn start_recipe_thread() -> bool {
 }
 
 /// Runs a recipe job on the `recipe` thread and waits for it. `Err` when the thread is not there
-/// (it could not start, or it ended): the job did not run.
+/// (it could not start, or it ended): the job did not run. Out of line, as `job_thread::run`
+/// (spec 095): its channels stay out of the worker's frame.
+#[inline(never)]
 fn run_on_recipe_thread(
     raw: &Raw,
     ticket: RecipeTicket,
@@ -292,7 +297,9 @@ fn run_on_recipe_thread(
 }
 
 /// Runs the request on the `script` thread and waits for its reply (one at a time). `None` when
-/// the thread is not there (it could not start, or it ended).
+/// the thread is not there (it could not start, or it ended). Out of line (spec 095), as
+/// `run_on_recipe_thread`.
+#[inline(never)]
 fn run_on_script_thread(request: &Request<'_>) -> Option<Reply> {
     let jobs = SCRIPT_JOBS.get()?;
     let _waiting = liveness::waiting(Watched::Script);
@@ -938,6 +945,17 @@ fn answer_restore(
     false
 }
 
+/// An order waits for the radio loop's answer, without the lock. Out of line (spec 095): fat LTO
+/// otherwise merges the order queue's wait into the worker's frame, under every request.
+#[inline(never)]
+fn order_reply(reply: Reply, api: &Api) -> Reply {
+    match reply {
+        Reply::Order(wait) => Reply::Whole(order_response(wait)),
+        Reply::ZoneOrder(ticket) => Reply::Whole(zone_order_response(&api.home, ticket, wall_ms())),
+        other => other,
+    }
+}
+
 /// A worker's answer to one request, as the host's `answer` (`crates/host/src/serve.rs`).
 fn answer(job: Job, buffer: &mut [u8], api: &Api) {
     let Job { raw, head, _slot } = job;
@@ -1000,7 +1018,7 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
     };
     // A request that changes something can start a script (an instance's start, a settle, a
     // validation): its handler runs on the `script` thread, made at boot, its 32 KB stack in PSRAM
-    // and sized for the script's own (D83), never on this worker's 10 KB (spec 041 R3.4).
+    // and sized for the script's own (D83), never on this worker's 12 KB (spec 041 R3.4).
     // One at a time: the home's lock serialises them anyway. A `GET` never reaches a script, nor
     // do the account's routes (`/api/v1/auth/*`: the login's password hash must not hold every
     // other write behind it); they stay on this worker, as they were before scripts.
@@ -1018,12 +1036,7 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
     } else {
         answer_it()
     };
-    // An order waits for the radio loop's answer, without the lock.
-    let reply = match reply {
-        Reply::Order(wait) => Reply::Whole(order_response(wait)),
-        Reply::ZoneOrder(ticket) => Reply::Whole(zone_order_response(&api.home, ticket, wall_ms())),
-        other => other,
-    };
+    let reply = order_reply(reply, api);
     // The gate answered first; then a declared length above the maximum is refused (no body read).
     let too_large = matches!(reply, Reply::Update) && head.length as u64 > MAX_UPLOAD_BYTES;
     // Every refusal of a streamed route leaves body bytes unread: the connection closes after the
