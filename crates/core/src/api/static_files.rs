@@ -12,14 +12,16 @@ pub struct StaticFile {
 }
 
 impl StaticFile {
-    /// `index.html` is read again at each load (its assets carry a hash in their names); the
-    /// files of `assets/` never change under a name.
+    /// `index.html` and `wifi.html` are read again at each load (their assets carry a hash in
+    /// their names); the files of `assets/` never change under a name.
     pub fn is_index(&self) -> bool {
-        self.path == INDEX
+        self.path == INDEX || self.path == WIFI_PAGE
     }
 }
 
 const INDEX: &str = "index.html";
+/// The setup hotspot's page (spec 101), served in every reach.
+const WIFI_PAGE: &str = "wifi.html";
 
 /// Another site framing the page could make the user switch a light.
 pub const STATIC_HEADERS: [(&str, &str); 3] = [
@@ -64,9 +66,14 @@ pub fn content_type(name: &str) -> &'static str {
 /// the answer: a file for the host to send, 405 for a method other than GET, 404 for a path that
 /// could leave the folder (`..`, a backslash, any `%`, a sub-folder) or has no name. A query
 /// string is ignored.
-pub(super) fn route(request: &Request) -> Option<Reply> {
+pub(crate) fn route(request: &Request) -> Option<Reply> {
     let path = request.path.split(['?', '#']).next().unwrap_or("");
-    let name = if path == "/" {
+    let page = match path {
+        "/" => Some(INDEX),
+        "/wifi.html" => Some(WIFI_PAGE),
+        _ => None,
+    };
+    let name = if page.is_some() {
         None
     } else {
         Some(path.strip_prefix(ASSETS)?)
@@ -75,9 +82,10 @@ pub(super) fn route(request: &Request) -> Option<Reply> {
         return Some(Reply::StaticError(method_not_allowed()));
     }
     let Some(name) = name else {
+        let page = page.unwrap_or(INDEX);
         return Some(Reply::Static(StaticFile {
-            path: INDEX.to_string(),
-            content_type: content_type(INDEX),
+            path: page.to_string(),
+            content_type: content_type(page),
         }));
     };
     let unsafe_name = name.is_empty()

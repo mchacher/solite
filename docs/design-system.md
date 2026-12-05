@@ -108,6 +108,7 @@ system's `prefers-color-scheme` and its changes when it is System or missing); `
 | React 19 | Preact, with `preact/compat`: Sowel's React components work unchanged | About 4 KB instead of about 45 KB gzip |
 | Lucide icons by name, one rule against the whole set | The same rule; icons by name only | Every icon counts in the budget |
 | First load under 1.4 MB raw | First load under **170 KB gzip**, checked by `npm run check:bundle` in the validate command | The framing note: 100 to 170 KB gzip, served from flash |
+| One page | A second page, `wifi.html` (the setup hotspot's, spec 101): its own Vite entry and stylesheet (Tailwind reads only `ui/src/wifi/`), first load under **25 KB gzip**, checked by the same command; the main page's first load is unchanged | A phone's sign-in sheet loads it from the box's flash; the application would cost it 145 KB |
 | Sidebar: logo and "sowel" in Nunito (web font) | Mark and "solite" in Nunito Bold, lowercase, outlined into an SVG path | No web font: the outlined word costs about 3 KB |
 | i18next with its locale files | A `t()` with Sowel's keys, French and English, `react-i18next` aliased to it | About 21 KB of library and 67 KB of locales |
 | React Router | The page in the address's hash (`#/dashboard`, `#/zone/<id>`, the administration pages); an address with no page opens the dashboard | About 28 KB |

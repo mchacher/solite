@@ -16,9 +16,10 @@ CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 # bytes) rides in the head with the browser's own headers and the token (spec 035).
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=4096
 # The server uses its 12 connections plus 3 sockets of its own (its listener and two UDP control
-# sockets), and refuses to start on a smaller table: 15, one spare (10 by default). DHCP, DNS and
-# SNTP use lwIP's raw API, no socket.
-CONFIG_LWIP_MAX_SOCKETS=16
+# sockets), and refuses to start on a smaller table: 15, one spare (10 by default), plus the setup
+# hotspot's DNS server (one UDP socket, spec 101): 17, and 18 with the spare kept. DHCP, the DNS
+# client and SNTP use lwIP's raw API, no socket.
+CONFIG_LWIP_MAX_SOCKETS=18
 # lwIP's task on core 0, with Wi-Fi and the server, off the engine's core 1.
 CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 # The 4 API workers' stacks are in PSRAM (they never touch the flash, a read neither: D59).

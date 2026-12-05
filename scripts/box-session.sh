@@ -1366,6 +1366,7 @@ own_builder() {
       recipe_key_env
       SOLITE_UPDATE_PUBLIC_KEY=$_key CARGO_TARGET_DIR=target/radio ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.radio.defaults" \
         cargo build --release --features radio || exit 1
+      _why=$(fw_check_stack_args "$ROOT/firmware/target/radio/xtensa-esp32-espidf/release/solite-firmware" worker_queue) || { echo "$_why"; exit 1; }
       fw_find_tools
       fw_build_table "$ROOT/firmware/partitions.csv" "$RUN/table.bin"
       fw_elf2image "$ROOT/firmware/target/radio/xtensa-esp32-espidf/release/solite-firmware" "$_out"
@@ -1391,6 +1392,7 @@ own_builder() {
     recipe_key_env
     SOLITE_UPDATE_PUBLIC_KEY=$_key SOLITE_UI_DIST=$ROOT/ui/dist CARGO_TARGET_DIR=$SROOT/target \
       ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.radio.defaults" cargo build --release --features radio || exit 1
+    _why=$(fw_check_stack_args "$SROOT/target/xtensa-esp32-espidf/release/solite-firmware" worker_queue) || { echo "$_why"; exit 1; }
     fw_find_tools
     fw_build_table "$_tree/firmware/partitions.csv" "$RUN/table.bin"
     fw_elf2image "$SROOT/target/xtensa-esp32-espidf/release/solite-firmware" "$_out"
@@ -1774,6 +1776,7 @@ gestures() {
   gesture H9 032 "unplug the box during the minute after an update" "the old image comes back"
   gesture H10 032 "make the box refuse a file in the Firmware update card" "the card shows the error"
   gesture H11 031 "pair a real colour bulb (if you have one)" "its colour orders are applied and read back"
+  gesture H12 101 "with the USB cable at hand: box.sh wifi --forget, unplug the box and plug it back, join the hotspot Solite-<6 hex> from a phone (a wrong password first, then the right one)" "the phone's sign-in page opens the Wi-Fi page, then the box's address; the first account can be made at that address; the hotspot is gone 2 minutes later; the heap: minimum with the hotspot open and a Refresh is at least 64 KB"
 }
 
 # ---- the run ----

@@ -2873,6 +2873,42 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
   for a fact that no longer changes what a page does); editing D91, D104 and D105 (a decision is
   replaced, never edited).
 
+## D127: The box gives itself a Wi-Fi network from a phone through an open setup hotspot, bounded by the power-on window (spec 101)
+
+2026-12-02. A box with no usable Wi-Fi settings, started by a power-on, opens an open Wi-Fi hotspot
+`Solite-<6 hex>` for at most 10 minutes (the first account's window, D47 to D49); so does a box
+whose stored network is not joined 120 s after a power-on, for the rest of the window. A phone that
+joins it is sent to `wifi.html` (a captive DNS answers every name with the box, a 302 sends any other
+host to the page), picks the home network and types its password; the box joins it, writes
+`/data/wifi.json` only then, keeps the link without restarting, and closes the hotspot 2 minutes
+later.
+
+- **Decided**: the hotspot is open (no WPA2 password). Its risk is bounded by four rules: time (only
+  inside the 10 minutes after a power-on, the same proof of a person at the box as the first
+  account), scope (a request through the hotspot, decided by its peer address or its local address,
+  reaches only the Wi-Fi page and three routes; every other route is 403 `Wi-Fi setup only`, the
+  home's API, `/ws`, the backup, the first account and the factory reset included), one phone at a
+  time, and no write before success. Its address is `172.31.255.1/24`, not ESP-IDF's default
+  `192.168.4.1` (a home can use that block, and both are up during the 2 minutes after a join). The
+  SSID carries the host name's 6 digits. The three routes (`GET`, `POST /api/v1/system/wifi`, `GET
+  .../networks`) are Solite's own, a deviation from Sowel (which has no Wi-Fi setup), served only in
+  the setup reach and 404 elsewhere. Ethernet is not part of it (its own roadmap row).
+- **Accepted, to review with the user**: a person within range during those minutes can read the
+  password typed (it travels unencrypted), and can join the hotspot first and point the box at a
+  network of their own; on a box with no account yet they can then make its first account from that
+  network within the same 10 minutes. The way back is the USB cable. Mitigations weighed: a WPA2
+  password made at the first boot (needs a way to show it to a user with no computer), or refusing
+  the first account on a network joined through the hotspot until the next power-on (one more
+  unplug for every user).
+- **Why**: the Dongle Max has no screen and no label of Solite's, a per-box password would have to be
+  read on the serial console (the computer this removes), and a fixed password known to all protects
+  nothing. The first account already trusts a power-on within 10 minutes; no restart after the join
+  keeps that window running, so the account can be made right away.
+- **Alternatives**: a WPA2 hotspot with a password printed by `box.sh flash` (a lost one sends the
+  user back to USB); a button to open the hotspot (not wired, D48); a route of the main page instead
+  of a second page (the phone's sign-in sheet would load the whole application); restarting after the
+  join (ends the presence window, D48).
+
 ## D128: No Rust thread started per call on the box: a job called more than about once a day runs on a permanent thread (fix of the thread leak, replaces D98's "a thread started for it")
 
 - **Date**: 2026-12-02. Found while reading a QEMU crash: every Rust `std::thread` the firmware
@@ -3003,3 +3039,27 @@ detached. Sowel's token is no longer an administrator's: `users::standard_refusa
   `crates/core/tests/live.rs` (`sowels_seat_*`, `sowels_queue_*`, `a_device_renamed_*`),
   `crates/core/tests/memory_worst_case.rs`, `crates/host/tests/ws.rs` (the welcome),
   `crates/core/tests/sowel_contract.rs` (the deviation row).
+
+## D130: No firmware function both realigns its stack and reads an argument passed on the stack (fix of spec 101's first box test)
+
+- **Date**: 2026-12-05. Found at spec 101's box test: the radio image panicked (`LoadProhibited`,
+  then a FreeRTOS assert in `xQueueSemaphoreTake`) on the first request of a phone through the
+  setup hotspot, twice, in `portal::routes::handle` locking the portal.
+- **Cause**: `http_server::start` held the workers' channel (`sync_channel`), whose counters are
+  aligned on 64 bytes. The Xtensa compiler realigns such a frame by moving `a1` up after `entry`,
+  then reads an incoming stack argument (`start`'s seventh word, the portal's `Arc`) from the
+  moved `a1`, 0 to 63 bytes off its slot. The server's `Api` kept a pointer that was never the
+  portal (logged on the box: the station's portal at `0x3ffcf4b8`, `start` received
+  `0x3ffc0450`; an earlier build received `0xa`). Every image was exposed; only the hotspot's
+  route ever used that argument.
+- **Choice**: the channel is made in a function of its own (`worker_queue`, `#[inline(never)]`),
+  so `start` no longer realigns. The rule: a function that holds a local aligned over 16 bytes
+  takes no argument on the stack (at most six words in registers), or the local moves out.
+- **Checked by**: `fw_check_stack_args` (`scripts/lib/firmware.sh`), run by `validate.sh` on every
+  image it builds: it reads the ELF's disassembly and fails on a function whose first
+  instructions realign `a1` and that loads from `a1` at an offset of its frame size or more. On
+  2026-12-05, 16 functions of the radio image realigned their stack, `start` alone read a stack
+  argument; none after the fix.
+- **Alternatives**: fewer arguments to `start` (the next argument would bring it back, unseen);
+  a newer esp toolchain (not checked to fix it; the check stays either way). To report upstream
+  (esp-rs's LLVM fork).

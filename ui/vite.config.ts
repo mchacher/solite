@@ -19,7 +19,16 @@ const HOST = "http://127.0.0.1:8080";
 export default defineConfig({
   plugins: [preact(), tailwindcss()],
   resolve: { alias: i18nAlias },
-  build: { target: "es2022" },
+  // Two pages (spec 101): the application, and the setup hotspot's, a bundle of its own.
+  build: {
+    target: "es2022",
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL("./index.html", import.meta.url)),
+        wifi: fileURLToPath(new URL("./wifi.html", import.meta.url)),
+      },
+    },
+  },
   server: {
     proxy: {
       "/api": { target: HOST, changeOrigin: true },

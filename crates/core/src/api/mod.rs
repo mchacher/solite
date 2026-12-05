@@ -25,6 +25,7 @@ mod users;
 mod zones;
 
 pub use crate::home::{CHUNK_ITEMS, ListCursor};
+pub use crate::portal::routes::SetupReply;
 pub use orders::{WAIT_MS, order_response, zone_order_response};
 pub use slots::{MAX_WORKERS, SlotGuard, Slots};
 pub use static_files::{StaticFile, content_type};
@@ -164,6 +165,9 @@ pub enum Reach<'a> {
     /// The box, on the home's network: private addresses and the box's own name (`solite-<6
     /// hex>`) are accepted.
     Lan { name: &'a str },
+    /// A request that came in through the setup hotspot (spec 101, D127): any `Host`, served by
+    /// `handle_setup` only; the home's router answers it 403.
+    Setup { name: &'a str },
 }
 
 /// One HTTP request, as the host read it.
@@ -340,6 +344,9 @@ pub fn host_allowed(host: Option<&str>, port: u16, reach: Reach) -> bool {
         Reach::Loopback => {
             host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
         }
+        // The hotspot's captive DNS sends every name to the box; `handle_setup` decides what to do
+        // with the host.
+        Reach::Setup { .. } => true,
         Reach::Lan { name } => {
             let (name_part, given_port) = match host.split_once(':') {
                 Some((name_part, given)) => (name_part, Some(given)),
@@ -413,6 +420,11 @@ pub fn handle_stream(home: &mut Home, request: &Request, now: u64, random: Rando
 /// `handle_stream`. A pairing or a detach is written to `sowel.json` before the reply is returned
 /// (D129), through the home's impact storage, with the lock released.
 pub fn handle_guarded(home: &Mutex<Home>, request: &Request, now: u64, random: Random) -> Reply {
+    // A request of the setup hotspot never reaches the home, whatever its token: a caller that
+    // forgot `handle_setup` gets a refusal.
+    if matches!(request.reach, Reach::Setup { .. }) {
+        return Reply::Whole(error(403, "Wi-Fi setup only"));
+    }
     let reply = guarded(home, request, now, random);
     if request.method != "GET" && is_sowel_link_path(request.path) {
         write_sowel_link(home);
@@ -731,6 +743,17 @@ pub fn static_reply(request: &Request) -> Option<Reply> {
     Some(reply)
 }
 
+/// Answers a request that came in through the setup hotspot (spec 101): the Wi-Fi page and its
+/// files, a redirect for another host, the three routes of `portal::ROUTES`, 403 for anything
+/// else. It takes the portal's lock only, never the home's.
+pub fn handle_setup(
+    portal: &Mutex<crate::portal::Portal>,
+    request: &Request,
+    now: u64,
+) -> SetupReply {
+    crate::portal::routes::handle(portal, request, now)
+}
+
 /// What the plain handlers answer to the update route: they cannot stream a body.
 const UPDATES_NEED_STREAMING: &str = "Updates need the streaming handler";
 
@@ -841,7 +864,7 @@ const ORDERS_NEED_STREAMING: &str = "Orders need the streaming handler";
 /// True when the body of a POST or PUT is declared as JSON (`application/json`, parameters such
 /// as `charset` allowed), the only type Fastify's JSON parser takes. A request of another type
 /// cannot come from a cross-origin "simple" form POST.
-fn json_content_type(value: Option<&str>) -> bool {
+pub(crate) fn json_content_type(value: Option<&str>) -> bool {
     value.is_some_and(|v| {
         v.split(';')
             .next()
@@ -915,6 +938,9 @@ fn dispatch(
     random: Random,
     streaming: bool,
 ) -> Reply {
+    if matches!(request.reach, Reach::Setup { .. }) {
+        return Reply::Whole(error(403, "Wi-Fi setup only"));
+    }
     if !host_allowed(request.host, request.port, request.reach) {
         return Reply::Whole(error(403, "Forbidden host"));
     }

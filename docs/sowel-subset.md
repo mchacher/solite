@@ -124,7 +124,7 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 
 ## Routes
 
-The routes of `api::ROUTES` (the host and the box also serve `GET /ws`, Sowel's, and the
+The routes of `api::ROUTES` and the three of `portal::ROUTES` (the host and the box also serve `GET /ws`, Sowel's, and the
 interface's files).
 
 | Route | Why |
@@ -206,6 +206,9 @@ interface's files).
 | `POST /api/v1/system/restart` | Restarts the box (Sowel's route, Solite's answer, D79) |
 | `GET /api/v1/system/supervisor` | The supervisor's status: mode, boot cause, last incident, restarts (deviation, D58) |
 | `GET /api/v1/system/resources` | The memories, the storage and the script recipes' rows (deviation, D78; `internal.total` and `runtime.recipes`, D95) |
+| `GET /api/v1/system/wifi` | The setup hotspot's status (deviation, D127; `portal::ROUTES`, served only through the hotspot, 404 elsewhere) |
+| `GET /api/v1/system/wifi/networks` | The networks the box hears (deviation, D127; same reach) |
+| `POST /api/v1/system/wifi` | The network a phone chose, to join (deviation, D127; same reach) |
 | `GET /api/v1/plugins` | The installed script recipes, Sowel's `PluginInfo` (D89) |
 | `GET /api/v1/plugins/store` | The catalogue's script recipes not installed, Sowel's store entries (D89) |
 | `POST /api/v1/plugins/store/refresh` | Reads the catalogue again, answers `{count, source}` (D89) |
@@ -328,7 +331,7 @@ pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
 error texts, fields refused) are listed in the decisions themselves (D13, D14, D16 to D18, D41 to
-D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119, D125, D129).
+D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D104, D119, D125, D127, D129).
 
 | Kind | Name | Decision |
 | ---- | ---- | -------- |
@@ -346,6 +349,9 @@ D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D1
 | route | `POST /api/v1/system/sowel/pair` | D91 |
 | route | `GET /api/v1/system/supervisor` | D58 |
 | route | `GET /api/v1/system/resources` | D78 |
+| route | `GET /api/v1/system/wifi` | D127 |
+| route | `GET /api/v1/system/wifi/networks` | D127 |
+| route | `POST /api/v1/system/wifi` | D127 |
 | setting | `update.manifestUrl` | D67 |
 | setting | `update.autoCheck` | D67 |
 | setting | `recipes.catalogue` | D78 |

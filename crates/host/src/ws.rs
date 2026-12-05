@@ -80,6 +80,9 @@ pub struct Context {
     /// The clients running now.
     pub active: Arc<AtomicUsize>,
     pub timing: Timing,
+    /// `--wifi-setup` (spec 101): every request is in the setup reach, so `/ws` is closed with
+    /// 4003 as on the box's hotspot.
+    pub wifi_setup: bool,
 }
 
 /// The head of a request, as `httparse` read it.
@@ -309,6 +312,9 @@ fn session(
     token: Option<String>,
 ) {
     let (ctx, client) = (guard.ctx, guard.client);
+    if ctx.wifi_setup {
+        return finish(&mut socket, 4003, "Wi-Fi setup only");
+    }
     if !origin_ok {
         return finish(&mut socket, 4003, "Origin not allowed");
     }
