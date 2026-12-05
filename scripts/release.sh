@@ -577,7 +577,7 @@ own_builder() {
     grep -aqF 'radio: uart ' "$_elf" || fw_fail "the build is not the radio image (feature radio)."
     ! grep -aqF 'probe: started at boot' "$_elf" || fw_fail "the build holds the power-cut probe (feature power-cut-probe): never released."
     grep -aqF 'solite-ui ' "$_elf" || fw_fail "the radio build has no embedded interface (no solite-ui marker)."
-    _why=$(fw_check_stack_args "$_elf" worker_queue) || fw_fail "$_why"
+    _why=$(fw_check_stack_args "$_elf") || fw_fail "$_why"
     grep -aqF "$_k" "$_elf" || fw_fail "the prebuilt image does not carry $PUB_FILE's key"
     grep -aqF "$RECIPE_PUB" "$_elf" || fw_fail "the prebuilt image does not carry $RECIPE_PUB_FILE's key"
     grep -aqs '^CONFIG_UART_ISR_IN_IRAM=y' "$_image_dir"/build/esp-idf-sys-*/out/sdkconfig \

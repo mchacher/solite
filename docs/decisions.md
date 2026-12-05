@@ -3097,7 +3097,11 @@ later.
   image it builds: it reads the ELF's disassembly and fails on a function whose first
   instructions realign `a1` and that loads from `a1` at an offset of its frame size or more. On
   2026-12-05, 16 functions of the radio image realigned their stack, `start` alone read a stack
-  argument; none after the fix.
+  argument; none after the fix. It fails closed: an ELF objdump cannot read, a disassembly with no
+  function, or a function that masks `a1` at its start in a form it does not follow (it could
+  not see the reads that come after). It also runs on the images `release.sh` and
+  `box-session.sh` build. With spec 095's fat LTO the channel is allocated on the heap directly
+  and no function of the radio image realigns its stack: the check stays for the next one.
 - **Alternatives**: fewer arguments to `start` (the next argument would bring it back, unseen);
   a newer esp toolchain (not checked to fix it; the check stays either way). To report upstream
   (esp-rs's LLVM fork).
