@@ -3221,3 +3221,30 @@ later.
   stays out; Sowel resolves the name over IPv4 instead (Sowel's issue #1374).
 - **Checked by**: `crates/core/tests/sowel_link.rs`, `crates/core/src/network.rs`' tests,
   `ui/src/components/settings/SowelCard.test.tsx`, and the box check of spec 103.
+
+## D133: The automatic check is on by default, runs every hour, reads the recipe catalogue too, and runs on the `recipe` thread (spec 104, replaces D67, amends D128's list)
+
+- **Date**: 2026-12-06, the user, in issue 194 (Sowel shows an attached Solite's updates, sowel#1377).
+- **Decided**: `update.autoCheck` is on unless `"false"` (unset and `""` mean on; the values and the
+  400 are unchanged). The check runs 10 minutes after the start, then every hour (was 24 hours),
+  and reads the recipe catalogue right after the manifest, in the same job and under the same
+  one-job mark, whether the manifest read succeeded or not; the catalogue is skipped without a
+  recipe key or with too little internal RAM, and does not count for the refresh's once a minute.
+  On the box the whole check runs on the permanent `recipe` thread, handed to it with a channel
+  that never waits (a full channel postpones the check a minute); only a box whose `recipe` thread
+  did not start falls back to a thread made for the check, and then once a day
+  (`AUTO_FALLBACK_EVERY_MS`), D128's rhythm.
+- **Replaces**: D67's "off by default" and "every 24 hours"; the two settings stay Solite's own.
+  D128's list of threads started per job loses the automatic check; `update-check` stays for a
+  check asked by hand.
+- **Why**: a box nobody looks after never learned of a release, and without a catalogue no recipe
+  update showed in Sowel or in the sidebar. D67's two reasons are gone: the user decided a box
+  checks by default, as Sowel does (`"false"` turns it off), and the TLS session's memory has been
+  measured on the box (specs 039, 042, 056). A thread started per hourly check would lose about
+  176 bytes each time (D128), 127 KB a month, past the 64 KB floor.
+- **Cost**: a TLS session twice an hour, one after the other; the catalogue (at most 32 KB) held
+  after the first check (already counted in the worst case); the hourly check occupies the
+  `recipe` thread for its length, so a recipe job asked meanwhile is refused with 409 by the
+  one-job mark.
+- **Checked by**: `crates/core/tests/release.rs` and `recipe_install.rs`, the Version page's tests,
+  and the box check of spec 104.

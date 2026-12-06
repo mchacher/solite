@@ -613,9 +613,11 @@ fn drive(
 }
 
 /// Turns the console's `pair` line into a pairing request, every half second; and, about once a
-/// minute, asks whether the automatic release check is due (spec 039 R6): when it is, the check
-/// runs on its own `update-check` thread (20 KB, internal RAM), which this thread does not wait
-/// for and which never holds the home's lock while it waits on the network.
+/// minute, asks whether the automatic check is due (spec 039 R6, spec 104): when it is, the check
+/// (the manifest, then the recipe catalogue) is handed to the permanent `recipe` thread, which
+/// this thread does not wait for and which never holds the home's lock while it waits on the
+/// network. A busy `recipe` thread postpones the check a minute; only a box with no `recipe`
+/// thread runs it on an `update-check` thread (20 KB, internal RAM), logged.
 fn start_pair_watch(home: &Arc<Mutex<Home>>) {
     let home = Arc::clone(home);
     let spawned = std::thread::Builder::new()
@@ -632,21 +634,39 @@ fn start_pair_watch(home: &Arc<Mutex<Home>>) {
                 ticks += 1;
                 if ticks >= RELEASE_ASK_TICKS {
                     ticks = 0;
-                    // The ticket is taken under the lock and the lock let go before the thread.
-                    let ticket = lock(&home).auto_check_ticket(wall_ms(), pacing.now_ms());
-                    if let Some(ticket) = ticket
-                        && let Err(e) = job_thread::spawn(
-                            c"update-check",
-                            FETCH_STACK_BYTES,
-                            StackPlace::Internal,
-                            job_thread::Placement::CORE_0,
-                            move || {
-                                ticket.check_auto(&mut EspFetcher, &mut BoxPacing, Limits::CHECK);
-                            },
-                        )
-                    {
-                        log::warn!("{e}");
-                        lock(&home).auto_check_postpone(pacing.now_ms());
+                    // The check is taken under the lock and the lock let go before it runs.
+                    let check = lock(&home).auto_check_ticket(wall_ms(), pacing.now_ms());
+                    if let Some(check) = check {
+                        match http_server::hand_auto_check(check, Arc::clone(&home)) {
+                            http_server::AutoHandover::Handed => {}
+                            http_server::AutoHandover::Busy => {
+                                lock(&home).auto_check_postpone(pacing.now_ms());
+                            }
+                            http_server::AutoHandover::NoThread(check) => {
+                                log::warn!(
+                                    "update: no recipe thread, the automatic check runs on its own, once a day"
+                                );
+                                lock(&home).auto_check_defer_day(pacing.now_ms());
+                                let for_check = Arc::clone(&home);
+                                if let Err(e) = job_thread::spawn(
+                                    c"update-check",
+                                    FETCH_STACK_BYTES,
+                                    StackPlace::Internal,
+                                    job_thread::Placement::CORE_0,
+                                    move || {
+                                        check.run(
+                                            &for_check,
+                                            &mut EspFetcher,
+                                            &mut BoxPacing,
+                                            Limits::CHECK,
+                                        );
+                                    },
+                                ) {
+                                    log::warn!("{e}");
+                                    lock(&home).auto_check_postpone(pacing.now_ms());
+                                }
+                            }
+                        }
                     }
                 }
             }

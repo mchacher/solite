@@ -15,6 +15,7 @@ use crate::devices::lock;
 use crate::engine::{Storage, script_file};
 use crate::failure::{Failure, Outcome};
 use crate::home::Home;
+use crate::memory::MemoryProbe;
 use crate::recipes::ScriptClock;
 use crate::recipes::locked_host::HomeAccess;
 use crate::recipes::script::steps::{LoadAnswer, LoadStep, run_step};
@@ -128,6 +129,62 @@ fn note_storage(home: &Mutex<Home>, env: &JobEnv<'_>) {
     }
 }
 
+/// Logs the internal RAM at a step of a job (spec 056 R1): free now / lowest since boot.
+/// Nothing on a platform that reads no memory.
+fn log_step(probe: &dyn MemoryProbe, what: &str) {
+    if let Some(reading) = probe.read() {
+        log::info!(
+            "recipe install: {what} internal {}/{}",
+            reading.stats.internal_free,
+            reading.internal_min
+        );
+    }
+}
+
+/// Reads the catalogue at `url` and keeps it (with `wall`, the date of the read), or keeps the
+/// reason it failed: the refresh's, a job's and the automatic check's read (spec 104). The home's
+/// lock is taken only to keep the result.
+pub(crate) fn read_catalogue(
+    home: &Mutex<Home>,
+    url: &str,
+    wall: u64,
+    fetcher: &mut dyn Fetcher,
+    pacing: &mut dyn Pacing,
+    limits: Limits,
+    probe: &dyn MemoryProbe,
+) -> Result<(), String> {
+    let read = fetch_text(
+        fetcher,
+        url,
+        limits,
+        pacing,
+        MAX_CATALOGUE_BYTES,
+        "Catalogue too large",
+    )
+    .and_then(|body| {
+        log_step(probe, "catalogue downloaded");
+        catalogue::parse(&body)
+    });
+    log_step(probe, "catalogue read");
+    let mut home = lock(home);
+    match read {
+        Ok(entries) => {
+            log::info!(
+                "recipes: catalogue read, {} recipes ({})",
+                entries.len(),
+                url
+            );
+            home.keep_catalogue(entries, wall);
+            Ok(())
+        }
+        Err(reason) => {
+            log::warn!("recipes: catalogue read failed: {reason}");
+            home.catalogue_failed(reason.clone());
+            Err(reason)
+        }
+    }
+}
+
 impl RecipeTicket {
     /// Runs the job and answers: the refresh with `{count, source}` (R3), an install, an update
     /// or an uninstall with `{"success": true}` (R4, R5), or the failure's status and reason. The home's lock is not held while it runs; the one-job mark is held, and ends
@@ -180,49 +237,22 @@ impl RecipeTicket {
     /// Logs the internal RAM at a step of a job (spec 056 R1): free now / lowest since boot.
     /// Nothing on a platform that reads no memory.
     fn step(&self, what: &str) {
-        if let Some(reading) = self.installs.probe().read() {
-            log::info!(
-                "recipe install: {what} internal {}/{}",
-                reading.stats.internal_free,
-                reading.internal_min
-            );
-        }
+        log_step(&**self.installs.probe(), what);
     }
 
     // ---- The catalogue ----
 
     /// Reads the catalogue and keeps it, or keeps the reason it failed.
     fn read_catalogue(&self, home: &Mutex<Home>, env: &mut JobEnv<'_>) -> Result<(), String> {
-        let read = fetch_text(
-            &mut *env.fetcher,
+        read_catalogue(
+            home,
             &self.url,
-            env.check_limits,
+            self.wall,
+            &mut *env.fetcher,
             &mut *env.pacing,
-            MAX_CATALOGUE_BYTES,
-            "Catalogue too large",
+            env.check_limits,
+            &**self.installs.probe(),
         )
-        .and_then(|body| {
-            self.step("catalogue downloaded");
-            catalogue::parse(&body)
-        });
-        self.step("catalogue read");
-        let mut home = lock(home);
-        match read {
-            Ok(entries) => {
-                log::info!(
-                    "recipes: catalogue read, {} recipes ({})",
-                    entries.len(),
-                    self.url
-                );
-                home.keep_catalogue(entries, self.wall);
-                Ok(())
-            }
-            Err(reason) => {
-                log::warn!("recipes: catalogue read failed: {reason}");
-                home.catalogue_failed(reason.clone());
-                Err(reason)
-            }
-        }
     }
 
     /// `POST /plugins/store/refresh` (R3; the 429 is the ticket's): the catalogue is read and

@@ -58,6 +58,7 @@ use crate::zones::{NewZone, Zone, ZoneUpdate, Zones};
 use events::{Event, EventQueue, EventValue, Interest};
 
 pub use equipment_ops::{EquipmentUpdate, NewEquipment};
+pub use release_ops::AutoCheck;
 
 /// A UUID v4 from the caller's random bytes.
 pub(crate) fn new_id(random: Random) -> Outcome<Id> {

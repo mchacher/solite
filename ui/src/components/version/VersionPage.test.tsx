@@ -133,18 +133,48 @@ describe("VersionPage, Updates card (spec 068, R3)", () => {
     expect(useUpdateEvents.getState().inProgress).toBe(false);
   });
 
-  it("toggles the automatic check: the whole map is sent with update.autoCheck", async () => {
+  const AUTO = "Check for new versions every hour (software and recipes)";
+
+  it("shows the automatic check on when update.autoCheck is unset", async () => {
+    await open({}, { "home.name": "Annex" });
+    expect((screen.getByLabelText(AUTO) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('shows the automatic check off only when update.autoCheck is "false"', async () => {
+    await open({}, { "update.autoCheck": "false" });
+    await waitFor(() =>
+      expect((screen.getByLabelText(AUTO) as HTMLInputElement).checked).toBe(false),
+    );
+  });
+
+  it('unchecking the automatic check sends "false" with the whole map', async () => {
     const api = await open(
       { "PUT /api/v1/settings": { body: { success: true } } },
       { "home.name": "Annex", "update.manifestUrl": "http://x.test/m.json" },
     );
-    const box_ = screen.getByLabelText("Check for a new version once a day") as HTMLInputElement;
-    expect(box_.checked).toBe(false);
+    const box_ = screen.getByLabelText(AUTO) as HTMLInputElement;
+    expect(box_.checked).toBe(true);
     fireEvent.click(box_);
     await waitFor(() => expect(api.count("PUT /api/v1/settings")).toBe(1));
     expect(api.calls.find((c) => c.key === "PUT /api/v1/settings")!.body).toEqual({
       "home.name": "Annex",
       "update.manifestUrl": "http://x.test/m.json",
+      "update.autoCheck": "false",
+    });
+    await waitFor(() => expect(box_.checked).toBe(false));
+  });
+
+  it('checking the automatic check again sends "true" with the whole map', async () => {
+    const api = await open(
+      { "PUT /api/v1/settings": { body: { success: true } } },
+      { "home.name": "Annex", "update.autoCheck": "false" },
+    );
+    const box_ = screen.getByLabelText(AUTO) as HTMLInputElement;
+    await waitFor(() => expect(box_.checked).toBe(false));
+    fireEvent.click(box_);
+    await waitFor(() => expect(api.count("PUT /api/v1/settings")).toBe(1));
+    expect(api.calls.find((c) => c.key === "PUT /api/v1/settings")!.body).toEqual({
+      "home.name": "Annex",
       "update.autoCheck": "true",
     });
     await waitFor(() => expect(box_.checked).toBe(true));

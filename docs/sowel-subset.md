@@ -119,7 +119,7 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 | `home.sunriseOffset` | The `motion-light` script's "Inactive during day" |
 | `home.sunsetOffset` | The `motion-light` script's "Inactive during day" |
 | `update.manifestUrl` | Where the box reads the latest release's manifest (Solite's own, D67) |
-| `update.autoCheck` | The automatic check for a release, off by default (Solite's own, D67) |
+| `update.autoCheck` | The automatic check (release and recipe catalogue), every hour, on unless `"false"` (Solite's own, D67, D133) |
 | `recipes.catalogue` | Where the box reads the catalogue of script recipes (Solite's own, D78) |
 
 ## Routes
@@ -353,7 +353,7 @@ D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D1
 | route | `GET /api/v1/system/wifi/networks` | D127 |
 | route | `POST /api/v1/system/wifi` | D127 |
 | setting | `update.manifestUrl` | D67 |
-| setting | `update.autoCheck` | D67 |
+| setting | `update.autoCheck` | D133 |
 | setting | `recipes.catalogue` | D78 |
 
 Differences of value in the multi-output relays (D119), no new name: a relay's outputs are
@@ -383,7 +383,7 @@ two checks, Sowel 10 s, no `Retry-After` header) and its 500 `Update check faile
 the last check (`null` and `false` before one), without Sowel's two Docker fields
 (`dockerAvailable`, `composeManaged`); `updateAvailable` is false when the release's `minVersion` is
 above the running version (Sowel has no such rule). The settings `update.manifestUrl` and
-`update.autoCheck` are Solite's own (D67).
+`update.autoCheck` are Solite's own (D67, D133).
 
 Differences of value in the history (D94), no new name: `aggregation=raw` answers the half-hour means (`resolution` says `raw`), the `min` and `max` of an hour or a day are those of the half-hour means, days are UTC; Sowel's `status`, `retention`, `bindings`, the `PUT` flag and the zone sparkline are not served.
 

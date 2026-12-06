@@ -175,6 +175,10 @@ struct FakeFetcher {
     answers: HashMap<String, Answer>,
     log: Vec<String>,
     cuts_used: HashMap<String, usize>,
+    /// A home to look at, at each read (spec 104): what its restart says (the one-job mark) and
+    /// whether its lock was free, as the core promises while a read waits on the network.
+    spy: Option<Arc<Mutex<Home>>>,
+    spied: Vec<(String, Result<Option<&'static str>, ()>)>,
 }
 
 impl FakeFetcher {
@@ -224,6 +228,13 @@ impl FakeFetcher {
 impl Fetcher for FakeFetcher {
     fn get(&mut self, url: &str, _idle_ms: u64) -> Result<Fetched, String> {
         self.log.push(url.to_string());
+        if let Some(home) = &self.spy {
+            let seen = home
+                .try_lock()
+                .map(|home| home.restart_refusal())
+                .map_err(|_| ());
+            self.spied.push((url.to_string(), seen));
+        }
         self.answer(url, None)
     }
 
@@ -2660,6 +2671,252 @@ fn a_check_and_a_pull_are_refused_while_a_recipe_job_or_a_refresh_runs() {
         world.ask("POST", "/api/v1/system/version/check", None, b""),
         Reply::VersionCheck(_)
     ));
+}
+
+// ---- The automatic check reads the catalogue too (spec 104) ----
+
+const MANIFEST_URL: &str = solite_core::update::release::DEFAULT_MANIFEST_URL;
+/// The monotonic time of the first automatic check, and the gap to the next one.
+const FIRST_AUTO_MS: u64 = 600_000;
+const HOUR_MS: u64 = 3_600_000;
+
+impl World {
+    /// Serves a release manifest at the default address.
+    fn serve_manifest(&mut self, version: &str) {
+        let manifest = json!({
+            "format": 1,
+            "version": version,
+            "minVersion": null,
+            "releasedAt": "2026-11-26T10:00:00Z",
+            "notes": "Some notes.",
+            "image": {
+                "name": format!("solite-{version}.sup"),
+                "size": 2000,
+                "sha256": "0".repeat(64),
+                "url": format!("https://example.com/solite-{version}.sup"),
+            },
+        });
+        self.fetch.serve(
+            MANIFEST_URL,
+            Answer::Body(manifest.to_string().into_bytes()),
+        );
+    }
+
+    /// The automatic check at the monotonic time `mono`, run as a program does; `false` when none
+    /// was due.
+    fn auto_check(&mut self, mono: u64) -> bool {
+        let Some(check) = self.lock().auto_check_ticket(T0, mono) else {
+            return false;
+        };
+        let mut pacing = FakePacing {
+            clock: Rc::clone(&self.clock),
+        };
+        check.run(
+            &self.home,
+            &mut self.fetch,
+            &mut pacing,
+            Limits {
+                idle_ms: 100,
+                total_ms: 5 * SECOND,
+            },
+        );
+        true
+    }
+
+    fn latest(&mut self) -> Value {
+        self.get("/api/v1/system/version").1["latest"].clone()
+    }
+
+    fn latest_of(&mut self, id: &str) -> Option<String> {
+        self.get("/api/v1/plugins")
+            .1
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["manifest"]["id"] == id)
+            .and_then(|e| e["latestVersion"].as_str().map(str::to_string))
+    }
+
+    fn catalogue_resources(&mut self) -> Value {
+        self.get("/api/v1/system/resources").1["catalogue"].clone()
+    }
+
+    fn fetched_urls(&self, url: &str) -> usize {
+        self.fetch.log.iter().filter(|u| u.as_str() == url).count()
+    }
+}
+
+/// A world with `a` installed at 1.0.0, the catalogue then offering 1.1.0 and the release 9.9.0.
+fn auto_world_with_update() -> World {
+    let mut world = World::new();
+    world.installed("a", "1.0.0");
+    let a2 = signed(&world.signing.clone(), "a", "1.1.0");
+    world.serve(&[("a", "1.1.0", &a2)]);
+    world.serve_manifest("9.9.0");
+    world
+}
+
+#[test]
+fn an_automatic_check_names_the_recipe_update_in_get_plugins_without_a_refresh() {
+    let mut world = auto_world_with_update();
+    // The catalogue held is the one the install read: 1.0.0, nothing newer.
+    assert_eq!(world.latest_of("a"), None);
+    assert!(world.auto_check(FIRST_AUTO_MS));
+    assert_eq!(world.latest_of("a").as_deref(), Some("1.1.0"));
+    // The manifest was read and cached by the same check.
+    assert_eq!(world.latest(), json!("9.9.0"));
+    assert_eq!(world.fetched_urls(MANIFEST_URL), 1);
+    assert!(world.catalogue_resources()["readAt"].is_string());
+}
+
+#[test]
+fn after_a_restart_no_latest_version_shows_until_the_automatic_check() {
+    let mut world = World::new();
+    // A new program: the file loads, no catalogue is held.
+    let bytes = signed(&world.signing.clone(), "a", "1.0.0");
+    world.storage.put("scripts/a.srs", &bytes);
+    world.boot();
+    let a2 = signed(&world.signing.clone(), "a", "1.1.0");
+    world.serve(&[("a", "1.1.0", &a2)]);
+    world.serve_manifest("9.9.0");
+    assert_eq!(world.version_of("a").as_deref(), Some("1.0.0"));
+    assert_eq!(world.latest_of("a"), None);
+    assert!(world.auto_check(FIRST_AUTO_MS));
+    assert_eq!(world.latest_of("a").as_deref(), Some("1.1.0"));
+}
+
+#[test]
+fn a_failed_catalogue_read_keeps_the_last_list_and_the_manifest() {
+    let mut world = auto_world_with_update();
+    assert!(world.auto_check(FIRST_AUTO_MS));
+    assert_eq!(world.latest_of("a").as_deref(), Some("1.1.0"));
+    world.serve_manifest("9.9.1");
+    world.fetch.serve(
+        DEFAULT_CATALOGUE_URL,
+        Answer::Fail("no route to host".into()),
+    );
+    assert!(world.auto_check(FIRST_AUTO_MS + HOUR_MS));
+    assert_eq!(world.latest_of("a").as_deref(), Some("1.1.0"));
+    assert_eq!(
+        world.catalogue_resources()["error"],
+        json!("no route to host")
+    );
+    assert_eq!(world.latest(), json!("9.9.1"));
+}
+
+#[test]
+fn a_failed_manifest_read_does_not_stop_the_catalogue_read() {
+    let mut world = auto_world_with_update();
+    world
+        .fetch
+        .serve(MANIFEST_URL, Answer::Fail("no route to host".into()));
+    assert!(world.auto_check(FIRST_AUTO_MS));
+    assert_eq!(world.latest_of("a").as_deref(), Some("1.1.0"));
+    assert_eq!(world.latest(), Value::Null);
+}
+
+#[test]
+fn without_a_recipe_key_the_automatic_check_reads_the_manifest_only() {
+    let mut world = World::with_key_text(None);
+    world.serve_manifest("9.9.0");
+    assert!(world.auto_check(FIRST_AUTO_MS));
+    assert_eq!(world.fetched_urls(MANIFEST_URL), 1);
+    assert_eq!(world.fetched_urls(DEFAULT_CATALOGUE_URL), 0);
+    assert_eq!(world.latest(), json!("9.9.0"));
+    assert!(world.catalogue_resources()["error"].is_null());
+}
+
+#[test]
+fn with_too_little_internal_ram_the_catalogue_is_skipped_and_the_manifest_kept() {
+    let mut world = auto_world_with_update();
+    let urls_before = world.fetched_urls(DEFAULT_CATALOGUE_URL);
+    world.probe.set(1024, 1_500_000);
+    assert!(world.auto_check(FIRST_AUTO_MS));
+    assert_eq!(world.fetched_urls(DEFAULT_CATALOGUE_URL), urls_before);
+    assert_eq!(world.latest(), json!("9.9.0"));
+    assert_eq!(world.latest_of("a"), None);
+}
+
+#[test]
+fn the_mark_is_held_and_the_lock_free_during_the_manifest_and_the_catalogue_reads() {
+    let mut world = auto_world_with_update();
+    world.fetch.spy = Some(Arc::clone(&world.home));
+    assert!(world.auto_check(FIRST_AUTO_MS));
+    let busy = Ok(Some("Update check already in progress"));
+    assert_eq!(
+        world.fetch.spied,
+        vec![
+            (MANIFEST_URL.to_string(), busy),
+            (DEFAULT_CATALOGUE_URL.to_string(), busy),
+        ]
+    );
+    // Over: the session is free again.
+    assert_eq!(world.lock().restart_refusal(), None);
+}
+
+#[test]
+fn a_refresh_right_after_the_automatic_check_is_200_not_429() {
+    let mut world = auto_world_with_update();
+    assert!(world.auto_check(FIRST_AUTO_MS));
+    let (status, body) = world.refresh();
+    assert_eq!(status, 200, "{body}");
+}
+
+#[test]
+fn a_refresh_a_check_a_pull_and_a_restart_are_refused_while_the_automatic_check_holds_its_mark() {
+    let mut world = auto_world_with_update();
+    let auto = world.lock().auto_check_ticket(T0, FIRST_AUTO_MS).unwrap();
+    refused(world.refresh(), 409, "Update check already in progress");
+    refused(
+        world.post("/api/v1/system/version/check"),
+        409,
+        "Update check already in progress",
+    );
+    let pull = world.ask("POST", "/api/v1/system/update", None, b"");
+    refused(whole(pull), 409, "Update already in progress");
+    refused(
+        whole(world.ask("POST", "/api/v1/system/restart", None, b"")),
+        409,
+        "Update check already in progress",
+    );
+    drop(auto);
+    assert_eq!(world.refresh().0, 200);
+}
+
+#[test]
+fn with_the_setting_false_no_automatic_check_and_no_catalogue_read_run() {
+    let mut world = auto_world_with_update();
+    assert_eq!(
+        world
+            .put_json("/api/v1/settings", json!({ "update.autoCheck": "false" }))
+            .0,
+        200
+    );
+    let urls_before = world.fetch.log.len();
+    for mono in [FIRST_AUTO_MS, 2 * HOUR_MS, 48 * HOUR_MS] {
+        assert!(!world.auto_check(mono));
+    }
+    assert_eq!(world.fetch.log.len(), urls_before);
+}
+
+#[test]
+fn with_the_network_down_both_reads_fail_the_last_data_stays_and_the_next_check_is_an_hour_on() {
+    let mut world = auto_world_with_update();
+    assert!(world.auto_check(FIRST_AUTO_MS));
+    for url in [MANIFEST_URL, DEFAULT_CATALOGUE_URL] {
+        world
+            .fetch
+            .serve(url, Answer::Fail("no route to host".into()));
+    }
+    assert!(world.auto_check(FIRST_AUTO_MS + HOUR_MS));
+    assert_eq!(world.latest(), json!("9.9.0"));
+    assert_eq!(world.latest_of("a").as_deref(), Some("1.1.0"));
+    assert_eq!(
+        world.catalogue_resources()["error"],
+        json!("no route to host")
+    );
+    assert!(!world.auto_check(FIRST_AUTO_MS + HOUR_MS + 59 * 60_000));
+    assert!(world.auto_check(FIRST_AUTO_MS + 2 * HOUR_MS));
 }
 
 fn update_world() -> (World, Updates, ed25519_dalek::SigningKey) {

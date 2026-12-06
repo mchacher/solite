@@ -42,7 +42,7 @@ use solite_core::api::{
 };
 use solite_core::backup::{BackupTicket, CHUNK_BYTES};
 use solite_core::devices::lock;
-use solite_core::home::Home;
+use solite_core::home::{AutoCheck, Home};
 use solite_core::network::lan_address;
 use solite_core::portal::{self, Portal};
 use solite_core::recipes::install::{JobEnv, RecipeTicket};
@@ -181,7 +181,7 @@ fn start_api_thread() -> Result<(), String> {
 
 /// A recipe job or a catalogue refresh handed to the `recipe` thread: the request it answers on
 /// (lent: the worker waits for `done`), the core's ticket, the home, and where to say it is over.
-struct RecipeWork {
+struct RecipeJob {
     raw: *const Raw,
     ticket: RecipeTicket,
     home: Arc<Mutex<Home>>,
@@ -192,7 +192,41 @@ struct RecipeWork {
 // before it uses the request again (`run_on_recipe_thread`): one task at a time uses it, as
 // ESP-IDF allows for an asynchronous request.
 #[allow(unsafe_code)]
-unsafe impl Send for RecipeWork {}
+unsafe impl Send for RecipeJob {}
+
+/// What the `recipe` thread runs: a request's job (a worker waits for it), or the automatic check
+/// (spec 104: the manifest then the catalogue, nobody waits, so no thread is started per check,
+/// D128, D133).
+enum RecipeWork {
+    Job(Box<RecipeJob>),
+    Auto(Box<AutoCheck>, Arc<Mutex<Home>>),
+}
+
+/// What became of an automatic check handed to the `recipe` thread.
+pub enum AutoHandover {
+    /// The thread has it and will run it.
+    Handed,
+    /// A job already waits in the thread's channel: the check is dropped (its mark released), to ask
+    /// again.
+    Busy,
+    /// There is no `recipe` thread (it could not start, or it ended): the check is given back.
+    NoThread(Box<AutoCheck>),
+}
+
+/// Hands the automatic check to the `recipe` thread without waiting (`try_send`).
+pub fn hand_auto_check(check: AutoCheck, home: Arc<Mutex<Home>>) -> AutoHandover {
+    let Some(jobs) = RECIPE_JOBS.get() else {
+        return AutoHandover::NoThread(Box::new(check));
+    };
+    match jobs.try_send(RecipeWork::Auto(Box::new(check), home)) {
+        Ok(()) => AutoHandover::Handed,
+        Err(TrySendError::Full(_)) => AutoHandover::Busy,
+        Err(TrySendError::Disconnected(work)) => match work {
+            RecipeWork::Auto(check, _) => AutoHandover::NoThread(check),
+            RecipeWork::Job(_) => AutoHandover::Busy,
+        },
+    }
+}
 
 /// The way to the permanent `recipe` thread, set once it runs.
 static RECIPE_JOBS: OnceLock<SyncSender<RecipeWork>> = OnceLock::new();
@@ -206,21 +240,32 @@ static RECIPE_THREAD: Mutex<()> = Mutex::new(());
 fn recipe_loop(jobs: Receiver<RecipeWork>) {
     while let Ok(work) = jobs.recv() {
         liveness::park_if_hung(Watched::Recipe);
-        let RecipeWork {
-            raw,
-            ticket,
-            home,
-            done,
-        } = work;
-        // SAFETY: the worker lent the request and waits for `done` below.
-        #[allow(unsafe_code)]
-        let raw = unsafe { &*raw };
-        answer_recipe(raw, ticket, &home);
-        log::info!(
-            "recipe: thread stack {} of {FETCH_STACK_BYTES} bytes never used",
-            stack_unused()
-        );
-        let _ = done.send(());
+        match work {
+            RecipeWork::Job(job) => {
+                let RecipeJob {
+                    raw,
+                    ticket,
+                    home,
+                    done,
+                } = *job;
+                // SAFETY: the worker lent the request and waits for `done` below.
+                #[allow(unsafe_code)]
+                let raw = unsafe { &*raw };
+                answer_recipe(raw, ticket, &home);
+                log::info!(
+                    "recipe: thread stack {} of {FETCH_STACK_BYTES} bytes never used",
+                    stack_unused()
+                );
+                let _ = done.send(());
+            }
+            RecipeWork::Auto(check, home) => {
+                check.run(&home, &mut EspFetcher, &mut BoxPacing, Limits::CHECK);
+                log::info!(
+                    "recipe: thread stack {} of {FETCH_STACK_BYTES} bytes never used",
+                    stack_unused()
+                );
+            }
+        }
         liveness::beat(Watched::Recipe);
     }
 }
@@ -267,12 +312,12 @@ fn run_on_recipe_thread(
     let _waiting = liveness::waiting(Watched::Recipe);
     let _one = RECIPE_THREAD.lock().unwrap_or_else(PoisonError::into_inner);
     let (done, wait) = sync_channel(1);
-    let work = RecipeWork {
+    let work = RecipeWork::Job(Box::new(RecipeJob {
         raw: std::ptr::from_ref(raw),
         ticket,
         home,
         done,
-    };
+    }));
     jobs.send(work)
         .map_err(|_| "recipe: its thread ended".to_string())?;
     Ok(wait.recv().ok())

@@ -32,7 +32,10 @@ pub const FRESH_MS: u64 = 600_000;
 /// The first automatic check, after the start (ms, monotonic).
 pub const AUTO_FIRST_AFTER_MS: u64 = 600_000;
 /// The automatic checks, one after the other (ms, monotonic).
-pub const AUTO_EVERY_MS: u64 = 86_400_000;
+pub const AUTO_EVERY_MS: u64 = 3_600_000;
+/// The automatic checks when each runs on a thread started for it (the box without its `recipe`
+/// thread, D133): once a day (ms, monotonic).
+pub const AUTO_FALLBACK_EVERY_MS: u64 = 86_400_000;
 /// A busy or unset clock postpones the automatic check by this much (ms).
 pub const AUTO_RETRY_MS: u64 = 60_000;
 /// The most resumed requests of one pull (spec 040, D72).
@@ -776,7 +779,7 @@ impl Releases {
     }
 
     /// The automatic check (R6): `Some` when it is on (`enabled`), due on the monotonic clock
-    /// (`mono_ms`), the clock set and no job running; then the next one is set 24 hours on. A busy
+    /// (`mono_ms`), the clock set and no job running; then the next one is set an hour on. A busy
     /// or unset clock postpones it to the next minute.
     pub fn auto_ticket(
         self: &Arc<Self>,
@@ -794,7 +797,7 @@ impl Releases {
                 return None;
             }
         }
-        // The next check is set 24 hours on only once the ticket is taken: a refusal (busy, clock
+        // The next check is set an hour on only once the ticket is taken: a refusal (busy, clock
         // not set) asks again in a minute.
         let ticket = self.begin(Kind::Auto, manifest_url, wall_ms).ok();
         lock(&self.inner).next_auto_ms = mono_ms.saturating_add(if ticket.is_some() {
@@ -806,9 +809,16 @@ impl Releases {
     }
 
     /// The automatic check's ticket was taken but its job could not start (no thread): the next
-    /// ask is a minute after `mono_ms`, not 24 hours.
+    /// ask is a minute after `mono_ms`, not an hour.
     pub fn postpone_auto(&self, mono_ms: u64) {
         lock(&self.inner).next_auto_ms = mono_ms.saturating_add(AUTO_RETRY_MS);
+    }
+
+    /// The automatic check runs on a thread started for it (the box had no `recipe` thread): the
+    /// next one is a day after `mono_ms`, not an hour, since each such thread loses internal RAM
+    /// for good (D128, D133).
+    pub fn defer_auto_day(&self, mono_ms: u64) {
+        lock(&self.inner).next_auto_ms = mono_ms.saturating_add(AUTO_FALLBACK_EVERY_MS);
     }
 }
 
@@ -903,7 +913,7 @@ impl ReleaseTicket {
                 let running = running_version();
                 if checked.latest > running && checked.min_version.is_none_or(|min| min <= running)
                 {
-                    // At most one per check, and a check is paced (60 s, daily when automatic).
+                    // At most one per check, and a check is paced (60 s, hourly when automatic).
                     self.releases.events.available(
                         crate::VERSION,
                         &checked.latest.to_string(),
@@ -936,9 +946,15 @@ impl ReleaseTicket {
         }
     }
 
-    /// The automatic check (R6): fills the cache like `check`, never installs, never counts for
-    /// the 60 s of the API; a failure is logged.
-    pub fn check_auto(self, fetcher: &mut dyn Fetcher, pacing: &mut dyn Pacing, limits: Limits) {
+    /// The automatic check's manifest step (R6): fills the cache like `check`, never installs,
+    /// never counts for the 60 s of the API; a failure is logged. The ticket stays held by the
+    /// caller (`AutoCheck::run`), so the one-job mark covers what follows.
+    pub(crate) fn check_auto(
+        &self,
+        fetcher: &mut dyn Fetcher,
+        pacing: &mut dyn Pacing,
+        limits: Limits,
+    ) {
         let _ = self.refresh(fetcher, limits, pacing);
     }
 
