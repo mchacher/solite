@@ -728,12 +728,12 @@ describe("App, the safe-mode banner (spec 092)", () => {
     },
   });
   const SAFE = status("safe");
-  const banner = () => screen.queryByText(/Safe mode: the box restarted too often/);
+  const banner = () => screen.queryByText(/Safe mode: Solite restarted too often/);
 
   it("an administrator sees it on the dashboard and on another page", async () => {
     window.location.hash = "#/dashboard";
     await boot({ zones: tree() }, { [ROUTE]: SAFE });
-    expect(await screen.findByText(/Safe mode: the box restarted too often/)).toBeTruthy();
+    expect(await screen.findByText(/Safe mode: Solite restarted too often/)).toBeTruthy();
     window.location.hash = "#/resources";
     await waitFor(() => expect(window.location.hash).toBe("#/resources"));
     await screen.findByRole("heading", { level: 1, name: "Resources" });
@@ -789,7 +789,7 @@ describe("App, the safe-mode banner (spec 092)", () => {
         },
       },
     );
-    await screen.findByText(/Safe mode: the box restarted too often/);
+    await screen.findByText(/Safe mode: Solite restarted too often/);
     expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(screen.queryByText(/Attached to Sowel/)).toBeNull();
     expect(screen.queryByText(/reads only/)).toBeNull();
@@ -810,7 +810,7 @@ describe("App, the safe-mode banner (spec 092)", () => {
             : { status: 401, body: { error: "Invalid or expired refresh token" } },
       },
     );
-    await screen.findByText(/Safe mode: the box restarted too often/);
+    await screen.findByText(/Safe mode: Solite restarted too often/);
     await act(async () => {
       await useSupervisor.getState().fetch();
     });
@@ -833,7 +833,7 @@ describe("App, the safe-mode banner (spec 092)", () => {
     storeSession();
     render(<App />);
     // No openSocket(): the socket stays connecting.
-    expect(await screen.findByText(/Safe mode: the box restarted too often/)).toBeTruthy();
+    expect(await screen.findByText(/Safe mode: Solite restarted too often/)).toBeTruthy();
     expect(FakeWebSocket.last.readyState).not.toBe(1);
   });
 

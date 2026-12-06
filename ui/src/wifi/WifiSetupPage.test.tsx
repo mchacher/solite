@@ -198,7 +198,7 @@ describe("WifiSetupPage", () => {
     );
     expect(
       screen.getByText(
-        "Rejoin your home Wi-Fi on this phone, then open the link. Create your account within 8 min of plugging the box in",
+        "Rejoin your home Wi-Fi on this phone, then open the link. Create your account within 8 min of plugging Solite in",
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/could not keep the settings/)).toBeNull();
@@ -211,12 +211,12 @@ describe("WifiSetupPage", () => {
   it("joined with 300 s or 0 s left of the window", async () => {
     box.status = open({ state: "joined", address: "192.168.1.42", saved: true, windowLeft: 300 });
     await start();
-    expect(screen.getByText(/within 5 min of plugging the box in/)).toBeTruthy();
+    expect(screen.getByText(/within 5 min of plugging Solite in/)).toBeTruthy();
     cleanup();
     box.status = open({ state: "joined", address: "192.168.1.42", saved: true, windowLeft: 0 });
     await start();
     expect(
-      screen.getByText(/If the box asks to unplug it, do so and open the link again/),
+      screen.getByText(/If Solite asks you to unplug it, do so and open the link again/),
     ).toBeTruthy();
   });
 

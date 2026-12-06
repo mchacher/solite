@@ -37,7 +37,7 @@ describe("RestartCard", () => {
     const api = box();
     render(<RestartCard />);
     fireEvent.click(restartButton());
-    expect(screen.getByText("Restart the box? It is back in about a minute.")).toBeTruthy();
+    expect(screen.getByText("Restart Solite? It is back in about a minute.")).toBeTruthy();
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.calls).toEqual([]);

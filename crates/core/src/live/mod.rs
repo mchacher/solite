@@ -176,6 +176,13 @@ impl LiveHub {
         Some(hub.add(true))
     }
 
+    /// True when the hub holds a client opened with Sowel's token (spec 103, R2). A client told
+    /// to close but not yet dropped still counts, for at most one turn of its thread. The caller
+    /// also checks that the box is attached.
+    pub fn sowel_connected(&self) -> bool {
+        self.hub().clients.iter().any(|c| c.via_sowel)
+    }
+
     /// Removes a client and frees its queue; its slot is free again.
     pub fn disconnect(&self, id: ClientId) {
         self.hub().clients.retain(|c| c.id != id);

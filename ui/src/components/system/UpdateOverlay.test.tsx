@@ -157,7 +157,7 @@ describe("UpdateOverlay, the swap (spec 068, R2.5)", () => {
     act(() => useUpdateEvents.getState().begin("restart"));
     expect(screen.getByText("Restarting")).toBeTruthy();
     expect(
-      screen.getByText("The box is restarting. The page will reload by itself in a few moments."),
+      screen.getByText("Solite is restarting. The page will reload by itself in a few moments."),
     ).toBeTruthy();
   });
 

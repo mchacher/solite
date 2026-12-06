@@ -115,7 +115,15 @@ describe("DashboardPage", () => {
 
   it("attached to Sowel (spec 100): Edit and the customize button are there, and the tiles act", async () => {
     useSowel.setState({
-      link: { attached: true, name: "Sowel", url: "http://x", attachedAt: null },
+      link: {
+        attached: true,
+        name: "Sowel",
+        url: "http://x",
+        attachedAt: null,
+        boxAddress: null,
+        boxName: null,
+        connected: false,
+      },
     });
     useEquipments.setState({ equipments: lamps });
     const api = mockApi({

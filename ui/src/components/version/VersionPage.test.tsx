@@ -45,7 +45,7 @@ describe("VersionPage (spec 073, R2)", () => {
     // The card: Solite's title, Sowel's hint adapted, then the badge.
     expect(screen.getByRole("heading", { level: 2, name: "Solite version" })).toBeTruthy();
     expect(
-      screen.getByText("The version this box runs, and the update when there is one."),
+      screen.getByText("The version Solite runs, and the update when there is one."),
     ).toBeTruthy();
     expect(await screen.findByText("v0.1.0")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "Firmware update" })).toBeTruthy();

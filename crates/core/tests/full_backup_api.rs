@@ -191,7 +191,7 @@ fn a_restore_without_the_presence_is_403_with_its_hint_and_starts_nothing() {
     let (status, body) = server.refusal("POST", BACKUP, true, Some(OCTET));
     assert_eq!(status, 403);
     assert_eq!(body["confirmRequired"], true);
-    assert_eq!(body["error"], "Confirmation at the box is not available");
+    assert_eq!(body["error"], "Confirmation at Solite is not available");
     assert_eq!(server.phase(), Phase::Idle);
     // The export needs no presence.
     assert!(matches!(

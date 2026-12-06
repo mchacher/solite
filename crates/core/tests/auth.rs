@@ -500,7 +500,7 @@ fn a_button_presence_confirms_until_two_minutes_after_the_press() {
 fn the_default_presence_never_confirms_and_says_so() {
     let presence = NeverConfirmed;
     assert!(!presence.confirmed());
-    assert_eq!(presence.hint(), "Confirmation at the box is not available");
+    assert_eq!(presence.hint(), "Confirmation at Solite is not available");
     assert!(AlwaysConfirmed.confirmed());
 }
 
@@ -592,7 +592,7 @@ fn a_setup_without_the_presence_is_403_with_its_hint_and_makes_nothing() {
     assert_eq!(status, 403);
     assert_eq!(
         body,
-        json!({"error": "Press the button on the box, then try again", "confirmRequired": true})
+        json!({"error": "Press the button on Solite, then try again", "confirmRequired": true})
     );
     assert!(lock(&server.home).setup_required());
     assert!(!lock(&server.home).auth_changed());
@@ -603,15 +603,15 @@ fn each_presence_gives_its_own_hint_in_the_refusal() {
     let hints: Vec<(Box<dyn Presence>, &str)> = vec![
         (
             Box::new(NeverConfirmed),
-            "Confirmation at the box is not available",
+            "Confirmation at Solite is not available",
         ),
         (
             Box::new(BootPresence::new(false, Arc::new(|| 0))),
-            "Unplug the box and plug it back in, then try again within 10 minutes",
+            "Unplug Solite and plug it back in, then try again within 10 minutes",
         ),
         (
             Box::new(ButtonPresence::new(Arc::new(|| 0))),
-            "Press the button on the box, then try again",
+            "Press the button on Solite, then try again",
         ),
     ];
     for (presence, hint) in hints {
@@ -1182,6 +1182,7 @@ fn the_pairing_route_answers_on_the_lan_with_the_token() {
                 port: 80,
                 reach: Reach::Lan {
                     name: "solite-a1b2c3",
+                    address: None,
                 },
                 content_type: Some("application/json"),
                 authorization,
@@ -1399,7 +1400,7 @@ fn a_factory_reset_without_the_presence_or_during_pairing_erases_nothing() {
     let (status, body) = server.json("POST", RESET, Some(&access), json!({}));
     assert_eq!(status, 403);
     assert_eq!(body["confirmRequired"], true);
-    assert_eq!(error(&body), "Confirmation at the box is not available");
+    assert_eq!(error(&body), "Confirmation at Solite is not available");
     lock(&server.home).set_presence(AlwaysConfirmed);
     // The window open, then closed with a device still being set up.
     lock(&server.home).pairing_mut().opened(u64::MAX);

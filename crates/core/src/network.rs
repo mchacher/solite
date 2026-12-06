@@ -1,7 +1,21 @@
 //! The box's network link (spec 015 R5): one link, Wi-Fi or Ethernet, chosen once at boot from
 //! the setting and the cable. The core makes the choice; the firmware starts the link.
 
+use std::net::{IpAddr, Ipv4Addr};
+
 use serde_json::Value;
+
+/// The IPv4 address of the box on the home network, from the raw local address of a request's
+/// socket (spec 103, R1): an IPv4 address is kept, an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`,
+/// lwIP's dual-stack sockets) is read as IPv4; the unspecified address and a true IPv6 address
+/// give `None`.
+pub fn lan_address(address: IpAddr) -> Option<Ipv4Addr> {
+    let v4 = match address {
+        IpAddr::V4(v4) => v4,
+        IpAddr::V6(v6) => v6.to_ipv4_mapped()?,
+    };
+    (!v4.is_unspecified()).then_some(v4)
+}
 
 /// The longest setting text read; a longer one is not parsed. Bounds the memory of the read.
 pub const MAX_SETTING_BYTES: usize = 256;
@@ -484,5 +498,28 @@ pub fn parse_console_line(line: &[u8]) -> ConsoleCommand {
         ("saves", Some("probe")) => ConsoleCommand::SavesProbe,
         ("panic", None) => ConsoleCommand::Panic,
         _ => ConsoleCommand::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod lan_address_tests {
+    use super::*;
+
+    fn read(text: &str) -> Option<Ipv4Addr> {
+        lan_address(text.parse().unwrap())
+    }
+
+    #[test]
+    fn keeps_ipv4_and_reads_mapped_ipv6_as_ipv4() {
+        let expected = Some(Ipv4Addr::new(192, 168, 1, 20));
+        assert_eq!(read("192.168.1.20"), expected);
+        assert_eq!(read("::ffff:192.168.1.20"), expected);
+    }
+
+    #[test]
+    fn refuses_unspecified_and_true_ipv6() {
+        assert_eq!(read("0.0.0.0"), None);
+        assert_eq!(read("::"), None);
+        assert_eq!(read("fe80::1"), None);
     }
 }

@@ -139,7 +139,10 @@ fn box_reply(method: &str, path: &str, host: &str) -> Option<Reply> {
         path,
         host: Some(host),
         port: 80,
-        reach: Reach::Lan { name: BOX_NAME },
+        reach: Reach::Lan {
+            name: BOX_NAME,
+            address: None,
+        },
         content_type: None,
         authorization: None,
         content_length: None,

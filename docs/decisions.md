@@ -2915,7 +2915,7 @@ books' 36 KB, a worst-case margin of +26 KB, with the heap's own block headers (
   the recipes have not taken it in 5 s, and the settle after a deletion is applied a few
   milliseconds after the answer (`docs/sowel-subset.md`).
 
-## D125: The link with Sowel, box side: the box stays editable while attached, and Sowel's token is a standard session plus its own detach (spec 100, replaces D91's, D104's and D105's "attached" bullets)
+## D125: The link with Sowel, box side: the box stays editable while attached, and Sowel's token is a standard session plus its own detach (spec 100, replaces D91's, D104's and D105's "attached" bullets; the card's address: replaced by D132)
 
 2026-12-02. After the user's decisions of 2026-12-01 (spec 110: the box owns its annex, Sowel shows,
 orders and uses what the box has), the box's side of the link changes in two places. Its interface
@@ -3194,3 +3194,30 @@ later.
   (D25). The levers left are in the roadmap's inbox (`opt-level = "z"`, the core's own code).
 - **Checked by**: the size tests of `box_session_script.rs` and `release_script.rs`, at the
   boundary (3,774,873 bytes pass, 3,774,874 fail).
+
+## D132: The Sowel link card shows the box's IPv4 address, read on the request's socket (spec 103, replaces D125's `window.location.origin` sentence)
+
+- **Date**: 2026-12-06, the user, after the first test with a real Sowel: opened by its name, the card
+  showed `http://solite-<6 hex>.local`, and Sowel's pairing, which gives up at 5 s, always failed
+  with it (issue #191).
+- **Decided**: `GET /system/sowel` answers `boxAddress` (`http://<IPv4>`, with the port when it is
+  not 80), `boxName` (`solite-<6 hex>.local`) and `connected` (attached and a client opened with
+  Sowel's token is in the live hub), after the four old fields. The firmware reads the local address
+  of the request's own socket (`getsockname`, per request, nothing stored) and hands it to the core
+  in `Reach::Lan { name, address }`; the core's `lan_address` keeps an IPv4 address and reads an
+  IPv4-mapped IPv6 address (`::ffff:a.b.c.d`, lwIP's dual-stack sockets) as IPv4. The card shows
+  `boxAddress` first, the name under it; `null` (the Mac host, an unreadable socket) falls back to
+  the page's own address. The interface and the server's messages it shows say "Solite", never
+  "boîtier" / "box".
+- **Replaces**: D125's sentence "The card shows the address to type in Sowel with the code: the
+  page's `window.location.origin` ... no route is added". The rest of D125 stands.
+- **Why**: a lookup of the `.local` name takes 5 s on macOS, the box answering mDNS `A` but not
+  `AAAA` and ESP-IDF's `mdns` 1.8.2 sending no negative answer; the box's IPv4 address works. The
+  page's address is whatever the person typed (a name, an address of another route), so only the
+  box itself can say the address Sowel must use.
+- **Cost**: one `getsockname` call per request and a few hundred bytes of firmware. `connected`
+  stays true until the keep-alive drops a dead Sowel client (about 45 s on the box): accepted; a
+  faster answer needs a ping. A negative mDNS answer for `AAAA` is not offered by the component and
+  stays out; Sowel resolves the name over IPv4 instead (Sowel's issue #1374).
+- **Checked by**: `crates/core/tests/sowel_link.rs`, `crates/core/src/network.rs`' tests,
+  `ui/src/components/settings/SowelCard.test.tsx`, and the box check of spec 103.

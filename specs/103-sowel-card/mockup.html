@@ -1,0 +1,252 @@
+<title>Carte Lien avec Sowel</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: the four states of Solite's "Lien avec Sowel" card side by side, in Solite's own tokens (Sowel's design system), with notes under each. */
+:root {
+  --bg: #ecf2f7; --surface: #ffffff; --text: #21282d; --text-2: #394249; --text-3: #626c73;
+  --line: rgba(17,23,27,.08); --line-2: rgba(17,23,27,.14);
+  --primary: #1a4f6e; --primary-hover: #144159; --primary-light: #eef5f8; --on-primary: #ffffff;
+  --success: #13794a; --success-ink: #0e6b3f; --success-bg: #e6f7ee;
+  --warning: #e8730c; --warning-ink: #a85500; --warning-bg: #fdf1e7;
+  --error: #b42318; --note-bg: #fff6d6; --note-ink: #8a6100;
+  --sh-1: 0 1px 2px rgba(15,42,60,.04), 0 1px 3px rgba(15,42,60,.06);
+  --sh-2: 0 4px 14px -4px rgba(15,42,60,.1);
+  --r-sm: 6px; --r-md: 10px; --r-lg: 16px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e191f; --surface: #17232b; --text: #e4e8eb; --text-2: #c9cfd3; --text-3: #939da4;
+  --line: rgba(255,255,255,.06); --line-2: rgba(255,255,255,.14);
+  --primary: #2b7299; --primary-hover: #5ba5cc; --primary-light: #1d303d; --on-primary: #ffffff;
+  --success: #3ddb89; --success-ink: #9af0c6; --success-bg: #0f2a1e;
+  --warning: #f99549; --warning-ink: #f99549; --warning-bg: #2d2422;
+  --error: #f97066; --note-bg: #332715; --note-ink: #f2bc6e;
+  --sh-1: 0 1px 2px rgba(0,0,0,.4), 0 1px 3px rgba(0,0,0,.5); --sh-2: 0 4px 14px -4px rgba(0,0,0,.5);
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e191f; --surface: #17232b; --text: #e4e8eb; --text-2: #c9cfd3; --text-3: #939da4;
+  --line: rgba(255,255,255,.06); --line-2: rgba(255,255,255,.14);
+  --primary: #2b7299; --primary-hover: #5ba5cc; --primary-light: #1d303d; --on-primary: #ffffff;
+  --success: #3ddb89; --success-ink: #9af0c6; --success-bg: #0f2a1e;
+  --warning: #f99549; --warning-ink: #f99549; --warning-bg: #2d2422;
+  --error: #f97066; --note-bg: #332715; --note-ink: #f2bc6e;
+  --sh-1: 0 1px 2px rgba(0,0,0,.4), 0 1px 3px rgba(0,0,0,.5); --sh-2: 0 4px 14px -4px rgba(0,0,0,.5);
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--font); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 32px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.page { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; margin-bottom: 28px; }
+header.page h1 { font-size: 28px; line-height: 1.2; margin: 0 0 4px; text-wrap: balance; }
+header.page p { margin: 0; color: var(--text-2); max-width: 68ch; }
+.theme-switch { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--r-sm); overflow: hidden; background: var(--surface); }
+.theme-switch button { font: 600 13px var(--font); padding: 6px 12px; border: 0; background: none; color: var(--text-2); cursor: pointer; }
+.theme-switch button[aria-pressed="true"] { background: var(--primary-light); color: var(--text); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 28px 24px; align-items: start; }
+.state { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.state-label { font: 600 12px var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+
+/* The card, as Solite's .card p-5 */
+.card { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--sh-1); padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.card-head h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.lead { color: var(--text-3); font-size: 12px; margin: -10px 0 0; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font: 600 12px var(--font); white-space: nowrap; }
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pill.neutral { background: var(--primary-light); color: var(--text-2); }
+.pill.wait { background: var(--warning-bg); color: var(--warning-ink); }
+.pill.ok { background: var(--success-bg); color: var(--success-ink); }
+
+.btn { font: 600 13px var(--font); border-radius: var(--r-sm); padding: 8px 14px; cursor: pointer; border: 1px solid transparent; align-self: flex-start; }
+.btn:focus-visible, .copy:focus-visible { outline: 2px solid var(--primary-hover); outline-offset: 2px; }
+.btn.primary { background: var(--primary); color: var(--on-primary); }
+.btn.primary:hover { background: var(--primary-hover); }
+.btn.secondary { background: var(--surface); color: var(--text); border-color: var(--line-2); }
+.btn.danger { background: var(--surface); color: var(--error); border-color: var(--line-2); }
+.btn.link { background: none; border: 0; padding: 0; color: var(--primary-hover); }
+.row-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+
+/* The two values to type in Sowel, in the order of Sowel's form */
+.fields { display: flex; flex-direction: column; gap: 12px; }
+.field label { display: block; font-size: 13px; color: var(--text-2); margin-bottom: 4px; }
+.value { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line-2); border-radius: var(--r-md); padding: 8px 8px 8px 12px; background: var(--bg); min-width: 0; }
+.value code { font: 500 15px var(--mono); color: var(--text); flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: all; }
+.value.code code { font: 600 28px/1.1 var(--mono); letter-spacing: .18em; font-variant-numeric: tabular-nums; }
+.copy { font: 600 12px var(--font); border: 1px solid var(--line-2); background: var(--surface); color: var(--text-2); border-radius: var(--r-sm); padding: 5px 10px; cursor: pointer; flex: none; }
+.copy.done { color: var(--success-ink); border-color: var(--success); }
+.hint { font-size: 12px; color: var(--text-3); margin: 4px 0 0; }
+.hint code { font-family: var(--mono); }
+
+.timer { display: flex; flex-direction: column; gap: 6px; }
+.timer .bar { height: 4px; border-radius: 999px; background: var(--line-2); overflow: hidden; }
+.timer .bar span { display: block; height: 100%; background: var(--primary-hover); }
+.timer .bar.low span { background: var(--warning); }
+.timer .meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.where { font-size: 13px; color: var(--text-2); background: var(--primary-light); border-radius: var(--r-md); padding: 10px 12px; margin: 0; }
+.where b { color: var(--text); }
+
+.notice { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--text-2); }
+.notice svg { flex: none; color: var(--warning); margin-top: 2px; }
+
+dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; font-size: 13px; }
+dl.facts dt { color: var(--text-3); }
+dl.facts dd { margin: 0; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+dl.facts a { color: var(--primary-hover); text-decoration: none; }
+dl.facts a:hover { text-decoration: underline; }
+.sowel-name { display: flex; align-items: center; gap: 12px; }
+.sowel-name .tile { width: 40px; height: 40px; border-radius: var(--r-md); background: var(--primary-light); display: grid; place-items: center; color: var(--primary-hover); flex: none; }
+.sowel-name strong { display: block; font-size: 16px; }
+.sowel-name span { font-size: 12px; color: var(--text-3); }
+.sep { border: 0; border-top: 1px solid var(--line); margin: 0; }
+
+/* Notes for the review */
+.note { font-size: 12.5px; color: var(--text-2); border-left: 3px solid var(--line-2); padding: 2px 0 2px 10px; margin: 0; }
+.note b { color: var(--text); }
+.opt { display: inline-block; font: 600 11px var(--font); letter-spacing: .04em; text-transform: uppercase; color: var(--note-ink); background: var(--note-bg); border-radius: 4px; padding: 1px 6px; margin-right: 4px; }
+
+/* Modal */
+.modal { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--sh-2); overflow: hidden; border: 1px solid var(--line); }
+.modal h3 { font-size: 20px; margin: 0; padding: 18px 24px 0; }
+.modal p { margin: 0; padding: 12px 24px 18px; color: var(--text-2); }
+.modal footer { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--line); }
+.modal footer .btn.danger-fill { background: var(--error); color: #fff; }
+
+section.changes { margin-top: 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 32px; }
+section.changes h2 { font-size: 16px; margin: 0 0 8px; }
+section.changes ul { margin: 0; padding-left: 18px; color: var(--text-2); display: flex; flex-direction: column; gap: 4px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="page">
+    <div>
+      <h1>Carte « Lien avec Sowel » refaite</h1>
+      <p>Maquette pour les issues #190 et #191, avec les couleurs et les tailles de l'interface de Solite. Les quatre états de la carte, puis la confirmation du détachement. Les boutons Copier fonctionnent.</p>
+    </div>
+    <div class="theme-switch" role="group" aria-label="Thème">
+      <button type="button" data-t="" aria-pressed="true">Système</button>
+      <button type="button" data-t="light" aria-pressed="false">Clair</button>
+      <button type="button" data-t="dark" aria-pressed="false">Sombre</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- 1. Not attached -->
+    <div class="state">
+      <div class="state-label">1 · Non rattaché</div>
+      <section class="card">
+        <div class="card-head"><h2>Lien avec Sowel</h2><span class="pill neutral">Non rattaché</span></div>
+        <p class="lead">Rattaché, Sowel affiche et pilote les équipements de Solite. Ils se règlent toujours ici.</p>
+        <button type="button" class="btn primary">Rattacher à Sowel</button>
+      </section>
+      <p class="note">Une phrase au lieu de deux. Le bouton garde le libellé « Rattacher à Sowel », que l'aide du formulaire de Sowel cite déjà.</p>
+    </div>
+
+    <!-- 2. Code shown -->
+    <div class="state">
+      <div class="state-label">2 · Code affiché, en attente de Sowel</div>
+      <section class="card">
+        <div class="card-head"><h2>Lien avec Sowel</h2><span class="pill wait"><span class="dot"></span>En attente de Sowel</span></div>
+        <p class="lead" style="margin:-10px 0 0">Saisissez ces deux valeurs dans Sowel, page « Lien avec Solite ».</p>
+        <div class="fields">
+          <div class="field">
+            <label for="addr">Adresse du Solite</label>
+            <div class="value"><code id="addr">http://192.168.0.46</code><button type="button" class="copy" data-copy="addr">Copier</button></div>
+            <p class="hint">Ou par son nom : <code>solite-b5a42c.local</code></p>
+          </div>
+          <div class="field">
+            <label for="code">Code d'appairage</label>
+            <div class="value code"><code id="code">502130</code><button type="button" class="copy" data-copy="code">Copier</button></div>
+          </div>
+        </div>
+        <div class="timer">
+          <div class="bar"><span style="width:71%"></span></div>
+          <div class="meta"><span>Expire dans 3:33</span><button type="button" class="btn link">Nouveau code</button></div>
+        </div>
+      </section>
+      <p class="note">Les deux valeurs, dans l'ordre et avec les mots du formulaire de Sowel. <b>L'adresse IP en premier</b> (#191) : elle marche toujours, le nom ensuite. Le code en grand, en chiffres à chasse fixe, avec un bouton Copier. Le compte à rebours devient une barre, orange sous une minute. « Nouveau code » passe en lien discret.</p>
+      <p class="note">Une simple phrase sous le titre au lieu d'un chemin de menus : elle nomme la page de Sowel qui répond à celle-ci (sowel#1371). Les deux cartes se répondent : « Lien avec Sowel » ici, « Lien avec Solite » là-bas. L'aide du formulaire de Sowel cite « Réglages, Lien avec Sowel, Rattacher à Sowel » : ces trois libellés restent inchangés.</p>
+    </div>
+
+    <!-- 3. Code ended -->
+    <div class="state">
+      <div class="state-label">3 · Code expiré</div>
+      <section class="card">
+        <div class="card-head"><h2>Lien avec Sowel</h2><span class="pill neutral">Non rattaché</span></div>
+        <div class="notice">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3 2"/></svg>
+          <span>Le code a expiré sans que Sowel l'utilise. Demandez-en un nouveau : il est valable 5 minutes.</span>
+        </div>
+        <button type="button" class="btn primary">Nouveau code</button>
+      </section>
+      <p class="note">Un message clair et un seul bouton.</p>
+    </div>
+
+    <!-- 4. Attached -->
+    <div class="state">
+      <div class="state-label">4 · Rattaché</div>
+      <section class="card">
+        <div class="card-head"><h2>Lien avec Sowel</h2><span class="pill ok"><span class="dot"></span>Rattaché</span></div>
+        <div class="sowel-name">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></div>
+          <div><strong>Maison</strong><span>Sowel affiche et pilote les équipements de Solite. Ils se règlent toujours ici.</span></div>
+        </div>
+        <dl class="facts">
+          <dt>Connexion</dt><dd><span class="pill ok" style="padding:0 8px"><span class="dot"></span>Connecté</span></dd>
+          <dt>Adresse</dt><dd><a href="#" onclick="return false">http://192.168.0.20:3000 ↗</a></dd>
+          <dt>Depuis le</dt><dd>6 décembre 2026 à 08:52</dd>
+        </dl>
+        <hr class="sep">
+        <button type="button" class="btn danger">Détacher de Sowel</button>
+      </section>
+      <p class="note">Le nom du Sowel mis en avant, ses informations en liste. L'adresse devient un lien qui ouvre Sowel dans un nouvel onglet. « Détacher » est en rouge, puisqu'il coupe l'accès de Sowel.</p>
+      <p class="note"><span class="opt">À valider</span><b>La ligne « Connexion »</b> (« Connecté », ou « Non connecté » en orange, les mêmes mots que les statuts de Sowel) dit si Sowel est connecté à Solite à cet instant. C'est la seule nouveauté de cet état, et elle demande un petit ajout à l'API. Sans elle, la carte peut dire « Rattaché » alors que Sowel est éteint.</p>
+    </div>
+
+    <!-- 5. Detach confirm -->
+    <div class="state">
+      <div class="state-label">5 · Confirmation du détachement</div>
+      <div class="modal" role="dialog" aria-label="Détacher de Sowel ?">
+        <h3>Détacher de Sowel ?</h3>
+        <p>Sowel n'aura plus accès à Solite.</p>
+        <footer><button type="button" class="btn secondary">Annuler</button><button type="button" class="btn danger-fill">Détacher</button></footer>
+      </div>
+      <p class="note">Une phrase courte. Le bouton de confirmation est rouge.</p>
+    </div>
+  </div>
+
+  <section class="changes">
+    <div>
+      <h2>Ce qui change derrière</h2>
+      <ul>
+        <li>L'API dit à la page l'adresse IPv4 de Solite sur le réseau de la maison, et son nom. Aujourd'hui, la carte recopie simplement l'adresse de la barre du navigateur.</li>
+        <li><span class="opt">À valider</span>L'API dit aussi si Sowel est connecté en ce moment (ligne « Connexion »).</li>
+        <li>« Solite » remplace « boîtier » dans tous les textes de l'interface (23 en français), et « box » en anglais (29).</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Hors de ce changement</h2>
+      <ul>
+        <li>Faire répondre Solite « pas d'IPv6 » en mDNS (#191, partie 1) : le composant d'ESP-IDF ne le fait pas. La correction passe par Sowel (sowel#1374).</li>
+        <li>Les mots côté Sowel : faits par sowel#1371 et #1372, sur la branche de la spec 230.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<script>
+document.querySelectorAll('.theme-switch button').forEach(b => b.addEventListener('click', () => {
+  const t = b.dataset.t;
+  if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
+  document.querySelectorAll('.theme-switch button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+}));
+document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', () => {
+  const el = document.getElementById(b.dataset.copy);
+  const done = () => { b.textContent = 'Copié'; b.classList.add('done'); setTimeout(() => { b.textContent = 'Copier'; b.classList.remove('done'); }, 1500); };
+  const select = () => { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+  try { navigator.clipboard.writeText(el.textContent).then(done, select); } catch (e) { select(); }
+}));
+</script>

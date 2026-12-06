@@ -32,7 +32,7 @@ impl Presence for NeverConfirmed {
     }
 
     fn hint(&self) -> &str {
-        "Confirmation at the box is not available"
+        "Confirmation at Solite is not available"
     }
 }
 
@@ -71,7 +71,7 @@ impl Presence for BootPresence {
     }
 
     fn hint(&self) -> &str {
-        "Unplug the box and plug it back in, then try again within 10 minutes"
+        "Unplug Solite and plug it back in, then try again within 10 minutes"
     }
 }
 
@@ -109,6 +109,6 @@ impl Presence for ButtonPresence {
     }
 
     fn hint(&self) -> &str {
-        "Press the button on the box, then try again"
+        "Press the button on Solite, then try again"
     }
 }

@@ -76,7 +76,18 @@ fn call(
 
 /// A call from the home's network: the box's name is `NAME`, the server listens on port 80.
 fn lan(home: &mut Home, host: Option<&str>, method: &str, path: &str) -> Response {
-    call(home, Reach::Lan { name: NAME }, 80, host, method, path, b"")
+    call(
+        home,
+        Reach::Lan {
+            name: NAME,
+            address: None,
+        },
+        80,
+        host,
+        method,
+        path,
+        b"",
+    )
 }
 
 #[test]
@@ -170,7 +181,10 @@ fn the_pairing_route_answers_on_the_lan_as_on_the_mac() {
     let lan = |home: &mut Home, method| {
         call(
             home,
-            Reach::Lan { name: NAME },
+            Reach::Lan {
+                name: NAME,
+                address: None,
+            },
             80,
             Some("192.168.1.20"),
             method,
@@ -217,7 +231,10 @@ fn a_body_of_the_bound_is_parsed_and_one_byte_more_is_413_on_the_lan() {
     let post = |home: &mut Home, size: usize| {
         call(
             home,
-            Reach::Lan { name: NAME },
+            Reach::Lan {
+                name: NAME,
+                address: None,
+            },
             80,
             Some("192.168.1.20"),
             "POST",
@@ -304,7 +321,14 @@ fn sequence(reach: Reach, port: u16, host: &str) -> Vec<(u16, Option<String>)> {
 #[test]
 fn the_same_requests_give_the_same_bodies_and_statuses_under_loopback_and_lan() {
     let loopback = sequence(Reach::Loopback, 8080, "127.0.0.1:8080");
-    let on_lan = sequence(Reach::Lan { name: NAME }, 80, "192.168.1.20");
+    let on_lan = sequence(
+        Reach::Lan {
+            name: NAME,
+            address: None,
+        },
+        80,
+        "192.168.1.20",
+    );
     assert!(loopback.len() >= 12);
     assert!(loopback.iter().all(|(status, _)| *status < 500));
     assert_eq!(loopback, on_lan);
@@ -316,7 +340,10 @@ fn the_17_requests_of_the_largest_creation_are_all_201_on_the_lan() {
     let send = |home: &mut Home, method: &str, path: &str, body: Value| -> (u16, Value) {
         let response = call(
             home,
-            Reach::Lan { name: NAME },
+            Reach::Lan {
+                name: NAME,
+                address: None,
+            },
             80,
             Some("192.168.1.20"),
             method,
