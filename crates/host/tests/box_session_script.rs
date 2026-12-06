@@ -2116,7 +2116,7 @@ fn size_line(bytes: usize) -> String {
     fs::write(&image, vec![0u8; bytes]).unwrap();
     let output = Command::new("sh")
         .arg("-c")
-        .arg(r#". "$1"; SLOT_BYTES=4194304; fw_size_line box "$2""#)
+        .arg(r#". "$1"; SLOT_BYTES=5242880; fw_size_line box "$2""#)
         .arg("sh")
         .arg(FIRMWARE_LIB)
         .arg(&image)
@@ -2131,17 +2131,17 @@ const CEILING_ERROR: &str = " ERROR: above the 90 % ceiling of the slot";
 #[test]
 fn the_largest_image_not_above_the_ceiling_warns_without_an_error() {
     assert_eq!(
-        size_line(3_774_873),
-        "box: 3686 KB, 89 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
+        size_line(4_718_592),
+        "box: 4608 KB, 90 % of the 5120 KB ota_0 slot WARNING: above 75 % of the slot"
     );
 }
 
 #[test]
 fn the_first_byte_above_the_ceiling_adds_the_error_to_the_warning() {
     assert_eq!(
-        size_line(3_774_874),
+        size_line(4_718_593),
         format!(
-            "box: 3686 KB, 90 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot{CEILING_ERROR}"
+            "box: 4608 KB, 90 % of the 5120 KB ota_0 slot WARNING: above 75 % of the slot{CEILING_ERROR}"
         )
     );
 }
@@ -2149,12 +2149,12 @@ fn the_first_byte_above_the_ceiling_adds_the_error_to_the_warning() {
 #[test]
 fn a_quarter_and_exactly_three_quarters_of_the_slot_get_no_warning_and_no_error() {
     assert_eq!(
-        size_line(1_048_576),
-        "box: 1024 KB, 25 % of the 4096 KB ota_0 slot"
+        size_line(1_310_720),
+        "box: 1280 KB, 25 % of the 5120 KB ota_0 slot"
     );
     assert_eq!(
-        size_line(3_145_728),
-        "box: 3072 KB, 75 % of the 4096 KB ota_0 slot"
+        size_line(3_932_160),
+        "box: 3840 KB, 75 % of the 5120 KB ota_0 slot"
     );
 }
 
@@ -2162,7 +2162,7 @@ fn a_quarter_and_exactly_three_quarters_of_the_slot_get_no_warning_and_no_error(
 fn above_ceiling(image: &Path) -> (Option<i32>, String) {
     let output = Command::new("sh")
         .arg("-c")
-        .arg(r#". "$1"; SLOT_BYTES=4194304; fw_size_above_ceiling "$2""#)
+        .arg(r#". "$1"; SLOT_BYTES=5242880; fw_size_above_ceiling "$2""#)
         .arg("sh")
         .arg(FIRMWARE_LIB)
         .arg(image)
@@ -2178,7 +2178,7 @@ fn above_ceiling(image: &Path) -> (Option<i32>, String) {
 fn the_ceiling_rule_says_above_from_the_first_byte_past_it_and_a_missing_file_is_not_a_pass() {
     let dir = TempDir::new("ceiling");
     let image = dir.path().join("app.bin");
-    for (bytes, code) in [(3_774_873, 1), (3_774_874, 0), (0, 1)] {
+    for (bytes, code) in [(4_718_592, 1), (4_718_593, 0), (0, 1)] {
         fs::write(&image, vec![0u8; bytes]).unwrap();
         assert_eq!(above_ceiling(&image).0, Some(code), "{bytes} bytes");
     }
@@ -2194,7 +2194,7 @@ fn size_verdict(bytes: usize) -> String {
     fs::write(&image, vec![0u8; bytes]).unwrap();
     let output = Command::new("sh")
         .arg("-c")
-        .arg(r#". "$1"; SLOT_BYTES=4194304; fw_size_verdict radio "$2""#)
+        .arg(r#". "$1"; SLOT_BYTES=5242880; fw_size_verdict radio "$2""#)
         .arg("sh")
         .arg(FIRMWARE_LIB)
         .arg(&image)
@@ -2206,19 +2206,19 @@ fn size_verdict(bytes: usize) -> String {
 
 #[test]
 fn the_box_sessions_size_step_is_ko_above_the_ceiling_and_ok_below_it() {
-    let ko = size_verdict(3_774_874);
-    assert!(ko.starts_with("KO 3686 KB, 90 % of the"), "{ko}");
+    let ko = size_verdict(4_718_593);
+    assert!(ko.starts_with("KO 4608 KB, 90 % of the"), "{ko}");
     assert!(
         ko.ends_with("ERROR: above the 90 % ceiling of the slot"),
         "{ko}"
     );
     assert_eq!(
-        size_verdict(3_774_873),
-        "OK 3686 KB, 89 % of the 4096 KB ota_0 slot WARNING: above 75 % of the slot"
+        size_verdict(4_718_592),
+        "OK 4608 KB, 90 % of the 5120 KB ota_0 slot WARNING: above 75 % of the slot"
     );
     assert_eq!(
-        size_verdict(1_048_576),
-        "OK 1024 KB, 25 % of the 4096 KB ota_0 slot"
+        size_verdict(1_310_720),
+        "OK 1280 KB, 25 % of the 5120 KB ota_0 slot"
     );
 }
 

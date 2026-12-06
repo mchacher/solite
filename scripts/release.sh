@@ -605,6 +605,10 @@ fi
 [ -s "$BUILD/flash.bin" ] || fail1 "the build wrote no flash.bin"
 APP_BYTES=$(wc -c <"$BUILD/app.bin" | tr -d ' ')
 [ "$APP_BYTES" -le "$SLOT_BYTES" ] || fail1 "app.bin ($APP_BYTES bytes) is larger than the ota_0 slot ($SLOT_BYTES bytes)"
+# Spec 107: a box still on the old 4 MB table refuses an image over 4 MB: say it.
+if [ "$APP_BYTES" -gt 4194304 ]; then
+  echo "release: WARNING: app.bin is $APP_BYTES bytes, over 4 MB: boxes on the old 4 MB table refuse this release: move them first (docs/release.md, \"Moving a box to the 5 MB slots\")" >&2
+fi
 # Spec 095 R5.5: the size ceiling. Checked here, on the application image every way of building
 # gives (the script's builder, the test seam, a prebuilt folder), before anything is signed.
 if fw_size_above_ceiling "$BUILD/app.bin"; then

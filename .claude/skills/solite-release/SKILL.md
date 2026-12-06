@@ -26,10 +26,13 @@ rotation is a bridging release with a second secret, set just before its tag: `d
 
 1. On `main`, up to date (`git pull`), nothing uncommitted.
 2. `sh scripts/validate.sh`: everything green.
-3. List what changed since the last tag (`git log <last-tag>..HEAD --oneline`), grouped as new
+3. Read the radio image's size from the validate's size line (`radio: <n> KB, ...`). When it is over
+   4,194,304 bytes (4096 KB), the release notes of phase 2 must say: "boxes on the old 4 MB table
+   must be moved first (docs/release.md)" (spec 107: such boxes cannot take the update).
+4. List what changed since the last tag (`git log <last-tag>..HEAD --oneline`), grouped as new
    features, fixes and other, in plain words.
 
-> **GATE 1**: clean `main`, checks green, change list ready.
+> **GATE 1**: clean `main`, checks green, image size read, change list ready.
 
 ## Phase 2: Version and Notes
 

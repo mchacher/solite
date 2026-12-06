@@ -6,7 +6,7 @@ use solite_core::storage_mount::{
     MountOutcome, PartitionAccess, data_region, decide, kept_line, trailer_size, way_out_line,
 };
 
-const SIZE: u32 = 0x7E0000;
+const SIZE: u32 = 0x5E0000;
 const SECTOR: u32 = 4096;
 
 struct Fake {
@@ -148,8 +148,15 @@ fn data_with_a_blank_trailer_is_kept() {
 
 #[test]
 fn the_trailer_of_the_boxs_partition() {
-    assert_eq!(trailer_size(SIZE, SECTOR), 0x11000);
-    assert_eq!(data_region(SIZE, SECTOR), 0x7CF000);
+    assert_eq!(trailer_size(SIZE, SECTOR), 0xD000);
+    assert_eq!(data_region(SIZE, SECTOR), 0x5D3000);
+}
+
+#[test]
+fn the_trailer_of_a_box_still_on_the_old_table() {
+    // Spec 107: the new image on an old-table box (a 0x7E0000 partition) still finds its data region.
+    assert_eq!(trailer_size(0x7E0000, SECTOR), 0x11000);
+    assert_eq!(data_region(0x7E0000, SECTOR), 0x7CF000);
 }
 
 #[test]

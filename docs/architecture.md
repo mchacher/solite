@@ -100,7 +100,7 @@ app, built by Vite into `ui/dist`, which the host's `--serve` serves from disk a
   target has no 64-bit atomics, so the core uses none; no script is built in
   (spec 042), and `firmware/build.rs` embeds `ui/dist` for `radio` only, through `crates/ui-embed`, so
   `ui/dist` is built before the radio image (`validate.sh` does it); `firmware/.cargo/config.toml` sets `CARGO_WORKSPACE_DIR` so the settings files and `.embuild` are found in `firmware/` whatever the target folder is; without them, the image is the box's. The partition table is `firmware/partitions.csv` (settings, two
-  application slots of 4 MB, a data partition; decision D25), given to the box by `scripts/box.sh flash`, not
+  application slots of 5 MB, a data partition; decisions D25 and D136), given to the box by `scripts/box.sh flash`, not
   through `sdkconfig.defaults`. `sh scripts/qemu.sh` builds that table, assembles a flash image
   with ESP-IDF's `esptool` with the application at the offset of the first slot, as the table
   gives it, and boots it in Espressif's QEMU (`qemu-system-xtensa`, installed into

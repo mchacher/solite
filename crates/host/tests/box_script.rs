@@ -51,6 +51,17 @@ case "$cmd" in
     n=$(cat "$FAKE_STATE/reads" 2>/dev/null || echo 0)
     n=$((n + 1))
     echo "$n" > "$FAKE_STATE/reads"
+    # The box's partition table (spec 107): the one the fake gen writes, padded with 0xFF as the chip has it.
+    case "$*" in
+      *"read_flash 0x8000 0xC00"*)
+        case "${FAKE_BOX_TABLE:-same}" in
+          same) { echo TABLE; head -c 3000 /dev/zero | tr '\000' '\377'; } > "$last" ;;
+          other) { echo OTHER; head -c 3000 /dev/zero | tr '\000' '\377'; } > "$last" ;;
+          fail) echo "A fatal error occurred: read failed" >&2; exit 2 ;;
+        esac
+        exit 0
+        ;;
+    esac
     case "${FAKE_READ:-ok}" in
       ok) cp "$FAKE_IMAGE" "$last" ;;
       differ) if [ "$n" -eq 1 ]; then cp "$FAKE_IMAGE" "$last"; else cp "$FAKE_IMAGE2" "$last"; fi ;;
@@ -107,9 +118,9 @@ echo "# Name, Type, SubType, Offset, Size, Flags"
 echo "nvs,data,nvs,0x9000,24K,"
 echo "otadata,data,ota,0xf000,8K,"
 echo "phy_init,data,phy,0x11000,4K,"
-echo "ota_0,app,ota_0,0x20000,4M,"
-echo "ota_1,app,ota_1,0x420000,4M,"
-echo "storage,data,fat,0x820000,8064K,"
+echo "ota_0,app,ota_0,0x20000,5M,"
+echo "ota_1,app,ota_1,0x520000,5M,"
+echo "storage,data,fat,0xa20000,6016K,"
 "##;
 
 /// Stands in for ESP-IDF's Python: `python -m esptool ...` runs the fake tool, a script runs
@@ -865,7 +876,7 @@ fn flash_erases_the_settings_and_writes_the_three_parts() {
     for region in [
         "erase_region 0x9000 0x6000",
         "erase_region 0xf000 0x2000",
-        "erase_region 0x820000 0x7e0000",
+        "erase_region 0xa20000 0x5e0000",
     ] {
         assert!(log.contains(region), "{region} missing in\n{log}");
     }
@@ -943,7 +954,7 @@ fn flash_dry_run_prints_the_regions_and_does_nothing() {
     for text in [
         "erase nvs: 0x9000, 24576 bytes",
         "erase otadata: 0xf000, 8192 bytes",
-        "erase storage: 0x820000, 8257536 bytes",
+        "erase storage: 0xa20000, 6160384 bytes",
         "bootloader at 0x1000",
         "partition table at 0x8000",
         "application at 0x20000",
@@ -1016,9 +1027,9 @@ fn flash_refuses_a_missing_application_or_one_larger_than_the_slot() {
     assert!(out.text.contains("not found"));
     assert!(!env.wrote());
 
-    // 4 MB is the slot: one byte more is refused.
+    // 5 MB is the slot: one byte more is refused.
     let (env, f, _) = ready("box");
-    let env = env.with("FAKE_APP_SIZE", &(4 * 1024 * 1024 + 1).to_string());
+    let env = env.with("FAKE_APP_SIZE", &(5 * 1024 * 1024 + 1).to_string());
     let out = env.go(&args_of(
         &env.port(),
         &["flash", "--image", "box", "--backup", &f],
@@ -1830,7 +1841,7 @@ fn keep_storage_confirmed_sends_two_erases_never_storages_and_then_the_write() {
         "{erases:?}"
     );
     assert!(
-        !log.contains("0x820000"),
+        !log.contains("0xa20000"),
         "storage's offset is never sent:\n{log}"
     );
     let last_erase = log.rfind("erase_region").unwrap();
@@ -1841,6 +1852,112 @@ fn keep_storage_confirmed_sends_two_erases_never_storages_and_then_the_write() {
 }
 
 #[test]
+fn keep_storage_reads_the_boxs_table_and_flashes_when_it_is_the_images() {
+    let (env, f, _) = ready("radio");
+    let out = env.go(&args_of(
+        &env.port(),
+        &[
+            "flash",
+            "--image",
+            "radio",
+            "--backup",
+            &f,
+            "--keep-storage",
+        ],
+    ));
+    assert_eq!(out.code, 0, "{}", out.text);
+    let log = env.fake_log();
+    assert!(log.contains("read_flash 0x8000 0xC00"), "{log}");
+    assert!(log.contains("write_flash"), "{log}");
+    assert!(!log.contains("0xa20000"), "storage is never erased:\n{log}");
+}
+
+#[test]
+fn keep_storage_is_refused_when_the_boxs_table_is_not_the_images() {
+    let (env, f, _) = ready("radio");
+    let env = env.with("FAKE_BOX_TABLE", "other");
+    let out = env.go(&args_of(
+        &env.port(),
+        &[
+            "flash",
+            "--image",
+            "radio",
+            "--backup",
+            &f,
+            "--keep-storage",
+        ],
+    ));
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(
+        out.text.contains("--keep-storage needs the box's partition table; this image changes it: move the box with docs/release.md, \"Moving a box to the 5 MB slots\""),
+        "{}",
+        out.text
+    );
+    assert!(!env.wrote());
+}
+
+#[test]
+fn keep_storage_is_refused_when_the_boxs_table_cannot_be_read() {
+    let (env, f, _) = ready("radio");
+    let env = env.with("FAKE_BOX_TABLE", "fail");
+    let out = env.go(&args_of(
+        &env.port(),
+        &[
+            "flash",
+            "--image",
+            "radio",
+            "--backup",
+            &f,
+            "--keep-storage",
+        ],
+    ));
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(out.text.contains("could not be read"), "{}", out.text);
+    assert!(!env.wrote());
+}
+
+#[test]
+fn table_change_ok_flashes_with_keep_storage_over_a_different_table() {
+    let (env, f, _) = ready("radio");
+    let env = env.with("FAKE_BOX_TABLE", "other");
+    let out = env.go(&args_of(
+        &env.port(),
+        &[
+            "flash",
+            "--image",
+            "radio",
+            "--backup",
+            &f,
+            "--keep-storage",
+            "--table-change-ok",
+        ],
+    ));
+    assert_eq!(out.code, 0, "{}", out.text);
+    let log = env.fake_log();
+    assert!(!log.contains("read_flash 0x8000"), "{log}");
+    assert!(!log.contains("0xa20000"), "storage is never erased:\n{log}");
+    assert!(log.contains("write_flash"), "{log}");
+}
+
+#[test]
+fn table_change_ok_without_keep_storage_is_a_usage_error() {
+    let (env, f, _) = ready("radio");
+    let out = env.go(&args_of(
+        &env.port(),
+        &[
+            "flash",
+            "--image",
+            "radio",
+            "--backup",
+            &f,
+            "--table-change-ok",
+        ],
+    ));
+    assert_eq!(out.code, 2, "{}", out.text);
+    assert!(!env.wrote());
+}
+
+#[test]
 fn the_radio_flash_without_keep_storage_is_as_before_and_points_to_the_option() {
     let (env, f, _) = ready("radio");
     let out = env.go(&args_of(
@@ -1848,7 +1965,7 @@ fn the_radio_flash_without_keep_storage_is_as_before_and_points_to_the_option() 
         &["flash", "--image", "radio", "--backup", &f, "--dry-run"],
     ));
     assert_eq!(out.code, 0, "{}", out.text);
-    assert!(out.text.contains("erase storage: 0x820000"), "{}", out.text);
+    assert!(out.text.contains("erase storage: 0xa20000"), "{}", out.text);
     let warning = out
         .text
         .lines()

@@ -1,6 +1,6 @@
 //! The real chain of a key rotation on the Mac (spec 040, R3). The host's update route installs the
 //! bytes of a signed file's image into a slot file; the host does not run the image it stores and
-//! its own binary is over the 4 MB slot, so the chain is checked with two builds of the host and a
+//! its own binary is over the update slot, so the chain is checked with two builds of the host and a
 //! small image. Key A is the box's key before a bridging release, key B the key after it. The host
 //! is built twice (each in its own target folder, with `SOLITE_UPDATE_PUBLIC_KEY` set to a public
 //! key made here by `--update-keygen`: no key is written in the repository), which is why the test

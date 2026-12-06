@@ -3286,6 +3286,30 @@ later.
 - **Checked by**: `crates/core/tests/sort.rs`, every existing test of a sorted list, and the box
   pass of spec 106 (list answers identical before and after).
 
+## D136: Application slots of 5 MB and a data partition of 5.9 MB (spec 107, replaces the sizes of D25 and the byte figure of D131)
+
+- **Date**: 2026-12-06, decided by the user's delegation (as much flash room as possible before
+  the 1.0), while few boxes run.
+- **Decided**: `firmware/partitions.csv` has `ota_0` 0x20000 (0x500000), `ota_1` 0x520000
+  (0x500000) and `storage` 0xA20000 (0x5E0000, 6,160,384 bytes; wear-levelling trailer 0xD000).
+  `SLOT_BYTES` is 0x500000; the image ceiling stays 90 % of `ota_0` as the table gives it
+  (4,718,592 bytes, 4608 KB; was 3,774,873). A box on the old table keeps its 4 MB slots and refuses
+  a larger image: a box on firmware from before spec 107 rejects its manifest (`Invalid manifest:
+  image.size`), one from spec 107 on refuses by its own slot's size (413) before any write. `box.sh flash --keep-storage` reads the
+  box's table and refuses when it differs from the image's.
+- **Why**: the slot's ceiling bound before the ESP32's window for code run from flash (74 % used,
+  about 240 KB of window left at the ceiling); the storage held 7.9 MB for 608 KB used. Moving 1 MB
+  per slot from the storage to the slots makes the code window the first limit.
+- **Cost**: one USB flash per box to move it (after an update over the air to a release with the
+  complete backup, spec 108, so that the backup holds the recipes, energy and accounts), its storage erased, the backup restored and the Sowel
+  link made again (the link is not in the backup); a box updated over the air keeps 4 MB slots
+  until moved.
+- **Replaces**: D25's slot and storage sizes and D131's byte figure; their other content stands.
+- **Checked by**: `crates/core/tests/update.rs` (5 MB accepted, 5 MB + 1 refused, a 4 MB adapter
+  refuses 4 MB + 1), `storage_mount.rs` (trailer 0xD000), `box_script.rs` (`--keep-storage` and the
+  table), `box_session_script.rs` and `release_script.rs` (ceiling at 4,718,592), QEMU's data
+  partition made with the computed trailer.
+
 ## D137: The backup holds the installed recipes, the energy counters, the accounts and the link setting (spec 108, replaces D56's "never" and D121's energy exclusion)
 
 - **Date**: 2026-12-06, the user's decision (before the 5 MB slots of spec 107).

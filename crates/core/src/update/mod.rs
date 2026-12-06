@@ -27,8 +27,9 @@ pub const CHUNK_BYTES: usize = 4096;
 pub const CONFIRM_AFTER_MS: u64 = 60_000;
 /// Not confirmed this long after the start, the running image is rolled back (ms).
 pub const ROLLBACK_AFTER_MS: u64 = 300_000;
-/// The inactive slot's size of the box (and of the host's files), in bytes.
-pub const SLOT_BYTES: u64 = 0x40_0000;
+/// The inactive slot's size of the box (and of the host's files), in bytes: 5 MB (spec 107). A box
+/// still on the 4 MB table refuses a larger image by its own slot's size (`firmware/src/ota.rs`).
+pub const SLOT_BYTES: u64 = 0x50_0000;
 /// The most an upload can declare: the header, a slot's worth of image, and one byte more (the
 /// byte that shows an image longer than declared).
 pub const MAX_UPLOAD_BYTES: u64 = HEADER_BYTES as u64 + SLOT_BYTES + 1;

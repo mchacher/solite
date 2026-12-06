@@ -317,7 +317,7 @@ fn a_release_with_a_key_file_writes_the_five_files_and_the_step_lines() {
             .iter()
             .any(|l| l.starts_with("release: radio image built (")
                 && l.contains(" KB, ")
-                && l.contains("% of the 4096 KB ota_0 slot)")),
+                && l.contains("% of the 5120 KB ota_0 slot)")),
         "{}",
         out.stdout
     );
@@ -1204,8 +1204,31 @@ fn a_prebuilt_image_without_the_public_key_is_refused() {
 }
 
 #[test]
+fn an_image_over_4_mb_warns_that_boxes_on_the_old_table_refuse_it() {
+    // Spec 107: 4,194,304 bytes is what a 4 MB slot holds; one more is refused by an unmoved box.
+    let warning = "boxes on the old 4 MB table refuse this release: move them first";
+    for (bytes, warns) in [(4_194_304, false), (4_194_305, true)] {
+        let fx = Fixture::new();
+        let mut app = format!("{} {}", fx.public_hex(), fx.recipe_public_hex()).into_bytes();
+        app.resize(bytes, b'x');
+        let dir = fx.path("prebuilt");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("app.bin"), app).unwrap();
+        fs::write(dir.join("flash.bin"), "prebuilt flash image").unwrap();
+        let out = fx.run_prebuilt(&dir);
+        out.ok();
+        assert_eq!(
+            out.stderr.contains(warning),
+            warns,
+            "{bytes}: {}",
+            out.all()
+        );
+    }
+}
+
+#[test]
 fn a_radio_image_above_the_size_ceiling_is_refused_and_one_at_it_is_signed() {
-    // D131 (spec 095 R5.5 at 80 % before): 90 % of the 4 MB slot is 3,774,873 bytes (3,774,874 is above).
+    // D131 (spec 095 R5.5 at 80 % before): 90 % of the 5 MB slot (spec 107) is 4,718,592 bytes (4,718,593 is above).
     let fx = Fixture::new();
     let head = format!("{} {}", fx.public_hex(), fx.recipe_public_hex());
     let image = |bytes: usize| {
@@ -1217,16 +1240,16 @@ fn a_radio_image_above_the_size_ceiling_is_refused_and_one_at_it_is_signed() {
         fs::write(dir.join("flash.bin"), "prebuilt flash image").unwrap();
         dir
     };
-    let out = fx.run_prebuilt(&image(3_774_874));
+    let out = fx.run_prebuilt(&image(4_718_593));
     assert_eq!(out.code, 1, "{}", out.all());
     assert!(
         out.stderr
-            .contains("the radio image is above the 90 % ceiling of the slot (3686 KB)"),
+            .contains("the radio image is above the 90 % ceiling of the slot (4608 KB)"),
         "{}",
         out.all()
     );
     assert!(!fx.out().exists());
-    fx.run_prebuilt(&image(3_774_873)).ok();
+    fx.run_prebuilt(&image(4_718_592)).ok();
 }
 
 #[test]
