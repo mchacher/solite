@@ -14,7 +14,15 @@ describe("SowelPage (spec 073, R2)", () => {
   it("is titled Sowel and shows the Link with Sowel card", async () => {
     mockApi({
       "GET /api/v1/system/sowel": {
-        body: { attached: false, name: null, url: null, attachedAt: null },
+        body: {
+          attached: false,
+          name: null,
+          url: null,
+          attachedAt: null,
+          boxAddress: null,
+          boxName: null,
+          connected: false,
+        },
       },
     });
     render(<SowelPage />);

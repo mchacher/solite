@@ -198,7 +198,15 @@ describe("client", () => {
       "PUT /api/v1/me": { body: {} },
     });
     useSowel.setState({
-      link: { attached: true, name: "Sowel", url: "http://x", attachedAt: null },
+      link: {
+        attached: true,
+        name: "Sowel",
+        url: "http://x",
+        attachedAt: null,
+        boxAddress: null,
+        boxName: null,
+        connected: false,
+      },
     });
     for (const [method, url] of [
       ["POST", "/api/v1/zones"],

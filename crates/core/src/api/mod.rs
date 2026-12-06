@@ -165,7 +165,12 @@ pub enum Reach<'a> {
     Loopback,
     /// The box, on the home's network: private addresses and the box's own name (`solite-<6
     /// hex>`) are accepted.
-    Lan { name: &'a str },
+    /// `address` is the local address of the request's own connection, when the adapter could
+    /// read it (spec 103); the `Host` rule ignores it.
+    Lan {
+        name: &'a str,
+        address: Option<std::net::Ipv4Addr>,
+    },
     /// A request that came in through the setup hotspot (spec 101, D127): any `Host`, served by
     /// `handle_setup` only; the home's router answers it 403.
     Setup { name: &'a str },
@@ -353,7 +358,7 @@ pub fn host_allowed(host: Option<&str>, port: u16, reach: Reach) -> bool {
         // The hotspot's captive DNS sends every name to the box; `handle_setup` decides what to do
         // with the host.
         Reach::Setup { .. } => true,
-        Reach::Lan { name } => {
+        Reach::Lan { name, .. } => {
             let (name_part, given_port) = match host.split_once(':') {
                 Some((name_part, given)) => (name_part, Some(given)),
                 None => (host.as_str(), None),

@@ -27,6 +27,13 @@ struct Status<'a> {
     url: Option<&'a str>,
     #[serde(with = "iso_option")]
     attached_at: Option<u64>,
+    /// `http://<IPv4>[:port]` of the box on the home network, read on the request's own
+    /// connection (spec 103, R1); `None` off the home network.
+    box_address: Option<String>,
+    /// `solite-<6 hex>.local`, the box's mDNS name; `None` off the home network.
+    box_name: Option<String>,
+    /// Attached and a client opened with Sowel's token is in the live hub (spec 103, R2).
+    connected: bool,
 }
 
 #[derive(Serialize)]
@@ -54,7 +61,7 @@ pub fn route(
     random: Random,
 ) -> Response {
     match (segments, request.method) {
-        (["system", "sowel"], "GET") => status(home),
+        (["system", "sowel"], "GET") => status(home, request),
         (["system", "sowel"], "DELETE") => detach(home, request.body),
         (["system", "sowel", "pairing-code"], "POST") => ask_code(home, request.body, now, random),
         (["system", "sowel", "pair"], "POST") => pair(home, request, now, random),
@@ -65,8 +72,18 @@ pub fn route(
     }
 }
 
-fn status(home: &Home) -> Response {
+fn status(home: &Home, request: &Request) -> Response {
     let link = home.sowel_link();
+    let (box_address, box_name) = match request.reach {
+        super::Reach::Lan { name, address } => (
+            address.map(|ip| match request.port {
+                80 => format!("http://{ip}"),
+                port => format!("http://{ip}:{port}"),
+            }),
+            Some(format!("{name}.local")),
+        ),
+        super::Reach::Loopback | super::Reach::Setup { .. } => (None, None),
+    };
     json(
         200,
         &Status {
@@ -74,6 +91,9 @@ fn status(home: &Home) -> Response {
             name: link.map(|l| l.name.as_str()),
             url: link.and_then(|l| l.url.as_deref()),
             attached_at: link.map(|l| l.attached_at),
+            box_address,
+            box_name,
+            connected: link.is_some() && home.live().sowel_connected(),
         },
     )
 }
@@ -134,7 +154,7 @@ fn pair(home: &mut Home, request: &Request, now: u64, random: Random) -> Respons
     match home.pair_sowel(&code, &name, url.as_deref(), now, random) {
         Ok(token) => {
             let box_name = match request.reach {
-                super::Reach::Lan { name } | super::Reach::Setup { name } => name,
+                super::Reach::Lan { name, .. } | super::Reach::Setup { name } => name,
                 super::Reach::Loopback => "solite",
             };
             json(
@@ -147,5 +167,37 @@ fn pair(home: &mut Home, request: &Request, now: u64, random: Random) -> Respons
             )
         }
         Err(e) => failure(&e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::Reach;
+
+    /// The hotspot never reaches this route, but the function still answers nothing about the
+    /// home network for it (spec 103, edge cases).
+    #[test]
+    fn a_setup_request_has_no_address_and_no_name() {
+        let home = Home::new(1_795_252_323_120);
+        let request = Request {
+            method: "GET",
+            path: "/api/v1/system/sowel",
+            host: Some("172.31.255.1"),
+            port: 80,
+            reach: Reach::Setup {
+                name: "solite-a1b2c3",
+            },
+            content_type: None,
+            authorization: None,
+            content_length: None,
+            body: b"",
+        };
+        let response = status(&home, &request);
+        let value: serde_json::Value =
+            serde_json::from_str(response.body.as_deref().unwrap()).unwrap();
+        assert_eq!(value["boxAddress"], serde_json::Value::Null);
+        assert_eq!(value["boxName"], serde_json::Value::Null);
+        assert_eq!(value["connected"], false);
     }
 }

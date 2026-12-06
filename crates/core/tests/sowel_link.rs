@@ -72,6 +72,21 @@ impl Server {
         ct: Option<&str>,
         body: &str,
     ) -> (u16, Value) {
+        self.call_from(Reach::Loopback, PORT, HOST, method, path, token, ct, body)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn call_from(
+        &self,
+        reach: Reach,
+        port: u16,
+        host: &str,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        ct: Option<&str>,
+        body: &str,
+    ) -> (u16, Value) {
         let header = token.map(|t| format!("Bearer {t}"));
         let mut random = |buffer: &mut [u8]| (self.random.borrow_mut())(buffer);
         let reply = handle_guarded(
@@ -79,9 +94,9 @@ impl Server {
             &Request {
                 method,
                 path,
-                host: Some(HOST),
-                port: PORT,
-                reach: Reach::Loopback,
+                host: Some(host),
+                port,
+                reach,
                 content_type: ct,
                 authorization: header.as_deref(),
                 content_length: None,
@@ -319,7 +334,8 @@ fn the_status_says_who_the_box_is_attached_to_and_detach_revokes_the_token() {
         server.get(LINK, Some(&admin)),
         (
             200,
-            json!({"attached": false, "name": null, "url": null, "attachedAt": null})
+            json!({"attached": false, "name": null, "url": null, "attachedAt": null,
+                   "boxAddress": null, "boxName": null, "connected": false})
         )
     );
     assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 404);
@@ -1093,4 +1109,100 @@ fn every_call_sowels_spec_230_makes_passes_the_gate() {
         202
     );
     assert_eq!(server.call("DELETE", LINK, Some(&token), None, "").0, 204);
+}
+
+// ---- The card's state: the box's address and name, and whether Sowel is connected (spec 103) ----
+
+const LAN_NAME: &str = "solite-a1b2c3";
+const LAN_IP: std::net::Ipv4Addr = std::net::Ipv4Addr::new(192, 168, 1, 20);
+
+fn link_from_lan(
+    server: &Server,
+    admin: &str,
+    address: Option<std::net::Ipv4Addr>,
+    port: u16,
+) -> Value {
+    let reach = Reach::Lan {
+        name: LAN_NAME,
+        address,
+    };
+    let (status, body) = server.call_from(
+        reach,
+        port,
+        "192.168.1.20",
+        "GET",
+        LINK,
+        Some(admin),
+        None,
+        "",
+    );
+    assert_eq!(status, 200, "{body}");
+    body
+}
+
+#[test]
+fn a_lan_request_gets_the_boxs_address_and_name_and_the_old_fields_as_before() {
+    let server = Server::new();
+    let admin = server.admin();
+    let body = link_from_lan(&server, &admin, Some(LAN_IP), 80);
+    assert_eq!(
+        body,
+        json!({"attached": false, "name": null, "url": null, "attachedAt": null,
+               "boxAddress": "http://192.168.1.20", "boxName": "solite-a1b2c3.local",
+               "connected": false})
+    );
+}
+
+#[test]
+fn a_port_other_than_80_is_in_the_address() {
+    let server = Server::new();
+    let admin = server.admin();
+    let body = link_from_lan(&server, &admin, Some(LAN_IP), 8080);
+    assert_eq!(body["boxAddress"], "http://192.168.1.20:8080");
+}
+
+#[test]
+fn an_unreadable_address_is_null_and_the_name_stays() {
+    let server = Server::new();
+    let admin = server.admin();
+    let body = link_from_lan(&server, &admin, None, 80);
+    assert_eq!(body["boxAddress"], Value::Null);
+    assert_eq!(body["boxName"], "solite-a1b2c3.local");
+}
+
+#[test]
+fn a_loopback_request_has_no_address_and_no_name() {
+    let server = Server::new();
+    let admin = server.admin();
+    let (_, body) = server.get(LINK, Some(&admin));
+    assert_eq!(body["boxAddress"], Value::Null);
+    assert_eq!(body["boxName"], Value::Null);
+}
+
+#[test]
+fn connected_follows_the_sowel_client_of_the_hub_while_attached() {
+    let (server, admin, _token) = Server::attached();
+    let connected = |server: &Server| server.get(LINK, Some(&admin)).1["connected"].clone();
+    let hub = lock(&server.home).live();
+    // No Sowel client, or only page clients.
+    assert_eq!(connected(&server), false);
+    let page = hub.connect().unwrap();
+    assert_eq!(connected(&server), false);
+    // A Sowel client seated.
+    let sowel = hub.connect_sowel().unwrap();
+    assert_eq!(connected(&server), true);
+    // Disconnected.
+    hub.disconnect(sowel);
+    assert_eq!(connected(&server), false);
+    hub.disconnect(page);
+}
+
+#[test]
+fn detached_a_sowel_client_still_in_the_hub_is_not_connected() {
+    let (server, admin, _token) = Server::attached();
+    let hub = lock(&server.home).live();
+    let _sowel = hub.connect_sowel().unwrap();
+    assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 204);
+    assert!(hub.sowel_connected(), "the client is still in the hub");
+    assert_eq!(server.get(LINK, Some(&admin)).1["connected"], false);
 }

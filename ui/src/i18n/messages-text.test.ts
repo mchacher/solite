@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dictionaries } from "../wifi/texts";
 import { en, fr } from "./messages";
 
 // Spec 068, R7: no middle dot (U+00B7) and no em dash (U+2014) in the texts of Settings, Backup,
@@ -160,4 +161,23 @@ describe("the Preferences card keys (spec 078)", () => {
       expect(KEYS.filter((key) => /[·—]/.test(messages[key]!))).toEqual([]);
     }
   });
+});
+
+// Spec 103, R5: the interface calls the device "Solite", never "boîtier" nor "box" (the setup
+// page's texts included).
+describe("the device's name", () => {
+  const all: [string, Record<string, string>][] = [
+    ["English", en],
+    ["French", fr],
+    ["setup page, English", dictionaries.en],
+    ["setup page, French", dictionaries.fr],
+  ];
+  for (const [name, messages] of all) {
+    it(`${name} never says "boîtier" or "box"`, () => {
+      const bad = Object.entries(messages)
+        .filter(([, text]) => /bo[iî]tier|\bbox\b/i.test(text))
+        .map(([key]) => key);
+      expect(bad).toEqual([]);
+    });
+  }
 });

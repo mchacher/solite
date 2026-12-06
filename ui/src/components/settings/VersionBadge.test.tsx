@@ -69,9 +69,7 @@ describe("VersionBadge (spec 068, R2.1)", () => {
   it("shows the red button of the new version, which opens the confirmation with the notes link", async () => {
     await show({ [VERSION]: { body: AVAILABLE } });
     const dialog = await openDialog();
-    expect(
-      within(dialog).getByText(/The box downloads and installs version 0\.11\.0/),
-    ).toBeTruthy();
+    expect(within(dialog).getByText(/Solite downloads and installs version 0\.11\.0/)).toBeTruthy();
     const notes = within(dialog).getByRole("link", { name: /Release notes/ });
     expect(notes.getAttribute("href")).toBe("https://example.test/releases/v0.11.0");
     expect(notes.getAttribute("target")).toBe("_blank");

@@ -43,6 +43,7 @@ use solite_core::api::{
 use solite_core::backup::{BackupTicket, CHUNK_BYTES};
 use solite_core::devices::lock;
 use solite_core::home::Home;
+use solite_core::network::lan_address;
 use solite_core::portal::{self, Portal};
 use solite_core::recipes::install::{JobEnv, RecipeTicket};
 use solite_core::recipes::task::write_wait;
@@ -111,6 +112,8 @@ struct ApiJob {
     content_type: Option<String>,
     authorization: Option<String>,
     content_length: Option<u64>,
+    /// The box's address on the request's connection (`Reach::Lan`'s `address`).
+    address: Option<std::net::Ipv4Addr>,
     body: Vec<u8>,
     reply: SyncSender<Reply>,
 }
@@ -139,7 +142,10 @@ fn api_loop(jobs: Receiver<ApiJob>) {
             path: &job.path,
             host: job.host.as_deref(),
             port: api.port,
-            reach: Reach::Lan { name: api.name },
+            reach: Reach::Lan {
+                name: api.name,
+                address: job.address,
+            },
             content_type: job.content_type.as_deref(),
             authorization: job.authorization.as_deref(),
             content_length: job.content_length,
@@ -288,6 +294,10 @@ fn run_on_api_thread(request: &Request<'_>) -> Option<Reply> {
         content_type: request.content_type.map(str::to_string),
         authorization: request.authorization.map(str::to_string),
         content_length: request.content_length,
+        address: match request.reach {
+            Reach::Lan { address, .. } => address,
+            _ => None,
+        },
         body: request.body.to_vec(),
         reply,
     };
@@ -550,38 +560,51 @@ fn json_error(message: &str) -> String {
 
 // ---- The setup hotspot's reach (spec 101) ----
 
+/// The local or peer address of the socket `fd`, as lwIP reads it (raw: an IPv4 client of a
+/// dual-stack socket is `::ffff:a.b.c.d`).
+#[allow(unsafe_code)]
+fn socket_address(
+    fd: i32,
+    read: unsafe extern "C" fn(i32, *mut sockaddr, *mut socklen_t) -> i32,
+) -> Option<std::net::IpAddr> {
+    // SAFETY: a zeroed `sockaddr_storage` is a valid value and holds any address family;
+    // `length` says how much room it has, and lwIP writes at most that many bytes. The
+    // family says which of the two layouts the bytes have, both smaller than the storage.
+    unsafe {
+        let mut found: sockaddr_storage = std::mem::zeroed();
+        let mut length = std::mem::size_of::<sockaddr_storage>() as socklen_t;
+        if read(fd, std::ptr::from_mut(&mut found).cast(), &mut length) != 0 {
+            return None;
+        }
+        let family = u32::from(found.ss_family);
+        if family == AF_INET {
+            let v4 = &*std::ptr::from_ref(&found).cast::<sockaddr_in>();
+            Some(std::net::Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr)).into())
+        } else if family == AF_INET6 {
+            let v6 = &*std::ptr::from_ref(&found).cast::<sockaddr_in6>();
+            Some(std::net::Ipv6Addr::from(v6.sin6_addr.un.u8_addr).into())
+        } else {
+            None
+        }
+    }
+}
+
+/// The box's own IPv4 address on the connection of `fd` (its socket's local address, spec 103):
+/// `None` when it cannot be read or is not an IPv4 address of the home network.
+fn lan_address_of(fd: i32) -> Option<std::net::Ipv4Addr> {
+    lan_address(socket_address(fd, lwip_getsockname)?)
+}
+
 /// True when the connection of the file descriptor `fd` came in through the setup hotspot
 /// (`portal::reach_of`, tested on the Mac). The server's sockets are dual-stack: lwIP gives an
 /// IPv4 client as `::ffff:a.b.c.d`, which the core reads as the IPv4 address. An address that
 /// cannot be read is the setup reach: it fails closed, and the setup reach never touches the home.
 #[allow(unsafe_code)]
 pub fn setup_reach(fd: i32) -> bool {
-    fn address(
-        fd: i32,
-        read: unsafe extern "C" fn(i32, *mut sockaddr, *mut socklen_t) -> i32,
-    ) -> Option<std::net::IpAddr> {
-        // SAFETY: a zeroed `sockaddr_storage` is a valid value and holds any address family;
-        // `length` says how much room it has, and lwIP writes at most that many bytes. The
-        // family says which of the two layouts the bytes have, both smaller than the storage.
-        unsafe {
-            let mut found: sockaddr_storage = std::mem::zeroed();
-            let mut length = std::mem::size_of::<sockaddr_storage>() as socklen_t;
-            if read(fd, std::ptr::from_mut(&mut found).cast(), &mut length) != 0 {
-                return None;
-            }
-            let family = u32::from(found.ss_family);
-            if family == AF_INET {
-                let v4 = &*std::ptr::from_ref(&found).cast::<sockaddr_in>();
-                Some(std::net::Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr)).into())
-            } else if family == AF_INET6 {
-                let v6 = &*std::ptr::from_ref(&found).cast::<sockaddr_in6>();
-                Some(std::net::Ipv6Addr::from(v6.sin6_addr.un.u8_addr).into())
-            } else {
-                None
-            }
-        }
-    }
-    match (address(fd, lwip_getsockname), address(fd, lwip_getpeername)) {
+    match (
+        socket_address(fd, lwip_getsockname),
+        socket_address(fd, lwip_getpeername),
+    ) {
         (Some(local), Some(peer)) => portal::reach_of(local, peer),
         _ => true,
     }
@@ -593,6 +616,13 @@ impl Raw {
     fn in_setup_reach(&self) -> bool {
         // SAFETY: the request is valid; reads its socket.
         setup_reach(unsafe { httpd_req_to_sockfd(self.0) })
+    }
+
+    /// The box's IPv4 address on this request's connection (spec 103).
+    #[allow(unsafe_code)]
+    fn lan_address(&self) -> Option<std::net::Ipv4Addr> {
+        // SAFETY: the request is valid; reads its socket.
+        lan_address_of(unsafe { httpd_req_to_sockfd(self.0) })
     }
 
     /// A 302 to `location`, empty.
@@ -705,7 +735,10 @@ extern "C" fn static_entry(request: *mut httpd_req_t) -> esp_err_t {
         path: &uri,
         host: host.as_deref(),
         port: api.port,
-        reach: Reach::Lan { name: api.name },
+        reach: Reach::Lan {
+            name: api.name,
+            address: raw.lan_address(),
+        },
         content_type: None,
         authorization: None,
         content_length: Some(0),
@@ -1104,7 +1137,10 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
         path: &head.uri,
         host: head.host.as_deref(),
         port: api.port,
-        reach: Reach::Lan { name: api.name },
+        reach: Reach::Lan {
+            name: api.name,
+            address: raw.lan_address(),
+        },
         content_type: head.content_type.as_deref(),
         authorization: head.authorization.as_deref(),
         // The declared length: 0 when absent and not chunked, none when chunked.

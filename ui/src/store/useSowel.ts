@@ -20,6 +20,16 @@ export const useSowel = create<SowelState>((set) => ({
   },
   detach: async () => {
     await detachSowel();
-    set({ link: { attached: false, name: null, url: null, attachedAt: null } });
+    set((state) => ({
+      link: {
+        attached: false,
+        name: null,
+        url: null,
+        attachedAt: null,
+        boxAddress: state.link?.boxAddress ?? null,
+        boxName: state.link?.boxName ?? null,
+        connected: false,
+      },
+    }));
   },
 }));

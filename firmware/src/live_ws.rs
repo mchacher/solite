@@ -239,7 +239,14 @@ extern "C" fn after_handshake(request: *mut httpd_req_t) -> esp_err_t {
         refuse(request, live.server, fd, 4003, "Wi-Fi setup only");
         return ESP_OK;
     }
-    if !host_allowed(host.as_deref(), live.port, Reach::Lan { name: live.name }) {
+    if !host_allowed(
+        host.as_deref(),
+        live.port,
+        Reach::Lan {
+            name: live.name,
+            address: None,
+        },
+    ) {
         refuse(request, live.server, fd, 4003, "Forbidden host");
         return ESP_OK;
     }

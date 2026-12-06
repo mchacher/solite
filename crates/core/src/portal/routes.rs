@@ -76,7 +76,7 @@ pub fn handle(portal: &Mutex<Portal>, request: &Request, now: u64) -> SetupReply
         return whole(api_route(portal, request, path, now));
     }
     let name = match request.reach {
-        Reach::Setup { name } | Reach::Lan { name } => name,
+        Reach::Setup { name } | Reach::Lan { name, .. } => name,
         Reach::Loopback => "",
     };
     // The redirect always goes to the portal's own address, whatever the `Host` says.

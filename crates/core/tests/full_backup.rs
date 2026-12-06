@@ -271,7 +271,7 @@ fn a_full_box_exported_and_restored_with_wifi_gives_byte_identical_files() {
     assert_eq!(body["files"], 8);
     assert_eq!(
         body["message"],
-        "Backup restored: the box restarts, log in again after it"
+        "Backup restored: Solite restarts, log in again after it"
     );
     // Nothing is replaced before the next start.
     assert_eq!(target.text("zones.json").unwrap(), "[{\"id\":\"old\"}]");

@@ -1174,7 +1174,13 @@ fn wifi_html_is_served_in_the_home_reaches_and_never_cached() {
     use solite_core::api::{StaticFile, handle_stream};
     for (reach, host) in [
         (Reach::Loopback, "127.0.0.1:8080"),
-        (Reach::Lan { name: NAME }, "192.168.1.42"),
+        (
+            Reach::Lan {
+                name: NAME,
+                address: None,
+            },
+            "192.168.1.42",
+        ),
     ] {
         let mut home = Home::new(1_795_252_323_120);
         let mut random = |buffer: &mut [u8]| {
@@ -1281,7 +1287,13 @@ fn the_three_routes_are_404_in_the_home_reaches_behind_the_gate() {
         .to_string();
     for (reach, host) in [
         (Reach::Loopback, "127.0.0.1:8080"),
-        (Reach::Lan { name: NAME }, "192.168.1.42"),
+        (
+            Reach::Lan {
+                name: NAME,
+                address: None,
+            },
+            "192.168.1.42",
+        ),
     ] {
         for (method, path) in portal::ROUTES {
             let (status, text) = send(reach, host, method, path, Some(&token));

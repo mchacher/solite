@@ -7,6 +7,12 @@ export interface SowelLink {
   name: string | null;
   url: string | null;
   attachedAt: string | null;
+  /** `http://<IPv4>` of the box on the home network, read on the request's connection; null off it. */
+  boxAddress: string | null;
+  /** `solite-<6 hex>.local`; null off the home network. */
+  boxName: string | null;
+  /** Attached and Sowel's client is connected now. */
+  connected: boolean;
 }
 
 export async function getSowelLink(): Promise<SowelLink> {

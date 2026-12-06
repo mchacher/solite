@@ -880,9 +880,9 @@ and a person at the box confirms (decisions D47 to D49).
 - **The confirmation at the box.** The core asks an adapter, `Presence`, whether a person at the
   box confirmed. The Mac host (loopback only) confirms always. The box, until its button is wired,
   confirms during the 10 minutes after a power-on boot (power-on, external reset or USB, as the
-  pairing window), never after a software restart or a crash; the refusal says "Unplug the box and
+  pairing window), never after a software restart or a crash; the refusal says "Unplug Solite and
   plug it back in, then try again within 10 minutes". A button adapter (confirms 120 s after a
-  press: "Press the button on the box, then try again") is in the core, not yet wired. A refusal is
+  press: "Press the button on Solite, then try again") is in the core, not yet wired. A refusal is
   403 `{"error": "<what to do>", "confirmRequired": true}`; nothing is written. The setup hotspot
   does not restart the box when it joins a network: the 10 minutes after the power-on still run,
   so the first account can be made from the home's network right after. The hotspot itself never
@@ -981,14 +981,35 @@ part). The box needs to know nothing of Sowel but the pairing.
   runs the box detached. A missing or invalid `sowel.json` means not attached (logged, the start
   never fails). The file is not in the `/backup` archive; a restart keeps the link, a factory reset
   empties it, a restore leaves the box's own.
-- **The state**: `GET /api/v1/system/sowel` answers `{attached, name, url, attachedAt}`.
+- **The state**: `GET /api/v1/system/sowel` answers `{attached, name, url, attachedAt, boxAddress,
+  boxName, connected}` (spec 103). `boxAddress` is `http://<IPv4>` of the box on the home network,
+  read on the request's own connection (the socket's local address; `:<port>` when the server's port
+  is not 80), `null` when the request did not come over the home network (the Mac host's loopback,
+  the setup hotspot) or the address cannot be read; the firmware hands the raw address to the core,
+  whose `lan_address` keeps an IPv4 address, reads `::ffff:a.b.c.d` as IPv4 and gives nothing for
+  the unspecified address or a true IPv6 address. `boxName` is `solite-<6 hex>.local`, the box's mDNS
+  name, `null` on the Mac host. Neither is stored: each request reads them again. `connected` is
+  true when the box is attached and the live hub holds at least one client opened with Sowel's token
+  (false when not attached, even while a Sowel client is still in the hub before its 4001 close);
+  it falls to false at once when Sowel closes its socket, and, when its network is cut or its
+  machine loses power, once the keep-alive drops the client (about 45 s on the box, 60 s on the host).
   `DELETE /api/v1/system/sowel` detaches (204, the token is revoked at once; 404 `Not attached to
   Sowel` when it is not).
-- **The interface** (the Sowel page, "Link with Sowel"): "Attach to Sowel" shows the code and its
-  remaining time and, under it, the address of the page (`window.location.origin`) to type in Sowel
-  with the code; attached, the card names the Sowel, its address and the date and offers "Detach"
-  (with a confirmation). Attached or not, no banner and no write refused: every page behaves as
-  detached.
+- **The interface** (the Sowel page, "Link with Sowel", spec 103): the card has a status pill (Not
+  attached, Waiting for Sowel, Attached). Not attached, one sentence and "Attach to Sowel"; with a
+  code, the two values Sowel's form asks for, in its order: "Solite's address" (`boxAddress`, the
+  page's own address when it is `null`) with, under it, "Or by its name: `<boxName>`" (left out when
+  `boxName` is `null`), then "Pairing code" (6 digits, large, monospace), each with a Copy button
+  (the Clipboard API, else a selection and the browser's copy command, as a plain `http://` page on
+  the home network has no clipboard, else the value left selected; the button reads "Copied" for
+  1.5 s), a bar of the time left (full at 5 minutes, the warning colour under 60 s) with "Expires in
+  m:ss" and a "New code" link; a code ended unused shows its message and the primary "New code".
+  Attached, the card names the Sowel with a sentence, lists "Connection" ("Connected" or "Not
+  connected", from `connected`), "Address" (the Sowel's `url`, a link opening a new tab, left out
+  when Sowel gave none) and "Since" (date and time, the browser's locale), and offers "Detach from
+  Sowel" (error colour) with a one-sentence confirmation; it reads the state again every 10 s while
+  the page is visible, and at once when the page becomes visible again. Attached or not, no banner
+  and no write refused: every page behaves as detached.
 - **The announce** (spec 102, increment 110b): the radio image announces the mDNS service
   `_solite._tcp` on port 80 through ESP-IDF's `mdns` component once the box has an address and its
   server, with its name as host name (`solite-<6 hex>.local` resolves to it) and instance, and
@@ -997,7 +1018,9 @@ part). The box needs to know nothing of Sowel but the pairing.
   when it changed, so an attach or a detach is announced within 2 s. A failure of the announce is
   one logged line (`mdns: <what failed>`) and the box serves as before; without Wi-Fi nothing
   announces; in safe mode the announce runs (the server does), in the bare safe mode with
-  `attached=0`. The card keeps showing the address: typing it in Sowel works as before.
+  `attached=0`. The card shows the box's IPv4 address first: a lookup of
+  the `.local` name by any family waits 5 s on macOS, the box sending no negative answer for `AAAA`
+  (ESP-IDF's `mdns` component sends none), which is longer than Sowel's pairing waits (spec 103).
 
 ### Counts energy
 
@@ -1456,7 +1479,7 @@ token:
   its size in staged copies to the flash before its check fails.
 - **Applied at the next start**: once everything holds, the staged copies are synced and a marker
   file, `restore.pending`, names what to do for each file (`promote <name>` or `remove <name>`).
-  The answer is 200 `{"success":true,"message":"Backup restored: the box restarts, log in again
+  The answer is 200 `{"success":true,"message":"Backup restored: Solite restarts, log in again
   after it","files":<n>,"wifi":<bool>}`; the box restarts right after (the update's restart:
   the Saver flushes, then a software reset). The Mac host answers `Backup restored: restart the
   host to load it`, prints `backup: restored <n> files; restart the host to load them` and applies
@@ -2105,6 +2128,9 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   choice whose request failed stays until the next reload or login, which applies the account's
   language). A theme click applies at once and is kept in the browser
   (`sowel_theme`, applied at start); it is sent with the preferences and the box ignores it.
+- **The device's name** (spec 103): the interface (its two translation files and the setup page's
+  texts) and the server's messages it shows call the device "Solite" (French and English), never
+  "boîtier" nor "box" ("Restart Solite?", "Solite is restarting").
 - **A standard user** (spec 077) sees what Sowel shows them: no Administration block on a
   desktop, and Home Topology and Equipments as plain links in the phone's drawer; the update
   failure's reason is for administrators only; no update pill or red dot; an administration address sends them to the
@@ -2386,7 +2412,7 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   one that was running (the uptime, Sowel's `isSwapDone`); an image that does not start rolls back,
   which is a restart too, and the badge shows the old version. A `system.update.error` event, or the
   update request's 500 after the overlay opened, shows the failed overlay: "Update failed", the text,
-  "The box still runs the previous version.", and Close. The top bar shows Sowel's pill (the refresh
+  "Solite still runs the previous version.", and Close. The top bar shows Sowel's pill (the refresh
   icon and "1", "1 update available", linking to `#/version`), the Version item of the sidebar a red dot while an installable release is
   available (`GET /api/v1/system/version` at start and `system.update.available` events), and the
   Administration title (open or closed) the same dot while a release is available or an installed
@@ -2426,9 +2452,9 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   login, setup or unreachable screens. The interface reads `GET /api/v1/system/supervisor` when the
   home starts and each time the live socket opens, so a restart of the box shows or removes the
   banner; a read that fails shows nothing. French and English.
-  The **Restart** card (Version): a "Restart" button, a confirmation ("Restart the box? It
+  The **Restart** card (Version): a "Restart" button, a confirmation ("Restart Solite? It
   is back in about a minute."; Cancel sends nothing), then `POST /api/v1/system/restart`, whose 200
-  opens the update overlay titled "Restarting" ("The box is restarting. The page will reload by
+  opens the update overlay titled "Restarting" ("Solite is restarting. The page will reload by
   itself in a few moments."); a refusal (409, 501, ...) shows the server's text under the button and
   no overlay. The **Factory reset** card (Backup page, under the Backup card, in the error colour): a button: what is erased, a confirmation dialog (what is
   erased, "Erase everything"); success clears the tokens and shows the first-start screen, a refusal
@@ -3365,3 +3391,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 077 | Local users as Sowel's: up to 8 accounts (the first in `auth.json`, the others in `users.json`, never held in RAM), the admin and standard roles with Sowel's allow-list, the `/users` and `/me` routes, the Users page and My account, what a standard user sees |
 | 078 | The language picker as Sowel's: My account's Preferences card (language, theme), the language kept in the account and applied at login in any browser, the theme kept in the browser, `theme` accepted and ignored by `PUT /me/preferences` |
 | 100 | The link with Sowel, increment 110a: attached, the box's interface stays editable (no read-only rule, no banner), Sowel's token has a standard session's rights plus its own detach instead of an administrator's, and the card shows the page's address with the pairing code |
+| 103 | The Sowel link card redone: the box's IPv4 address first (read on the request's socket) with its name under it and Copy buttons, a time-left bar, the attached card's Connexion line, a one-sentence detach confirmation; « Solite » for « boîtier » / « box » in the interface |

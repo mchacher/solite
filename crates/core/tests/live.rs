@@ -1301,3 +1301,24 @@ fn a_devices_zone_change_emits_device_updated_only_and_answers_with_the_device()
     assert_eq!(types(&events), ["device.updated"]);
     assert_eq!(events[0]["device"]["name"], "Shed");
 }
+
+#[test]
+fn sowel_connected_counts_a_replaced_client_until_it_is_dropped() {
+    let rig = Rig::new();
+    let hub = rig.home.live();
+    assert!(!hub.sowel_connected());
+    let page = hub.connect().unwrap();
+    assert!(!hub.sowel_connected(), "a page is not Sowel");
+    let old = hub.connect_sowel().unwrap();
+    let new = hub.connect_sowel().unwrap();
+    assert!(
+        hub.close_request(old).is_some(),
+        "the old one is told to close"
+    );
+    assert!(hub.sowel_connected());
+    hub.disconnect(new);
+    assert!(hub.sowel_connected(), "the replaced one still counts");
+    hub.disconnect(old);
+    assert!(!hub.sowel_connected());
+    hub.disconnect(page);
+}

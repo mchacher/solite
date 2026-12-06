@@ -135,7 +135,7 @@ impl BackupTicket {
         ) {
             Ok(done) => {
                 let message = if files.restarts() {
-                    "Backup restored: the box restarts, log in again after it"
+                    "Backup restored: Solite restarts, log in again after it"
                 } else {
                     "Backup restored: restart the host to load it"
                 };
