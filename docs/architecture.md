@@ -80,7 +80,7 @@ app, built by Vite into `ui/dist`, which the host's `--serve` serves from disk a
   `firmware/sdkconfig.defaults` (16 MB flash, PSRAM in the heap with allocations above 4 KB
   placed there and 64 KB of internal RAM kept for the network and DMA, mbedTLS buffers in PSRAM,
   chip revision 3 and later, long file names on the FAT partition, ESP-IDF's assertions without
-  their text). The release profile is built for size (`opt-level = "s"`, `lto = "fat"`, one codegen unit),
+  their text). The release profile is built for size (`opt-level = "z"`, D134; `lto = "fat"`, one codegen unit),
   `std` with `build-std-features = []` (no backtrace symbolizer; not `optimize_for_size`, whose
   stable sort takes 4 KB of stack at every call, D126) and `log` with
   `release_max_level_info`; every image stays under 90 % of its slot (`SIZE_CEILING_PERCENT`, spec 095, D131). The cargo feature `sim`

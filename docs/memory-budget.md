@@ -162,18 +162,19 @@ The radio image's application, as `esptool elf2image` writes it (the size line o
 | `main` at spec 100 and the review's fixes of D129 (2026-12-05, built here before spec 102): the specs from 048 to 100 in between (equipment types, energy, users, modes, the dashboard, the recipe room) | 3,593,376 bytes (3509 KB) | 85 %, above the 75 % the size line warns about (the slot still holds it; the warning is a line, not a refusal) |
 | With spec 102 (2026-12-05): ESP-IDF's `mdns` managed component (1.8) and `firmware/src/mdns.rs`, **29,888 bytes (29 KB) more**; measured at build; on the box (2026-12-05) the internal RAM's lowest is 70 KB with the setup hotspot, the home network and mDNS together | 3,623,264 bytes (3538 KB) | 86 % |
 | With spec 095 on `main` at spec 101 and 102 (2026-12-05, fat LTO, with the keys): `std` without `optimize_for_size`; the merge brought specs 101 and 102 in, so the room left under the 80 % ceiling was **41 KB**; under the 90 % ceiling of D131 (the same day) it is about 450 KB | 3,313,296 bytes (3236 KB) | 79 % (78 % on the size line, rounded down) |
+| 0.13.0 (2026-12-06, with the keys): specs 103 and 104 in | 3,379,600 bytes (3300 KB) | 81 % |
+| With spec 105 (2026-12-06, `opt-level = "z"`, D134): the code run from flash 2,541,524 bytes, 76 % of the ESP32's 3,342,336-byte window (0.13.0: 2,719,872, 81 %) | 3138 KB on the size line | 76 % |
 
 The difference, **134,560 bytes (131 KB)**, is the TLS client (ESP-IDF's HTTP client, `esp-tls`, the
 client side of mbedTLS), the common certificate bundle (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN`,
 the authorities of most of the web in one table in the flash) and the release code of the core and
 `fetch.rs`; the split between them is not measured. The bundle is in flash only (a verification
-reads it there). With spec 095 the image is under the 80 % ceiling `validate.sh` enforces, above
-the 75 % the size line warns about (since `optimize_for_size` was dropped for the stack, below); the
-update's slot fits it.
+reads it there). With spec 105 the image is under the 90 % ceiling `validate.sh` enforces (D131),
+at 76 %, just above the 75 % the size line warns about; the update's slot fits it.
 
 The scripts' share (spec 041, R6.4): the QEMU image's script build (`sim,scripts`) is 2,298,608 bytes against
 1,528,656 for the same image without them (`sim`), **769,952 bytes (752 KB)** for QuickJS, `rquickjs`, the shim
-and the script, built for size (`opt-level = "s"`). The measuring image (1,528,848 bytes) and the box's own image
+and the script, built for size (`opt-level = "s"` then; since spec 105 the Rust side is `"z"`, the C side keeps its flags). The measuring image (1,528,848 bytes) and the box's own image
 (530,624 bytes) carry none of it (`scripts/validate.sh` searches their ELF for `JS_NewRuntime`). The radio
 image without the scripts was therefore about 2,164,000 bytes (2113 KB) on that tree; with them it was 69 % of
 the 4 MB slot, under the 75 % the size line warns about.
@@ -206,9 +207,9 @@ Levers kept, measured on the radio image of `1e9fe9a` (3,512,336 bytes before):
 | `build-std-features = []` (no backtrace symbolizer) and `log`'s `release_max_level_info` (`firmware/.cargo/config.toml`, `firmware/Cargo.toml`) | 217,184 bytes together with `optimize_for_size`, of which 75,104 bytes were `optimize_for_size`'s (measured on the tree of 2026-12-02: 3,141,072 bytes with it, 3,216,176 without), dropped after the box run |
 | `CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y` (`firmware/sdkconfig.defaults`) | 48,048 bytes |
 | Together | 444,352 bytes (434 KB) |
+| `opt-level = "z"` (`firmware/Cargo.toml`, spec 105, D134), after a box timing; measured by the footprint analysis on `main` at `c7af1c9` without the keys (2026-12-06) | 178,028 bytes (174 KB) of code run from flash, 169,920 bytes (166 KB) of image |
 
-Levers measured and rejected: `opt-level = "z"` (another 112 KB, slower on login, `load:` and JSON, until
-a box timing), `CONFIG_ESP_ERR_TO_NAME_LOOKUP=n` (7,904 bytes, unreadable error lines),
+Levers measured and rejected: `CONFIG_ESP_ERR_TO_NAME_LOOKUP=n` (7,904 bytes, unreadable error lines),
 `CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n` (528 bytes), `-Zlocation-detail=none` (34,992 bytes, a panic
 without its place), `-Cpanic=immediate-abort` (52,528 bytes, no panic message), `CONFIG_LWIP_IPV6=n`
 (24,048 bytes, changes the network), `build-std-features = ["optimize_for_size"]` (75,104 bytes: kept
