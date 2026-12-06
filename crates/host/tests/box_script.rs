@@ -1917,6 +1917,47 @@ fn keep_storage_is_refused_when_the_boxs_table_cannot_be_read() {
 }
 
 #[test]
+fn table_change_ok_flashes_with_keep_storage_over_a_different_table() {
+    let (env, f, _) = ready("radio");
+    let env = env.with("FAKE_BOX_TABLE", "other");
+    let out = env.go(&args_of(
+        &env.port(),
+        &[
+            "flash",
+            "--image",
+            "radio",
+            "--backup",
+            &f,
+            "--keep-storage",
+            "--table-change-ok",
+        ],
+    ));
+    assert_eq!(out.code, 0, "{}", out.text);
+    let log = env.fake_log();
+    assert!(!log.contains("read_flash 0x8000"), "{log}");
+    assert!(!log.contains("0xa20000"), "storage is never erased:\n{log}");
+    assert!(log.contains("write_flash"), "{log}");
+}
+
+#[test]
+fn table_change_ok_without_keep_storage_is_a_usage_error() {
+    let (env, f, _) = ready("radio");
+    let out = env.go(&args_of(
+        &env.port(),
+        &[
+            "flash",
+            "--image",
+            "radio",
+            "--backup",
+            &f,
+            "--table-change-ok",
+        ],
+    ));
+    assert_eq!(out.code, 2, "{}", out.text);
+    assert!(!env.wrote());
+}
+
+#[test]
 fn the_radio_flash_without_keep_storage_is_as_before_and_points_to_the_option() {
     let (env, f, _) = ready("radio");
     let out = env.go(&args_of(

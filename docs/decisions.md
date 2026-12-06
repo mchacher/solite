@@ -3294,12 +3294,14 @@ later.
   (0x500000) and `storage` 0xA20000 (0x5E0000, 6,160,384 bytes; wear-levelling trailer 0xD000).
   `SLOT_BYTES` is 0x500000; the image ceiling stays 90 % of `ota_0` as the table gives it
   (4,718,592 bytes, 4608 KB; was 3,774,873). A box on the old table keeps its 4 MB slots and refuses
-  a larger image by its own slot's size before any write. `box.sh flash --keep-storage` reads the
+  a larger image: a box on firmware from before spec 107 rejects its manifest (`Invalid manifest:
+  image.size`), one from spec 107 on refuses by its own slot's size (413) before any write. `box.sh flash --keep-storage` reads the
   box's table and refuses when it differs from the image's.
 - **Why**: the slot's ceiling bound before the ESP32's window for code run from flash (74 % used,
   about 240 KB of window left at the ceiling); the storage held 7.9 MB for 608 KB used. Moving 1 MB
   per slot from the storage to the slots makes the code window the first limit.
-- **Cost**: one USB flash per box to move it, its storage erased, the backup restored and the Sowel
+- **Cost**: one USB flash per box to move it (after an update over the air to a release with the
+  complete backup, spec 108, so that the backup holds the recipes, energy and accounts), its storage erased, the backup restored and the Sowel
   link made again (the link is not in the backup); a box updated over the air keeps 4 MB slots
   until moved.
 - **Replaces**: D25's slot and storage sizes and D131's byte figure; their other content stands.

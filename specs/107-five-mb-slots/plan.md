@@ -2,12 +2,12 @@
 
 ## Steps
 
-- [ ] 1. Living spec and docs (figures, move procedure, D136)
-- [ ] 2. Table, `SLOT_BYTES`, QEMU's trailer
-- [ ] 3. `box.sh flash --keep-storage` table check
-- [ ] 4. Tests
-- [ ] 5. Validate `--pre-merge`
-- [ ] 6. Box move after the merge, on the user's go
+- [x] 1. Living spec and docs (figures, move procedure, D136)
+- [x] 2. Table, `SLOT_BYTES`, QEMU's trailer
+- [x] 3. `box.sh flash --keep-storage` table check
+- [x] 4. Tests
+- [x] 5. Validate `--pre-merge`
+- [x] 6. Box move after the merge, on the user's go
 
 ## Test plan
 
@@ -23,12 +23,15 @@
 | host box_script | `--keep-storage`, box table = image table | Flashes, storage not erased |
 | host box_script | `--keep-storage`, box table differs | Refused, nothing written |
 | host box_script | `--keep-storage`, table unreadable | Refused |
+| host box_script | `--keep-storage --table-change-ok`, table differs | Flashes, no table read |
+| host release_script | `app.bin` 4,194,304 / 4,194,305 bytes | No warning / warning |
+| core storage_mount | Trailer of 0x7E0000 | 0x11000 (old table still mounts) |
 | host box_script | Flash without `--keep-storage` | Erases storage at 0xA20000, 0x5E0000 |
 | host update_cli | `--update-sign` of an image over 5 MB | Refused |
 | QEMU | Data partition made with the computed trailer | Mounts, the run green |
 
 ## Validation
 
-- [ ] Validate command green
-- [ ] Agent review done, blocking findings fixed
-- [ ] Box move done on the user's go, result in the spec
+- [x] Validate command green
+- [x] Agent review done, blocking findings fixed
+- [x] Box move done on the user's go, result in the spec

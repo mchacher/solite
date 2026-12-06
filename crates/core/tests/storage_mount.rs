@@ -153,6 +153,13 @@ fn the_trailer_of_the_boxs_partition() {
 }
 
 #[test]
+fn the_trailer_of_a_box_still_on_the_old_table() {
+    // Spec 107: the new image on an old-table box (a 0x7E0000 partition) still finds its data region.
+    assert_eq!(trailer_size(0x7E0000, SECTOR), 0x11000);
+    assert_eq!(data_region(0x7E0000, SECTOR), 0x7CF000);
+}
+
+#[test]
 fn a_read_error_on_a_later_chunk_is_kept() {
     let mut fake = Fake::blank();
     fake.read_fails_at = Some(0x5000);

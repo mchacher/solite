@@ -35,7 +35,8 @@ table ends at 16 MB.
 ### R2: Sizes follow the table
 
 - `crates/core/src/update/mod.rs`'s `SLOT_BYTES` becomes 0x500000 (the largest image an upload,
-  a manifest or `--update-sign` accepts). A box still on the old table refuses a larger image by
+  a manifest or `--update-sign` accepts). A box still on the old table refuses a larger image: one on firmware from before this spec rejects
+  the manifest (`Invalid manifest: image.size`, at every check), one from this spec on refuses by
   its own slot's size, read on the chip (`firmware/src/ota.rs`, 413 `Image too large for the update
   slot`), before any write: no box is harmed by an image it cannot hold.
 - The image ceiling stays 90 % of `ota_0` as the table gives it (`scripts/lib/firmware.sh`):
@@ -49,17 +50,27 @@ table ends at 16 MB.
 `sh scripts/box.sh flash --keep-storage` reads the box's partition table (0x8000) first; when it
 differs from the image's, it refuses (`--keep-storage needs the box's partition table; this image
 changes it: move the box with docs/release.md, "Moving a box to the 5 MB slots"`) and writes
-nothing. Without `--keep-storage` a flash writes the new table and erases the storage (as today).
+nothing. `--table-change-ok`, an explicit flag the user types with `--keep-storage`, skips the check (recovery, a warning on standard error). The box session's step B2 flashes with `--keep-storage`: on an unmoved box it stops at B2 with that refusal (a box is moved before a session). Without `--keep-storage` a flash writes the new table and erases the storage (as today).
 
 ### R4: Moving a box
 
-`docs/release.md` gets "Moving a box to the 5 MB slots": export the backup (`GET /api/v1/backup`
-or the Backup page), flash over USB without `--keep-storage` (the storage is erased and formatted
-blank, D114), put the Wi-Fi back (`box.sh wifi --from-file`), create the first account (the
-setup window after a power-on), restore the backup (`POST /api/v1/backup`: home, Zigbee network
-with its keys, Wi-Fi), then attach Sowel again from Sowel (the link is not in the backup). A box
-updated over the air keeps its old table and its 4 MB slots until moved; a release whose image
-passes 4 MB says so in its notes.
+`docs/release.md` gets "Moving a box to the 5 MB slots", in these steps: update the box over the air
+to a release that holds spec 108 (the complete backup; an older backup lacks recipes, energy and
+accounts, and `?accounts=true` answers 400); export the backup (`GET /api/v1/backup` or the Backup
+page); optionally `box.sh backup --out <folder>` (the full 16 MB copy, the complete way back);
+flash over USB without `--keep-storage` (`box.sh flash --image radio`, or, from a release with no
+build, `esptool erase_flash` then `write_flash 0x0 solite-<v>-flash.bin`; the storage is erased and
+formatted blank, D114); put the Wi-Fi back (`box.sh wifi --from-file`, or the hotspot); unplug and
+plug back the box, wait for the 180 s pairing window of the boot, and within the same 10 minutes of
+presence create the first account (same username) and restore with
+`POST /api/v1/backup?wifi=true&accounts=true` (409 during the pairing window, 403 past the 10
+minutes; home, network, recipes, energy, accounts, link setting; D137); attach Sowel again from
+Sowel (`sowel.json` is not in the backup). Still lost: the recipes' state and logs. A box updated
+over the air keeps its old table and 4 MB slots until moved. `scripts/release.sh` warns when
+`app.bin` is over 4,194,304 bytes ("boxes on the old 4 MB table refuse this release: move them
+first"); the release's notes say so through `.claude/skills/solite-release/SKILL.md` (Phase 1: the
+radio image's size is read from the validate's size line, and over 4,194,304 bytes the notes carry
+"boxes on the old 4 MB table must be moved first (docs/release.md)").
 
 ## Living spec delta
 
@@ -81,14 +92,14 @@ sizes.
 
 ## Acceptance criteria
 
-- [ ] The new table builds, every image fits, `validate.sh --pre-merge` green (QEMU's data
+- [x] The new table builds, every image fits, `validate.sh --pre-merge` green (QEMU's data
       partition made with the computed trailer).
-- [ ] The size boundary tests at 4,718,592 / 4,718,593 bytes; `SLOT_BYTES` 5 MB in the update
+- [x] The size boundary tests at 4,718,592 / 4,718,593 bytes; `SLOT_BYTES` 5 MB in the update
       tests (an upload of 5 MB + 1 refused, 5 MB accepted by a 5 MB adapter, refused 413 by a 4 MB
       adapter).
-- [ ] `box.sh flash --keep-storage` refuses on a table change, flashes when the table is the same
+- [x] `box.sh flash --keep-storage` refuses on a table change, flashes when the table is the same
       (tests with the fake esptool).
-- [ ] `docs/release.md`'s move procedure, checked on the debug box after the merge (the user's
+- [x] `docs/release.md`'s move procedure, checked on the debug box after the merge (the user's
       decision).
 
 ## Edge cases
@@ -99,6 +110,11 @@ sizes.
 - A box whose table cannot be read over USB: `--keep-storage` refuses (cannot prove it safe).
 - A storage partition erased and blank after the move: formatted at the first boot (D114).
 
+- A release `flash.bin` written without erase over an old-table box that holds a home: the new table
+  puts `storage` elsewhere; the way out (documented) is to write back the previous release's
+  `flash.bin` without erasing, export, then move.
+- The new image on an old table: the storage mounts (trailer of 0x7E0000 is 0x11000, tested).
+
 ## Sowel contract
 
 None.
@@ -107,3 +123,14 @@ None.
 
 The validate and the script tests here; the box move (backup, USB flash, Wi-Fi, account, restore,
 Sowel link) after the merge, on the user's go, its result written in this spec.
+
+**Result (2026-12-06, the debug Dongle Max).** The box ran spec 108's image; its full backup was
+exported (22,138 bytes). The 5 MB image was flashed without `--keep-storage` (storage erased at
+0xA20000, 6,160,384 bytes; application written at 0x20000 in its 5,242,880-byte slot), the Wi-Fi
+put back with `box.sh wifi --from-file`; the Wi-Fi command restarted the box by software, so the
+presence window needed a power-on reset (the serial port's open: `rst:0x1 POWERON_RESET`); the
+first account was made (201), the backup restored with `?wifi=true&accounts=true` (200, 9 files,
+`accounts` and `wifi` true). After the restart: the login with the restored account, `motion-light`
+1.1.2 ready with its instance, the home's 2 devices, 2 equipments and 1 zone, the storage 6,074,368
+bytes (53,248 used), internal RAM's lowest 94,540 bytes; the Sowel link detached, to attach again
+from Sowel (the user).

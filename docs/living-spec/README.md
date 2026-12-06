@@ -3175,7 +3175,10 @@ Python environment in `firmware/.embuild/`. The port is `--port`, or the only US
   ignored; when they differ, or the table cannot be read, it refuses and writes nothing
   (`--keep-storage needs the box's partition table; this image changes it: move the box with
   docs/release.md, "Moving a box to the 5 MB slots"`, exit 1): the kept data would sit at the wrong
-  place on the new table. The radio image's plan also prints
+  place on the new table. `--table-change-ok` (with `--keep-storage` only; alone it is exit 2) skips
+  that check and says so on standard error: the recovery for a box whose table cannot be read. The box
+  session's flash step uses `--keep-storage`, so a box still on the old table is refused there with
+  that message. The radio image's plan also prints
   `the box drives this radio's network itself: never start a Mac host with this network's backup on
   another radio while the box runs`: one network, one coordinator at a time. The same holds for a
   full backup (see "Backs up and restores the whole box"): never restore one onto a second box
@@ -3312,7 +3315,7 @@ Without it nothing is flashed and nothing is written through the API: preflight,
 `sh scripts/validate.sh` prints, after the firmware builds, each image's size and its share of the
 5 MB `ota_0` slot (`<image>: <n> KB, <p> % of the 5120 KB ota_0 slot`), with `WARNING: above 75 %
 of the slot` past three quarters, and fails when an image passes the ceiling of 90 % of the slot
-(the line ends with `ERROR: above the 90 % ceiling of the slot`); the box session's step P5 is KO
+(the line ends with `ERROR: above the 90 % ceiling of the slot`); `scripts/release.sh` prints a warning on standard error when the radio image passes 4,194,304 bytes (`boxes on the old 4 MB table refuse this release: move them first`); the box session's step P5 is KO
 then, and `scripts/release.sh` refuses to sign such an image.
 
 ### Measures the coverage of Zigbee2MQTT's definitions

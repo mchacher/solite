@@ -348,6 +348,22 @@ fn an_image_over_five_mb_is_413_before_any_write() {
 }
 
 #[test]
+fn the_slot_constant_is_the_size_of_ota_0_in_the_partition_table() {
+    let csv = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../firmware/partitions.csv"
+    ))
+    .expect("firmware/partitions.csv");
+    let row = csv
+        .lines()
+        .find(|l| l.trim_start().starts_with("ota_0,"))
+        .expect("an ota_0 row");
+    let size = row.split(',').nth(4).expect("a size column").trim();
+    let size = u64::from_str_radix(size.trim_start_matches("0x"), 16).expect("a hex size");
+    assert_eq!(size, SLOT_BYTES);
+}
+
+#[test]
 fn a_box_on_the_old_table_refuses_an_image_over_4_mb_before_any_write() {
     let keys = keys();
     let updates = updates(&keys);

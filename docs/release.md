@@ -240,27 +240,59 @@ firmware is replaced). Download two assets of the release into one folder:
    the interface then asks for a password at the first start.
 
 A box that already runs Solite is **never** flashed this way: it would lose its home and its
-network. It takes the `.sup`: Administration, Version (the version badge or the Updates card) (or `POST /api/v1/system/update`).
+network. It takes the `.sup`: Administration, Version (the version badge or the Updates card) (or `POST /api/v1/system/update`). The one exception is the move to the 5 MB slots, which keeps the home through a backup: see "Moving a box to the 5 MB slots" below.
 
 ## Moving a box to the 5 MB slots
 
 The partition table of spec 107 (D136) has application slots of 5 MB and a data partition of 5.9
 MB. A box updated over the air keeps the table it was flashed with, 4 MB slots included, and keeps
-working and updating: it refuses by its own slot's size (413 `Image too large for the update slot`,
-before any write) an image that passes 4 MB. A release whose image passes 4 MB says so in its
-notes; the box then moves to the new table over USB, once. `box.sh flash --keep-storage` refuses on
-a box whose table differs from the image's, so no flash puts the home at the wrong place.
+working; an image that passes 4 MB does not reach its slot, with no harm and no update. A box on
+firmware from before spec 107 rejects the manifest of such a release as `Invalid manifest:
+image.size`, at every check; a box on firmware from spec 107 on refuses with 413 `Image too large
+for the update slot`, before any write. The release notes of a release whose image passes 4 MB
+say so (`release.sh` also warns when `app.bin` is over 4,194,304 bytes); the box then moves to the
+new table over USB, once. `box.sh flash --keep-storage` refuses on a box whose table differs from
+the image's, so no flash puts the home at the wrong place; the box session's step B2 (which
+flashes with `--keep-storage`) stops on such a box with `box: --keep-storage needs the box's
+partition table; this image changes it: move the box with docs/release.md, "Moving a box to the 5
+MB slots"`, so a box is moved before a session.
 
-1. Export the backup: the Backup page, or `GET /api/v1/backup` with the password in
+1. Update the box over the air to a release that holds spec 108 (the complete backup) before
+   anything else. A backup exported by an older release has no installed recipes, energy counters,
+   accounts or link setting: after the erase they are lost for good, and the restore with
+   `?accounts=true` answers 400 `Backup holds no account to restore`.
+2. Export the backup: the Backup page, or `GET /api/v1/backup` with the password in
    `X-Backup-Password`. Keep the file outside the repository.
-2. Flash over USB, **without** `--keep-storage` (the table changes, the storage is erased and
-   formatted blank at the first start, D114): `sh scripts/box.sh flash --image radio`, or the steps
-   of "First flash from a release" with the release's `flash.bin`.
-3. Put the Wi-Fi back: `sh scripts/box.sh wifi --from-file <file>` (or the setup hotspot from a
-   phone).
-4. Create the first account in the setup window the box opens after a power-on.
-5. Restore the backup: the Backup page, or `POST /api/v1/backup` (the home, the Zigbee network with
-   its keys and the Wi-Fi settings come back).
-6. Attach Sowel again, from Sowel: the link (`sowel.json`) is not in the backup.
+3. Optional, the complete way back: `sh scripts/box.sh backup --out <folder>` (a full 16 MB copy of
+   the flash, run by the user in a terminal).
+4. Flash over USB, **without** `--keep-storage` (the table changes, the storage is erased and
+   formatted blank at the first start, D114). With a build: `sh scripts/box.sh flash --image
+   radio`. From a release, with no build: `esptool.py --chip esp32 erase_flash`, then
+   `esptool.py --chip esp32 write_flash 0x0 solite-<version>-flash.bin` (steps 1 to 4 of "First
+   flash from a release").
+5. Put the Wi-Fi back: `sh scripts/box.sh wifi --from-file <file>`, or, with the release path, the
+   setup hotspot `Solite-<6 hex>` from a phone.
+6. Unplug the box and plug it back. The boot opens its pairing window for 180 seconds; wait for
+   it to end. Steps 6 to 8 happen in the same 10 minutes of presence after the power-on: create
+   the first account (the same username as before).
+7. Restore the backup with `POST /api/v1/backup?wifi=true&accounts=true`, after the 180 s pairing
+   window (during it the restore answers 409 `Pairing in progress`) and within the same 10
+   minutes (past them, the restore answers 403 `confirmRequired`: unplug and plug back, wait 180
+   s again). The home, the Zigbee network with its keys, the installed recipes, the energy
+   counters, the accounts and the link setting come back (D137).
+8. Attach Sowel again, from Sowel: the link (`sowel.json`) is not in the backup. The recipes'
+   state and logs are not in the backup either: they start empty.
 
 A box already on the 5 MB table takes `--keep-storage` as before (same table).
+
+**A release's `flash.bin` written without the erase over an old-table box that holds a home.** The
+file carries the new table: the box then finds its storage at the wrong place and starts with a
+blank or unreadable partition (the home is still on the flash, at the old offsets, for now). Do
+not set the box up and do not update it in that state: the format at its first start and an
+update write over the old home. The way out may work: write back the previous release's
+`flash.bin` at `0x0`, without erasing; the home may come back. The sure way back is the full copy
+of step 3 (`box.sh restore <file>`). Then move the box with the steps above.
+
+**Recovery override.** `sh scripts/box.sh flash --image radio --keep-storage --table-change-ok`
+skips the table check. It is for a box whose table cannot be read over USB or whose storage is
+known to sit where this image's table puts it; typed by the user, never added by a script.
