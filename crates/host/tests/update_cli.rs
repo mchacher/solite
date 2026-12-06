@@ -202,12 +202,12 @@ fn sign_refuses_what_it_cannot_sign_and_writes_nothing() {
     let empty = dir.join("empty.bin");
     std::fs::write(&empty, b"").unwrap();
     let big = dir.join("big.bin");
-    std::fs::write(&big, vec![0u8; 0x40_0000 + 1]).unwrap();
+    std::fs::write(&big, vec![0u8; 0x50_0000 + 1]).unwrap();
     let taken = dir.join("taken.sup");
     std::fs::write(&taken, "mine").unwrap();
     let cases = [
         ("empty image", sign(&empty, "9.9.0", &key_file, &out)),
-        ("image over 4 MB", sign(&big, "9.9.0", &key_file, &out)),
+        ("image over 5 MB", sign(&big, "9.9.0", &key_file, &out)),
         ("version 1.2", sign(&image, "1.2", &key_file, &out)),
         (
             "version 70000.0.0",

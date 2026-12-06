@@ -241,3 +241,26 @@ firmware is replaced). Download two assets of the release into one folder:
 
 A box that already runs Solite is **never** flashed this way: it would lose its home and its
 network. It takes the `.sup`: Administration, Version (the version badge or the Updates card) (or `POST /api/v1/system/update`).
+
+## Moving a box to the 5 MB slots
+
+The partition table of spec 107 (D136) has application slots of 5 MB and a data partition of 5.9
+MB. A box updated over the air keeps the table it was flashed with, 4 MB slots included, and keeps
+working and updating: it refuses by its own slot's size (413 `Image too large for the update slot`,
+before any write) an image that passes 4 MB. A release whose image passes 4 MB says so in its
+notes; the box then moves to the new table over USB, once. `box.sh flash --keep-storage` refuses on
+a box whose table differs from the image's, so no flash puts the home at the wrong place.
+
+1. Export the backup: the Backup page, or `GET /api/v1/backup` with the password in
+   `X-Backup-Password`. Keep the file outside the repository.
+2. Flash over USB, **without** `--keep-storage` (the table changes, the storage is erased and
+   formatted blank at the first start, D114): `sh scripts/box.sh flash --image radio`, or the steps
+   of "First flash from a release" with the release's `flash.bin`.
+3. Put the Wi-Fi back: `sh scripts/box.sh wifi --from-file <file>` (or the setup hotspot from a
+   phone).
+4. Create the first account in the setup window the box opens after a power-on.
+5. Restore the backup: the Backup page, or `POST /api/v1/backup` (the home, the Zigbee network with
+   its keys and the Wi-Fi settings come back).
+6. Attach Sowel again, from Sowel: the link (`sowel.json`) is not in the backup.
+
+A box already on the 5 MB table takes `--keep-storage` as before (same table).

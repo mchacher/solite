@@ -28,7 +28,7 @@ pub struct FakeAdapter {
 impl FakeAdapter {
     pub fn new() -> Self {
         FakeAdapter {
-            capacity: 4 * 1024 * 1024,
+            capacity: 5 * 1024 * 1024,
             keep: true,
             slot: Vec::new(),
             written: 0,

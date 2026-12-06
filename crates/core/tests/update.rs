@@ -18,8 +18,8 @@ use solite_core::auth::{Account, Language, PasswordHash};
 use solite_core::devices::Id;
 use solite_core::home::Home;
 use solite_core::update::{
-    CHUNK_BYTES, HEADER_BYTES, Health, Probation, Updates, Verdict, Version, check_header,
-    parse_public_key, signed_bytes,
+    CHUNK_BYTES, HEADER_BYTES, Health, Probation, SLOT_BYTES, Updates, Verdict, Version,
+    check_header, parse_public_key, signed_bytes,
 };
 use support::update_fake::FakeAdapter;
 use support::{HOST, PORT, T0, counter};
@@ -327,6 +327,51 @@ fn an_image_larger_than_the_slot_is_413_before_any_write() {
         "Image too large for the update slot",
     );
     assert!(adapter.calls.is_empty());
+}
+
+const FOUR_MB: u64 = 4 * 1024 * 1024;
+
+#[test]
+fn an_image_over_five_mb_is_413_before_any_write() {
+    let keys = keys();
+    let updates = updates(&keys);
+    let mut adapter = FakeAdapter::new();
+    assert_eq!(adapter.capacity, SLOT_BYTES);
+    let length = u32::try_from(SLOT_BYTES + 1).unwrap();
+    let bytes = header(&keys, newer(), length, &sha256(b"x"));
+    refused(
+        &install(&updates, &bytes, &mut adapter),
+        413,
+        "Image too large for the update slot",
+    );
+    assert!(adapter.calls.is_empty());
+}
+
+#[test]
+fn a_box_on_the_old_table_refuses_an_image_over_4_mb_before_any_write() {
+    let keys = keys();
+    let updates = updates(&keys);
+    let mut adapter = FakeAdapter::new();
+    adapter.capacity = FOUR_MB;
+    let length = u32::try_from(FOUR_MB + 1).unwrap();
+    let bytes = header(&keys, newer(), length, &sha256(b"x"));
+    refused(
+        &install(&updates, &bytes, &mut adapter),
+        413,
+        "Image too large for the update slot",
+    );
+    assert!(adapter.calls.is_empty());
+}
+
+#[test]
+fn a_five_mb_image_is_accepted_by_a_five_mb_slot() {
+    let keys = keys();
+    let updates = updates(&keys);
+    let mut adapter = FakeAdapter::new();
+    let bytes = file(&keys, newer(), &image(usize::try_from(SLOT_BYTES).unwrap()));
+    let (status, body) = install(&updates, &bytes, &mut adapter);
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(adapter.slot.len() as u64, SLOT_BYTES);
 }
 
 #[test]

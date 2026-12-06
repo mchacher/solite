@@ -145,7 +145,7 @@ is unchanged by this budget.
 ## Flash: the radio image's size
 
 The radio image's application, as `esptool elf2image` writes it (the size line of
-`sh scripts/validate.sh`, `sh scripts/box.sh flash`), against the 4 MB slot:
+`sh scripts/validate.sh`, `sh scripts/box.sh flash`), against the slot (5 MB since spec 107, D136; the shares below are of the 4 MB slot they were measured against until spec 106):
 
 | Tree | Application image | Share of the slot |
 | ---- | ----------------- | ----------------- |
@@ -178,7 +178,7 @@ The scripts' share (spec 041, R6.4): the QEMU image's script build (`sim,scripts
 and the script, built for size (`opt-level = "s"` then; since spec 105 the Rust side is `"z"`, the C side keeps its flags). The measuring image (1,528,848 bytes) and the box's own image
 (530,624 bytes) carry none of it (`scripts/validate.sh` searches their ELF for `JS_NewRuntime`). The radio
 image without the scripts was therefore about 2,164,000 bytes (2113 KB) on that tree; with them it was 69 % of
-the 4 MB slot, under the 75 % the size line warns about.
+the 4 MB slot of then, under the 75 % the size line warns about.
 
 ### What takes the space, and what spec 095 did about it
 
@@ -218,7 +218,7 @@ without its place), `-Cpanic=immediate-abort` (52,528 bytes, no panic message), 
 until the box run of 2026-12-02, dropped for the stack, below). ESP-IDF's size optimisation and its
 log level were already in place.
 
-The ceiling: `SIZE_CEILING_PERCENT=80` in `scripts/lib/firmware.sh`, 3,355,443 bytes of the 4 MB slot.
+The ceiling: `SIZE_CEILING_PERCENT=90` in `scripts/lib/firmware.sh` (D131), 4,718,592 bytes of the 5 MB slot (spec 107; 3,774,873 bytes of the 4 MB slot before).
 `validate.sh` fails, the box session's P5 is KO and `release.sh` refuses to sign above it.
 
 The stacks with fat LTO (D126). Fat LTO inlines a cold helper with large locals into its caller,
