@@ -464,6 +464,7 @@ impl Home {
                     settles_merged: figures.settles_merged,
                 }
             },
+            network: self.network,
         }
     }
 

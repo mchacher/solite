@@ -3333,3 +3333,59 @@ later.
 - **Checked by**: `crates/core/tests/full_backup.rs` (the complete-backup tests),
   `full_backup_api.rs`, `crates/host/tests/full_backup.rs`, `BackupPage.test.tsx`, and the box pass
   of spec 108.
+
+## D138: Ethernet runs when a cable is there at boot; a lost cable restarts once on Wi-Fi (spec 109, replaces D24's "Wi-Fi first" and D33's "`ethernet` starts no link")
+
+- **Date**: 2026-12-06, the user's decisions after the probe image of the same day (the debug box,
+  cable to the router: IP101, PHY address 1, MDC 23, MDIO 18, the clock in on GPIO0, the PHY
+  powered by GPIO5 high, link up 100M full in 3 s, an address by DHCP).
+- **Decided**: the radio image holds both links and runs one, chosen at boot as D24 says. With
+  `auto` it powers the PHY and waits up to 5 s for the link (the cable test); `ethernet` starts
+  the link without waiting; `wifi` never powers the PHY. When the choice is Wi-Fi the Ethernet
+  driver is stopped and freed and GPIO5 driven low before the Wi-Fi starts. A first install by
+  cable needs no Wi-Fi step (no hotspot, the first account within the 10 minutes, the box at
+  `solite.local`); on `auto`, with no Wi-Fi settings, inside those 10 minutes, no address within
+  60 s opens the setup hotspot instead. The box answers `solite.local` as well as
+  `solite-<6 hex>.local` (a delegated mDNS host name, added only when nobody answers it within
+  2 s), one name on both links (from the Wi-Fi station's MAC, read from the eFuse). On `auto` with
+  Wi-Fi settings stored, the link down for 60 s in a row restarts the box with the supervisor's
+  reason `cable-lost`: not counted toward the safe mode, and **at most once per power-on** (a mark
+  in the supervisor's RTC record keeps `auto` on Wi-Fi, without the cable test, until the next
+  power-on), so a box whose cable comes and goes never loops. Without Wi-Fi settings, or with
+  `ethernet`, it waits for the cable. On an Ethernet boot no radio of the ESP32 feeds the random
+  generator, so the hardware entropy source (`bootloader_random_enable`) stays on for the whole run
+  (the Wi-Fi never starts in that boot, except the first install's fallback, which switches it off
+  first); spec 021's switch around the network's formation keeps its rule on Wi-Fi. A cable that
+  gives no first address within 60 s on `auto` with Wi-Fi settings stored also restarts onto Wi-Fi,
+  under the same mark (a first install that fell back to the hotspot would otherwise be stuck on a
+  cable without DHCP at the next power-on). A boot that does not use the Ethernet drives GPIO5 low.
+  Freeing the Ethernet for a Wi-Fi boot deletes the MAC and PHY objects after the driver's drop:
+  esp-idf-svc 0.53 uninstalls the driver but never deletes them, which kept about 13 KB of
+  internal RAM (the DMA buffers and the receive task) on the box. The serving
+  loop (server, live seat, SNTP, mDNS, the clock wait, the snapshot) runs on whichever link is up.
+  The `Host` rule of the home's network accepts `solite` and `solite.local` (not the other home
+  suffixes: a router's `solite.lan` is always another device) always, not only while the box holds the alias: the alias's state lives in the
+  firmware's serving loop, and passing it to every request's `Host` check would thread state
+  through the core's API for no gain, since `solite.local` is a local mDNS name that no outside DNS
+  gives, so accepting it opens no DNS rebinding; a box that lost the alias to another simply never
+  receives a request for it from a browser that resolved the name.
+- **Why**: the annex's box is often next to the router; plugging a cable and power is the shortest
+  first install. A lost cable on a box that has Wi-Fi settings should not leave it unreachable,
+  and a hot switch between links is the untested state D24 avoids: a restart is one tested path.
+  The once-per-power-on cap bounds the restarts a faulty cable can cause.
+- **Alternatives**: a hot switch to Wi-Fi without a restart (more states, both drivers' memory at
+  once); a restart on every loss (a flapping cable could restart the box every minute); the alias
+  `solite.local` always taken (two boxes on one network would fight for it).
+- **Replaces**: D24's "Wi-Fi is built first" (both are built) and D33's "The setting `ethernet`
+  starts no link in this image"; D24's one-link rule, the choice at boot and the budget of the
+  larger link stand.
+- **Checked by**: `crates/core/tests/network.rs` (the choice with the cable, the cable test, the
+  lost-cable and no-address rules, the alias, the lines, one name on both links, the clock gate),
+  `crates/core/tests/lan_api.rs` (the alias as a `Host`), `crates/core/tests/supervisor.rs`
+  (`cable-lost` not counted, the mark until the next power-on,
+  the safe mode kept), `crates/core/tests/network_status.rs`, `ResourcesCard.test.tsx`,
+  `crates/host/tests/box_script.rs` (an Ethernet boot's log), and spec 109's box pass on
+  2026-12-06: a cable at boot (Ethernet, both names resolving, the interface over the cable), the
+  cable lost for 60 s (the restart onto Wi-Fi), a power-on back to Ethernet, a blank box installed
+  by cable through `solite.local`, and `auto` with no cable at a power-on (Wi-Fi, GPIO5 low). No
+  panic or update restart on Ethernet was run.

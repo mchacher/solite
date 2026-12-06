@@ -691,8 +691,9 @@ cmd_log() {
     grep -aE 'pairing: (open for|not opened)' "$LOGF" | head -n 1
     grep -a 'serial: ' "$LOGF" | tail -n 1
     grep -a 'heap: ' "$LOGF" | tail -n 1
-    # The link's lines (spec 023 R8.1), when they show.
+    # The link's lines (spec 023 R8.1, spec 109), when they show.
     grep -a 'wifi: ' "$LOGF" | tail -n 1
+    grep -a 'ethernet: ' "$LOGF" | tail -n 1
     grep -a 'clock: ' "$LOGF" | tail -n 1
     grep -a 'serving: ' "$LOGF" | tail -n 1
     grep -a 'memory-network: ' "$LOGF" | tail -n 1

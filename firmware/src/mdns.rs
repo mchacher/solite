@@ -1,15 +1,24 @@
 //! The box announces itself on the network (spec 102, increment 110b of spec 110): the mDNS
 //! service `_solite._tcp` on port 80 through ESP-IDF's `mdns` managed component, with the box's
 //! name as host name (`solite-<6 hex>.local` resolves) and instance, and the TXT Sowel's attach
-//! form reads (`name`, `version`, `attached`). The serving loop (`wifi::run`) starts it once the
-//! box has an address and its server, and keeps `attached` in step with the link. A failure is
-//! one logged line; the box serves as before.
+//! form reads (`name`, `version`, `attached`). The serving loop (`serving::run`) starts it once
+//! the box has an address and its server, on whichever link is up, and keeps `attached` in step
+//! with the link. The alias `solite.local` (spec 109 R3) is a delegated host name for the box's
+//! current address, added when nobody answers it (the decision is the core's `network::Alias`).
+//! A failure is one logged line; the box serves as before.
 
+use std::ffi::CString;
+use std::net::Ipv4Addr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use esp_idf_svc::mdns::EspMdns;
+use esp_idf_svc::sys::{
+    ESP_IPADDR_TYPE_V4, esp_ip4_addr_t, mdns_delegate_hostname_add,
+    mdns_delegate_hostname_set_address, mdns_ip_addr_t, mdns_query_a,
+};
+use solite_core::network::{ALIAS, ALIAS_QUERY_MS};
 
-use crate::wifi::HTTP_PORT;
+use crate::serving::HTTP_PORT;
 
 /// The service, as Sowel's `annex-discovery.ts` looks it up (`_solite._tcp.local`).
 const SERVICE: &str = "_solite";
@@ -80,5 +89,55 @@ pub fn set_attached(attached: bool) -> Result<(), String> {
     mdns.set_service_txt_item(SERVICE, PROTOCOL, ATTACHED_KEY, flag(attached))
         .map_err(|e| format!("mdns: cannot set attached ({e})"))?;
     log::info!("mdns: attached {}", flag(attached));
+    Ok(())
+}
+
+/// Asks the network for `solite.local` for `ALIAS_QUERY_MS` (blocks the caller that long at
+/// most): the address that answered, or `None`.
+#[allow(unsafe_code)]
+pub fn query_alias() -> Option<Ipv4Addr> {
+    let name = CString::new(ALIAS).ok()?;
+    let mut answer = esp_ip4_addr_t { addr: 0 };
+    // SAFETY: the name is NUL-terminated and outlives the call; ESP-IDF writes one IPv4 address
+    // into `answer`. The component runs (the caller checked `running`).
+    let code = unsafe { mdns_query_a(name.as_ptr(), ALIAS_QUERY_MS, &mut answer) };
+    // lwIP keeps the address in network order: its bytes in memory are the octets.
+    (code == 0 && answer.addr != 0).then(|| Ipv4Addr::from(answer.addr.to_le_bytes()))
+}
+
+/// One IPv4 address, as the component's address list takes it.
+fn address_list(address: Ipv4Addr) -> mdns_ip_addr_t {
+    let mut item = mdns_ip_addr_t::default();
+    item.addr.type_ = ESP_IPADDR_TYPE_V4 as u8;
+    item.addr.u_addr.ip4.addr = u32::from_le_bytes(address.octets());
+    item.next = std::ptr::null_mut();
+    item
+}
+
+/// Adds the alias `solite.local` for `address` (`mdns: solite.local for <address>`).
+#[allow(unsafe_code)]
+pub fn add_alias(address: Ipv4Addr) -> Result<(), String> {
+    let name = CString::new(ALIAS).map_err(|e| e.to_string())?;
+    let list = address_list(address);
+    // SAFETY: the name and the one-item list outlive the call; the component copies both.
+    let code = unsafe { mdns_delegate_hostname_add(name.as_ptr(), &list) };
+    if code != 0 {
+        return Err(format!("mdns: cannot add {ALIAS}.local (error {code})"));
+    }
+    log::info!("mdns: {ALIAS}.local for {address}");
+    Ok(())
+}
+
+/// Moves the alias to the box's new address.
+#[allow(unsafe_code)]
+pub fn move_alias(address: Ipv4Addr) -> Result<(), String> {
+    let name = CString::new(ALIAS).map_err(|e| e.to_string())?;
+    let list = address_list(address);
+    // SAFETY: as `add_alias`.
+    let code = unsafe { mdns_delegate_hostname_set_address(name.as_ptr(), &list) };
+    if code != 0 {
+        return Err(format!("mdns: cannot move {ALIAS}.local (error {code})"));
+    }
+    log::info!("mdns: {ALIAS}.local for {address}");
     Ok(())
 }

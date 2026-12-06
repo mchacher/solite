@@ -41,7 +41,7 @@ GPIO numbers of the ESP32. "Level" is the active level when it is known.
 | Ethernet MDC | 23 | | confirmed | same guide |
 | Ethernet MDIO | 18 | | confirmed | same guide |
 | Ethernet RMII clock, input (external 50 MHz) | 0 | | confirmed | same guide |
-| Ethernet PHY power | 5 | not published | confirmed (pin), unknown (level) | same guide |
+| Ethernet PHY power | 5 | high powers the PHY; low is off | confirmed (pin); both levels measured on the debug box on 2026-12-06: high by the probe image (link up 100M full in 3 s, an address by DHCP), low by the radio image's boot on `auto` with no cable (the PHY powered for the cable test, then GPIO5 low before the Wi-Fi starts) | same guide; spec 109's probe and box pass |
 | Ethernet PHY address | 1 | | confirmed | same guide |
 | RGB LED, red | 4 | not published | confirmed (pin), unknown (level); LEDC PWM in Sonoff's example | same guide |
 | RGB LED, green | 14 | not published | same | same guide |

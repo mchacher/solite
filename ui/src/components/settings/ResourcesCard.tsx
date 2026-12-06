@@ -4,7 +4,7 @@
 // card): Sowel's `card` and tokens. A bar whose figures are missing is not shown (the Mac's host
 // reads no memory). The internal RAM's bar is coloured by its free RAM against the box's 64 KB
 // floor, not by its % (spec 069, R6): Wi-Fi, the radio and the system hold about 74 % of it from
-// the start.
+// the start. A line names the box's active link, Wi-Fi or Ethernet with its speed (spec 109 R6).
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getPlugins, getResources, type Resources, type ScriptResource } from "../../api";
@@ -147,6 +147,7 @@ export function ResourcesCard() {
     };
   }, []);
 
+  const network = resources?.network;
   const { internal, psram, storage, scripts, runtime, catalogue } = resources ?? {
     internal: null,
     psram: null,
@@ -196,6 +197,17 @@ export function ResourcesCard() {
       </div>
       <p className="text-caption text-text-tertiary mb-4">{t("resources.description")}</p>
       {error && <p className="text-small text-error">{error}</p>}
+      {network && (
+        <p data-testid="resources-network" className="text-small text-text-secondary mb-4">
+          {/* The links' names are the same in both languages. */}
+          {t("resources.network", {
+            link:
+              network.link === "wifi"
+                ? "Wi-Fi"
+                : `Ethernet${network.speedMbps ? `, ${network.speedMbps} Mbit/s` : ""}`,
+          })}
+        </p>
+      )}
       {memory !== null && psram && (
         <Bar
           testId="bar-memory"

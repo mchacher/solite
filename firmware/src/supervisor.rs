@@ -15,7 +15,7 @@ use solite_core::supervisor::{
     Mode, RECORD_WORDS, Reason, Status, Supervisor, SupervisorAdapter, Watch, Watched, last_rung,
 };
 
-use crate::radio_engine::{STOP, reset_reason};
+use crate::radio_engine::{STOP, STOPPED, reset_reason};
 
 /// The record, in RTC slow memory that no boot clears (`.rtc_noinit`): it survives a software
 /// restart, a panic and a watchdog reset, and holds garbage after a power-on (the core tells
@@ -181,6 +181,36 @@ pub fn asked_restart() {
     if let Some(supervisor) = SUPERVISOR.get() {
         lock(supervisor).asked(&mut Adapter);
     }
+}
+
+/// True when the box restarted for a lost cable since the power-on (spec 109 R8): the choice
+/// `auto` stays on Wi-Fi without a cable test.
+pub fn cable_lost_earlier() -> bool {
+    SUPERVISOR
+        .get()
+        .is_some_and(|supervisor| lock(supervisor).cable_lost_earlier())
+}
+
+/// The lost cable's restart (spec 109 R4): the engine is stopped (its files saved by its forced
+/// save) and waited for at most `STOP_WAIT`, then the reason `cable-lost` is written and the box
+/// restarts (not a power-on: no hotspot, no first-account window). Returns only on a box whose
+/// supervisor was not booted.
+pub fn cable_lost_restart(detail: &str) {
+    const STOP_WAIT: Duration = Duration::from_secs(10);
+    let Some(supervisor) = SUPERVISOR.get() else {
+        return;
+    };
+    STOP.store(true, Ordering::SeqCst);
+    let asked = Instant::now();
+    while !STOPPED.load(Ordering::SeqCst) && asked.elapsed() < STOP_WAIT {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if !STOPPED.load(Ordering::SeqCst) {
+        log::warn!("ethernet: the engine did not stop within 10 s, restarting anyway");
+    }
+    lock(supervisor).incident(&mut Adapter, Reason::CableLost, detail, &mut |line| {
+        log::warn!("{line}")
+    });
 }
 
 /// Takes back an `asked` whose restart did not happen (a refused rollback).

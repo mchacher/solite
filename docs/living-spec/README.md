@@ -44,8 +44,9 @@ Each of the three programs starts and says which tool it is, with its version:
   release (docs/release.md)`, and starts nothing else: no Wi-Fi, console, engine or radio), logs
   `storage: /data, <used> KB used of <size> KB`, reads its network setting from
   `/data/network.json` and logs its choice (`network: wifi (setting auto), no link started` in the
-  box, sim and measuring images, which start no link; the radio image logs `network: wifi (setting
-  auto)` and starts the link), and, in the image for the box, logs `radio: none`. The image runs on the Dongle
+  box, sim and measuring images, which start no link; the radio image logs the link it starts, for
+  example `network: wifi (setting auto, no cable)` or `network: ethernet (setting auto, cable)`, see
+  "Chooses its network"), and, in the image for the box, logs `radio: none`. The image runs on the Dongle
   Max as in QEMU; the measuring image (cargo feature `flash-saves`, which turns on `sim`) is built to
   run the realistic home on the box with every save written to the flash, and logs, instead of the count of
   saves run without the emulator's flash, `saves: <n> written to flash, longest <ms> ms (<file>,
@@ -240,12 +241,47 @@ The box has one network link, Wi-Fi or Ethernet, set by `auto`, `wifi` or `ether
 setting a missing, empty, over-long (more than 256 bytes), invalid or unknown one falls back to,
 with a one-line reason for the log, for example `network: setting unknown "WiFi", auto`. With
 `auto`, a cable at boot means Ethernet, else Wi-Fi; `wifi` and `ethernet` hold whatever the
-cable says. The choice is made once and holds until the next start. The core makes this choice
-(`solite_core::network`). The radio image starts the Wi-Fi link when the choice is Wi-Fi; with
-valid settings in `/data/wifi.json` it joins that network, and at a power-on boot without them, or
-without joining them within 2 minutes, it opens its setup hotspot (see "Joins Wi-Fi from a
-phone"); the choice `ethernet` starts no link in this image, and the other images start none. The Wi-Fi settings are a name and a password (bounded), the connection is
-retried forever (1 s doubling to 60 s), and each failure names its reason.
+cable says. The choice is made once and holds until the next start (no switch between links while
+running). The core makes this choice (`solite_core::network`); the other images start no link.
+
+- **The cable test** (radio image, spec 109). With `auto`, the box powers the Ethernet PHY (GPIO5
+  high) after the boot, starts the ESP32's Ethernet (IP101 on RMII) and waits up to 5 s for the
+  link: link up is a cable. `ethernet` powers the PHY and starts without waiting; `wifi` never
+  powers it: a boot that does not use the Ethernet drives GPIO5 low for the run, as does an
+  Ethernet start that fails. A link that comes up after the 5 s on `auto` is taken at the next start, as is a
+  cable plugged into a box running on Wi-Fi. When the choice is Wi-Fi, the Ethernet driver is
+  stopped and freed (the driver, its interface, and the MAC and PHY objects with their DMA buffers
+  and receive task: `ethernet: stopped and freed, PHY off`) and the PHY powered off (GPIO5 low)
+  before the Wi-Fi starts: the two links never run together. The line says it: `network: ethernet (setting auto, cable)`, `network: wifi
+  (setting auto, no cable)`, `network: wifi (setting wifi)`, `network: ethernet (setting
+  ethernet)`. The safe mode keeps the cable test.
+- **On Ethernet** the box takes its address by DHCP with its name as host name (`solite-<6 hex>`,
+  read from the Wi-Fi station's MAC address: the same name on both links), and serves the
+  interface, the API, the live seat, mDNS and the update checks over the cable; its clock is set
+  by SNTP (the saves wait for it, 20 s at most). Its lines are `ethernet: link up 100M full`,
+  `ethernet: address <ip>` and `ethernet: link down`; a link back gives the address back.
+- **A lost cable.** On Ethernet with the choice `auto` and Wi-Fi settings stored, the link down for
+  60 s in a row restarts the box (`ethernet: no link for 60 s, restarting on Wi-Fi`, the
+  supervisor's reason `cable-lost`, not counted toward the safe mode); a link back within the 60 s
+  restarts nothing. That restart is not a power-on (no hotspot, no first-account window), and it
+  happens at most once per power-on: until the next power-on, `auto` runs no cable test and stays
+  on Wi-Fi (`network: wifi (setting auto, cable lost since the power-on: Wi-Fi until the next
+  power-on)`). Without Wi-Fi settings, or with the choice `ethernet`, the box waits for the cable.
+  The 60 s count the link, not the address.
+- **No address.** On `auto` with Wi-Fi settings stored, a cable that gives no first address within
+  60 s of the Ethernet's start counts as lost: the box restarts onto Wi-Fi (`ethernet: no address in
+  60 s, restarting on Wi-Fi`, the reason `cable-lost`, with the same once-per-power-on mark), so a
+  box whose first install fell back to the hotspot is not trapped on a cable without DHCP at the
+  next power-on. Without Wi-Fi settings, at a first install, see "Joins Wi-Fi from a phone";
+  otherwise (the choice `ethernet`, or outside the first install's window) DHCP is retried and the
+  box says it once: `ethernet: no address yet after 60 s, DHCP retried`.
+- **On Wi-Fi**, with valid settings in `/data/wifi.json` the box joins that network, and at a
+  power-on boot without them, or without joining them within 2 minutes, it opens its setup
+  hotspot (see "Joins Wi-Fi from a phone"). The Wi-Fi settings are a name and a password
+  (bounded), the connection is retried forever (1 s doubling to 60 s), and each failure names its
+  reason. The Wi-Fi's handler of "got an address" takes only the station's own event.
+
+`GET /api/v1/system/resources` gives the active link (see "Shows its resources").
 
 ### Joins Wi-Fi from a phone
 
@@ -261,8 +297,14 @@ in)`):
   refused or unreadable; 120 s after the station starts when the stored network has not been joined
   (the router changed, or is slow to come back), for the rest of the 10 minutes, the stored network
   being retried meanwhile (its retries pause while a phone is on the hotspot or a join runs). A box
-  that joined its stored network since the boot never opens it afterwards. The choice `ethernet`
-  opens nothing; the safe mode keeps it.
+  that joined its stored network since the boot never opens it afterwards. A box on Ethernet opens
+  nothing, except at a first install that gets no address (below); the safe mode keeps it.
+- **A first install by cable** (spec 109). A blank box (no settings, no account) powered with a
+  cable runs on Ethernet with no hotspot: the first account is made within the 10 minutes after
+  the power-on, at `http://solite.local`. When, on `auto`, inside those 10 minutes and with no
+  Wi-Fi settings, the cable gives no address within 60 s of the Ethernet's start, the box stops the
+  Ethernet and opens the setup hotspot at once (`ethernet: no address in 60 s, opening the Wi-Fi
+  setup`), its window still counted from the power-on.
 - **When it closes.** Two minutes after a network is joined (so the phone reads the address), as
   soon as the stored network is joined, or when the 10 minutes end (a join that has begun is let
   finish, 30 s at most). A box left with no network runs on as a box without Wi-Fi does; the next
@@ -781,7 +823,9 @@ connection (`Connection: close`).
 The radio image serves on port 80 of the local network, over IPv4. The box is kept on the home's
 own network (not a guest network) with no router port forwarded to it (decided by the user,
 2026-11-22, decision D33). The `Host` rule accepts private IPv4 addresses, the box's name
-(`solite-<6 hex digits>`) and its suffixes; the name is the box's DHCP host name and its mDNS
+(`solite-<6 hex digits>`) and its suffixes (`.local`, `.lan`, `.home`, `.home.arpa`), and the
+mDNS alias as the box announces it, `solite` and `solite.local` only (spec 109; accepted whether
+or not the box holds the alias), the page and `/ws` alike; the name is the box's DHCP host name and its mDNS
 host name (`solite-<6 hex digits>.local`, see "Attaches to Sowel"), except through the setup
 hotspot, which accepts any (see "Joins Wi-Fi from a phone"). The routes and errors are those of the Mac host,
 except:
@@ -1017,8 +1061,12 @@ part). The box needs to know nothing of Sowel but the pairing.
   the TXT Sowel's attach form reads: `name=solite-<6 hex>`, `version=<the running version>`,
   `attached=1` or `0`. The serving loop reads the link's state every 2 s and sets `attached` again
   when it changed, so an attach or a detach is announced within 2 s. A failure of the announce is
-  one logged line (`mdns: <what failed>`) and the box serves as before; without Wi-Fi nothing
-  announces; in safe mode the announce runs (the server does), in the bare safe mode with
+  one logged line (`mdns: <what failed>`) and the box serves as before; without a link nothing
+  announces; the announce runs on Wi-Fi and on Ethernet alike. With it the box answers the alias
+  `solite.local` for its current address (spec 109), moved with each new lease: before adding it,
+  the box asks for `solite.local` for 2 s and adds it only when nobody answers; when another device
+  answers, it keeps its own name only (`mdns: solite.local taken, kept solite-<6 hex>.local`). Two
+  boxes starting together may both take it. Added, it logs `mdns: solite.local for <ip>`; in safe mode the announce runs (the server does), in the bare safe mode with
   `attached=0`. The card shows the box's IPv4 address first: a lookup of
   the `.local` name by any family waits 5 s on macOS, the box sending no negative answer for `AAAA`
   (ESP-IDF's `mdns` component sends none), which is longer than Sowel's pairing waits (spec 103).
@@ -2080,7 +2128,7 @@ sparkline of each recorded measure. The history is counted in the memory budget'
 "storage": {"used", "total" | null}, "scripts": [{"id", "version" | null, "source": "builtIn" |
 "installed", "state": "ready" | "failed" | "refused", "reason" | null, "held", "limit",
 "instances", "calls", "averageUs", "maxUs"}], "runtime": {"held", "limit", "recipes"}, "catalogue": {"readAt"
-(ISO 8601) | null, "error" | null}, "recipeQueue": {"waiting", "dropped", "settlesMerged"}}`, bytes and microseconds as numbers. `recipeQueue` (spec 099) is the recipes' task's queues: the events waiting for the recipes (128 at most, the oldest dropped first), the events dropped since the boot, and the settle merges since the boot; the counters of `scripts` and `runtime` are the ones the task last published (they do not wait for a call in progress). A script's `held` is its share
+(ISO 8601) | null, "error" | null}, "recipeQueue": {"waiting", "dropped", "settlesMerged"}, "network": {"link": "wifi" | "ethernet", "speedMbps"}}`, bytes and microseconds as numbers. `network` (spec 109, Solite's own field) is the box's active link, with the Ethernet's speed in Mbit/s once its link is up (left out on Wi-Fi); the Mac host leaves `network` out. `recipeQueue` (spec 099) is the recipes' task's queues: the events waiting for the recipes (128 at most, the oldest dropped first), the events dropped since the boot, and the settle merges since the boot; the counters of `scripts` and `runtime` are the ones the task last published (they do not wait for a call in progress). A script's `held` is its share
 as counted, its instances' bookkeeping included, and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
 what the engine's one runtime holds in all (the instances' bookkeeping included), its limit and `recipes`, the number of script recipes the engine holds at most (8); `catalogue` is when the recipe catalogue
 was last read and why the last read failed (they were in the store's answer before D89). `builtIn` is a
@@ -2457,7 +2505,9 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   total or limit of 0) is not shown, a % is held between 0 and 100. Another bar is green below 70 %,
   orange from 70 % to 85 % included, red above 85 % (the exact value, the text rounded). A badge at
   the right of the title gives the worst colour: "All good", "Watch", "Critical" (none when no bar
-  shows). Under the bars the legend and "Show details" (opens in place, "Hide details" closes): one
+  shows). Under the description, a line names the box's active link from `network`: "Network:
+  Ethernet, 100 Mbit/s" ("Network: Ethernet" while the link is down or before its speed is known), "Network: Wi-Fi", none
+  when `network` is absent (French "Réseau : ..."). Under the bars the legend and "Show details" (opens in place, "Hide details" closes): one
   line of figures per bar (the PSRAM's highest since the start, the internal RAM's lowest free), then
   "Each recipe": one bar per script recipe with its name (its id when the plugins list has none) and
   the % of its own limit, no version; a refused or failed recipe shows its state and reason in the
@@ -2845,11 +2895,12 @@ the flash.
   ended on a panic), `watchdog` (a watchdog reset the chip), `brown-out` (the supply dropped),
   `unexpected` (a software or other reset that nothing of Solite asked for), `asked` (a restart
   asked on purpose: the console's restart, an installed update, a restore, an update's rollback)
-  and `safe-mode-retry`; and one per watched thread that hung, `script-stuck`, `api-stuck`,
+  and `safe-mode-retry`; `cable-lost` (the Ethernet cable lost for 60 s, see "Chooses its
+  network"); and one per watched thread that hung, `script-stuck`, `api-stuck`,
   `recipe-stuck`, `live-stuck`, `workers-stuck` and `server-stuck` (see "The other threads"), counted like the
   faults. A power-on (power, reset button, USB reset) is not a restart: its cause
   is `power-on`, and it clears everything the supervisor kept. A brown-out is shown but never
-  counted, nor are `asked` and `safe-mode-retry`.
+  counted, nor are `asked`, `safe-mode-retry` and `cable-lost`.
 - **The last rung.** The radio's ladder runs first (at most 3 restarts of the radio in 10 minutes).
   When it ends (`radio-stopped`, or `radio-silent`), when the loop ends on another error, or when
   the start fails, the engine saves what is due once (an error is logged and does not stop the
@@ -2932,7 +2983,7 @@ the flash.
 - **The status.** `GET /api/v1/system/supervisor`, behind the token, answers 200 `{"mode":
   "normal"|"safe"|"safe-bare", "bootCause": "<reason>"|"power-on", "lastIncident":
   "<reason>"|null, "restartsLastHour": <n>, "restartsLastDay": <n>}`; `lastIncident` is the last
-  reason other than `asked` and `safe-mode-retry` since the power-on. Another method: 405. The
+  reason other than `asked`, `safe-mode-retry` and `cable-lost` since the power-on. Another method: 405. The
   host program answers the default (`normal`, `power-on`, `null`, 0, 0), or the mode `--force-safe-mode` names (then `panic`, `panic`, 3, 3). A deviation from Sowel,
   which has no supervisor (decision D58).
 - **Not supervised.** The host program (it has no restart of its own), the image QEMU runs and the
@@ -3156,11 +3207,11 @@ Python environment in `firmware/.embuild/`. The port is `--port`, or the only US
   `pairing: open for` or `pairing: not opened`, and the `serial:` and `heap:` lines; it fails on
   `no answer at any baud rate`, `radio: stopped after`, `pairing: failed:` (named), `task_wdt`, a
   panic, a second banner (a reboot), `wifi: settings refused` (named) and a `heap:` internal minimum
-  below 64 KB. Its `network:` line is `network: wifi (setting <s>)` (or `network: ethernet (setting
-  <s>), not in this image, no link started`), without `no link started` when Wi-Fi is the choice;
-  after it, a `wifi:` line (none is required when the choice is `ethernet`), and, once `wifi:
-  connected` shows, a `serving: http://` line; it prints the last `wifi:`, `clock:`, `serving:` and
-  `memory-network:` lines. A box with no Wi-Fi settings passes (it opens its setup hotspot, whose
+  below 64 KB. Its `network:` line is `network: wifi (setting <s>...)` or `network: ethernet (setting
+  <s>...)`, without `no link started`; after it, on Wi-Fi a `wifi:` line (none is required on an
+  Ethernet boot, whose `ethernet:` lines come with the cable), and, once `wifi: connected` or
+  `ethernet: address` shows, a `serving: http://` line; it prints the last `wifi:`, `ethernet:`,
+  `clock:`, `serving:` and `memory-network:` lines. A box with no Wi-Fi settings passes (it opens its setup hotspot, whose
   `wifi-setup:` lines are not failures: every command that opens the serial port resets the box as a
   power-on). The box and sim images' checks
   still require `no link started`.
@@ -3437,3 +3488,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 078 | The language picker as Sowel's: My account's Preferences card (language, theme), the language kept in the account and applied at login in any browser, the theme kept in the browser, `theme` accepted and ignored by `PUT /me/preferences` |
 | 100 | The link with Sowel, increment 110a: attached, the box's interface stays editable (no read-only rule, no banner), Sowel's token has a standard session's rights plus its own detach instead of an administrator's, and the card shows the page's address with the pairing code |
 | 103 | The Sowel link card redone: the box's IPv4 address first (read on the request's socket) with its name under it and Copy buttons, a time-left bar, the attached card's Connexion line, a one-sentence detach confirmation; « Solite » for « boîtier » / « box » in the interface |
+| 109 | Ethernet: the cable tested at boot (`auto`), Ethernet started for a cable or the choice `ethernet` with DHCP and the box's one name, a first install by cable with no Wi-Fi step, `solite.local` beside `solite-<6 hex>.local`, a lost cable restarting the box on Wi-Fi once per power-on, the active link in the Resources card |
