@@ -96,7 +96,7 @@ impl ListCursor {
     /// The API's devices by `createdAt` (stable).
     pub fn devices(home: &Home, now: u64) -> Self {
         let mut items: Vec<_> = home.devices.list().iter().collect();
-        items.sort_by_key(|d| d.device.created_at);
+        crate::sort::sort_by_key(&mut items, |d| d.device.created_at);
         ListCursor::new(
             Kind::Devices,
             items.iter().map(|d| d.device.id).collect(),
@@ -118,7 +118,7 @@ impl ListCursor {
             None => home.equipments().list().iter().collect(),
         };
         // By exact name, byte by byte, as SQLite's `ORDER BY name` (uppercase before lowercase).
-        items.sort_by(|a, b| a.equipment.name.cmp(&b.equipment.name));
+        crate::sort::sort_by(&mut items, |a, b| a.equipment.name.cmp(&b.equipment.name));
         ListCursor::new(
             Kind::Equipments,
             items.iter().map(|e| e.equipment.id).collect(),

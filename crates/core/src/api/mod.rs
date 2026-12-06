@@ -270,10 +270,20 @@ pub struct Response {
     pub body: Option<String>,
 }
 
+/// A JSON object of text fields, built by insertion: `Map::from_iter` sorts with `std`'s sort, a
+/// copy of its own in the firmware (spec 106).
+fn object(fields: &[(&str, &str)]) -> Map<String, Value> {
+    let mut map = Map::new();
+    for (key, value) in fields {
+        map.insert((*key).to_string(), Value::from(*value));
+    }
+    map
+}
+
 pub(crate) fn error(status: u16, message: &str) -> Response {
     Response {
         status,
-        body: Some(Value::Object(Map::from_iter([("error".into(), message.into())])).to_string()),
+        body: Some(Value::Object(object(&[("error", message)])).to_string()),
     }
 }
 
@@ -283,11 +293,8 @@ pub(crate) fn failure(failure: &Failure) -> Response {
         Some(code) => Response {
             status: failure.status,
             body: Some(
-                Value::Object(Map::from_iter([
-                    ("error".into(), code.into()),
-                    ("message".into(), failure.message.as_str().into()),
-                ]))
-                .to_string(),
+                Value::Object(object(&[("error", code), ("message", &failure.message)]))
+                    .to_string(),
             ),
         },
     }

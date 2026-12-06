@@ -193,7 +193,7 @@ impl Zones {
             .iter()
             .filter(|z| z.parent_id == Some(*id))
             .collect();
-        children.sort_by(by_order);
+        crate::sort::sort_by(&mut children, by_order);
         children
     }
 

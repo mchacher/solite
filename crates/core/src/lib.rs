@@ -39,6 +39,7 @@ pub mod orders;
 pub mod portal;
 pub mod recipes;
 pub mod settings;
+pub mod sort;
 pub mod storage_mount;
 pub mod supervisor;
 pub mod update;

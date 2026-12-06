@@ -130,18 +130,18 @@ impl Sum {
 
     fn data(self) -> ZoneAggregatedData {
         let mean = |sum: f64, count: u32| (count > 0).then(|| sum / f64::from(count));
-        let names: BTreeMap<String, Vec<String>> = self
-            .unavailable
-            .into_iter()
-            .map(|(category, mut names)| {
-                names.sort_by(
-                    |a, b| // JavaScript's `localeCompare`: letters regardless of case, and for the same letters
+        // Built by insertion, not `collect()`: a `BTreeMap` collected from an iterator sorts it with
+        // `std`'s sort, a copy of its own in the firmware (spec 106).
+        let mut names: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (category, mut list) in self.unavailable {
+            crate::sort::sort_by(
+                &mut list,
+                |a, b| // JavaScript's `localeCompare`: letters regardless of case, and for the same letters
                     // the lowercase first ("a" < "A" < "b").
                     a.to_lowercase().cmp(&b.to_lowercase()).then(b.cmp(a)),
-                );
-                (category, names)
-            })
-            .collect();
+            );
+            names.insert(category, list);
+        }
         ZoneAggregatedData {
             temperature: mean(self.temperature, self.temperatures)
                 .map(|m| js_round(m * 10.0) / 10.0),
@@ -171,10 +171,14 @@ impl Sum {
             is_daylight: None,
             displays_online: 0,
             displays_total: 0,
-            unavailable_equipments_by_category: names
-                .iter()
-                .map(|(category, names)| (category.clone(), names.len()))
-                .collect(),
+            unavailable_equipments_by_category: names.iter().fold(
+                BTreeMap::new(),
+                |mut counts, (category, names)| {
+                    // By insertion, not `collect()` (spec 106).
+                    counts.insert(category.clone(), names.len());
+                    counts
+                },
+            ),
             unavailable_equipment_names_by_category: names,
         }
     }

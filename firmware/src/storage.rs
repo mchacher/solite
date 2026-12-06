@@ -448,7 +448,7 @@ impl Storage for FatStorage {
         }
         let mut listed = names(&path)?;
         listed.retain(|name| !name.ends_with(".tmp") && !name.ends_with(".new"));
-        listed.sort();
+        solite_core::sort::sort(&mut listed);
         Ok(listed)
     }
 
