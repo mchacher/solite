@@ -74,7 +74,7 @@ export function UpdatesCard() {
       <label className="flex items-center gap-2 text-small text-text">
         <input
           type="checkbox"
-          checked={settings["update.autoCheck"] === "true"}
+          checked={settings["update.autoCheck"] !== "false"}
           onChange={(e) =>
             void saveSetting({
               "update.autoCheck": (e.currentTarget as HTMLInputElement).checked ? "true" : "false",

@@ -838,13 +838,15 @@ pub fn serve<T: RadioTransport>(
                 let now = monotonic_ms();
                 update.updates.watch(&mut adapter, now, health.read());
                 // The automatic check (spec 039, R6): asked about once a minute; a check, when
-                // due, runs on a thread of its own and never installs.
+                // due, runs on a thread of its own (the manifest, then the recipe catalogue) and never installs.
                 if now >= next_auto {
                     next_auto = now + AUTO_ASK_MS;
-                    let ticket = lock(&home).auto_check_ticket(now_ms(), now);
-                    if let Some(ticket) = ticket {
+                    let check = lock(&home).auto_check_ticket(now_ms(), now);
+                    if let Some(check) = check {
+                        let home = Arc::clone(&home);
                         thread::spawn(move || {
-                            ticket.check_auto(
+                            check.run(
+                                &home,
                                 &mut HttpFetcher::new(),
                                 &mut HostPacing,
                                 Limits::CHECK,

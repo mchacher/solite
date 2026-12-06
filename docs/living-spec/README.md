@@ -1369,7 +1369,7 @@ times computed from them, as Sowel's sunlight manager does.
   `home.sunriseOffset` and `home.sunsetOffset` (whole minutes, −180 to 180; 30 and 45 when unset),
   and Solite's own `update.manifestUrl` (a URL the box may fetch from, 512 characters at most; the
   GitHub address of the latest release's manifest when unset or `""`) and `update.autoCheck`
-  (`"true"` or `"false"`; off when unset), see "Updates itself from a signed file", and Solite's
+  (`"true"` or `"false"`; on unless `"false"`, D133), see "Updates itself from a signed file", and Solite's
   own `recipes.catalogue` (the address of the script recipes' catalogue, the same rule and 512
   characters at most; `""` or unset reads as the default), see "Runs script recipes".
   A PUT changes the keys it gives and keeps the others; `""` is kept and reads as unset (as Sowel); it is checked whole
@@ -1862,7 +1862,7 @@ same routes and from a room's page, with the same log, state and events.
   the update URL rule (https, or http on the home network). Its address is the setting
   `recipes.catalogue` (at most 512 characters, the same rule, 400 at the save; empty or unset
   means `https://github.com/mchacher/solite-recipes/releases/latest/download/recipes.json`). It is
-  held in RAM only, as entries read once per catalogue read (each entry's `i18n` kept as its raw JSON text and served
+  held in RAM only, read by a refresh, before an install when none is held and by the automatic check every hour (so held again after the first automatic check following a restart), as entries read once per catalogue read (each entry's `i18n` kept as its raw JSON text and served
   as it came, `groups` and `options` included; any other unknown field dropped), not parsed again at each request.
 - **The install's steps in the log** (the box): each step of a recipe job logs `recipe install:
   <step> internal <free>/<lowest>`, the internal RAM free now and its lowest since boot (on the box; QEMU's figures are per-phase minima), in bytes; a step that fails logs its line too;
@@ -1902,8 +1902,8 @@ same routes and from a room's page, with the same log, state and events.
   <x.y.z> needs Solite <minVersion> or later`), an unreachable catalogue or a failed download
   (502 with the reason; the download is resumed as an update's, at most three times), a size,
   SHA-256 or version that differs from the entry (400), the file's checks (400), the memory (409).
-- **One job at a time**: an install, update or uninstall (a **recipe job**) and a catalogue refresh
-  hold the release check's single session. A recipe job is refused with 409 while a recipe job
+- **One job at a time**: an install, update or uninstall (a **recipe job**), a catalogue refresh
+  and the automatic check (from its manifest to its catalogue) hold the release check's single session. A recipe job is refused with 409 while a recipe job
   (`Recipe install already in progress`), a refresh (`Recipe catalogue refresh already in
   progress`), an update check (`Update check already in progress`), a pull, an update received or
   installed (`Update already in progress`), an update installed and waiting (`An update is
@@ -1945,7 +1945,7 @@ same routes and from a room's page, with the same log, state and events.
   thread's 20 KB count too (36 KB, 20 KB for an uninstall). When the box's `recipe` thread could
   not be made at start (no 20 KB block), it logs it, and each recipe job runs on a thread made for it, the admission then counting its 20 KB (36 KB for an install, update or refresh, 20 KB for an uninstall). The Mac reads no memory: its admission always passes.
 - **Where it runs on the box**: the download, the checks, the write and the removal run on the
-  `recipe` thread, made once at start, whose stack is in internal RAM (the flash is never touched
+  `recipe` thread, made once at start, which also runs the automatic check's manifest and catalogue reads (D133), whose stack is in internal RAM (the flash is never touched
   from a task whose stack is in PSRAM), one job at a time; the load and unload of a runtime on the
   `script` thread (core 1, stack in PSRAM), with no lock held, the home's lock taken only to register the result (an installed script's file read again goes through a thread whose stack is in internal RAM: nothing the `script` thread runs touches the flash). The scripts are not
   in the full backup: a restore on the same box leaves the files (the restored instances start),
@@ -2418,8 +2418,8 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   Administration title (open or closed) the same dot while a release is available or an installed
   recipe has a newer version in the catalogue (Sowel's `updateAvailable || pluginUpdateCount > 0`);
   a box that cannot be read shows no pill and no Version dot.
-  The **Updates** card (Version): a checkbox "Check for a new version once a day" is
-  `update.autoCheck`, saved at once; under "Advanced", a field for `update.manifestUrl` (the default
+  The **Updates** card (Version): a checkbox "Check for new versions every hour (software and recipes)", checked unless
+  `update.autoCheck` is `"false"`, is that setting, saved at once; under "Advanced", a field for `update.manifestUrl` (the default
   GitHub address as placeholder, `""` returns to it) with its Save; the refusals show. Under its own
   heading, "Install from a file": a file input (`.sup`), an "Install" button, disabled until a file
   is chosen and during the upload ("Installing..."); the upload opens the overlay, a refusal (400,
@@ -2718,12 +2718,24 @@ application image of the slot, as `esptool elf2image` writes it, the same as `sc
     (`<url>: <status>`). Whatever the number of resumes, the count must equal `image.size` and the
     hash the manifest's, then the signature check runs, before the slot becomes the next boot
     (D72).
-  - **The automatic check.** The setting `update.autoCheck` turns it on (`"true"`; off when unset,
-    `""` or `"false"`, D67). On, a check runs 10 minutes after the start, then every 24 hours, when
-    the clock is set and no check or pull runs (otherwise it waits for the next minute); it fills
-    the cache like the route, logs the same lines, never installs, and its failures wait for the
-    next day without counting for the 60 s of the route. Turning it on after the first 10 minutes
-    checks at the next minute.
+  - **The automatic check.** It is on unless the setting `update.autoCheck` is `"false"`
+    (unset and `""` mean on, D133, which replaces D67). A check runs 10 minutes after the start,
+    then every hour, when the clock is set and no other job holds the session (otherwise it waits for
+    the next minute); it fills the cache like the route, logs the same lines, never installs, and its
+    failures wait for the next hour without counting for the 60 s of the route. Turning it on
+    again after the first 10 minutes checks at the next minute. Right after the manifest, in the
+    same job and under the same one-job mark (so a check, a recipe job or a refresh is refused
+    with 409 `Update check already in progress`, a pull with `Update already in progress`, and a
+    restart, a backup or a restore with the 409 of a running check, for both reads), it reads the
+    recipe catalogue, whether the manifest read succeeded or not: the list and its date
+    (`catalogue.readAt`, the wall clock when the check started) are kept as a refresh keeps them,
+    a failed read keeps the last list and its reason (`catalogue.error`), and the same log lines
+    are written. It skips the catalogue, with one log line, when the build has no recipe key or
+    when the internal RAM refuses it as it refuses a refresh; it does not count for the refresh's
+    once a minute. A build without script recipes has no catalogue step. On the box the whole
+    check runs on the permanent `recipe` thread (no thread started per check); when that thread is
+    busy it is asked again a minute later, and only a box whose `recipe` thread could not start
+    falls back to an `update-check` thread, logged.
   - **The settings.** `update.manifestUrl` is a URL of the rule above, 512 characters at most
     (default `https://github.com/mchacher/solite/releases/latest/download/manifest.json`; another
     value 400 `Invalid value for update.manifestUrl`); `update.autoCheck` is `"true"` or `"false"`
@@ -2741,7 +2753,7 @@ application image of the slot, as `esptool elf2image` writes it, the same as `sc
   end; a chunked answer is refused, `chunked answers are not supported over http`) and `https://`
   through the system's `curl` program (`https needs the curl program` without it; no TLS library
   is in the workspace, D69); a check or a pull runs on the API worker that took the request, the
-  automatic check on a thread of its own, asked once a minute.
+  automatic check (manifest and catalogue) on a thread of its own, asked once a minute.
 - **The box** (radio image) serves the same route. One OTA thread, with a 6 KB stack in internal
   RAM, does every call that touches the flash (the API workers' stacks are in PSRAM and never
   touch the flash, a read neither), receives them through a channel one request at a time, and ticks the probation
@@ -2752,10 +2764,10 @@ application image of the slot, as `esptool elf2image` writes it, the same as `sc
   stack, more than a worker's 12 KB holds with the request's own frames. When the thread cannot
   start, the answer is 503 `Busy, try again` and the connection closes. The thread logs `update:
   thread stack <n> of 16384 bytes never used` at the end of every attempt, accepted or refused
-  (D60). A check (`POST /system/version/check`, or the automatic one) and a pull (an empty `POST
+  (D60). A check (`POST /system/version/check`) and a pull (an empty `POST
   /system/update`) run the same way on an `update-check` or an `update-pull` thread, 20 KB of
   stack in internal RAM (D68), one at a time (the 409s of "From a release"): the worker that took
-  the request waits for the thread, the automatic check's thread is not waited for (the box asks
+  the request waits for the thread, the automatic check, which runs on the permanent `recipe` thread, is not waited for (the box asks
   whether it is due about once a minute), and neither holds the home's lock while it waits on the
   network. The box fetches through ESP-IDF's HTTP client, https verified with ESP-IDF's common
   certificate bundle (the authorities of most of the web, GitHub's included), redirects followed
@@ -2784,7 +2796,7 @@ application image of the slot, as `esptool elf2image` writes it, the same as `sc
 #### Update events
 
 The update path tells the live stream (topic `system`, Sowel's `EngineEvent` shapes, spec 065, decision D92):
-`system.update.available` `{current, latest, releaseUrl}` when a check (asked, a pull's, or the daily
+`system.update.available` `{current, latest, releaseUrl}` when a check (asked, a pull's, or the hourly
 automatic one) finds a release the box can install (newer than the running one, its `minVersion` not above it;
 `releaseUrl` is `""` when the manifest gave none); `system.update.progress` `{step, message}` while a file is
 installed, from an upload or a pull: `writing` ("Writing the update: 10 %", at each 10 %, ten at most), then

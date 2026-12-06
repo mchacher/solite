@@ -455,7 +455,7 @@ export const en: Messages = {
   "settings.updateNotes": "Release notes",
   "settings.updateConfirm":
     "Solite downloads and installs version {{version}}, then restarts (about a minute). If the new version does not start, Solite goes back to the current one by itself. You will need to log in again.",
-  "settings.updateAutoCheck": "Check for a new version once a day",
+  "settings.updateAutoCheck": "Check for new versions every hour (software and recipes)",
   "settings.updateAdvanced": "Advanced",
   "settings.updateManifestSave": "Save the manifest address",
   "settings.updateManifestUrl": "Manifest address",
@@ -1177,7 +1177,7 @@ export const fr: Messages = {
   "settings.updateNotes": "Notes de version",
   "settings.updateConfirm":
     "Solite télécharge et installe la version {{version}}, puis redémarre (environ une minute). Si la nouvelle version ne démarre pas, Solite revient seul à la version actuelle. Vous devrez vous reconnecter.",
-  "settings.updateAutoCheck": "Vérifier une nouvelle version une fois par jour",
+  "settings.updateAutoCheck": "Vérifier chaque heure les nouvelles versions (logiciel et recettes)",
   "settings.updateAdvanced": "Avancé",
   "settings.updateManifestSave": "Enregistrer l'adresse du manifeste",
   "settings.updateManifestUrl": "Adresse du manifeste",

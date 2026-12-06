@@ -92,7 +92,8 @@ A release (the GitHub Releases page) holds `solite-<version>-flash.bin` (the who
   the same card's "Check for updates" then "Update to vX" (it reads the release's `manifest.json`),
   or through the API `POST /api/v1/system/version/check` then `POST /api/v1/system/update` with an
   empty body. A download cut by a network blip resumes from the byte written. The box checks the signature either way; the manifest's address is the setting `update.manifestUrl`
-  and `update.autoCheck` turns on a daily check.
+  and, unless `update.autoCheck` is `"false"`, the box checks every hour for a new version and for
+  recipe updates.
 
 ## How the project is worked on
 

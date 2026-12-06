@@ -10,6 +10,8 @@ pub mod file;
 mod job;
 
 #[cfg(feature = "script-recipes")]
+pub(crate) use job::read_catalogue;
+#[cfg(feature = "script-recipes")]
 pub use job::{JobEnv, Lend, ScriptThread, describe_script};
 
 use std::sync::Arc;

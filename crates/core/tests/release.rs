@@ -2219,34 +2219,51 @@ fn auto_world(setting: Option<&str>) -> World {
     world
 }
 
-fn auto(
-    world: &World,
-    wall: u64,
-    mono: u64,
-) -> Option<solite_core::update::release::ReleaseTicket> {
+fn auto(world: &World, wall: u64, mono: u64) -> Option<solite_core::home::AutoCheck> {
     world.home.lock().unwrap().auto_check_ticket(wall, mono)
 }
 
 #[test]
-fn the_automatic_check_never_runs_when_off() {
-    for setting in [None, Some(""), Some("false")] {
+fn the_automatic_check_is_on_when_the_setting_is_unset_empty_or_true() {
+    for setting in [None, Some(""), Some("true")] {
         let world = auto_world(setting);
-        for mono in [0, 10 * MINUTE, 48 * 60 * MINUTE] {
-            assert!(auto(&world, T0, mono).is_none(), "{setting:?} at {mono}");
-        }
+        assert!(auto(&world, T0, 9 * MINUTE).is_none(), "{setting:?}");
+        assert!(auto(&world, T0, 10 * MINUTE).is_some(), "{setting:?}");
     }
 }
 
 #[test]
-fn the_automatic_check_runs_at_ten_minutes_then_every_24_hours() {
+fn the_automatic_check_never_runs_when_the_setting_is_false() {
+    let world = auto_world(Some("false"));
+    for mono in [0, 10 * MINUTE, 2 * 60 * MINUTE, 48 * 60 * MINUTE] {
+        assert!(auto(&world, T0, mono).is_none(), "at {mono}");
+    }
+}
+
+#[test]
+fn turning_the_automatic_check_on_again_checks_at_the_next_ask() {
+    let world = auto_world(Some("false"));
+    assert!(auto(&world, T0, 10 * MINUTE).is_none());
+    world.set_setting("update.autoCheck", "true");
+    assert!(auto(&world, T0, 11 * MINUTE).is_some());
+    let world = auto_world(Some("false"));
+    assert!(auto(&world, T0, 20 * MINUTE).is_none());
+    // The setting removed (as a factory reset leaves it): unset, so on.
+    let (unset, _) = solite_core::settings::Settings::parse_file("{}").unwrap();
+    world.home.lock().unwrap().load_settings(unset, false);
+    assert!(auto(&world, T0, 21 * MINUTE).is_some());
+}
+
+#[test]
+fn the_automatic_check_runs_at_ten_minutes_then_every_hour() {
     let world = auto_world(Some("true"));
     assert!(auto(&world, T0, 9 * MINUTE).is_none());
     let first = auto(&world, T0, 10 * MINUTE);
     assert!(first.is_some());
     drop(first);
     assert!(auto(&world, T0, 11 * MINUTE).is_none());
-    assert!(auto(&world, T0, 10 * MINUTE + 23 * 60 * MINUTE).is_none());
-    assert!(auto(&world, T0, 10 * MINUTE + 24 * 60 * MINUTE).is_some());
+    assert!(auto(&world, T0, 10 * MINUTE + 59 * MINUTE).is_none());
+    assert!(auto(&world, T0, 10 * MINUTE + 60 * MINUTE).is_some());
 }
 
 #[test]
@@ -2289,6 +2306,18 @@ fn a_failed_start_postpones_the_automatic_check_by_a_minute() {
 }
 
 #[test]
+fn an_automatic_check_on_a_thread_of_its_own_waits_a_day() {
+    let world = auto_world(None);
+    let ticket = auto(&world, T0, 10 * MINUTE);
+    assert!(ticket.is_some());
+    // The box has no `recipe` thread: the check runs on a thread started for it, the next a day on.
+    world.home.lock().unwrap().auto_check_defer_day(10 * MINUTE);
+    drop(ticket);
+    assert!(auto(&world, T0, 10 * MINUTE + 2 * 60 * MINUTE).is_none());
+    assert!(auto(&world, T0, 10 * MINUTE + 24 * 60 * MINUTE).is_some());
+}
+
+#[test]
 fn an_automatic_check_fills_the_cache_and_never_writes() {
     let mut world = auto_world(Some("true"));
     world.serve_release(newer(), 2000);
@@ -2298,7 +2327,7 @@ fn an_automatic_check_fills_the_cache_and_never_writes() {
         pauses: Rc::clone(&world.pauses),
         waits: Rc::clone(&world.waits),
     };
-    ticket.check_auto(&mut world.fetcher, &mut pacing, CHECK);
+    ticket.run(&world.home, &mut world.fetcher, &mut pacing, CHECK);
     let (_, info) = world.version();
     assert_eq!(info["latest"], NEWER);
     assert_eq!(info["updateAvailable"], true);
@@ -2316,9 +2345,25 @@ fn a_failed_automatic_check_does_not_count_for_the_api_interval() {
         pauses: Rc::clone(&world.pauses),
         waits: Rc::clone(&world.waits),
     };
-    ticket.check_auto(&mut world.fetcher, &mut pacing, CHECK);
+    ticket.run(&world.home, &mut world.fetcher, &mut pacing, CHECK);
     world.serve_release(newer(), 2000);
     assert_eq!(world.check().0, 200);
+}
+
+#[test]
+fn a_failed_automatic_manifest_read_waits_for_the_next_hour() {
+    let mut world = auto_world(None);
+    world.serve(DEFAULT_MANIFEST_URL, Answer::Status(500));
+    let ticket = auto(&world, T0, 10 * MINUTE).unwrap();
+    let mut pacing = FakePacing {
+        clock: Rc::clone(&world.clock),
+        pauses: Rc::clone(&world.pauses),
+        waits: Rc::clone(&world.waits),
+    };
+    ticket.run(&world.home, &mut world.fetcher, &mut pacing, CHECK);
+    assert!(auto(&world, T0, 11 * MINUTE).is_none());
+    assert!(auto(&world, T0, 10 * MINUTE + 59 * MINUTE).is_none());
+    assert!(auto(&world, T0, 10 * MINUTE + 60 * MINUTE).is_some());
 }
 
 // ---- The settings ----
