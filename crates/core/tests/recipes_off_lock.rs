@@ -33,54 +33,55 @@ const READS_190: &str = include_str!("fixtures/scripts/reads-190.js");
 const COUNT_STATE: &str = include_str!("fixtures/scripts/count-state.js");
 const SPEED_TIMER: &str = include_str!("fixtures/scripts/speed-timer.js");
 
-/// How many turns of a loop make a call of a script take about 60 ms on this machine: `Date` is
-/// pinned inside a call, so the time is spent by counting. One call of `PROBE` turns is timed and the
-/// count scaled; the same for the loop of reads. Found once.
-fn busy_counts() -> (usize, usize) {
-    static COUNTS: std::sync::OnceLock<(usize, usize)> = std::sync::OnceLock::new();
-    *COUNTS.get_or_init(|| {
-        const PROBE: usize = 100_000;
-        let time = |source: &str, id: &str, word: &str| -> f64 {
-            let mut rig = Rig::new();
-            rig.garage();
-            let text = source
-                .replace(word, &PROBE.to_string())
-                .replace(&format!("id: \"{id}\""), &format!("id: \"{id}-0\""));
-            rig.home
-                .load_installed_script_recipe(
-                    rig.task.runners_mut(),
-                    &text,
-                    solite_core::update::Version::new(1, 0, 0),
-                    Arc::new(SystemRuntimes),
-                    real_script_clock(),
-                )
-                .unwrap();
-            let (status, body) = rig.post(
-                "/api/v1/recipe-instances",
-                json!({"recipeId": format!("{id}-0"), "params": {"zone": ROOT}}),
-            );
-            assert_eq!(status, 201, "{body}");
-            let began = Instant::now();
-            rig.report(&motion(PIR, true));
-            began.elapsed().as_secs_f64() * 1000.0
-        };
-        let scale = |ms: f64, target: f64| ((PROBE as f64) * target / ms.max(0.5)) as usize;
-        (
-            scale(time(SLOW_190, "slow-190", "ITERATIONS"), 60.0),
-            // The reads are slower with the engine taking the lock too: a fraction of the time.
-            scale(time(READS_190, "reads-190", "READS"), 15.0),
+/// How many turns of `source`'s loop (the word `word`) make one call take about `target` ms on this
+/// machine now: `Date` is pinned inside a call, so the time is spent by counting. One call of `PROBE`
+/// turns is timed and the count scaled. Measured again by each test, under the load of its own
+/// moment: a count found once for the whole run gave calls of a third or three times the target on a
+/// loaded machine (CI runners, `validate.sh` runs three test binaries at a time), so a test read
+/// "during the call" after it had ended, or the call met its 200 ms limit.
+fn busy_count(source: &str, id: &str, word: &str, target: f64) -> usize {
+    const PROBE: usize = 100_000;
+    let mut rig = Rig::new();
+    rig.garage();
+    let text = source
+        .replace(word, &PROBE.to_string())
+        .replace(&format!("id: \"{id}\""), &format!("id: \"{id}-0\""));
+    rig.home
+        .load_installed_script_recipe(
+            rig.task.runners_mut(),
+            &text,
+            solite_core::update::Version::new(1, 0, 0),
+            Arc::new(SystemRuntimes),
+            calibrated_clock(),
         )
-    })
+        .unwrap();
+    let (status, body) = rig.post(
+        "/api/v1/recipe-instances",
+        json!({"recipeId": format!("{id}-0"), "params": {"zone": ROOT}}),
+    );
+    assert_eq!(status, 201, "{body}");
+    let began = Instant::now();
+    rig.report(&motion(PIR, true));
+    let ms = began.elapsed().as_secs_f64() * 1000.0;
+    ((PROBE as f64) * target / ms.max(0.5)) as usize
 }
 
-/// The slow script with its count.
+/// The slow script, its count measured now for calls of about 60 ms.
 fn slow() -> String {
-    SLOW_190.replace("ITERATIONS", &busy_counts().0.to_string())
+    SLOW_190.replace(
+        "ITERATIONS",
+        &busy_count(SLOW_190, "slow-190", "ITERATIONS", 60.0).to_string(),
+    )
 }
 
-/// The reading script with its count.
+/// The reading script, its count measured now. The reads are slower with the engine taking the
+/// lock too: a fraction of the time, still longer than the 10 ms between two engine turns, so that a
+/// call runs across turns (checked by the test).
 fn reading() -> String {
-    READS_190.replace("READS", &busy_counts().1.to_string())
+    READS_190.replace(
+        "READS",
+        &busy_count(READS_190, "reads-190", "READS", 15.0).to_string(),
+    )
 }
 
 /// The timing tests share the machine: one at a time.
@@ -113,6 +114,16 @@ fn real_clocks() -> TaskClocks {
 fn real_script_clock() -> ScriptClock {
     let start = Instant::now();
     Arc::new(move || u64::try_from(start.elapsed().as_millis()).unwrap_or(0))
+}
+
+/// The engine's clock the calibrated scripts (`slow`, `reading`) run on: a sixteenth of the real
+/// time. Their call limit of 200 ms of this clock is then 3.2 s of real time, so a call slowed by a
+/// loaded machine is not stopped (the reads, each waiting for the lock between the engine's turns,
+/// went past 800 ms with every core busy): these tests are about who waits for a call, not about the
+/// limit. The looping recipes keep the real clock, their test is the limit.
+fn calibrated_clock() -> ScriptClock {
+    let start = Instant::now();
+    Arc::new(move || u64::try_from(start.elapsed().as_millis() / 16).unwrap_or(0))
 }
 
 /// The task of a rig, the runners the rig loaded, on real clocks.
@@ -276,8 +287,14 @@ fn engine_turns(live: &Live, turns: usize, rig_random: &mut Random) -> Turns {
 }
 
 /// A garage rig with `recipes` copies of `source` loaded under other ids (a script recipe holds at
-/// most 4 instances) and `per` instances of each, on the root zone.
-fn garage_with(source: &str, id: &str, copies: usize, per: usize) -> (Rig, Vec<String>) {
+/// most 4 instances) and `per` instances of each, on the root zone, on the engine's clock `clock`.
+fn garage_with(
+    source: &str,
+    id: &str,
+    copies: usize,
+    per: usize,
+    clock: &ScriptClock,
+) -> (Rig, Vec<String>) {
     let mut rig = Rig::new();
     rig.garage();
     let runtimes: Arc<dyn solite_core::recipes::script::ScriptRuntimes> = Arc::new(SystemRuntimes);
@@ -291,7 +308,7 @@ fn garage_with(source: &str, id: &str, copies: usize, per: usize) -> (Rig, Vec<S
                 &text,
                 solite_core::update::Version::new(1, 0, 0),
                 Arc::clone(&runtimes),
-                real_script_clock(),
+                Arc::clone(clock),
             )
             .unwrap();
         for _ in 0..per {
@@ -331,8 +348,12 @@ fn log_of(live: &Live, id: &str) -> Vec<String> {
 
 /// 16 instances of a recipe busy 60 ms per call, woken by one motion, while the radio sends 50
 /// frames and a client reads the equipments 20 times: nothing waits for a call.
-fn the_load_scenario(source: &str, id: &str) -> (Turns, f64, Live, Vec<String>) {
-    let (mut rig, ids) = garage_with(source, id, 4, MAX_INSTANCES_PER_SCRIPT);
+fn the_load_scenario(
+    source: &str,
+    id: &str,
+    clock: &ScriptClock,
+) -> (Turns, f64, Live, Vec<String>) {
+    let (mut rig, ids) = garage_with(source, id, 4, MAX_INSTANCES_PER_SCRIPT, clock);
     assert_eq!(ids.len(), 16);
     let mut random = counter();
     let live = Live::start(rig_take(&mut rig));
@@ -389,7 +410,8 @@ fn rig_take(rig: &mut Rig) -> Rig {
 #[test]
 fn sixteen_busy_recipes_never_hold_up_the_radios_loop_or_the_api() {
     let _one = serial();
-    let (turns, longest_get, live, ids) = the_load_scenario(&slow(), "slow-190");
+    let (turns, longest_get, live, ids) =
+        the_load_scenario(&slow(), "slow-190", &calibrated_clock());
     // All 16 calls run (the task works through them after the frames: 16 x 60 ms), then the lines.
     assert!(
         wait_until(Duration::from_secs(30), || ids.iter().all(|id| log_of(
@@ -418,7 +440,9 @@ fn sixteen_busy_recipes_never_hold_up_the_radios_loop_or_the_api() {
     );
     assert!(longest_get < 100.0, "a GET took {longest_get:.1} ms");
     assert!(
-        snapshot.recipe_call_us >= 40_000,
+        // Calls of about 60 ms, the count measured for this test: a margin for a machine that runs
+        // faster now than when it was measured.
+        snapshot.recipe_call_us >= 30_000,
         "recipe call {} us",
         snapshot.recipe_call_us
     );
@@ -432,7 +456,8 @@ fn sixteen_busy_recipes_never_hold_up_the_radios_loop_or_the_api() {
 #[test]
 fn sixteen_looping_recipes_fail_as_before_and_the_same_bounds_hold() {
     let _one = serial();
-    let (turns, longest_get, live, ids) = the_load_scenario(LOOP_200, "loop-200");
+    let (turns, longest_get, live, ids) =
+        the_load_scenario(LOOP_200, "loop-200", &real_script_clock());
     assert!(
         wait_until(Duration::from_secs(30), || ids.iter().all(|id| log_of(
             &live, id
@@ -470,7 +495,7 @@ impl HomeAccess for HeldMutex<'_> {
 #[test]
 fn baseline_a_call_under_the_lock_holds_it_60_ms_and_the_measure_sees_it() {
     let _one = serial();
-    let (mut rig, _ids) = garage_with(&slow(), "slow-190", 1, 1);
+    let (mut rig, _ids) = garage_with(&slow(), "slow-190", 1, 1, &calibrated_clock());
     let meter: &'static LoadMeter = Box::leak(Box::new(LoadMeter::new()));
     let mut task = live_task(&mut rig, meter);
     let home = Arc::new(Mutex::new(std::mem::replace(&mut rig.home, Home::new(T0))));
@@ -479,6 +504,7 @@ fn baseline_a_call_under_the_lock_holds_it_60_ms_and_the_measure_sees_it() {
         let home = Arc::clone(&home);
         thread::spawn(move || {
             let guard = lock(&home);
+            let taken = Instant::now();
             let access = HeldMutex {
                 guard: std::cell::RefCell::new(guard),
             };
@@ -492,17 +518,35 @@ fn baseline_a_call_under_the_lock_holds_it_60_ms_and_the_measure_sees_it() {
                 .unwrap();
             access.guard.borrow_mut().recompute(now_ms());
             task.step_all(&access);
+            // The call has ended; the lock is let go when this thread ends.
+            (taken, Instant::now())
         })
     };
     ready.recv_timeout(Duration::from_secs(10)).unwrap();
-    // The engine's turn waits for the whole call.
+    // The engine's turn, asked during the call, gets the lock only once the whole call has ended.
+    // Compared as instants, not as a waited time: on a loaded machine this thread may wake late in
+    // the call, and a wait measured from here would be shorter than the call.
     let asked = Instant::now();
     drop(lock(&home));
-    let waited = asked.elapsed().as_secs_f64() * 1000.0;
-    held.join().unwrap();
+    let got = Instant::now();
+    let (taken, ended) = held.join().unwrap();
+    // The measure sees the call, and the call ran inside the stretch the lock was held.
+    let call = Duration::from_micros(meter.snapshot().recipe_call_us);
+    assert!(call > Duration::ZERO, "the meter saw the call");
     assert!(
-        waited >= 40.0,
-        "the engine waited only {waited:.1} ms behind a call under the lock"
+        ended.duration_since(taken) >= call,
+        "the lock was held {:?}, less than the call of {call:?}",
+        ended.duration_since(taken)
+    );
+    assert!(
+        asked < ended,
+        "the engine asked for the lock {:?} after the call had ended: nothing measured",
+        asked.duration_since(ended)
+    );
+    assert!(
+        got >= ended,
+        "the engine got the lock {:?} before the call under it ended",
+        ended.duration_since(got)
     );
 }
 
@@ -511,7 +555,7 @@ fn baseline_a_call_under_the_lock_holds_it_60_ms_and_the_measure_sees_it() {
 #[test]
 fn a_recipe_write_during_a_call_answers_after_it_under_a_second_with_the_same_body() {
     let _one = serial();
-    let (rig, ids) = garage_with(&slow(), "slow-190", 1, 1);
+    let (rig, ids) = garage_with(&slow(), "slow-190", 1, 1, &calibrated_clock());
     let live = Live::start(rig);
     // Wake the recipe: its call runs 60 ms.
     {
@@ -544,7 +588,7 @@ fn a_recipe_write_during_a_call_answers_after_it_under_a_second_with_the_same_bo
 #[test]
 fn a_light_order_answers_at_once_while_a_recipe_write_waits_behind_a_call() {
     let _one = serial();
-    let (mut rig, _ids) = garage_with(&slow(), "slow-190", 1, 1);
+    let (mut rig, _ids) = garage_with(&slow(), "slow-190", 1, 1, &calibrated_clock());
     let (_, equipments) = rig.get("/api/v1/equipments");
     let light = equipments
         .as_array()
@@ -612,7 +656,7 @@ fn a_light_order_answers_at_once_while_a_recipe_write_waits_behind_a_call() {
 #[test]
 fn a_write_the_task_does_not_take_within_5_s_answers_503_busy_and_makes_nothing() {
     let _one = serial();
-    let (rig, _) = garage_with(&slow(), "slow-190", 1, 0);
+    let (rig, _) = garage_with(&slow(), "slow-190", 1, 0, &calibrated_clock());
     // The task's loop is blocked for good at its next turn (the hook), before it can take a write.
     let block = Arc::new(AtomicBool::new(false));
     let release = Arc::new(AtomicBool::new(false));
@@ -666,7 +710,7 @@ impl HomeAccess for Slowed {
 #[test]
 fn a_write_taken_by_the_task_then_slowed_past_5_s_answers_201_never_503() {
     let _one = serial();
-    let (mut rig, _) = garage_with(&slow(), "slow-190", 1, 0);
+    let (mut rig, _) = garage_with(&slow(), "slow-190", 1, 0, &calibrated_clock());
     let meter: &'static LoadMeter = Box::leak(Box::new(LoadMeter::new()));
     let mut task = live_task(&mut rig, meter);
     let access = Arc::new(Slowed {
@@ -759,7 +803,7 @@ fn a_write_with_no_task_answers_503_busy_at_once() {
 #[test]
 fn two_writes_at_once_are_served_one_after_the_other_and_both_answered() {
     let _one = serial();
-    let (rig, _) = garage_with(&slow(), "slow-190", 1, 0);
+    let (rig, _) = garage_with(&slow(), "slow-190", 1, 0, &calibrated_clock());
     let live = Live::start(rig);
     let answers: Vec<(u16, Value)> = thread::scope(|scope| {
         let handles: Vec<_> = (0..2)
@@ -787,7 +831,7 @@ fn two_writes_at_once_are_served_one_after_the_other_and_both_answered() {
 #[test]
 fn a_state_is_read_during_a_call_into_its_instance_without_waiting_for_it() {
     let _one = serial();
-    let (rig, ids) = garage_with(&slow(), "slow-190", 1, 1);
+    let (rig, ids) = garage_with(&slow(), "slow-190", 1, 1, &calibrated_clock());
     let live = Live::start(rig);
     let before = lock(&live.home)
         .recipes()
@@ -822,7 +866,7 @@ fn a_state_is_read_during_a_call_into_its_instance_without_waiting_for_it() {
 #[test]
 fn the_resources_keep_their_figures_during_a_call_and_update_after_it() {
     let _one = serial();
-    let (rig, _) = garage_with(&slow(), "slow-190", 1, 1);
+    let (rig, _) = garage_with(&slow(), "slow-190", 1, 1, &calibrated_clock());
     let live = Live::start(rig);
     let figures = |live: &Live| {
         let (status, body) = live.ask("GET", "/api/v1/system/resources", "");
@@ -849,7 +893,8 @@ fn the_resources_keep_their_figures_during_a_call_and_update_after_it() {
         guard.recompute(now);
     }
     live.inbox.ring();
-    thread::sleep(Duration::from_millis(50));
+    // Read during the call of about 60 ms, as the other tests of a call in progress do.
+    thread::sleep(Duration::from_millis(15));
     let during = figures(&live);
     assert_eq!(
         during["scripts"][0]["calls"].as_u64().unwrap(),
@@ -867,7 +912,7 @@ fn the_resources_keep_their_figures_during_a_call_and_update_after_it() {
 #[test]
 fn a_recipe_reading_the_home_in_a_loop_for_60_ms_never_keeps_the_engine_waiting() {
     let _one = serial();
-    let (rig, ids) = garage_with(&reading(), "reads-190", 1, 1);
+    let (rig, ids) = garage_with(&reading(), "reads-190", 1, 1, &calibrated_clock());
     let live = Live::start(rig);
     let mut random = counter();
     // One motion wakes the recipe; the engine's turns go on while it reads.
@@ -880,6 +925,13 @@ fn a_recipe_reading_the_home_in_a_loop_for_60_ms_never_keeps_the_engine_waiting(
         log_of(&live, &ids[0])
     );
     println!("fairness: {turns:?}");
+    // A call of the reads lasted longer than the 10 ms between two turns: the turns ran while the
+    // recipe was reading, so the wait below measures something.
+    let call = live.meter.snapshot().recipe_call_us;
+    assert!(
+        call > 10_000,
+        "the longest call of the reads took {call} us, shorter than a turn's pause"
+    );
     assert!(
         turns.wait < 20.0,
         "the engine waited {:.1} ms behind the reads",
@@ -966,9 +1018,10 @@ fn a_timer_of_10_s_of_the_clocks_time_fires_in_a_second_when_the_clock_runs_10_t
 #[test]
 fn an_install_load_waits_for_the_call_in_progress_and_runs_with_the_home_free() {
     let _one = serial();
-    let (mut rig, _) = garage_with(&slow(), "slow-190", 1, 1);
+    let (mut rig, ids) = garage_with(&slow(), "slow-190", 1, 1, &calibrated_clock());
     rig.load_motion_light();
     let live = Live::start(rig);
+    let slow_id = ids[0].clone();
     {
         let mut guard = lock(&live.home);
         let now = now_ms();
@@ -981,20 +1034,25 @@ fn an_install_load_waits_for_the_call_in_progress_and_runs_with_the_home_free() 
     thread::sleep(Duration::from_millis(15));
     // The step is taken after the call; while it loads, a GET answers (the home is free).
     let step = {
-        let inbox = live.inbox.clone();
+        let (inbox, home) = (live.inbox.clone(), Arc::clone(&live.home));
         thread::spawn(move || {
             let source = include_str!("../../../recipes/scripts/state-watch.js").to_string();
             let runtimes: Arc<dyn solite_core::recipes::script::ScriptRuntimes> =
                 Arc::new(SystemRuntimes);
             let clock = real_script_clock();
-            let began = Instant::now();
             let answer = inbox.run_step(LoadStep::Load {
                 source,
                 runtimes,
                 clock,
                 origin: ScriptSource::BuiltIn,
             });
-            (began.elapsed(), answer.map(LoadAnswer::script))
+            // What the step finds when it answers: the call it waited for has ended and logged.
+            let call_done = lock(&home)
+                .recipes()
+                .log(&slow_id, 10)
+                .iter()
+                .any(|entry| &*entry.message == "done");
+            (call_done, answer.map(LoadAnswer::script))
         })
     };
     thread::sleep(Duration::from_millis(10));
@@ -1006,14 +1064,17 @@ fn an_install_load_waits_for_the_call_in_progress_and_runs_with_the_home_free() 
         "{:?}",
         asked.elapsed()
     );
-    let (took, answer) = step.join().unwrap();
+    let (call_done, answer) = step.join().unwrap();
     let summary = answer
         .expect("the task ran the step")
         .expect("the script loaded");
     assert_eq!(summary.id, "state-watch");
+    // The order, not a time: when the step answered, the call in progress had ended (its line is
+    // in the log). A fixed time on the step's thread failed on a loaded machine, which may start
+    // that thread late in the call.
     assert!(
-        took >= Duration::from_millis(20),
-        "it waited for the call: {took:?}"
+        call_done,
+        "the step answered before the call in progress had ended"
     );
     let (_, listed) = live.ask("GET", "/api/v1/recipes", "");
     assert!(
@@ -1083,7 +1144,7 @@ fn the_same_deletion_queued_twice_is_settled_once() {
 #[test]
 fn readers_of_a_state_and_the_task_that_writes_it_never_deadlock_over_a_thousand_rounds() {
     let _one = serial();
-    let (rig, ids) = garage_with(COUNT_STATE, "count-state", 1, 1);
+    let (rig, ids) = garage_with(COUNT_STATE, "count-state", 1, 1, &real_script_clock());
     let live = Live::start(rig);
     let id = solite_core::devices::Id::parse(&ids[0]).unwrap();
     let done = Arc::new(AtomicBool::new(false));
