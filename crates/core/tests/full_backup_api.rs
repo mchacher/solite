@@ -138,12 +138,17 @@ fn a_get_with_the_token_is_an_export_ticket_and_a_post_with_octet_stream_a_resto
         Phase::Idle,
         "the ticket's drop ends the job"
     );
-    for (path, wifi) in [
-        (BACKUP.to_string(), false),
-        (format!("{BACKUP}?wifi=true"), true),
-        (format!("{BACKUP}?wifi=false"), false),
-        (format!("{BACKUP}?x=1&wifi=true"), true),
-        (format!("{BACKUP}?wifi=truex"), false),
+    for (path, wifi, accounts) in [
+        (BACKUP.to_string(), false, false),
+        (format!("{BACKUP}?wifi=true"), true, false),
+        (format!("{BACKUP}?wifi=false"), false, false),
+        (format!("{BACKUP}?x=1&wifi=true"), true, false),
+        (format!("{BACKUP}?wifi=truex"), false, false),
+        (format!("{BACKUP}?accounts=true"), false, true),
+        (format!("{BACKUP}?wifi=true&accounts=true"), true, true),
+        (format!("{BACKUP}?accounts=1"), false, false),
+        (format!("{BACKUP}?accounts=false"), false, false),
+        (format!("{BACKUP}?accounts=truex"), false, false),
     ] {
         let reply = server.send(
             "POST",
@@ -155,11 +160,13 @@ fn a_get_with_the_token_is_an_export_ticket_and_a_post_with_octet_stream_a_resto
         let Reply::BackupRestore {
             ticket,
             wifi: asked,
+            accounts: accounts_asked,
         } = reply
         else {
             panic!("restore {path}")
         };
         assert_eq!(asked, wifi, "{path}");
+        assert_eq!(accounts_asked, accounts, "{path}");
         assert_eq!(server.phase(), Phase::Restoring);
         drop(ticket);
     }
@@ -267,6 +274,7 @@ fn both_routes_answer_409_while_a_restore_waits_for_the_restart() {
         bytes
     };
     let response = ticket.restore(
+        false,
         false,
         Some(archive.len() as u64),
         Some("a%20password"),

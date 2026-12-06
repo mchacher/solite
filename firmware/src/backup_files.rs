@@ -18,10 +18,13 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use esp_idf_svc::sys::{SOC_EXTRAM_DATA_HIGH, SOC_EXTRAM_DATA_LOW};
+use solite_core::backup::LINK_FILE;
 #[cfg(feature = "radio")]
 use solite_core::backup::Pacing;
 use solite_core::backup::{ARCHIVE_FILES, BackupFiles, Guarded, StagedFile};
-use solite_core::engine::{Storage, complete_name, temporary_name};
+use solite_core::engine::{
+    ENERGY_FILE, SCRIPT_EXTENSION, SCRIPTS_DIR, Storage, complete_name, temporary_name,
+};
 
 use crate::slot_files;
 use crate::storage::{BASE, FatStorage, counted};
@@ -31,6 +34,18 @@ const RESTORE_MARK: &str = "zigbee.restore";
 /// The most names tried to keep a network aside (`-2` ... `-100`), then an error.
 const SET_ASIDE_TRIES: usize = 100;
 const STAGED: &str = "restore";
+/// The file that holds the archive's `link.json`: the network setting.
+const NETWORK_FILE: &str = "network.json";
+
+/// The file of the data partition that holds an archive name (`link.json` is `network.json`; an
+/// energy name is read and written through its slots first).
+fn file_name(name: &str) -> &str {
+    if name == LINK_FILE {
+        NETWORK_FILE
+    } else {
+        name
+    }
+}
 
 /// True when the calling thread's stack is in internal RAM (not in PSRAM's address range): the
 /// rule of ESP-IDF's `esp_task_stack_is_sane_cache_disabled` for a flash access.
@@ -58,11 +73,11 @@ impl DataFiles {
     }
 
     fn live(&self, name: &str) -> PathBuf {
-        self.dir.join(name)
+        self.dir.join(file_name(name))
     }
 
     fn staged(&self, name: &str) -> PathBuf {
-        self.dir.join(format!("{name}.{STAGED}"))
+        self.dir.join(format!("{}.{STAGED}", file_name(name)))
     }
 }
 
@@ -109,6 +124,24 @@ impl StagedFile for Staged {
     }
 }
 
+impl DataFiles {
+    /// Writes the staged text of a slotted name to its slots; false when the slots cannot be
+    /// made (nothing was read).
+    fn promote_slotted(&self, staged: &Path, name: &str) -> Result<bool, String> {
+        let text = fs::read_to_string(staged).map_err(|e| failed(staged, &e))?;
+        let mut once = Some(text);
+        match slot_files::write(name, &mut || Ok(once.take())) {
+            Some(Ok(())) => Ok(true),
+            Some(Err(e)) => {
+                // The slots refused: the file is promoted as any other, so the restore goes on.
+                log::warn!("backup: {name} not written to its slots, kept as a file: {e}");
+                Ok(false)
+            }
+            None => Ok(false),
+        }
+    }
+}
+
 impl BackupFiles for DataFiles {
     fn has_wifi(&self) -> bool {
         cfg!(feature = "radio")
@@ -118,17 +151,45 @@ impl BackupFiles for DataFiles {
         true
     }
 
+    fn scripts(&mut self) -> Result<Vec<String>, String> {
+        let dir = self.dir.join(SCRIPTS_DIR);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(failed(&dir, &e)),
+        };
+        Ok(entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                name.strip_suffix(SCRIPT_EXTENSION).map(str::to_string)
+            })
+            .collect())
+    }
+
     fn open(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String> {
+        // The energy counters live in their slots (spec 096), the old file only before the first
+        // save: the slots' text, or else the file's.
+        if name == ENERGY_FILE
+            && let Some(result) = slot_files::read(name)
+        {
+            return result.map(|text| {
+                text.map(|text| Box::new(io::Cursor::new(text.into_bytes())) as Box<dyn Read>)
+            });
+        }
         // A save cut between the removal and the rename leaves only `<name>.new`.
         let file = match open_file(&self.live(name))? {
             Some(file) => Some(file),
-            None => open_file(&self.dir.join(complete_name(name)))?,
+            None => open_file(&self.dir.join(complete_name(file_name(name))))?,
         };
         Ok(file.map(|f| Box::new(f) as Box<dyn Read>))
     }
 
     fn stage(&mut self, name: &str) -> Result<Box<dyn StagedFile>, String> {
         let path = self.staged(name);
+        if let Some(parent) = path.parent() {
+            counted(fs::create_dir_all(parent)).map_err(|e| failed(parent, &e))?;
+        }
         let file = counted(File::create(&path)).map_err(|e| failed(&path, &e))?;
         Ok(Box::new(Staged { file, path }))
     }
@@ -140,6 +201,20 @@ impl BackupFiles for DataFiles {
     fn discard(&mut self) -> Result<(), String> {
         for file in ARCHIVE_FILES {
             remove_file(&self.staged(file.name))?;
+        }
+        // The staged scripts: `scripts/<id>.srs.restore`.
+        // The names first: nothing is removed while the folder is being read.
+        let staged: Vec<PathBuf> = fs::read_dir(self.dir.join(SCRIPTS_DIR))
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|e| e.file_name().to_string_lossy().ends_with(".restore"))
+                    .map(|e| e.path())
+                    .collect()
+            })
+            .unwrap_or_default();
+        for path in staged {
+            remove_file(&path)?;
         }
         self.clear_pending()
     }
@@ -158,12 +233,19 @@ impl BackupFiles for DataFiles {
     fn promote(&mut self, name: &str) -> Result<(), String> {
         let staged = self.staged(name);
         if staged.exists() {
-            let live = self.live(name);
-            remove_file(&live)?;
-            counted(fs::rename(&staged, &live)).map_err(|e| failed(&live, &e))?;
+            // The energy counters go through their slots; when the slots cannot be made, the
+            // file is promoted as any other.
+            if name == ENERGY_FILE && self.promote_slotted(&staged, name)? {
+                remove_file(&staged)?;
+                remove_file(&self.live(name))?;
+            } else {
+                let live = self.live(name);
+                remove_file(&live)?;
+                counted(fs::rename(&staged, &live)).map_err(|e| failed(&live, &e))?;
+            }
         }
-        remove_file(&self.dir.join(complete_name(name)))?;
-        remove_file(&self.dir.join(temporary_name(name)))
+        remove_file(&self.dir.join(complete_name(file_name(name))))?;
+        remove_file(&self.dir.join(temporary_name(file_name(name))))
     }
 
     fn remove(&mut self, name: &str) -> Result<(), String> {

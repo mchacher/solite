@@ -67,6 +67,9 @@ impl BackupFiles for Files {
     fn restarts(&self) -> bool {
         true
     }
+    fn scripts(&mut self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
     fn open(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String> {
         Ok(matches!(name, "devices.json" | "zones.json")
             .then(|| Box::new(Generated { position: 0 }) as Box<dyn Read>))
@@ -179,6 +182,7 @@ fn an_archive_of_a_megabyte_is_exported_then_restored_under_32_kb_of_heap_each_w
         )
         .unwrap_or_else(|e| panic!("export refused: {e:?}"));
     let response = restore_ticket.restore(
+        false,
         false,
         None,
         Some(password),

@@ -1391,15 +1391,16 @@ fn a_restore_onto_a_box_with_no_energy_json_credits_nothing_until_the_next_repor
 }
 
 #[test]
-fn the_archive_of_this_release_holds_no_energy_json() {
+fn the_archive_of_this_release_holds_energy_json_plain_within_its_bound() {
+    let file = solite_core::backup::ARCHIVE_FILES
+        .iter()
+        .find(|f| f.name == ENERGY_FILE)
+        .expect("energy.json is in the archive (spec 108)");
+    assert!(!file.encrypted);
+    assert_eq!(file.max_bytes, solite_core::energy::MAX_ENERGY_FILE_BYTES);
     assert_eq!(
         solite_core::backup::ARCHIVE_FILES.len(),
-        solite_core::backup::MAX_FILES
-    );
-    assert!(
-        solite_core::backup::ARCHIVE_FILES
-            .iter()
-            .all(|f| f.name != ENERGY_FILE)
+        solite_core::backup::FIXED_FILES
     );
 }
 

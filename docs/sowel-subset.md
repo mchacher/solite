@@ -422,7 +422,7 @@ order, a zone order, a mode on, off or applied to a zone, a recipe action, `PUT 
 the account's sessions), Sowel's token passing the same allow-list plus its own
 `DELETE /system/sowel` (D125). Differences of value (D105): at
 most 8 accounts (409 `Too many users`, also when the file would pass its cap) and a `users.json` of
-at most 4 KiB, read when a request needs it, never held in RAM, and not in the archive of `/backup`;
+at most 4 KiB, read when a request needs it, never held in RAM, and in the archive of `/backup` (encrypted, with `auth.json`, restored with `?accounts=true`, spec 108);
 the first account (`auth.json`) is always an enabled administrator (400 `Cannot change the first
 account` for a role or `enabled` that really changes, and for its deletion); a disabled account
 answers 403 `Account disabled` after the password was checked (Sowel's answers before, which tells
@@ -559,8 +559,10 @@ store. Differences of value, none a new name:
   are Solite's (404 unknown, 409 while another job runs or when nothing is newer, Sowel 500). An
   uninstall removes the recipe's file and keeps its instances, as Sowel's.
 - `GET` and `POST /api/v1/backup` are Sowel's paths with Solite's file (D56): a password-protected
-  archive in `X-Backup-Password`, not Sowel's ZIP. Sowel's `/backup/local` and
-  `/backup/restore-local` are not served.
+  archive in `X-Backup-Password`, not Sowel's ZIP; `POST` takes the Solite-only query flags
+  `?wifi=true` (the Wi-Fi settings and the network link setting) and `?accounts=true` (the accounts,
+  spec 108) and answers `files`, `wifi` and `accounts` besides `success` and `message`. Sowel's
+  `/backup/local` and `/backup/restore-local` are not served.
 
 The setting `recipes.catalogue` is Solite's, as `update.manifestUrl` (D67). The file format
 (`SOLITERS`, a header of 128 bytes signed with the recipe key) and the catalogue's (`recipes.json`)

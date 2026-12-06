@@ -980,7 +980,8 @@ part). The box needs to know nothing of Sowel but the pairing.
   file emptied and the line logged): a build without this feature never reads it and
   runs the box detached. A missing or invalid `sowel.json` means not attached (logged, the start
   never fails). The file is not in the `/backup` archive; a restart keeps the link, a factory reset
-  empties it, a restore leaves the box's own.
+  empties it, a restore leaves the box's own, unless `?accounts=true` brings the accounts of another box: the
+  link, made under another account, is dropped and logged at the next start.
 - **The state**: `GET /api/v1/system/sowel` answers `{attached, name, url, attachedAt, boxAddress,
   boxName, connected}` (spec 103). `boxAddress` is `http://<IPv4>` of the box on the home network,
   read on the request's own connection (the socket's local address; `:<port>` when the server's port
@@ -1095,9 +1096,9 @@ this hour, today, this month and this year, in Sowel's names, kept across a rest
   written last; what a cut moves is where up to 30 minutes of Wh are counted (the period current
   at that report).
 - **Reset and restore.** A factory reset removes `energy.json` (on the box its slots are emptied)
-  and empties the meters. A restore neither brings nor removes it (it is not in the archive): at
-  the next start the entries of equipments that are not in the restored home are skipped, and a
-  home restored onto its own box keeps its counters.
+  and empties the meters. A restore brings it back when the archive holds it (spec 108; on the box
+  into the slots) and never removes it: at the next start the entries of equipments that are not in
+  the restored home are skipped, and a home restored onto its own box keeps its counters.
 - **Limits.** The counters have no history: the half-hour log, the Energy page, peak and
   off-peak hours and prices, meters that report power only, and the timed action are not in the
   box (the roadmap's Energy row).
@@ -1394,8 +1395,9 @@ times computed from them, as Sowel's sunlight manager does.
 ### Backs up and restores the whole box
 
 One file, the **backup** (`.slb`, "Solite backup"), holds everything needed to rebuild a box: the
-home (devices, rooms, equipments, recipe instances, settings), the Zigbee network (PAN, channel,
-keys) and the Wi-Fi settings. A box replaced or a lost `storage` partition no longer means pairing
+home (devices, rooms, equipments, recipe instances, settings), the installed script recipes, the
+energy counters, the Zigbee network (PAN, channel, keys), the Wi-Fi settings, the accounts and the
+network link setting. A box replaced or a lost `storage` partition no longer means pairing
 every device again and building the home again. Sowel's routes (`GET` and `POST /api/v1/backup`, D89), with Solite's file (a
 password-protected archive, not Sowel's ZIP of its database, decision D56); Sowel's `/backup/local`
 and `/backup/restore-local` answer 404, and so does the old `/api/v1/system/backup`; behind the
@@ -1410,35 +1412,54 @@ token:
   refusals are whole JSON answers, before the file starts.
 - **Restore**: `POST /api/v1/backup` with the file as the body (`application/octet-stream`,
   415 otherwise; on the box a missing `Content-Length` is 411) and the password in the same
-  header. `?wifi=true` also restores the Wi-Fi settings; without it, the box keeps its own.
+  header. `?wifi=true` also restores the Wi-Fi settings and the network link setting (`link.json`);
+  without it, the box keeps its own. `?accounts=true` also restores the accounts; without it, the
+  box keeps its own. Any other value is ignored.
   Before the body is read, in this order: the token, the content type, the confirmation at the box
   (as the factory reset: 403 `{"error": <hint>, "confirmRequired": true}`), then 409 `Pairing in
   progress` when the pairing window is open and 409 `Backup already in progress`; then a declared
   length over 2 MiB is 413 `Backup too large` and a missing password 400 `Backup password
   required`. Another method: 405. While a restore waits for the restart (below) both routes answer
   409 `A restore waits for the restart`. During a recipe job (an install, update or uninstall of a
-  script recipe) both routes answer 409 `Backup already in progress`. The archive holds no script
-  recipe file: a restore on the same box leaves the files of `scripts/`, so the restored instances
-  start; on another box they stay stopped (`Failed to restore: Recipe not found: <id>`) until the
-  recipe is installed.
-- **What it holds** (the energy counters, `energy.json`, are not in the archive: a restore keeps
-  the box's counters of the equipments the restored home still has, with the same ids, and drops
-  the others; a factory reset removes them; see "Counts energy"): `devices.json`, `zones.json`, `equipments.json`, `modes.json`,
-  `mode-impacts.json`, `dashboard-widgets.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated), and the two secrets, the Zigbee
-  network file and `wifi.json` (the box only), **encrypted**. Its `devices.json` is a whole home,
-  readings included, as the export streams them from RAM. Never in it: `device-values.json` (a
+  script recipe) both routes answer 409 `Backup already in progress`. The archive holds the
+  installed script recipe files, so a restore on an empty box brings the recipes back and the
+  restored instances start; a restore never removes a recipe: a script of the box that the archive
+  lacks is kept, and an archive without scripts (made by an older release) changes none. A script
+  signed with another key is restored and then refused at its load as any such file (`recipes:
+  script <id>: ...` logged, its instances stopped).
+- **What it holds**: `devices.json`, `zones.json`, `equipments.json`, `modes.json`,
+  `mode-impacts.json`, `dashboard-widgets.json`, `recipes.json` and `settings.json` (stored plain, the file's chunks authenticated); the
+  installed script recipes, one entry `scripts/<id>.srs` per file (plain: the files are signed; at
+  most 8, an id of `a-z`, `0-9` and `-`, 1 to 32 characters, each at most the signed file's bound,
+  32,896 bytes: see "Runs script recipes"); `energy.json` (plain, at most 8,128 bytes: on the box read from its
+  slots, `energy.slots`, and written back to them); the link setting `link.json` (plain, at most
+  256 bytes, `{"link": "auto" | "wifi" | "ethernet"}`: the box's `/data/network.json`; the Mac host has none, its
+  `network.json` is the Zigbee network); and the four secrets, **encrypted**: the Zigbee
+  network file, `wifi.json` (the box only) and the accounts, `auth.json` and `users.json` (at most 4 KiB each). Its `devices.json` is a whole home,
+  readings included, as the export streams them from RAM. An entry the file does not have is
+  absent, and a restore treats an absent one as follows. A restore always brings the recipes
+  and `energy.json` back when the archive holds them (an archive without `energy.json` leaves the box's file: the load keeps the box's counters of
+  the equipments the restored home still has, with the same ids, and drops the others; see
+  "Counts energy"). The accounts come only with `?accounts=true`: `auth.json` must hold an account (else 400 `Backup
+  holds no account to restore`, nothing staged: a box never returns to its first setup through a
+  restore), and `users.json` is optional (a box with one account has none): an archive without it
+  removes the box's own `users.json`, the archive's accounts replacing the box's; the answer says `"accounts": true|false`. The restored admin password is the backup's, and the sessions
+  (in RAM) end with the restart, so the user logs in again. `link.json` comes only with
+  `?wifi=true` (the box's hardware link travels with its Wi-Fi); a `link.json` over 256 bytes or with a value
+  other than `auto`, `wifi` or `ethernet` is never a reason to fail: the export leaves it out (logged) and a restore
+  ignores it (logged), with or without `?wifi=true`. The link with Sowel (`sowel.json`) is never in it: it follows its own rule at the
+  load (kept when its account still exists, dropped and logged otherwise). Never in it: `device-values.json` (a
   restore empties the readings of the home it replaces (their slots on the box, spec 089, and the
   file an older release may have left), so those readings are never applied over the restored
   home; a restore applied by an older release leaves it, harmless: the newer reading
-  wins), the accounts
-  (`auth.json` and `users.json`: a restore keeps the box's own accounts, and its sessions end with the restart, so
-  the user logs in again) and the network setting (`auto`, `wifi`, `ethernet`: the box's hardware
-  link). A home file the box has never written is absent from the file, and a restore of an archive
+  wins) and `recipe-state.json`. A home file the box has never written is absent from the file, and a restore of an archive
   without one removes the box's own (an archive from a release before the modes restores with no mode,
-  one from before spec 071 with no impact, one from before spec 075 with an empty dashboard). A
-  release before spec 062 refuses an archive that holds `modes.json`, one before spec 071 an
-  archive that holds `mode-impacts.json`, and one before spec 075 an archive that holds
-  `dashboard-widgets.json` (`unknown file`):
+  one from before spec 071 with no impact, one from before spec 075 with an empty dashboard); only
+  these eight home files are removed that way, never a recipe, the energy counters, the link setting or an
+  account. A release before spec 062 refuses an archive that holds `modes.json`, one before spec 071 an
+  archive that holds `mode-impacts.json`, one before spec 075 an archive that holds
+  `dashboard-widgets.json`, and one before spec 108 an archive that holds `energy.json`,
+  `auth.json`, `users.json`, `link.json` or a script (`unknown file`):
   restore it on a release that knows the file.
 - **The format**: the magic `SOLITEBK`, the format number (1), the key derivation's iterations
   (100,000 at export; a restore accepts 10,000 to 400,000), a random salt and nonce, a key check;
@@ -1470,8 +1491,10 @@ token:
   any file is staged), a file that is not a backup (400 `Invalid backup: not a Solite backup`), a
   newer format (400 `Backup made by a newer version of Solite`), a body that ends early (400
   `Invalid backup: truncated`), a changed byte anywhere or bytes after the end (400 `Invalid
-  backup: <reason>`), an unknown or repeated file name, a secret stored plain, a file over 1 MiB,
-  more than 9 files, a chunk over 4096 bytes, iterations out of range, a body over 2 MiB (413
+  backup: <reason>`), an unknown or repeated file name (a script name that breaks the id rule, or a ninth script, included), a secret stored plain or a plain file stored encrypted, a file over its bound (1 MiB for a
+  home file, 8,128 bytes for `energy.json`, 4 KiB for an account file, the signed file's bound for a
+  script), a restore whose scripts and the box's other scripts would pass 8 (400 `Too many script recipes (at most 8)`), accounts asked for with an archive that has no account in `auth.json`,
+  more than 22 files, a chunk over 4096 bytes, iterations out of range, a body over 2 MiB (413
   `Backup too large`). The staged copies are then removed. The refusal is answered first, then the box reads and drops
   what is left of the declared body (about 10 s at most, plus one receive wait of 5 s) before it
   closes the connection: the client gets the refusal's answer, not a reset (not on the 413, where
@@ -1480,11 +1503,11 @@ token:
 - **Applied at the next start**: once everything holds, the staged copies are synced and a marker
   file, `restore.pending`, names what to do for each file (`promote <name>` or `remove <name>`).
   The answer is 200 `{"success":true,"message":"Backup restored: Solite restarts, log in again
-  after it","files":<n>,"wifi":<bool>}`; the box restarts right after (the update's restart:
+  after it","files":<n>,"wifi":<bool>,"accounts":<bool>}`; the box restarts right after (the update's restart:
   the Saver flushes, then a software reset). The Mac host answers `Backup restored: restart the
   host to load it`, prints `backup: restored <n> files; restart the host to load them` and applies
   the files at its next start. At every start, before anything reads the data folder
-  (`backup::apply_pending`), the staged copies are renamed over the live files, then the marker
+  (`backup::apply_pending`), the staged copies are renamed over the live files (the energy counters, on the box, are written to their slots), then the marker
   is removed, logged `backup: <n> files restored` (`<n>`, like `files` in the answer, counts the
   files restored, not the home files removed); a power cut at any point is finished at the
   next start. A staged copy without a marker (a refused or interrupted restore) is removed; a
@@ -1947,9 +1970,9 @@ same routes and from a room's page, with the same log, state and events.
 - **Where it runs on the box**: the download, the checks, the write and the removal run on the
   `recipe` thread, made once at start, which also runs the automatic check's manifest and catalogue reads (D133), whose stack is in internal RAM (the flash is never touched
   from a task whose stack is in PSRAM), one job at a time; the load and unload of a runtime on the
-  `script` thread (core 1, stack in PSRAM), with no lock held, the home's lock taken only to register the result (an installed script's file read again goes through a thread whose stack is in internal RAM: nothing the `script` thread runs touches the flash). The scripts are not
-  in the full backup: a restore on the same box leaves the files (the restored instances start),
-  on another box the restored instances stay stopped until the recipe is installed.
+  `script` thread (core 1, stack in PSRAM), with no lock held, the home's lock taken only to register the result (an installed script's file read again goes through a thread whose stack is in internal RAM: nothing the `script` thread runs touches the flash). The installed
+  scripts are in the full backup (see "Backs up and restores the whole box"): a restore brings
+  them back, up to 8 on the box in all.
 - **Bounds**: 8 scripts of at most 32 KB, at most 4 instances of each and 16 in all (a fifth is
   refused: 400 `Too many instances of <recipe id> (max 4)`; on restore the fifth and later fail to
   restore with that text and stay stopped); all run in one QuickJS runtime of at most `SHARED_MEMORY_LIMIT` (784 KB, the instances' bookkeeping
@@ -2464,10 +2487,12 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   equal; else the button stays disabled and the reason shows under it) and an "Export" button
   ("Exporting..." while it runs, a few seconds on the box), which downloads
   `solite-backup-<date>.slb` or shows the host's refusal; under "Restore", a file input (`.slb`),
-  the backup's password, a checkbox "Also restore the Wi-Fi settings" and a "Restore" button,
+  the backup's password, the checkboxes "Also restore the Wi-Fi settings" and "Also restore the accounts" and a "Restore" button,
   disabled until a file and a password are given, which opens a confirmation dialog (the devices,
-  rooms, equipments, recipes, settings and the Zigbee network are replaced, the account is kept,
-  the box restarts; one more line when the Wi-Fi box is ticked), then "Restoring..." during the
+  rooms, equipments, recipes, settings and the Zigbee network are replaced, its installed recipes
+  and energy counters are brought back, the account is kept only when the accounts box is not
+  ticked, the box restarts; one more line when the Wi-Fi box is ticked, and when the accounts box
+  is ticked the line that the backup's accounts and passwords replace Solite's own), then "Restoring..." during the
   upload, and the answer's message or the host's refusal ("Wrong backup password", the
   confirmation's hint). French and English.
   The **Plugins** page (`#/plugins`, Administration, Connections group, after Discovery; Sowel's page cut to script

@@ -454,7 +454,11 @@ fn answer_streamed(
                 Err(response) => response,
             }
         }
-        Reply::BackupRestore { ticket, wifi } => {
+        Reply::BackupRestore {
+            ticket,
+            wifi,
+            accounts,
+        } => {
             let declared = request.body_length().map(|n| n as u64);
             // Without a length (chunked) the stream is bounded all the same, one byte over
             // the limit being enough to see it is too long.
@@ -463,6 +467,7 @@ fn answer_streamed(
             let mut files = DataFiles::new(&update.data);
             let response = ticket.restore(
                 wifi,
+                accounts,
                 declared,
                 backup_password,
                 &mut source,

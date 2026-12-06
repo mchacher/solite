@@ -15,12 +15,15 @@ use super::format::{
     ManifestFile, PREFIX_BYTES,
 };
 use super::{
-    ARCHIVE_FILES, BackupFiles, BackupTicket, CHUNK_BYTES, EXTRA_REMOVALS, MAX_ARCHIVE_BYTES,
-    MAX_BACKUP_ITERATIONS, MAX_FILE_BYTES, MAX_FILES, MAX_MANIFEST_BYTES, Pacing, Refusal,
-    StagedFile, WIFI_FILE, ZIGBEE_FILE, archive_file, password_from_header, password_required,
+    ARCHIVE_FILES, BackupFiles, BackupTicket, CHUNK_BYTES, EXTRA_REMOVALS, HOME_FILES, LINK_FILE,
+    MAX_ACCOUNT_BYTES, MAX_ARCHIVE_BYTES, MAX_BACKUP_ITERATIONS, MAX_FILE_BYTES, MAX_FILES,
+    MAX_LINK_BYTES, MAX_MANIFEST_BYTES, MAX_NAME_BYTES, MAX_SCRIPT_FILES, Pacing, Refusal,
+    StagedFile, WIFI_FILE, ZIGBEE_FILE, archive_entry, archive_file, is_script_name,
+    password_from_header, password_required,
 };
 use crate::api::Response;
 use crate::auth::{MIN_ITERATIONS, ct_eq, hex};
+use crate::engine::{AUTH_FILE, USERS_FILE};
 use crate::radio::backup as radio_backup;
 
 /// The last line of the marker: a marker without it was cut short and is not trusted.
@@ -94,23 +97,35 @@ impl Wire<'_> {
     }
 }
 
+/// What the request asked besides the file: `?wifi=true` and `?accounts=true`.
+#[derive(Clone, Copy)]
+struct Asked {
+    wifi: bool,
+    accounts: bool,
+}
+
 /// What a restore did.
 struct Done {
     lines: usize,
     wifi: bool,
+    accounts: bool,
 }
 
 impl BackupTicket {
     /// Restores the archive of `source` (R5, R6): the declared length over `MAX_ARCHIVE_BYTES`
     /// is 413 before a byte is read, the password of the header `X-Backup-Password` missing is
     /// 400, then the body is read once, validated whole, staged, and committed. `wifi`: also
-    /// restore the Wi-Fi settings (ignored when the adapter has none). The answer is Sowel's
-    /// `{"success": true, "message", "files", "wifi"}` or `{"error"}`; after a refusal the body
+    /// restore the Wi-Fi settings and the network link setting (ignored when the adapter has
+    /// none); `accounts`: also restore the accounts (spec 108). The answer is Sowel's
+    /// `{"success": true, "message", "files", "wifi", "accounts"}` or `{"error"}`; after a refusal the body
     /// is not read to its end: the caller closes the connection. The ticket stays `pending` after
     /// a success until the restart.
+    // The two flags are the query's two pairs, as the API gives them.
+    #[allow(clippy::too_many_arguments)]
     pub fn restore(
         mut self,
         wifi: bool,
+        accounts: bool,
         content_length: Option<u64>,
         password_header: Option<&str>,
         source: &mut dyn Read,
@@ -127,7 +142,7 @@ impl BackupTicket {
         match run(
             &mut self,
             &password,
-            wifi,
+            Asked { wifi, accounts },
             source,
             files,
             pacing,
@@ -147,6 +162,7 @@ impl BackupTicket {
                             "message": message,
                             "files": done.lines,
                             "wifi": done.wifi,
+                            "accounts": done.accounts,
                         })
                         .to_string(),
                     ),
@@ -174,7 +190,7 @@ fn shown(name: &[u8]) -> String {
 fn run(
     ticket: &mut BackupTicket,
     password: &str,
-    wifi: bool,
+    asked: Asked,
     source: &mut dyn Read,
     files: &mut dyn BackupFiles,
     pacing: &mut dyn Pacing,
@@ -231,12 +247,16 @@ fn run(
 
     files.discard().map_err(failed)?;
     *staging = true;
+    let Asked { wifi, accounts } = asked;
     let keep_wifi = wifi && files.has_wifi();
+    // The account's text, checked once whole.
+    let mut account_text: Option<Vec<u8>> = None;
     // One buffer, on the heap: the chunk read, decrypted in place, written.
     let mut buffer = vec![0u8; CHUNK_BYTES];
     // At most `MAX_FILES`: each name once.
     let mut entries: Vec<ManifestFile> = Vec::new();
-    let mut staged: Vec<&'static str> = Vec::new();
+    let mut staged: Vec<String> = Vec::new();
+    let mut scripts = 0usize;
     loop {
         match wire.byte()? {
             KIND_END => break,
@@ -247,7 +267,7 @@ fn run(
             return Err(Refusal::invalid("too many files"));
         }
         let name_len = usize::from(wire.byte()?);
-        let mut name = [0u8; 32];
+        let mut name = [0u8; MAX_NAME_BYTES];
         if name_len > name.len() {
             return Err(Refusal::invalid("unknown file"));
         }
@@ -255,7 +275,7 @@ fn run(
         let flags = wire.byte()?;
         let Some(file) = std::str::from_utf8(&name[..name_len])
             .ok()
-            .and_then(archive_file)
+            .and_then(archive_entry)
         else {
             return Err(Refusal::invalid(format!(
                 "unknown file {}",
@@ -265,14 +285,40 @@ fn run(
         if entries.iter().any(|e| e.name == file.name) {
             return Err(Refusal::invalid(format!("{} twice", file.name)));
         }
+        if is_script_name(&file.name) {
+            scripts += 1;
+            if scripts > MAX_SCRIPT_FILES {
+                return Err(Refusal::invalid("too many script recipes"));
+            }
+        }
         if flags != if file.encrypted { FLAG_ENCRYPTED } else { 0 } {
             return Err(Refusal::invalid(format!("{} stored wrongly", file.name)));
         }
-        let mut writer: Option<Box<dyn StagedFile>> = if file.name != WIFI_FILE || keep_wifi {
-            Some(files.stage(file.name).map_err(failed)?)
+        // What a restore leaves alone unless asked: the Wi-Fi settings and the link setting
+        // (`wifi`), the accounts (`accounts`).
+        // The link setting is staged after the entry, once checked: never a reason to fail.
+        let wanted = match file.name.as_str() {
+            WIFI_FILE => keep_wifi,
+            LINK_FILE => false,
+            AUTH_FILE | USERS_FILE => accounts,
+            _ => true,
+        };
+        let mut writer: Option<Box<dyn StagedFile>> = if wanted {
+            Some(files.stage(&file.name).map_err(failed)?)
         } else {
             None
         };
+        // The two files that are read as they pass, to be checked whole (at most their bound).
+        let mut seen: Option<Vec<u8>> =
+            matches!(file.name.as_str(), LINK_FILE | AUTH_FILE).then(Vec::new);
+        // The link's own bound is a limit of what is kept, not of the archive: past it the entry
+        // is read through and ignored, up to the generic bound.
+        let max_bytes = if file.name == LINK_FILE {
+            MAX_FILE_BYTES
+        } else {
+            file.max_bytes
+        };
+        let mut link_over = false;
         let index = u32::try_from(entries.len()).unwrap_or(u32::MAX);
         let mut cipher = file.encrypted.then(|| keys.cipher(&parsed.nonce, index));
         let mut hash = Sha256::new();
@@ -285,7 +331,7 @@ fn run(
             if len > CHUNK_BYTES {
                 return Err(Refusal::invalid("chunk too long"));
             }
-            if size + len as u64 > MAX_FILE_BYTES as u64 {
+            if size + len as u64 > max_bytes as u64 {
                 return Err(Refusal::invalid(format!("{} too large", file.name)));
             }
             wire.read_exact(&mut buffer[..len], true)?;
@@ -298,14 +344,39 @@ fn run(
             if let Some(writer) = writer.as_mut() {
                 writer.write_all(&buffer[..len]).map_err(failed)?;
             }
+            if let Some(seen) = seen.as_mut() {
+                if seen.len() + len > MAX_ACCOUNT_BYTES.max(MAX_LINK_BYTES) {
+                    link_over = true;
+                } else {
+                    seen.extend_from_slice(&buffer[..len]);
+                }
+            }
+        }
+        match (file.name.as_str(), seen.take()) {
+            (LINK_FILE, Some(text)) => {
+                let valid = !link_over
+                    && text.len() <= MAX_LINK_BYTES
+                    && std::str::from_utf8(&text)
+                        .is_ok_and(|text| crate::network::parse(Some(text)).1.is_none());
+                if !valid {
+                    log::warn!("backup: link.json is not a network setting, ignored");
+                } else if keep_wifi {
+                    let mut writer = files.stage(LINK_FILE).map_err(failed)?;
+                    writer.write_all(&text).map_err(failed)?;
+                    writer.finish().map_err(failed)?;
+                    staged.push(LINK_FILE.to_string());
+                }
+            }
+            (AUTH_FILE, Some(text)) => account_text = Some(text),
+            _ => {}
         }
         if let Some(writer) = writer.take() {
             // Closed and synced: on the flash before the marker is written.
             writer.finish().map_err(failed)?;
-            staged.push(file.name);
+            staged.push(file.name.clone());
         }
         entries.push(ManifestFile {
-            name: file.name.to_string(),
+            name: file.name,
             size,
             sha256: hex(&hash.finalize()),
             encrypted: file.encrypted,
@@ -339,6 +410,33 @@ fn run(
         return Err(Refusal::invalid("data after the end"));
     }
 
+    // The scripts the archive adds to the box's own stay within the engine's bound.
+    if scripts > 0 {
+        let kept = files
+            .scripts()
+            .map_err(failed)?
+            .iter()
+            .map(|id| crate::engine::script_file(id))
+            .filter(|name| is_script_name(name) && !entries.iter().any(|e| &e.name == name))
+            .count();
+        if kept + scripts > MAX_SCRIPT_FILES {
+            return Err(Refusal::new(400, "Too many script recipes (at most 8)"));
+        }
+    }
+
+    // Accounts asked for: `auth.json` with an account (`users.json` is optional: a box with one
+    // account has none). A box never goes back to its first setup through a restore.
+    if accounts {
+        let has = |name: &str| entries.iter().any(|e| e.name == name);
+        let account = account_text
+            .as_deref()
+            .and_then(|text| std::str::from_utf8(text).ok())
+            .is_some_and(|text| matches!(crate::auth::parse_file(text), Ok(Some(_))));
+        if !(has(AUTH_FILE) && account) {
+            return Err(Refusal::new(400, "Backup holds no account to restore"));
+        }
+    }
+
     // Everything holds: the marker names what the next start does, in the order of the archive.
     let mut marker = String::new();
     // `files` counts the files restored: the removals of the home's own files are not counted.
@@ -347,10 +445,15 @@ fn run(
         marker.push_str(&format!("promote {name}\n"));
     }
     // A home file the archive does not have is removed: the home is the archive's.
-    for file in ARCHIVE_FILES.iter().filter(|f| !f.encrypted) {
+    for file in &ARCHIVE_FILES[..HOME_FILES] {
         if !entries.iter().any(|e| e.name == file.name) {
             marker.push_str(&format!("remove {}\n", file.name));
         }
+    }
+    // Accounts restored from an archive with no `users.json`: the box's other accounts go, the
+    // archive's accounts replace the box's.
+    if staged.iter().any(|n| n == AUTH_FILE) && !entries.iter().any(|e| e.name == USERS_FILE) {
+        marker.push_str(&format!("remove {USERS_FILE}\n"));
     }
     for name in EXTRA_REMOVALS {
         marker.push_str(&format!("remove {name}\n"));
@@ -361,21 +464,24 @@ fn run(
     ticket.set_pending();
     Ok(Done {
         lines,
-        wifi: staged.contains(&WIFI_FILE),
+        wifi: staged.iter().any(|name| name == WIFI_FILE),
+        accounts: staged.iter().any(|name| name == AUTH_FILE),
     })
 }
 
 /// One line of the marker.
 #[derive(Debug, PartialEq, Eq)]
 enum Step {
-    Promote(&'static str),
+    Promote(String),
     Remove(&'static str),
 }
 
-/// The marker's steps, or `None` when it does not parse: a line that is not `promote <name>` or
-/// `remove <name>` with a name of the archive, or no `end` line (a marker cut short).
+/// The marker's steps, or `None` when it does not parse: a line that is not `promote <name>` with
+/// a name of the archive (a fixed file or `scripts/<id>.srs`, at most `MAX_SCRIPT_FILES` of them)
+/// or `remove <name>` with a home file or an extra removal, or no `end` line (a marker cut short).
 fn parse_marker(text: &str) -> Option<Vec<Step>> {
     let mut steps = Vec::new();
+    let mut scripts = 0usize;
     let mut lines = text.lines();
     loop {
         let line = lines.next()?;
@@ -384,14 +490,30 @@ fn parse_marker(text: &str) -> Option<Vec<Step>> {
         }
         let (verb, name) = line.split_once(' ')?;
         steps.push(match verb {
-            "promote" => Step::Promote(archive_file(name)?.name),
-            "remove" => Step::Remove(match archive_file(name) {
-                Some(file) => file.name,
-                None => EXTRA_REMOVALS
+            "promote" => {
+                if is_script_name(name) {
+                    scripts += 1;
+                    if scripts > MAX_SCRIPT_FILES {
+                        return None;
+                    }
+                    Step::Promote(name.to_string())
+                } else {
+                    Step::Promote(archive_file(name)?.name.to_string())
+                }
+            }
+            "remove" => Step::Remove(
+                match ARCHIVE_FILES[..HOME_FILES]
                     .iter()
-                    .copied()
-                    .find(|extra| *extra == name)?,
-            }),
+                    .find(|file| file.name == name)
+                {
+                    Some(file) => file.name,
+                    None if name == USERS_FILE => USERS_FILE,
+                    None => EXTRA_REMOVALS
+                        .iter()
+                        .copied()
+                        .find(|extra| *extra == name)?,
+                },
+            ),
             _ => return None,
         });
         // At most one step per file of the archive, and one per extra removal.
@@ -453,7 +575,7 @@ pub fn apply_pending(files: &mut dyn BackupFiles) -> Result<usize, String> {
     for step in &steps {
         match step {
             Step::Promote(name) => {
-                if *name == ZIGBEE_FILE {
+                if name == ZIGBEE_FILE {
                     prepare_zigbee(files)?;
                 }
                 files.promote(name)?;

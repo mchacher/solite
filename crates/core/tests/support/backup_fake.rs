@@ -14,6 +14,12 @@ use solite_core::engine::Storage;
 pub const MARKER: &str = "restore.pending";
 pub const MARK: &str = "zigbee.restore";
 
+/// A staged copy: `<name>.json.restore` or `scripts/<id>.srs.restore` (never the mark
+/// `zigbee.restore`).
+fn is_staged(name: &str) -> bool {
+    name.ends_with(".json.restore") || name.ends_with(".srs.restore")
+}
+
 #[derive(Default)]
 pub struct Fs {
     pub files: BTreeMap<String, Vec<u8>>,
@@ -90,7 +96,7 @@ impl MemFiles {
             .borrow()
             .files
             .keys()
-            .all(|n| !n.ends_with(".json.restore") && n != MARKER)
+            .all(|n| !is_staged(n) && n != MARKER)
     }
 
     /// Every file, to compare a folder before and after.
@@ -169,6 +175,18 @@ impl BackupFiles for MemFiles {
         self.restarts
     }
 
+    fn scripts(&mut self) -> Result<Vec<String>, String> {
+        self.note("scripts".to_string());
+        Ok(self
+            .fs
+            .borrow()
+            .files
+            .keys()
+            .filter_map(|n| n.strip_prefix("scripts/")?.strip_suffix(".srs"))
+            .map(str::to_string)
+            .collect())
+    }
+
     fn open(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String> {
         let bytes = self.get(name).or_else(|| self.get(&format!("{name}.new")));
         let Some(bytes) = bytes else {
@@ -208,7 +226,7 @@ impl BackupFiles for MemFiles {
         self.fs
             .borrow_mut()
             .files
-            .retain(|n, _| !n.ends_with(".json.restore") && n != MARKER);
+            .retain(|n, _| !is_staged(n) && n != MARKER);
         Ok(())
     }
 

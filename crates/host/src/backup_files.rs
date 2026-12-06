@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use solite_core::backup::{ARCHIVE_FILES, BackupFiles, Pacing, StagedFile, ZIGBEE_FILE};
+use solite_core::engine::{SCRIPT_EXTENSION, SCRIPTS_DIR};
 
 use crate::serve::monotonic_ms;
 use crate::store;
@@ -110,6 +111,22 @@ impl BackupFiles for DataFiles {
         false
     }
 
+    fn scripts(&mut self) -> Result<Vec<String>, String> {
+        let dir = self.dir.join(SCRIPTS_DIR);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(failed(&dir, &e)),
+        };
+        Ok(entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                name.strip_suffix(SCRIPT_EXTENSION).map(str::to_string)
+            })
+            .collect())
+    }
+
     fn open(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String> {
         let live = open_file(&self.live(name))?;
         let file = match live {
@@ -121,6 +138,9 @@ impl BackupFiles for DataFiles {
 
     fn stage(&mut self, name: &str) -> Result<Box<dyn StagedFile>, String> {
         let path = self.with_suffix(name, STAGED);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| failed(parent, &e))?;
+        }
         let file = OpenOptions::new()
             .write(true)
             .create(true)
@@ -141,6 +161,21 @@ impl BackupFiles for DataFiles {
     fn discard(&mut self) -> Result<(), String> {
         for file in ARCHIVE_FILES {
             remove_file(&self.with_suffix(file.name, STAGED))?;
+        }
+        // The staged scripts: `scripts/<id>.srs.restore`.
+        let dir = self.dir.join(SCRIPTS_DIR);
+        // The names first: nothing is removed while the folder is being read.
+        let staged: Vec<PathBuf> = fs::read_dir(&dir)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|e| e.file_name().to_string_lossy().ends_with(".restore"))
+                    .map(|e| e.path())
+                    .collect()
+            })
+            .unwrap_or_default();
+        for path in staged {
+            remove_file(&path)?;
         }
         self.clear_pending()
     }
@@ -394,5 +429,42 @@ mod tests {
             fs::read_to_string(dir.join("network.json")).unwrap(),
             "live"
         );
+    }
+
+    #[test]
+    fn scripts_are_listed_staged_in_their_folder_promoted_and_discarded() {
+        let dir = dir("scripts");
+        let mut files = DataFiles::new(&dir);
+        // No folder yet: no script.
+        assert!(files.scripts().unwrap().is_empty());
+        // Staging makes the folder.
+        stage(&mut files, "scripts/light-at-dusk.srs", "staged");
+        assert!(dir.join("scripts/light-at-dusk.srs.restore").exists());
+        assert_eq!(mode(&dir.join("scripts/light-at-dusk.srs.restore")), 0o600);
+        // A staged copy is not a script.
+        assert!(files.scripts().unwrap().is_empty());
+        files.promote("scripts/light-at-dusk.srs").unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("scripts/light-at-dusk.srs")).unwrap(),
+            "staged"
+        );
+        fs::write(dir.join("scripts/other.txt"), "x").unwrap();
+        assert_eq!(files.scripts().unwrap(), ["light-at-dusk"]);
+        // Promoting again, the copy being gone, is a no-op.
+        files.promote("scripts/light-at-dusk.srs").unwrap();
+        // `discard` removes the staged scripts and keeps the live ones.
+        stage(&mut files, "scripts/vmc-boost.srs", "staged too");
+        files.discard().unwrap();
+        assert!(!dir.join("scripts/vmc-boost.srs.restore").exists());
+        assert!(dir.join("scripts/light-at-dusk.srs").exists());
+    }
+
+    #[test]
+    fn the_host_has_no_link_file_and_keeps_its_network_json_for_the_zigbee_network() {
+        let dir = dir("link");
+        let mut files = DataFiles::new(&dir);
+        fs::write(dir.join("network.json"), "zigbee").unwrap();
+        assert!(files.open("link.json").unwrap().is_none());
+        assert!(files.open("zigbee.json").unwrap().is_some());
     }
 }

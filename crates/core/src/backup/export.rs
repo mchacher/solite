@@ -12,10 +12,11 @@ use super::format::{
     FLAG_ENCRYPTED, Header, KIND_END, KIND_FILE, MAC_BYTES, Manifest, ManifestFile,
 };
 use super::{
-    ARCHIVE_FILES, BACKUP_ITERATIONS, BackupFiles, BackupTicket, CHUNK_BYTES, MAX_EXPORT_MS,
-    MAX_FILE_BYTES, MAX_MANIFEST_BYTES, Pacing, Refusal, WRITE_WAIT_MS, password_from_header,
-    password_required,
+    ARCHIVE_FILES, BACKUP_ITERATIONS, BackupFiles, BackupTicket, CHUNK_BYTES, Entry, MAX_EXPORT_MS,
+    MAX_MANIFEST_BYTES, MAX_SCRIPT_FILES, Pacing, Refusal, WRITE_WAIT_MS, is_script_name,
+    password_from_header, password_required,
 };
+use super::{LINK_FILE, MAX_LINK_BYTES};
 use crate::api::Response;
 use crate::auth::{MAX_PASSWORD_CHARS, MIN_PASSWORD_CHARS, hex};
 use crate::devices::Random;
@@ -23,7 +24,8 @@ use crate::devices::Random;
 /// The file being read.
 struct Current {
     reader: Box<dyn Read>,
-    name: &'static str,
+    name: String,
+    max_bytes: usize,
     cipher: Option<ChaCha20>,
     hash: Sha256,
     size: u64,
@@ -51,6 +53,9 @@ pub struct ArchiveReader {
     pos: usize,
     stage: Stage,
     next_file: usize,
+    /// The script recipe files to write after the fixed ones: listed once, at most
+    /// `MAX_SCRIPT_FILES` names.
+    scripts: Option<Vec<String>>,
     /// At most `MAX_FILES`.
     entries: Vec<ManifestFile>,
     current: Option<Current>,
@@ -138,6 +143,7 @@ impl BackupTicket {
             pos: 0,
             stage: Stage::Files,
             next_file: 0,
+            scripts: None,
             entries: Vec::new(),
             current: None,
             started: None,
@@ -173,34 +179,84 @@ impl ArchiveReader {
         if self.current.is_some() {
             return self.next_chunk();
         }
-        while self.next_file < ARCHIVE_FILES.len() {
-            let file = ARCHIVE_FILES[self.next_file];
-            self.next_file += 1;
+        while let Some(entry) = self.next_entry()? {
             let reader = self
                 .files
-                .open(file.name)
-                .map_err(|e| other(format!("{}: {e}", file.name)))?;
-            let Some(reader) = reader else {
+                .open(&entry.name)
+                .map_err(|e| other(format!("{}: {e}", entry.name)))?;
+            let Some(mut reader) = reader else {
                 continue;
             };
+            // The link setting is kept only when it is one the box itself accepts: a hand-made
+            // file that is too long or not a link never stops an export.
+            if entry.name == LINK_FILE {
+                let mut text = Vec::new();
+                let read = (&mut reader)
+                    .take(MAX_LINK_BYTES as u64 + 1)
+                    .read_to_end(&mut text);
+                let valid = read.is_ok()
+                    && text.len() <= MAX_LINK_BYTES
+                    && std::str::from_utf8(&text)
+                        .is_ok_and(|text| crate::network::parse(Some(text)).1.is_none());
+                if !valid {
+                    log::warn!("backup: network setting not kept: too long or not a link");
+                    continue;
+                }
+                reader = Box::new(io::Cursor::new(text));
+            }
             let index = u32::try_from(self.entries.len()).unwrap_or(u32::MAX);
             self.out.push(KIND_FILE);
             // The names are ASCII and short.
-            self.out.push(u8::try_from(file.name.len()).unwrap_or(0));
-            self.out.extend_from_slice(file.name.as_bytes());
+            self.out.push(u8::try_from(entry.name.len()).unwrap_or(0));
+            self.out.extend_from_slice(entry.name.as_bytes());
             self.out
-                .push(if file.encrypted { FLAG_ENCRYPTED } else { 0 });
+                .push(if entry.encrypted { FLAG_ENCRYPTED } else { 0 });
             self.mac.update(&self.out);
             self.current = Some(Current {
                 reader,
-                name: file.name,
-                cipher: file.encrypted.then(|| self.keys.cipher(&self.nonce, index)),
+                name: entry.name,
+                max_bytes: entry.max_bytes,
+                cipher: entry
+                    .encrypted
+                    .then(|| self.keys.cipher(&self.nonce, index)),
                 hash: Sha256::new(),
                 size: 0,
             });
             return Ok(());
         }
         self.finish()
+    }
+
+    /// The next entry to try: the fixed files in order, then the script recipe files, sorted by
+    /// name (the valid names only, at most `MAX_SCRIPT_FILES`).
+    fn next_entry(&mut self) -> io::Result<Option<Entry>> {
+        if self.next_file < ARCHIVE_FILES.len() {
+            let file = ARCHIVE_FILES[self.next_file];
+            self.next_file += 1;
+            return Ok(Some(Entry {
+                name: file.name.to_string(),
+                encrypted: file.encrypted,
+                max_bytes: file.max_bytes,
+            }));
+        }
+        if self.scripts.is_none() {
+            let ids = self
+                .files
+                .scripts()
+                .map_err(|e| other(format!("scripts: {e}")))?;
+            let mut names: Vec<String> = ids
+                .iter()
+                .map(|id| crate::engine::script_file(id))
+                .filter(|name| is_script_name(name))
+                .collect();
+            crate::sort::sort(&mut names);
+            names.truncate(MAX_SCRIPT_FILES);
+            // Popped from the end: the first name last.
+            names.reverse();
+            self.scripts = Some(names);
+        }
+        let name = self.scripts.as_mut().and_then(Vec::pop);
+        Ok(name.and_then(|name| super::archive_entry(&name)))
     }
 
     /// The next chunk of the current file, or the end of the file.
@@ -225,7 +281,7 @@ impl ArchiveReader {
             self.mac.update(&self.out);
             if let Some(done) = self.current.take() {
                 self.entries.push(ManifestFile {
-                    name: done.name.to_string(),
+                    name: done.name,
                     size: done.size,
                     sha256: hex(&done.hash.finalize()),
                     encrypted: done.cipher.is_some(),
@@ -234,7 +290,7 @@ impl ArchiveReader {
             return Ok(());
         }
         let len = u16::try_from(filled).map_err(|_| other("chunk too long"))?;
-        if current.size + u64::from(len) > MAX_FILE_BYTES as u64 {
+        if current.size + u64::from(len) > current.max_bytes as u64 {
             return Err(other(format!("{}: too large for a backup", current.name)));
         }
         if let Some(cipher) = current.cipher.as_mut() {

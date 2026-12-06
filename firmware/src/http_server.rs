@@ -1094,6 +1094,7 @@ fn answer_restore(
     raw: &Raw,
     ticket: BackupTicket,
     wifi: bool,
+    accounts: bool,
     length: usize,
     password: Option<&str>,
 ) -> bool {
@@ -1103,6 +1104,7 @@ fn answer_restore(
     };
     let response = ticket.restore(
         wifi,
+        accounts,
         Some(length as u64),
         password,
         &mut source,
@@ -1291,7 +1293,11 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
             );
             after_job_thread(&raw, "backup", ran);
         }
-        Reply::BackupRestore { ticket, wifi } => {
+        Reply::BackupRestore {
+            ticket,
+            wifi,
+            accounts,
+        } => {
             let password = raw.header(c"X-Backup-Password");
             let length = head.length;
             let lent = Lent(&raw);
@@ -1299,7 +1305,16 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
                 c"backup",
                 BACKUP_STACK_BYTES,
                 StackPlace::Internal,
-                move || answer_restore(lent.get(), ticket, wifi, length, password.as_deref()),
+                move || {
+                    answer_restore(
+                        lent.get(),
+                        ticket,
+                        wifi,
+                        accounts,
+                        length,
+                        password.as_deref(),
+                    )
+                },
             );
             restart = after_job_thread(&raw, "backup", ran).unwrap_or(false);
         }

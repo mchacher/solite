@@ -112,6 +112,10 @@ impl BackupFiles for FlashFiles {
     fn restarts(&self) -> bool {
         self.inner.restarts()
     }
+    fn scripts(&mut self) -> Result<Vec<String>, String> {
+        self.touch();
+        self.inner.scripts()
+    }
     fn open(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String> {
         self.touch();
         let inner = self.inner.open(name)?;
@@ -222,6 +226,7 @@ fn restore(flash: &FlashFiles, home: &Home, archive: &[u8]) -> u16 {
     ticket
         .restore(
             true,
+            false,
             Some(archive.len() as u64),
             Some(PASSWORD),
             &mut Cursor::new(archive),

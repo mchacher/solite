@@ -54,15 +54,23 @@ export interface RestoreResult {
   message: string;
   files: number;
   wifi: boolean;
+  accounts: boolean;
 }
 
-/** The archive (`.slb`) as the body, streamed by the browser; the box restarts after a 200. */
+/**
+ * The archive (`.slb`) as the body, streamed by the browser; the box restarts after a 200.
+ * `wifi` adds the Wi-Fi settings and the network link, `accounts` the accounts (spec 108).
+ */
 export async function restoreBackup(
   file: File,
   password: string,
   wifi: boolean,
+  accounts: boolean,
 ): Promise<RestoreResult> {
-  return fetchJSON<RestoreResult>(`${API_BASE}/backup${wifi ? "?wifi=true" : ""}`, {
+  const query = [wifi ? "wifi=true" : "", accounts ? "accounts=true" : ""]
+    .filter(Boolean)
+    .join("&");
+  return fetchJSON<RestoreResult>(`${API_BASE}/backup${query ? `?${query}` : ""}`, {
     method: "POST",
     headers: { "Content-Type": "application/octet-stream", ...passwordHeader(password) },
     body: file,

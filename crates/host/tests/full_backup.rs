@@ -477,3 +477,51 @@ fn the_refusals_close_the_connection_and_a_length_over_the_bound_is_413_before_a
     assert_eq!(old.status, 404);
     nothing_left(&data);
 }
+
+#[test]
+fn an_export_with_scripts_restored_into_another_folder_brings_them_back_after_the_restart() {
+    let source_data = temp("scripts-source");
+    std::fs::create_dir_all(source_data.join("scripts")).unwrap();
+    // Two script files (the host only keeps them here; their content is not read by a backup).
+    let scripts = [
+        ("scripts/light-at-dusk.srs", b"first script file".to_vec()),
+        ("scripts/vmc-boost.srs", vec![b'v'; 9000]),
+    ];
+    for (name, bytes) in &scripts {
+        std::fs::write(source_data.join(name), bytes).unwrap();
+    }
+    let source = serve(&source_data);
+    let export = source.export(BACKUP_PASSWORD);
+    assert_eq!(export.status, 200, "{}", export.text());
+    for (_, bytes) in &scripts {
+        let needle = &bytes[..16];
+        assert!(
+            export.body.windows(16).any(|w| w == needle),
+            "a script is in the archive, plain (signed files)"
+        );
+    }
+
+    let target_data = temp("scripts-target");
+    let target = serve(&target_data);
+    let done = target.restore(&export.body, BACKUP_PASSWORD);
+    assert_eq!(done.status, 200, "{}", done.text());
+    assert!(
+        target_data.join("scripts/vmc-boost.srs.restore").exists(),
+        "staged in the scripts folder"
+    );
+    drop(target);
+
+    let _again = serve(&target_data);
+    nothing_left(&target_data);
+    for (name, bytes) in &scripts {
+        assert_eq!(
+            &std::fs::read(target_data.join(name)).unwrap(),
+            bytes,
+            "{name}"
+        );
+    }
+    for entry in std::fs::read_dir(target_data.join("scripts")).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        assert!(!name.ends_with(".restore"), "left behind: {name}");
+    }
+}
