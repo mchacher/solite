@@ -21,8 +21,8 @@ const WL_POS_RECORD_BYTES: u32 = 16;
 
 /// The bytes the wear-levelling layer keeps at the end of the partition: two copies of its state
 /// and one config sector, as `WL_Flash::config` of ESP-IDF v5.5.5 computes them (the config
-/// structure is smaller than a sector, so it takes one). For 0x7E0000 and 4 KB sectors:
-/// 2 x 32 KB + 4 KB = 0x11000.
+/// structure is smaller than a sector, so it takes one). For 0x5E0000 and 4 KB sectors:
+/// 2 x 24 KB + 4 KB = 0xD000.
 pub fn trailer_size(partition_size: u32, sector_size: u32) -> u32 {
     if sector_size == 0 {
         return 0;

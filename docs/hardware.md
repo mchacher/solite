@@ -146,7 +146,7 @@ radio bridge on TCP 6638** for as long as it lasts. No command writes an eFuse.
    or the radio image with the command in the README), then
    `sh scripts/box.sh flash --image box|sim|radio [--backup <backup file>]`. A backup given is refused
    unless its row above has a restore date; the command also refuses when the build is not the image asked for or does not fit the `ota_0` slot, erases `nvs`, `otadata`
-   and `storage` (unless `--keep-storage`, radio image only; the original firmware's settings, which may hold Wi-Fi credentials, are lost unless a backup was made),
+   and `storage` (unless `--keep-storage`, radio image only, refused when the box's partition table is not the image's, spec 107; the original firmware's settings, which may hold Wi-Fi credentials, are lost unless a backup was made),
    writes the bootloader, the table of `firmware/partitions.csv` (decision D25) and the application, then
    resets the box; the radio image is read from `firmware/target/radio` and resets the box too, unless
    `--no-reset` (`--after no_reset`) leaves it as it is, so that its first boot, and its pairing window,

@@ -36,7 +36,8 @@
 # of backup and restore. No command writes an eFuse. `backup`, `restore` and `flash` are run by the user, in their terminal.
 #
 # `flash --image radio --keep-storage` erases nvs and otadata only: the home, the network's backup
-# and the Wi-Fi settings (the files of `storage`) stay. `wifi` asks on the terminal for the Wi-Fi
+# and the Wi-Fi settings (the files of `storage`) stay, but only when the box's partition table (read
+# at 0x8000) is the image's: else the flash is refused (spec 107 R3). `wifi` asks on the terminal for the Wi-Fi
 # network's name and password (echo off, never shown, logged or kept) and sends them to the radio
 # image's serial console (spec 022 R9); `wifi --forget` removes them. `wifi --from-file <file>` reads them
 # from a file of the user's, outside the repository and readable by its owner only, instead (the lines
@@ -469,6 +470,28 @@ cmd_flash() {
   fw_build_table "$ROOT/firmware/partitions.csv" "$TABLE"
   APP=$WORK/app.bin
   fw_elf2image "$ELF" "$APP"
+
+  # --keep-storage keeps `storage` where the box's table has it: when this image's table is not the
+  # box's, the kept data would sit at the wrong place (spec 107 R3). The box's table (0x8000, 0xC00
+  # bytes) is read and compared with the built one, the 0xFF padding ignored; an unreadable table
+  # cannot prove it safe.
+  if $KEEP_STORAGE; then
+    BOX_TABLE=$WORK/box-partition-table.bin
+    if esp read_flash 0x8000 0xC00 "$BOX_TABLE" >"$WORK/read-table.log" 2>&1 && [ -s "$BOX_TABLE" ]; then
+      {
+        cat "$TABLE"
+        head -c 3072 /dev/zero | tr '\000' '\377'
+      } | head -c 3072 >"$WORK/image-table-padded.bin"
+      {
+        cat "$BOX_TABLE"
+        head -c 3072 /dev/zero | tr '\000' '\377'
+      } | head -c 3072 >"$WORK/box-table-padded.bin"
+      cmp -s "$WORK/image-table-padded.bin" "$WORK/box-table-padded.bin" \
+        || box_fail "--keep-storage needs the box's partition table; this image changes it: move the box with docs/release.md, \"Moving a box to the 5 MB slots\"."
+    else
+      box_fail "--keep-storage needs the box's partition table, and it could not be read (log: $WORK/read-table.log): move the box with docs/release.md, \"Moving a box to the 5 MB slots\"."
+    fi
+  fi
 
   # The partitions erased: with --keep-storage (radio image), storage stays.
   ERASED="nvs otadata storage"
