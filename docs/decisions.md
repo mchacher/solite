@@ -3248,3 +3248,22 @@ later.
   one-job mark.
 - **Checked by**: `crates/core/tests/release.rs` and `recipe_install.rs`, the Version page's tests,
   and the box check of spec 104.
+
+## D134: The firmware is built with `opt-level = "z"` (spec 105, replaces D126's rejection of `"z"`, uses the lever D131 left)
+
+- **Date**: 2026-12-06, in the size work the user delegated in autonomy, after the footprint
+  analysis of the same day.
+- **Decided**: `firmware/Cargo.toml`'s release profile has `opt-level = "z"` (was `"s"`); `lto =
+  "fat"`, `codegen-units = 1` and the rest of D126 stay. QuickJS's C build (`rquickjs-sys`) keeps its
+  own flags (`-Oz` there was not tried).
+- **Measured**: the radio image's code run from flash goes from 2,719,872 bytes (0.13.0) to
+  2,541,524 bytes, 178,348 bytes (174 KB) less, 81 % to 76 % of the ESP32's 3,342,336-byte window
+  (`iram0_2_seg`); the image from 3,379,600 bytes (81 % of the slot) to 3138 KB (76 %).
+  The box timing (login, `GET /devices`, `GET /equipments`, recipe calls) and its stack lines are in
+  spec 105's results.
+- **Why**: the code window and the slot's 90 % ceiling were both at 81 %; `"z"` moves both at once
+  and reaches every box by an update. D126 rejected it only before a box timing.
+- **Alternatives**: `"s"` kept and a larger slot alone (does not move the code window); `sha2`'s
+  compact backend (slower login; a hardware SHA is in the roadmap inbox instead).
+- **Checked by**: the box timing and stack lines of spec 105; the size line of `validate.sh` (the
+  radio image at 76 % of its slot; a return to `"s"` shows about 166 KB more there).
