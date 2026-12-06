@@ -97,7 +97,7 @@ A release (the GitHub Releases page) holds `solite-<version>-flash.bin` (the who
 ## How the project is worked on
 
 With Claude Code, spec first: `/solite-roadmap`, `/solite-feature`, `/solite-fix`,
-`/solite-release`. Rules: [CLAUDE.md](CLAUDE.md).
+`/solite-issue`, `/solite-release`. Rules: [CLAUDE.md](CLAUDE.md).
 
 ## License
 
