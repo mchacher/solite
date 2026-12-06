@@ -302,7 +302,7 @@ pub fn vmc_roles(orders: &[DeviceOrder]) -> Vec<(String, &'static str)> {
         .filter(|o| is_on_off_order(o))
         .map(|o| &*o.key)
         .collect();
-    keys.sort_by(|a, b| {
+    crate::sort::sort_by(&mut keys, |a, b| {
         a.to_lowercase()
             .cmp(&b.to_lowercase())
             .then_with(|| a.cmp(b))

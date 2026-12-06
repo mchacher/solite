@@ -322,7 +322,7 @@ pub fn parse_file(text: &str) -> Result<Vec<Widget>, String> {
 
 /// Sowel's order: `displayOrder`, then `createdAt` (a tie keeps the file's order).
 pub fn sort(list: &mut [Widget]) {
-    list.sort_by_key(|w| (w.display_order, w.created_at));
+    crate::sort::sort_by_key(list, |w| (w.display_order, w.created_at));
 }
 
 /// Counts what is written to it.

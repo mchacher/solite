@@ -68,10 +68,10 @@ use crate::ui_files::UI_FILES;
 
 /// Each worker's stack, in PSRAM (R9.4): the workers never touch the flash (a read neither: it
 /// turns the caches off, which ESP-IDF refuses from a stack in PSRAM), and never run the update's
-/// signature check (9 KB of stack alone, D60). 12 KB since spec 095 (10 KB before): a `GET` of a
-/// list of more than 20 items sorts it with `std`'s stable sort, whose 4 KB buffer on the stack
-/// sits under the worker's own frames, about 7.3 KB by the frames' sum; 12 KB leaves about 4.9 KB
-/// of it unused, where the box session's check asks for 2 KB (D126).
+/// signature check (9 KB of stack alone, D60). 12 KB since spec 095 (10 KB before), when a `GET` of
+/// a list of more than 20 items sorted it with `std`'s stable sort and its 4 KB stack buffer (about
+/// 7.3 KB by the frames' sum); since spec 106 the program's one sort keeps its index vectors in the
+/// heap (D135), so that buffer is gone; the box session's check still asks for 2 KB unused (D126).
 pub const WORKER_STACK_BYTES: usize = 12 * 1024;
 /// Each worker's body buffer, in PSRAM (R4.4): one byte more than a body may hold.
 const BODY_BUFFER_BYTES: usize = MAX_BODY_BYTES + 1;

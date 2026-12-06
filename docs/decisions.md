@@ -3267,3 +3267,21 @@ later.
   compact backend (slower login; a hardware SHA is in the roadmap inbox instead).
 - **Checked by**: the box timing and stack lines of spec 105; the size line of `validate.sh` (the
   radio image at 76 % of its slot; a return to `"s"` shows about 166 KB more there).
+
+## D135: One stable sort for the program (spec 106)
+
+- **Date**: 2026-12-06, in the size work the user delegated in autonomy.
+- **Decided**: the core's and the firmware's code sort through `crates/core/src/sort.rs`: a merge
+  sort of indices with a `dyn` comparator, whose body is in the image once, and small generic
+  wrappers (`sort_by`, `sort_by_key`, `sort`) that apply the order by swaps; stable, as `std`'s
+  stable sort. A `BTreeMap` or a `serde_json::Map` built from an iterator in our code is built by
+  insertion (`collect()` there sorts with `std`). New code sorts through the module.
+- **Measured**: `std`'s sort was 21 copies (94,352 bytes at `"s"`, 76,186 at `"z"`); the radio
+  image's code run from flash goes from 2,541,524 to 2,469,668 bytes (71,856 less, 76 % to 74 % of
+  the window); 3,743 bytes of `std`'s sort remain, in dependencies.
+- **Why**: the same orders for a fraction of the code; unlike `std`'s `optimize_for_size` (75 KB,
+  D126), no 4 KB stack buffer: the two index vectors are in the heap, sized by the list.
+- **Alternatives**: `optimize_for_size` (its stack buffer overflowed the HTTP workers, D126);
+  insertion sort (n², the device list can be long).
+- **Checked by**: `crates/core/tests/sort.rs`, every existing test of a sorted list, and the box
+  pass of spec 106 (list answers identical before and after).

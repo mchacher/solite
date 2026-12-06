@@ -229,7 +229,7 @@ impl Home {
             .iter()
             .filter_map(|name| name.strip_suffix(SCRIPT_EXTENSION).map(str::to_string))
             .collect();
-        ids.sort();
+        crate::sort::sort(&mut ids);
         let safe = self.supervision.mode != Mode::Normal;
         let key = self.install.installs.key().cloned();
         for (index, id) in ids.iter().enumerate() {

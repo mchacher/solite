@@ -225,7 +225,7 @@ impl Home {
         };
         let mut list = vec![first.user(self.last_login_of(&first.id))];
         if let Read::Users(mut users) = self.read_users() {
-            users.sort_by_key(|u| u.created_at);
+            crate::sort::sort_by_key(&mut users, |u| u.created_at);
             list.extend(users.iter().map(|u| u.user(self.last_login_of(&u.id))));
         }
         list

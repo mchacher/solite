@@ -559,9 +559,9 @@ impl Devices {
             }
         }
         if added {
-            self.items[index]
-                .orders
-                .sort_by_key(|o| catalog::order_rank(&o.key));
+            crate::sort::sort_by_key(&mut self.items[index].orders, |o| {
+                catalog::order_rank(&o.key)
+            });
             self.items[index].orders.shrink_to_fit();
             self.sorted(index, now);
         }
@@ -595,12 +595,10 @@ impl Devices {
         }
         if added {
             // The order of the table of spec 008, whatever the order the clusters came in.
-            self.items[index]
-                .data
-                .sort_by_key(|d| catalog::data_rank(&d.key));
-            self.items[index]
-                .orders
-                .sort_by_key(|o| catalog::order_rank(&o.key));
+            crate::sort::sort_by_key(&mut self.items[index].data, |d| catalog::data_rank(&d.key));
+            crate::sort::sort_by_key(&mut self.items[index].orders, |o| {
+                catalog::order_rank(&o.key)
+            });
             // Memory: no spare room kept for data and orders that have a bound.
             self.items[index].data.shrink_to_fit();
             self.items[index].orders.shrink_to_fit();
@@ -632,7 +630,7 @@ impl Devices {
         };
         let mut added = false;
         let mut endpoints = outputs.to_vec();
-        endpoints.sort_unstable();
+        crate::sort::sort(&mut endpoints);
         for endpoint in endpoints {
             if let Some(spec) = catalog::output_data(endpoint) {
                 added |= self.add_data(index, spec, random)?;
@@ -648,9 +646,9 @@ impl Devices {
         }
         if added {
             self.sorted(index, now);
-            self.items[index]
-                .orders
-                .sort_by_key(|o| catalog::order_rank(&o.key));
+            crate::sort::sort_by_key(&mut self.items[index].orders, |o| {
+                catalog::order_rank(&o.key)
+            });
             self.items[index].orders.shrink_to_fit();
             self.touch(index, now);
         }
@@ -693,9 +691,7 @@ impl Devices {
 
     /// Puts the data of a device in the order of the table of spec 008, with no spare room.
     fn sorted(&mut self, index: usize, now: u64) {
-        self.items[index]
-            .data
-            .sort_by_key(|d| catalog::data_rank(&d.key));
+        crate::sort::sort_by_key(&mut self.items[index].data, |d| catalog::data_rank(&d.key));
         self.items[index].data.shrink_to_fit();
         self.touch(index, now);
     }

@@ -151,7 +151,7 @@ impl Modes {
     /// The modes by exact name, byte by byte (SQLite's `ORDER BY name`).
     pub fn by_name(&self) -> Vec<&Mode> {
         let mut items: Vec<&Mode> = self.items.iter().collect();
-        items.sort_by(|a, b| a.name.cmp(&b.name));
+        crate::sort::sort_by(&mut items, |a, b| a.name.cmp(&b.name));
         items
     }
 

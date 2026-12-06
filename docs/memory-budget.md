@@ -164,6 +164,7 @@ The radio image's application, as `esptool elf2image` writes it (the size line o
 | With spec 095 on `main` at spec 101 and 102 (2026-12-05, fat LTO, with the keys): `std` without `optimize_for_size`; the merge brought specs 101 and 102 in, so the room left under the 80 % ceiling was **41 KB**; under the 90 % ceiling of D131 (the same day) it is about 450 KB | 3,313,296 bytes (3236 KB) | 79 % (78 % on the size line, rounded down) |
 | 0.13.0 (2026-12-06, with the keys): specs 103 and 104 in | 3,379,600 bytes (3300 KB) | 81 % |
 | With spec 105 (2026-12-06, `opt-level = "z"`, D134): the code run from flash 2,541,524 bytes, 76 % of the ESP32's 3,342,336-byte window (0.13.0: 2,719,872, 81 %) | 3138 KB on the size line | 76 % |
+| With spec 106 (2026-12-06, one sort, D135): the code run from flash 2,469,668 bytes, 74 % of the window | 3067 KB on the size line | 74 % |
 
 The difference, **134,560 bytes (131 KB)**, is the TLS client (ESP-IDF's HTTP client, `esp-tls`, the
 client side of mbedTLS), the common certificate bundle (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN`,
@@ -208,6 +209,7 @@ Levers kept, measured on the radio image of `1e9fe9a` (3,512,336 bytes before):
 | `CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y` (`firmware/sdkconfig.defaults`) | 48,048 bytes |
 | Together | 444,352 bytes (434 KB) |
 | `opt-level = "z"` (`firmware/Cargo.toml`, spec 105, D134), after a box timing; measured by the footprint analysis on `main` at `c7af1c9` without the keys (2026-12-06) | 178,028 bytes (174 KB) of code run from flash, 169,920 bytes (166 KB) of image |
+| One sort for the program (`crates/core/src/sort.rs`, spec 106, D135) instead of `std`'s per-type copies, and three maps built by insertion | 71,856 bytes (70 KB) of code run from flash, measured on the radio image with the keys (2,541,524 to 2,469,668 bytes) |
 
 Levers measured and rejected: `CONFIG_ESP_ERR_TO_NAME_LOOKUP=n` (7,904 bytes, unreadable error lines),
 `CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n` (528 bytes), `-Zlocation-detail=none` (34,992 bytes, a panic
@@ -248,7 +250,9 @@ keeps `job_thread::run`, `run_on_recipe_thread`, `run_on_script_thread` and the 
 line, and gives each worker 12 KB (4 × 2 KB more of PSRAM): the deepest `GET`, a list of more than
 20 items, leaves about 4.9 KB unused by the sum (2.9 KB with 10 KB). The box session checks it:
 B7.8 reads every list the interface's pages read, then B7.9 needs at least `HTTP_STACK_MIN_KB` (2)
-of `http stack` unused in the next `heap:` line, and no stack overflow in the serial log.
+of `http stack` unused in the next `heap:` line, and no stack overflow in the serial log. Since spec
+106 (D135) our code sorts through one sort whose index vectors are in the heap: the deepest `GET`
+above no longer carries `driftsort_main`'s 4 KB buffer (the table keeps spec 095's figures).
 
 The engine thread: `engine stack 4984 of 32768 unused` in the QEMU run under a script at QuickJS's
 limit with `optimize_for_size` (3292 B on 2026-11-27 without LTO). That figure is the sim path's
