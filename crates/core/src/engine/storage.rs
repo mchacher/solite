@@ -24,7 +24,7 @@ pub const DEVICE_VALUES_FILE: &str = "device-values.json";
 /// values take about 44 KB (measured by `memory_worst_case.rs`); a longer file is not one this build wrote and is ignored.
 pub const MAX_VALUES_FILE_BYTES: usize = 128 * 1024;
 /// The energy meters' counters (spec 096), a JSON object of at most `MAX_ENERGY_FILE_BYTES`, written
-/// at most every 30 minutes; on the box kept in the A/B slots of `energy.slots`. Not in the backup.
+/// at most every 30 minutes; on the box kept in the A/B slots of `energy.slots`. In the backup (spec 108).
 pub const ENERGY_FILE: &str = "energy.json";
 /// The zones.
 pub const ZONES_FILE: &str = "zones.json";
@@ -47,7 +47,7 @@ pub const AUTH_FILE: &str = "auth.json";
 /// The link with Sowel (spec 064), apart from `auth.json` so that an older build never reads it.
 pub const SOWEL_FILE: &str = "sowel.json";
 /// The accounts besides the first (spec 077), at most `MAX_USERS_FILE_BYTES`, never held in RAM:
-/// read when a login or a route needs it. Not in the backup.
+/// read when a login or a route needs it. In the backup, encrypted, restored on request (spec 108).
 pub const USERS_FILE: &str = "users.json";
 
 /// The writes of a storage to its medium since boot (spec 025 R2): a 32-bit count that stops at

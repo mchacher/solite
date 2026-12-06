@@ -94,6 +94,11 @@ impl<F: BackupFiles> BackupFiles for Guarded<F> {
         self.inner.restarts()
     }
 
+    fn scripts(&mut self) -> Result<Vec<String>, String> {
+        self.check()?;
+        self.inner.scripts()
+    }
+
     fn open(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String> {
         self.check()?;
         let allowed = self.allowed;

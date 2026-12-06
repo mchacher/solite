@@ -255,10 +255,12 @@ pub enum Reply {
     RecipeWrite(RecipeWriteTicket),
     /// `POST /backup` with its gate, content type, presence and pairing checks passed: the
     /// body is the archive, not read yet. The caller calls `BackupTicket::restore` with its
-    /// reader, the lock being released. `wifi`: `?wifi=true` was given.
+    /// reader, the lock being released. `wifi`: `?wifi=true` was given; `accounts`:
+    /// `?accounts=true` was given (spec 108).
     BackupRestore {
         ticket: BackupTicket,
         wifi: bool,
+        accounts: bool,
     },
 }
 
@@ -724,21 +726,22 @@ fn backup_reply(home: &mut Home, request: &Request) -> Reply {
         Err(e) => Reply::Whole(failure(&e)),
         Ok(ticket) if restore => Reply::BackupRestore {
             ticket,
-            wifi: wifi_asked(request.path),
+            wifi: query_asked(request.path, "wifi=true"),
+            accounts: query_asked(request.path, "accounts=true"),
         },
         Ok(ticket) => Reply::BackupExport(ticket),
     }
 }
 
-/// True when the query has `wifi=true`.
-fn wifi_asked(path: &str) -> bool {
+/// True when the query has this exact `name=true` pair.
+fn query_asked(path: &str, pair: &str) -> bool {
     path.split_once('?').is_some_and(|(_, query)| {
         query
             .split('#')
             .next()
             .unwrap_or("")
             .split('&')
-            .any(|p| p == "wifi=true")
+            .any(|p| p == pair)
     })
 }
 

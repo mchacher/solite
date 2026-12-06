@@ -242,8 +242,16 @@
 //!   held (`full_backup_memory.rs` measures 1 MB each way under 32 KB), so it is not built here.
 //! - `backup/mod.rs::MAX_FILES`, `backup/mod.rs::MAX_MANIFEST_BYTES`,
 //!   `backup/mod.rs::MAX_BACKUP_ITERATIONS`, `backup/mod.rs::MAX_EXPORT_MS`: a count of files (the
-//!   ten names), the manifest's text (under 4 KB, on the heap of one HTTP worker, as the
-//!   update's buffer), a count of rounds and a time limit: no memory worth driving here.
+//!   fourteen names and at most eight script files, spec 108), the manifest's text (under 8 KB,
+//!   on the heap of one HTTP worker, as the update's buffer), a count of rounds and a time limit:
+//!   no memory worth driving here.
+//! - `backup/mod.rs::MAX_SCRIPT_FILES`, `backup/mod.rs::MAX_NAME_BYTES`,
+//!   `backup/mod.rs::MAX_SCRIPT_ID_CHARS`, `backup/mod.rs::MAX_ENERGY_BYTES`,
+//!   `backup/mod.rs::MAX_ACCOUNT_BYTES`, `backup/mod.rs::MAX_LINK_BYTES`: counts and per-entry
+//!   bounds of the archive (spec 108), each the bound of a file counted elsewhere in this list
+//!   (the scripts' 8, the energy file, the users file, the network setting); a restore reads an
+//!   entry through the one 4 KB buffer, and the account and link texts it keeps for a check are
+//!   at most 4 KiB and 256 bytes.
 //! - `update/mod.rs::MAX_UPLOAD_BYTES`: the longest update file an upload may declare; it is
 //!   streamed through one 4096-byte buffer, never held (`update_memory.rs` measures a 1 MB
 //!   installation under 32 KB), so the worst case does not drive it.

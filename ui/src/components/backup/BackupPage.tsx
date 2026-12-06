@@ -60,6 +60,7 @@ function BackupSection() {
   const [file, setFile] = useState<File | null>(null);
   const [restorePassword, setRestorePassword] = useState("");
   const [wifi, setWifi] = useState(false);
+  const [accounts, setAccounts] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState<{ text: string; error: boolean } | null>(
@@ -105,7 +106,7 @@ function BackupSection() {
     setRestoring(true);
     setRestoreMessage(null);
     try {
-      const r = await restoreBackup(file, restorePassword, wifi);
+      const r = await restoreBackup(file, restorePassword, wifi, accounts);
       setRestoreMessage({ text: r.message, error: false });
       setRestorePassword("");
     } catch (err) {
@@ -210,6 +211,15 @@ function BackupSection() {
         />
         {t("settings.backupWifi")}
       </label>
+      <label className="flex items-center gap-2 text-small text-text mb-3">
+        <input
+          type="checkbox"
+          checked={accounts}
+          disabled={restoring}
+          onChange={(e) => setAccounts((e.currentTarget as HTMLInputElement).checked)}
+        />
+        {t("settings.backupAccounts")}
+      </label>
       <button
         type="button"
         disabled={!file || restorePassword === "" || restoring}
@@ -231,9 +241,19 @@ function BackupSection() {
         <Modal title={t("settings.backupConfirmTitle")} onClose={() => setConfirming(false)}>
           <div className="px-6 py-4">
             <p className="text-body text-text-secondary">{t("settings.backupConfirm")}</p>
+            {!accounts && (
+              <p className="text-body text-text-secondary mt-2">
+                {t("settings.backupConfirmKept")}
+              </p>
+            )}
             {wifi && (
               <p className="text-body text-text-secondary mt-2">
                 {t("settings.backupConfirmWifi")}
+              </p>
+            )}
+            {accounts && (
+              <p className="text-body text-text-secondary mt-2">
+                {t("settings.backupConfirmAccounts")}
               </p>
             )}
           </div>

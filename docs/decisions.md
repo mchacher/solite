@@ -3285,3 +3285,27 @@ later.
   insertion sort (n², the device list can be long).
 - **Checked by**: `crates/core/tests/sort.rs`, every existing test of a sorted list, and the box
   pass of spec 106 (list answers identical before and after).
+
+## D137: The backup holds the installed recipes, the energy counters, the accounts and the link setting (spec 108, replaces D56's "never" and D121's energy exclusion)
+
+- **Date**: 2026-12-06, the user's decision (before the 5 MB slots of spec 107).
+- **Decided**: archive format 1 and its rules stay; its closed list gains `energy.json` (plain),
+  `auth.json` and `users.json` (encrypted), `link.json` (plain, the network setting `auto`,
+  `wifi` or `ethernet`; the box's `/data/network.json`) and, as a bounded family, `scripts/<id>.srs`
+  (plain, signed files, at most 8, ids `[a-z0-9-]` of 1 to 32 characters). A restore always brings
+  the recipes and the energy counters back (a box script the archive lacks is kept, an archive
+  without the new entries changes none of them); the accounts only with `?accounts=true`, both
+  files together and an account in the first (the box never returns to its first setup through a
+  restore); `link.json` only with `?wifi=true`, the box's hardware link travelling with its Wi-Fi.
+  Only the Sowel link (`sowel.json`) stays out. The archive's bounds are 22 files, a 48-byte name
+  buffer, an 8192-byte manifest and one bound per entry.
+- **Why**: a box restored on an empty storage (replaced, or moved to other slots) lost its
+  installed recipes (the instances stopped on `Recipe not found`), its counters, its accounts and
+  its link setting. D56 left the accounts and the network setting out ("never") and D121 left the
+  counters out; the first is replaced for accounts and link, the second for the counters.
+- **Alternatives**: a new format (an older release refuses an unknown file name anyway, as it did
+  for the modes and the dashboard); accounts restored by default (a restore on the same box would
+  change its passwords without being asked).
+- **Checked by**: `crates/core/tests/full_backup.rs` (the complete-backup tests),
+  `full_backup_api.rs`, `crates/host/tests/full_backup.rs`, `BackupPage.test.tsx`, and the box pass
+  of spec 108.

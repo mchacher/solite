@@ -1,5 +1,6 @@
-//! The full backup of the box (spec 035, D56): one archive file that holds the home, the Zigbee
-//! network's keys and the Wi-Fi settings, streamed both ways in chunks of 4 KB, the secrets
+//! The full backup of the box (spec 035, D56, spec 108): one archive file that holds the home, the
+//! Zigbee network's keys, the Wi-Fi settings, the installed script recipes, the energy counters,
+//! the accounts and the network link setting, streamed both ways in chunks of 4 KB, the secrets
 //! encrypted and the whole file authenticated by a password.
 //!
 //! - `format`: the archive's bytes (R3): header, entries, manifest, MAC;
@@ -45,14 +46,30 @@ pub const MAX_ARCHIVE_BYTES: usize = 2 * 1024 * 1024;
 /// The longest file of an archive, in bytes: the biggest file of the worst-case home
 /// (`devices.json`, under 300 KB) with room.
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
-/// The most files of an archive: the ten names of `ARCHIVE_FILES`, each once.
-pub const MAX_FILES: usize = 10;
+/// The most files of an archive: the fourteen names of `ARCHIVE_FILES`, each once, and at most
+/// `MAX_SCRIPT_FILES` script recipes (spec 108).
+pub const MAX_FILES: usize = FIXED_FILES + MAX_SCRIPT_FILES;
+/// The fixed names of an archive: `ARCHIVE_FILES`.
+pub const FIXED_FILES: usize = 14;
+/// The first files of `ARCHIVE_FILES` are the home's own: only these are removed at a restore
+/// when the archive lacks them (spec 108 R5).
+pub const HOME_FILES: usize = 8;
+/// The most script recipe files of an archive: the engine's own bound.
+pub const MAX_SCRIPT_FILES: usize = crate::recipes::MAX_SCRIPT_RECIPES;
+/// The longest name of an entry, in bytes: `scripts/` and an id of 32 characters and `.srs` is 44.
+pub const MAX_NAME_BYTES: usize = 48;
+/// The longest `energy.json` an archive holds, in bytes: the engine's own bound.
+pub const MAX_ENERGY_BYTES: usize = crate::energy::MAX_ENERGY_FILE_BYTES;
+/// The longest `auth.json` or `users.json` an archive holds, in bytes.
+pub const MAX_ACCOUNT_BYTES: usize = crate::auth::MAX_USERS_FILE_BYTES;
+/// The longest `link.json` an archive holds, in bytes.
+pub const MAX_LINK_BYTES: usize = crate::network::MAX_SETTING_BYTES;
 /// Files that are not in an archive and that a restore always removes: the readings of the home
 /// replaced must never be applied over the restored one (spec 082). Known by the marker's emitter
 /// and by `parse_marker`, which counts them in its step bound.
 pub const EXTRA_REMOVALS: [&str; 1] = [crate::engine::DEVICE_VALUES_FILE];
-/// The longest manifest, in bytes: ten entries of about 120 bytes, with room.
-pub const MAX_MANIFEST_BYTES: usize = 4096;
+/// The longest manifest, in bytes: 22 entries of about 150 bytes, with room.
+pub const MAX_MANIFEST_BYTES: usize = 8192;
 /// The size of the one buffer an export or a restore holds, and the longest chunk of a file.
 pub const CHUNK_BYTES: usize = 4096;
 
@@ -67,59 +84,139 @@ pub const PAUSE_EVERY_ITERATIONS: u32 = 5_000;
 pub const ZIGBEE_FILE: &str = "zigbee.json";
 /// The archive's name for the Wi-Fi settings.
 pub const WIFI_FILE: &str = "wifi.json";
+/// The archive's name for the network link setting (`/data/network.json` on the box; the host has
+/// none, its `network.json` is the Zigbee network's).
+pub const LINK_FILE: &str = "link.json";
 
-/// One file of the archive: its name, and whether it is stored encrypted.
+/// One fixed file of the archive: its name, whether it is stored encrypted, and its bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArchiveFile {
     pub name: &'static str,
     pub encrypted: bool,
+    pub max_bytes: usize,
 }
 
-/// The files an archive may hold, in the order they are written (R2).
-pub const ARCHIVE_FILES: [ArchiveFile; MAX_FILES] = [
+/// An entry of an archive: a fixed file or a script recipe file (`scripts/<id>.srs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Entry {
+    pub name: String,
+    pub encrypted: bool,
+    pub max_bytes: usize,
+}
+
+/// The longest id of an installed script recipe: `recipes::script::MAX_INSTALLED_ID_CHARS`, which
+/// is only built with the `script-recipes` feature (a test holds the two equal).
+pub const MAX_SCRIPT_ID_CHARS: usize = 32;
+
+/// The id of a script recipe in a file name: 1 to 32 characters among `a-z`, `0-9` and `-`, as
+/// the installed recipes' ids.
+fn script_id_ok(id: &str) -> bool {
+    (1..=MAX_SCRIPT_ID_CHARS).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// True for `scripts/<id>.srs` with a valid id.
+pub(crate) fn is_script_name(name: &str) -> bool {
+    name.strip_prefix(crate::engine::SCRIPTS_DIR)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .and_then(|rest| rest.strip_suffix(crate::engine::SCRIPT_EXTENSION))
+        .is_some_and(script_id_ok)
+}
+
+/// The entry of this name, if the archive may hold it.
+pub(crate) fn archive_entry(name: &str) -> Option<Entry> {
+    if let Some(file) = archive_file(name) {
+        return Some(Entry {
+            name: file.name.to_string(),
+            encrypted: file.encrypted,
+            max_bytes: file.max_bytes,
+        });
+    }
+    is_script_name(name).then(|| Entry {
+        name: name.to_string(),
+        encrypted: false,
+        max_bytes: crate::recipes::install::file::MAX_FILE_BYTES,
+    })
+}
+
+/// The fixed files an archive may hold, in the order they are written (R2): the home's eight
+/// first (`HOME_FILES`).
+pub const ARCHIVE_FILES: [ArchiveFile; FIXED_FILES] = [
     ArchiveFile {
         name: "devices.json",
         encrypted: false,
+        max_bytes: MAX_FILE_BYTES,
     },
     ArchiveFile {
         name: "zones.json",
         encrypted: false,
+        max_bytes: MAX_FILE_BYTES,
     },
     ArchiveFile {
         name: "equipments.json",
         encrypted: false,
+        max_bytes: MAX_FILE_BYTES,
     },
     ArchiveFile {
         name: "modes.json",
         encrypted: false,
+        max_bytes: MAX_FILE_BYTES,
     },
     ArchiveFile {
         name: "mode-impacts.json",
         encrypted: false,
+        max_bytes: MAX_FILE_BYTES,
     },
     ArchiveFile {
         name: crate::engine::DASHBOARD_FILE,
         encrypted: false,
+        max_bytes: MAX_FILE_BYTES,
     },
     ArchiveFile {
         name: "recipes.json",
         encrypted: false,
+        max_bytes: MAX_FILE_BYTES,
     },
     ArchiveFile {
         name: "settings.json",
         encrypted: false,
+        max_bytes: MAX_FILE_BYTES,
     },
     ArchiveFile {
         name: ZIGBEE_FILE,
         encrypted: true,
+        max_bytes: MAX_FILE_BYTES,
     },
     ArchiveFile {
         name: WIFI_FILE,
         encrypted: true,
+        max_bytes: MAX_FILE_BYTES,
+    },
+    ArchiveFile {
+        name: crate::engine::ENERGY_FILE,
+        encrypted: false,
+        max_bytes: MAX_ENERGY_BYTES,
+    },
+    ArchiveFile {
+        name: crate::engine::AUTH_FILE,
+        encrypted: true,
+        max_bytes: MAX_ACCOUNT_BYTES,
+    },
+    ArchiveFile {
+        name: crate::engine::USERS_FILE,
+        encrypted: true,
+        max_bytes: MAX_ACCOUNT_BYTES,
+    },
+    ArchiveFile {
+        name: LINK_FILE,
+        encrypted: false,
+        max_bytes: MAX_LINK_BYTES,
     },
 ];
 
-/// The archive file of this name, if it is one.
+/// The fixed archive file of this name, if it is one.
 pub(crate) fn archive_file(name: &str) -> Option<ArchiveFile> {
     ARCHIVE_FILES.iter().copied().find(|f| f.name == name)
 }
@@ -145,6 +242,9 @@ pub trait StagedFile: Write {
 /// The files of the home and of the radio, behind the platform (R5, R6). Names are the archive's
 /// (`ARCHIVE_FILES`): the host maps `zigbee.json` to its `network.json`. Errors are a message.
 pub trait BackupFiles {
+    /// The ids of the installed script recipe files (`scripts/<id>.srs`), in any order; an empty
+    /// list when there are none. The core keeps the valid ones, sorted, up to `MAX_SCRIPT_FILES`.
+    fn scripts(&mut self) -> Result<Vec<String>, String>;
     /// True when the box has Wi-Fi settings (the Mac has none: `?wifi=true` is ignored there).
     fn has_wifi(&self) -> bool;
     /// True when the program restarts by itself after a restore (the box), false when the user
@@ -154,12 +254,13 @@ pub trait BackupFiles {
     /// its `<name>.new` is there (the window of a save, between the removal and the rename), it
     /// reads the `.new`, as `Storage::read` does.
     fn open(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String>;
-    /// Creates (truncates) the staged copy `<name>.restore` and returns its writer.
+    /// Creates (truncates) the staged copy `<name>.restore` and returns its writer; the adapter
+    /// makes `scripts/` when a script is staged and the folder is missing.
     fn stage(&mut self, name: &str) -> Result<Box<dyn StagedFile>, String>;
     /// Opens the staged copy for reading; `None` when there is none.
     fn open_staged(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String>;
-    /// Removes every staged copy (`<name>.restore`) and the marker `restore.pending`; never the
-    /// one-shot mark `zigbee.restore`.
+    /// Removes every staged copy (`<name>.restore`, the scripts' included) and the marker
+    /// `restore.pending`; never the one-shot mark `zigbee.restore`.
     fn discard(&mut self) -> Result<(), String>;
     /// Writes the marker atomically (temporary file, `.new`, rename).
     fn commit(&mut self, marker: &str) -> Result<(), String>;

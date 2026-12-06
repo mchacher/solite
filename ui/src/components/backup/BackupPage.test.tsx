@@ -200,10 +200,50 @@ describe("BackupPage", () => {
     fireEvent.click(restoreButton());
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("The Wi-Fi settings are replaced too.")).toBeTruthy();
+    expect(within(dialog).queryByText(/accounts and passwords of the backup/)).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
     expect(await screen.findByText("Backup restored")).toBeTruthy();
     expect(api.count("POST /api/v1/backup?wifi=true")).toBe(1);
     expect(api.count(POST)).toBe(0);
+  });
+
+  it("asks for the accounts only when the box is ticked: ?accounts=true, with its confirmation line", async () => {
+    const api = await setup({
+      "POST /api/v1/backup?accounts=true": {
+        body: { success: true, message: "Backup restored", files: 9, wifi: false, accounts: true },
+      },
+    });
+    chooseBackup();
+    fireEvent.click(screen.getByLabelText("Also restore the accounts"));
+    await waitFor(() => expect(restoreButton().disabled).toBe(false));
+    fireEvent.click(restoreButton());
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/accounts and passwords of the backup replace Solite's own/),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText("The Wi-Fi settings are replaced too.")).toBeNull();
+    expect(within(dialog).queryByText(/The account is kept/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("Backup restored")).toBeTruthy();
+    expect(api.count("POST /api/v1/backup?accounts=true")).toBe(1);
+    expect(api.count(POST)).toBe(0);
+  });
+
+  it("asks for both with ?wifi=true&accounts=true", async () => {
+    const api = await setup({
+      "POST /api/v1/backup?wifi=true&accounts=true": {
+        body: { success: true, message: "Backup restored", files: 9, wifi: true, accounts: true },
+      },
+    });
+    chooseBackup();
+    fireEvent.click(screen.getByLabelText("Also restore the Wi-Fi settings"));
+    fireEvent.click(screen.getByLabelText("Also restore the accounts"));
+    await waitFor(() => expect(restoreButton().disabled).toBe(false));
+    fireEvent.click(restoreButton());
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("Backup restored")).toBeTruthy();
+    expect(api.count("POST /api/v1/backup?wifi=true&accounts=true")).toBe(1);
   });
 
   it("sends nothing when the confirmation is cancelled", async () => {

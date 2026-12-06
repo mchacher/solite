@@ -445,7 +445,7 @@ export const en: Messages = {
   "settings.sunHint": "Set the location to get the sun times",
   "settings.backup": "Backup",
   "settings.backupDescription":
-    "One encrypted file holds the whole of Solite: devices, rooms, equipments, recipes, settings, the Zigbee network and, if you wish, the Wi-Fi settings. The password you choose protects it.",
+    "One encrypted file holds the whole of Solite: devices, rooms, equipments, recipes (with the installed ones), settings, energy counters, the Zigbee network and, if you wish, the Wi-Fi settings and the accounts. The password you choose protects it.",
   "settings.update": "Firmware update",
   "settings.updateDescription":
     "Check for a new release and install it, or install a signed update file (.sup) built for Solite.",
@@ -475,12 +475,16 @@ export const en: Messages = {
   "settings.backupFile": "Backup file (.slb)",
   "settings.backupRestorePassword": "Password of the backup",
   "settings.backupWifi": "Also restore the Wi-Fi settings",
+  "settings.backupAccounts": "Also restore the accounts",
   "settings.backupRestoreAction": "Restore",
   "settings.backupRestoring": "Restoring...",
   "settings.backupConfirmTitle": "Restore this backup?",
   "settings.backupConfirm":
-    "The devices, rooms, equipments, recipes, settings and the Zigbee network are replaced by the file's. The account is kept. Solite restarts: log in again afterwards.",
+    "The devices, rooms, equipments, recipes, settings and the Zigbee network are replaced by the file's, and its installed recipes and energy counters are brought back. Solite restarts: log in again afterwards.",
+  "settings.backupConfirmKept": "The account is kept.",
   "settings.backupConfirmWifi": "The Wi-Fi settings are replaced too.",
+  "settings.backupConfirmAccounts":
+    "The accounts and passwords of the backup replace Solite's own: log in with the backup's password afterwards.",
   "auth.login": "Log in",
   "auth.logout": "Log out",
   "auth.username": "Username",
@@ -1167,7 +1171,7 @@ export const fr: Messages = {
   "settings.sunHint": "Renseignez la position pour obtenir les heures du soleil",
   "settings.backup": "Sauvegarde",
   "settings.backupDescription":
-    "Un seul fichier chiffré contient tout Solite : appareils, pièces, équipements, recettes, réglages, réseau Zigbee et, si vous le souhaitez, les réglages Wi-Fi. Le mot de passe que vous choisissez le protège.",
+    "Un seul fichier chiffré contient tout Solite : appareils, pièces, équipements, recettes (dont les recettes installées), réglages, compteurs d'énergie, réseau Zigbee et, si vous le souhaitez, les réglages Wi-Fi et les comptes. Le mot de passe que vous choisissez le protège.",
   "settings.update": "Mise à jour du firmware",
   "settings.updateDescription":
     "Vérifiez qu'une nouvelle version existe et installez-la, ou installez un fichier de mise à jour signé (.sup) fait pour Solite.",
@@ -1197,12 +1201,16 @@ export const fr: Messages = {
   "settings.backupFile": "Fichier de sauvegarde (.slb)",
   "settings.backupRestorePassword": "Mot de passe de la sauvegarde",
   "settings.backupWifi": "Restaurer aussi les réglages Wi-Fi",
+  "settings.backupAccounts": "Restaurer aussi les comptes",
   "settings.backupRestoreAction": "Restaurer",
   "settings.backupRestoring": "Restauration…",
   "settings.backupConfirmTitle": "Restaurer cette sauvegarde ?",
   "settings.backupConfirm":
-    "Les appareils, pièces, équipements, recettes, réglages et le réseau Zigbee sont remplacés par ceux du fichier. Le compte est conservé. Solite redémarre : reconnectez-vous ensuite.",
+    "Les appareils, pièces, équipements, recettes, réglages et le réseau Zigbee sont remplacés par ceux du fichier, et ses recettes installées et ses compteurs d'énergie sont rétablis. Solite redémarre : reconnectez-vous ensuite.",
+  "settings.backupConfirmKept": "Le compte est conservé.",
   "settings.backupConfirmWifi": "Les réglages Wi-Fi sont remplacés aussi.",
+  "settings.backupConfirmAccounts":
+    "Les comptes et mots de passe de la sauvegarde remplacent ceux de Solite : connectez-vous ensuite avec le mot de passe de la sauvegarde.",
   "auth.login": "Se connecter",
   "auth.logout": "Se déconnecter",
   "auth.username": "Identifiant",
