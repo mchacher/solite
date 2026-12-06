@@ -463,20 +463,25 @@ group_auth() {
     fi
   fi
 
-  # 7. The rate limit, last: wrong passwords until the first 429.
+  # 7. The rate limit, last: wrong passwords until the first 429. The limit counts the attempts of
+  # the last 60 s (a sliding window), so the attempts made before this step may leave it while the
+  # loop runs on a slow machine: the 429 is due at the 11th attempt, or up to one per earlier
+  # attempt later, never sooner and never not at all.
+  prior=$ATTEMPTS
+  last=$((11 + prior))
   found=
   i=1
-  while [ "$i" -le 12 ]; do
+  while [ "$((ATTEMPTS + 1))" -le "$last" ]; do
     attempt login "not-the-password-$i"
     if [ "$CODE" = 429 ]; then found=$((ATTEMPTS + 1)); break; fi
     i=$((i + 1))
   done
   if [ -z "$found" ]; then
-    check 7 "rate limit" KO "no 429 within 12 attempts"
-  elif [ "$found" = 11 ]; then
+    check 7 "rate limit" KO "no 429 within $last attempts"
+  elif [ "$found" -ge 11 ] && [ "$found" -le "$last" ]; then
     check 7 "rate limit" OK "429 at attempt $found"
   else
-    check 7 "rate limit" KO "429 at attempt $found, the 11th of the minute expected"
+    check 7 "rate limit" KO "429 at attempt $found, the 11th of the minute expected (up to $last)"
   fi
   # The next `saves` restarts the box, which clears the limit; against the Mac host (--api-only)
   # the outer run sets the wait (61 s), and the tests set it when their host is not restarted.
