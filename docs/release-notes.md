@@ -7,6 +7,20 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.13.0 (2026-12-06)
+
+The box joins Sowel, and runs on its own.
+
+- **Attached to Sowel**: the box's rooms and equipments show in Sowel, which orders them and lists the box's recipes; the box stays editable while attached, and keeps working on its own when Sowel is away. The link card shows the box's IP address first, Copy buttons, the time left on the code, and whether Sowel is connected.
+- **Updates seen on their own**: the box checks every hour for a new version and for newer recipes, so Solite and Sowel show them without anyone opening the Store (Settings > Version turns it off).
+- **Wi-Fi with no computer**: a box with no network, or whose network is not found, opens its own Wi-Fi hotspot for 10 minutes after power-on; pick the home network from a phone. The box is then found at `http://solite-xxxxxx.local`.
+- **Users**: an administrator and standard users, as in Sowel, with a Users page and My account; the language picker in My account.
+- **A dashboard as Sowel's**, with equipment and zone tiles; a room's recipes, modes and commands on its page.
+- **Energy**: meters and their hour, day, month and year counters, kept across a restart and a power cut; energy meters, appliances, awnings, doors, gates, pool pumps and covers, water heaters, heaters, water valves and the vmc as Sowel's.
+- **More devices work out of the box**: 18 devices of Sonoff, Aqara, Schneider Electric and Legrand, and every output of a two-output relay.
+- **Steadier**: readings and recipe state survive a power cut, saves no longer pause the radio, a stuck part of the box restarts it with its reason, the safe mode is shown on every page to administrators, and more room for recipes in memory.
+- **A smaller firmware**, leaving room for what comes next.
+
 ## 0.12.0 (2026-11-29)
 
 The room's page as Sowel's.
