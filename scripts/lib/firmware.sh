@@ -164,13 +164,14 @@ fw_missing_line() {
 }
 
 # The first line of the radio image that is missing, named ($1 the log); empty when all show.
-# The link's lines first (spec 023 R8.1): a `wifi:` line, unless the setting `ethernet` started no
-# link; after a `wifi: connected` line, a `serving: http://` line.
+# The link's lines first (spec 023 R8.1, spec 109): a `wifi:` line, unless the boot is on
+# Ethernet (`network: ethernet (setting ...`, whose `ethernet:` lines come with the cable); after
+# the first `wifi: connected` or `ethernet: address` line, a `serving: http://` line.
 fw_missing_radio_line() {
   if ! grep -aq 'network: ethernet (setting ' "$1"; then
     grep -aq 'wifi: ' "$1" || { echo "the Wi-Fi line (wifi: ...)"; return; }
   fi
-  connected=$(grep -anF -m 1 'wifi: connected' "$1" | cut -d: -f1)
+  connected=$(grep -anE -m 1 'wifi: connected|ethernet: address' "$1" | cut -d: -f1)
   if [ -n "$connected" ]; then
     tail -n +"$((connected + 1))" "$1" | grep -aq 'serving: http://' \
       || { echo "the serving line (serving: http://...)"; return; }

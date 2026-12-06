@@ -1,10 +1,16 @@
-//! The network setting and the link chosen at boot (spec 015 R5).
+//! The network setting and the link chosen at boot (spec 015 R5), and the Ethernet's rules (spec
+//! 109).
+
+use std::net::Ipv4Addr;
 
 use solite_core::network::{
-    Backoff, ConsoleCommand, Fallback, Link, MAX_CONSOLE_LINE, MAX_SETTING_BYTES, MAX_WIFI_BYTES,
-    NetworkSetting, WIFI_RETRY_MAX_MS, WifiRefusal, boot_lines, boot_lines_radio, choose,
-    connected_line, loaded_line, no_settings_line, parse, parse_console_line, refused_line,
-    retry_line, wifi_reason, wifi_settings,
+    ALIAS, ALIAS_QUERY_MS, Alias, AliasAnswer, AliasStep, Backoff, CABLE_LOST_LINE, CABLE_WAIT_MS,
+    Cable, CableTest, ConsoleCommand, EthernetStep, EthernetWatch, Fallback, LINK_DOWN_LINE, Link,
+    MAX_CONSOLE_LINE, MAX_SETTING_BYTES, MAX_WIFI_BYTES, NO_ADDRESS_LINE, NO_ADDRESS_RESTART_LINE,
+    NO_ADDRESS_YET_LINE, NetworkSetting, Speed, WIFI_RETRY_MAX_MS, WifiRefusal, boot_lines,
+    boot_lines_radio, cable_test, choose, clock_set_at_once, connected_line, ethernet_address_line,
+    host_name, link_up_line, loaded_line, no_settings_line, parse, parse_console_line,
+    refused_line, retry_line, wifi_reason, wifi_settings,
 };
 
 #[test]
@@ -280,29 +286,307 @@ fn the_connected_line_names_address_name_channel_and_signal() {
 }
 
 #[test]
-fn the_radio_image_starts_wifi_for_auto_and_wifi() {
+fn the_radio_image_starts_wifi_for_auto_without_a_cable_and_for_wifi() {
     assert_eq!(
-        boot_lines_radio(Some(r#"{"link":"wifi"}"#), false),
+        boot_lines_radio(Some(r#"{"link":"wifi"}"#), Cable::Untested),
         ["network: wifi (setting wifi)"]
     );
     assert_eq!(
-        boot_lines_radio(None, false),
+        boot_lines_radio(None, Cable::Absent),
         [
             "network: no setting, auto".to_string(),
-            "network: wifi (setting auto)".to_string()
+            "network: wifi (setting auto, no cable)".to_string()
         ]
     );
-    for line in boot_lines_radio(Some(r#"{"link":"auto"}"#), false) {
+    for line in boot_lines_radio(Some(r#"{"link":"auto"}"#), Cable::Absent) {
         assert!(!line.contains("no link started"), "{line}");
     }
 }
 
+// ---- Ethernet (spec 109) ----
+
 #[test]
-fn the_radio_image_starts_no_link_for_ethernet() {
+fn the_radio_image_starts_ethernet_for_auto_with_a_cable_and_for_ethernet() {
     assert_eq!(
-        boot_lines_radio(Some(r#"{"link":"ethernet"}"#), false),
-        ["network: ethernet (setting ethernet), not in this image, no link started"]
+        boot_lines_radio(Some(r#"{"link":"auto"}"#), Cable::Present),
+        ["network: ethernet (setting auto, cable)"]
     );
+    assert_eq!(
+        boot_lines_radio(Some(r#"{"link":"ethernet"}"#), Cable::Untested),
+        ["network: ethernet (setting ethernet)"]
+    );
+    // A cable never moves `wifi` (its PHY is never powered; the line has no cable word).
+    assert_eq!(
+        boot_lines_radio(Some(r#"{"link":"wifi"}"#), Cable::Present),
+        ["network: wifi (setting wifi)"]
+    );
+    // After a lost-cable restart, `auto` stays on Wi-Fi and says why.
+    assert_eq!(
+        boot_lines_radio(None, Cable::LostEarlier),
+        [
+            "network: no setting, auto".to_string(),
+            "network: wifi (setting auto, cable lost since the power-on: Wi-Fi until the next power-on)"
+                .to_string()
+        ]
+    );
+}
+
+#[test]
+fn the_choice_with_and_without_a_cable_for_each_setting() {
+    // The plan's rows: `auto` + cable / no cable; `ethernet` + no cable (waits on Ethernet);
+    // `wifi` + cable.
+    let radio = |setting: NetworkSetting, cable: Cable| choose(setting, cable.present());
+    assert_eq!(radio(NetworkSetting::Auto, Cable::Present), Link::Ethernet);
+    assert_eq!(radio(NetworkSetting::Auto, Cable::Absent), Link::Wifi);
+    assert_eq!(radio(NetworkSetting::Auto, Cable::LostEarlier), Link::Wifi);
+    assert_eq!(
+        radio(NetworkSetting::Ethernet, Cable::Untested),
+        Link::Ethernet
+    );
+    assert_eq!(radio(NetworkSetting::Wifi, Cable::Present), Link::Wifi);
+}
+
+#[test]
+fn only_auto_waits_for_the_cable_and_never_after_a_lost_cable_restart() {
+    assert_eq!(cable_test(NetworkSetting::Auto, false), CableTest::Wait);
+    assert_eq!(cable_test(NetworkSetting::Auto, true), CableTest::Off);
+    assert_eq!(
+        cable_test(NetworkSetting::Ethernet, false),
+        CableTest::Start
+    );
+    // `ethernet` keeps its link whatever the mark says: it never restarts for a lost cable.
+    assert_eq!(cable_test(NetworkSetting::Ethernet, true), CableTest::Start);
+    assert_eq!(cable_test(NetworkSetting::Wifi, false), CableTest::Off);
+    assert_eq!(cable_test(NetworkSetting::Wifi, true), CableTest::Off);
+    assert_eq!(CABLE_WAIT_MS, 5_000);
+}
+
+#[test]
+fn the_box_has_one_name_on_both_links_from_the_station_mac() {
+    let station = [0x24, 0x0a, 0xc4, 0x3a, 0xbc, 0xde];
+    assert_eq!(host_name(station), "solite-3abcde");
+    // The ESP32's Ethernet MAC is the station's plus 3: a name read from it would differ, so both
+    // links read the station's.
+    let ethernet = [0x24, 0x0a, 0xc4, 0x3a, 0xbc, 0xe1];
+    assert_ne!(host_name(ethernet), host_name(station));
+}
+
+#[test]
+fn the_clock_gate_opens_at_once_only_for_wifi_without_settings_or_no_link() {
+    assert!(clock_set_at_once(Link::Wifi, false, true));
+    assert!(!clock_set_at_once(Link::Wifi, true, true));
+    // Ethernet: SNTP runs, the gate waits, with or without Wi-Fi settings stored.
+    assert!(!clock_set_at_once(Link::Ethernet, false, true));
+    assert!(!clock_set_at_once(Link::Ethernet, true, true));
+    // No link started at all: nothing to wait for.
+    assert!(clock_set_at_once(Link::Ethernet, true, false));
+    assert!(clock_set_at_once(Link::Wifi, true, false));
+}
+
+const SECOND: u64 = 1_000;
+
+/// An Ethernet on `auto` with Wi-Fi settings, started at 5 s after a software restart, link up.
+fn auto_with_wifi_settings() -> EthernetWatch {
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, 5 * SECOND);
+    watch.link(true, 6 * SECOND);
+    watch.address();
+    watch
+}
+
+#[test]
+fn a_cable_lost_for_59_s_then_back_restarts_nothing() {
+    let mut watch = auto_with_wifi_settings();
+    watch.link(false, 100 * SECOND);
+    assert_eq!(watch.step(159 * SECOND), EthernetStep::Stay);
+    watch.link(true, 159 * SECOND);
+    assert_eq!(watch.next_at(), None);
+    assert_eq!(watch.step(400 * SECOND), EthernetStep::Stay);
+    // Flapping: each loss counts from its own start.
+    watch.link(false, 400 * SECOND);
+    watch.link(false, 430 * SECOND);
+    assert_eq!(watch.step(459 * SECOND), EthernetStep::Stay);
+    assert_eq!(watch.next_at(), Some(460 * SECOND));
+}
+
+#[test]
+fn a_cable_lost_for_60_s_on_auto_with_wifi_settings_asks_for_one_restart() {
+    let mut watch = auto_with_wifi_settings();
+    watch.link(false, 100 * SECOND);
+    assert_eq!(watch.next_at(), Some(160 * SECOND));
+    assert_eq!(watch.step(160 * SECOND), EthernetStep::RestartOnWifi);
+    // Asked once.
+    assert_eq!(watch.step(170 * SECOND), EthernetStep::Stay);
+    assert_eq!(watch.next_at(), None);
+    assert_eq!(
+        CABLE_LOST_LINE,
+        "ethernet: no link for 60 s, restarting on Wi-Fi"
+    );
+}
+
+#[test]
+fn a_cable_lost_without_wifi_settings_or_on_ethernet_waits_for_the_cable() {
+    for (setting, wifi) in [
+        (NetworkSetting::Auto, false),
+        (NetworkSetting::Ethernet, true),
+        (NetworkSetting::Ethernet, false),
+    ] {
+        let mut watch = EthernetWatch::new(setting, wifi, false, 5 * SECOND);
+        watch.link(true, 6 * SECOND);
+        watch.address();
+        watch.link(false, 100 * SECOND);
+        assert_eq!(
+            watch.step(10_000 * SECOND),
+            EthernetStep::Stay,
+            "{setting:?} {wifi}"
+        );
+        assert_eq!(watch.next_at(), None, "{setting:?} {wifi}");
+    }
+}
+
+#[test]
+fn the_lost_cable_counts_the_link_not_the_address() {
+    // The link up with its first address: a lease that is not renewed restarts nothing.
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, 5 * SECOND);
+    watch.link(true, 6 * SECOND);
+    watch.address();
+    assert_eq!(watch.step(1_000 * SECOND), EthernetStep::Stay);
+    // A link that never came up counts from its first report down.
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, 5 * SECOND);
+    watch.link(false, 5 * SECOND);
+    assert_eq!(watch.step(65 * SECOND), EthernetStep::RestartOnWifi);
+}
+
+#[test]
+fn no_address_in_60_s_at_a_first_install_opens_the_wifi_setup_once() {
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, false, true, 5 * SECOND);
+    watch.link(true, 6 * SECOND);
+    assert_eq!(watch.next_at(), Some(65 * SECOND));
+    assert_eq!(watch.step(64 * SECOND), EthernetStep::Stay);
+    assert_eq!(watch.step(65 * SECOND), EthernetStep::OpenWifiSetup);
+    assert_eq!(watch.step(66 * SECOND), EthernetStep::Stay);
+    assert_eq!(
+        NO_ADDRESS_LINE,
+        "ethernet: no address in 60 s, opening the Wi-Fi setup"
+    );
+}
+
+#[test]
+fn no_address_opens_no_setup_with_an_address_not_a_power_on_ethernet_or_late_and_says_it_once() {
+    // An address in time.
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, false, true, 5 * SECOND);
+    watch.address();
+    assert_eq!(watch.step(100 * SECOND), EthernetStep::Stay);
+    // Not a power-on, or the choice `ethernet`: waits for DHCP, and says it once.
+    for (setting, wifi, power_on) in [
+        (NetworkSetting::Auto, false, false),
+        (NetworkSetting::Ethernet, false, true),
+        (NetworkSetting::Ethernet, true, true),
+    ] {
+        let mut watch = EthernetWatch::new(setting, wifi, power_on, 5 * SECOND);
+        assert_eq!(watch.step(64 * SECOND), EthernetStep::Stay, "{setting:?}");
+        assert_eq!(watch.next_at(), Some(65 * SECOND), "{setting:?}");
+        assert_eq!(
+            watch.step(65 * SECOND),
+            EthernetStep::NoAddressYet,
+            "{setting:?}"
+        );
+        assert_eq!(watch.step(500 * SECOND), EthernetStep::Stay, "{setting:?}");
+        assert_eq!(watch.next_at(), None, "{setting:?}");
+    }
+    // Outside the first account's 10 minutes after the power-on.
+    let late = solite_core::portal::SETUP_WINDOW_MS;
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, false, true, late - 30 * SECOND);
+    assert_eq!(watch.step(late + 30 * SECOND), EthernetStep::NoAddressYet);
+    assert_eq!(
+        NO_ADDRESS_YET_LINE,
+        "ethernet: no address yet after 60 s, DHCP retried"
+    );
+}
+
+#[test]
+fn no_address_in_60_s_on_auto_with_wifi_settings_restarts_onto_wifi_once() {
+    // The trap of a first install's fallback: Wi-Fi settings saved, the cable gives no address.
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, true, 5 * SECOND);
+    watch.link(true, 6 * SECOND);
+    assert_eq!(watch.next_at(), Some(65 * SECOND));
+    assert_eq!(watch.step(64 * SECOND), EthernetStep::Stay);
+    assert_eq!(watch.step(65 * SECOND), EthernetStep::RestartNoAddress);
+    assert_eq!(watch.step(66 * SECOND), EthernetStep::Stay);
+    assert_eq!(watch.next_at(), None);
+    assert_eq!(
+        NO_ADDRESS_RESTART_LINE,
+        "ethernet: no address in 60 s, restarting on Wi-Fi"
+    );
+    // Also after a software restart (the same mark caps it per power-on).
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, 5 * SECOND);
+    assert_eq!(watch.step(65 * SECOND), EthernetStep::RestartNoAddress);
+}
+
+#[test]
+fn the_ethernet_lines() {
+    assert_eq!(
+        link_up_line(Some(Speed::Mbps100), Some(true)),
+        "ethernet: link up 100M full"
+    );
+    assert_eq!(
+        link_up_line(Some(Speed::Mbps10), Some(false)),
+        "ethernet: link up 10M half"
+    );
+    assert_eq!(link_up_line(None, None), "ethernet: link up ?M ?");
+    assert_eq!(
+        ethernet_address_line(Ipv4Addr::new(192, 168, 1, 30)),
+        "ethernet: address 192.168.1.30"
+    );
+    assert_eq!(LINK_DOWN_LINE, "ethernet: link down");
+}
+
+// ---- The `solite.local` alias (spec 109 R3) ----
+
+#[test]
+fn the_alias_is_added_when_nobody_answers_and_moves_with_the_address() {
+    let first = Ipv4Addr::new(192, 168, 1, 30);
+    let second = Ipv4Addr::new(192, 168, 1, 31);
+    let mut alias = Alias::new();
+    assert_eq!(alias.on_address(first), AliasStep::Query);
+    assert_eq!(
+        alias.answered(None, first, "solite-3abcde"),
+        AliasAnswer::Add
+    );
+    assert_eq!(alias.on_address(first), AliasStep::Keep);
+    assert_eq!(alias.on_address(second), AliasStep::Move);
+    assert_eq!(alias.on_address(second), AliasStep::Keep);
+    // The box's own answer is not another device's.
+    let mut alias = Alias::new();
+    assert_eq!(
+        alias.answered(Some(first), first, "solite-3abcde"),
+        AliasAnswer::Add
+    );
+}
+
+#[test]
+fn an_alias_taken_by_another_is_dropped_and_the_own_name_kept() {
+    let own = Ipv4Addr::new(192, 168, 1, 30);
+    let mut alias = Alias::new();
+    assert_eq!(alias.on_address(own), AliasStep::Query);
+    assert_eq!(
+        alias.answered(Some(Ipv4Addr::new(192, 168, 1, 40)), own, "solite-3abcde"),
+        AliasAnswer::Taken("mdns: solite.local taken, kept solite-3abcde.local".into())
+    );
+    // Dropped for the run: never asked again, never moved.
+    assert_eq!(
+        alias.on_address(Ipv4Addr::new(192, 168, 1, 31)),
+        AliasStep::Keep
+    );
+    assert_eq!((ALIAS, ALIAS_QUERY_MS), ("solite", 2_000));
+}
+
+#[test]
+fn an_alias_that_could_not_be_added_is_asked_again_at_the_next_address() {
+    let own = Ipv4Addr::new(192, 168, 1, 30);
+    let mut alias = Alias::new();
+    alias.answered(None, own, "solite-3abcde");
+    alias.failed();
+    assert_eq!(alias.on_address(own), AliasStep::Query);
 }
 
 #[test]

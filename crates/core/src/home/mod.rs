@@ -205,6 +205,9 @@ pub struct Home {
     install: crate::recipes::install::InstallState,
     /// The energy meters tracked and their counters (spec 096): at most `MAX_ENERGY_METERS`.
     energy: Meters,
+    /// The box's active link for `GET /system/resources` (spec 109 R6): one value, `None` on the
+    /// Mac.
+    network: Option<crate::NetworkResources>,
 }
 
 /// The statuses are looked at again after this long with no recompute (a reading goes stale
@@ -352,6 +355,7 @@ impl Home {
             update_status,
             install: crate::recipes::install::InstallState::default(),
             energy: Meters::new(),
+            network: None,
         }
     }
 
@@ -364,6 +368,11 @@ impl Home {
     /// Sets the supervisor's status (the box, at boot and after its changes).
     pub fn set_supervision(&mut self, status: Status) {
         self.supervision = status;
+    }
+
+    /// Sets the active link `GET /system/resources` shows (the box, as its link comes up).
+    pub fn set_network(&mut self, network: crate::NetworkResources) {
+        self.network = Some(network);
     }
 
     /// Records the wall time of this turn. When the clock was never set at the last call (before

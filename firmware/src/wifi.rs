@@ -1,15 +1,15 @@
 //! The radio image's Wi-Fi link (feature `radio`, spec 023 R1 to R3): the station built from
-//! `/data/wifi.json` with no copy in NVS, its retries, the clock set by SNTP, and the loop of
-//! `main` that starts the server once the engine has loaded the home. The rules (settings, waits,
-//! reasons, lines) are the core's (`solite_core::network`, spec 022); this file gives them
-//! ESP-IDF. The setup hotspot (spec 101) is the core's `Portal`: this loop feeds it the driver's
-//! events and the time, and does what its actions say (the access point, the scan, the join, the
-//! write of `wifi.json`, the DNS thread).
+//! `/data/wifi.json` with no copy in NVS, its retries, and its part of the serving loop
+//! (`serving::run`, spec 109 R8). The rules (settings, waits, reasons, lines) are the core's
+//! (`solite_core::network`, spec 022); this file gives them ESP-IDF. The setup hotspot (spec 101)
+//! is the core's `Portal`: the link's turn feeds it the driver's events and the time, and does
+//! what its actions say (the access point, the scan, the join, the write of `wifi.json`, the DNS
+//! thread).
 
 use std::ffi::CString;
 use std::net::Ipv4Addr;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -18,20 +18,18 @@ use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::ipv4;
 use esp_idf_svc::netif::{EspNetif, IpEvent, NetifConfiguration};
-use esp_idf_svc::sntp::{EspSntp, SntpConf};
 use esp_idf_svc::sys::{
     esp_log_level_set, esp_log_level_t_ESP_LOG_WARN, esp_netif_set_hostname,
-    esp_sntp_servermode_dhcp, esp_wifi_clear_ap_list, esp_wifi_scan_get_ap_records,
-    esp_wifi_set_ps, esp_wifi_set_storage, wifi_ap_record_t, wifi_auth_mode_t_WIFI_AUTH_OPEN,
-    wifi_ps_type_t_WIFI_PS_NONE, wifi_storage_t_WIFI_STORAGE_RAM,
+    esp_wifi_clear_ap_list, esp_wifi_scan_get_ap_records, esp_wifi_set_ps, esp_wifi_set_storage,
+    wifi_ap_record_t, wifi_auth_mode_t_WIFI_AUTH_OPEN, wifi_ps_type_t_WIFI_PS_NONE,
+    wifi_storage_t_WIFI_STORAGE_RAM,
 };
 use esp_idf_svc::wifi::config::ScanConfig;
 use esp_idf_svc::wifi::{
-    AccessPointConfiguration, AuthMethod, ClientConfiguration, Configuration, EspWifi,
-    WifiDeviceId, WifiDriver, WifiEvent,
+    AccessPointConfiguration, AuthMethod, ClientConfiguration, Configuration, EspWifi, WifiDriver,
+    WifiEvent,
 };
 use solite_core::devices::lock;
-use solite_core::home::Home;
 use solite_core::network::{
     Backoff, WifiSettings, ap_ssid, connected_line, retry_line, wifi_reason,
 };
@@ -41,57 +39,15 @@ use solite_core::portal::{
 
 use crate::captive_dns;
 use crate::console::WIFI_FILE;
-use crate::http_server::{self, Server};
-use crate::mdns;
-use crate::memory;
-use crate::radio_engine::Shared;
+use crate::serving::{Change, Event};
 
 /// Set once the station has started: the ESP32's random generator is then fed by its radio, and
 /// the entropy switch of spec 021 must not run (R3.4).
 pub static WIFI_STARTED: AtomicBool = AtomicBool::new(false);
-/// The saver's gate (R3.2): set by the first SNTP sync or `CLOCK_WAIT_MS` after the station's
-/// start, whichever comes first; set at once without Wi-Fi.
-pub static CLOCK_SET: AtomicBool = AtomicBool::new(false);
-/// Set by the first SNTP sync: its line is logged once, by `run`'s loop.
-static CLOCK_SYNCED: AtomicBool = AtomicBool::new(false);
-/// The time of the first SNTP sync, in s since the epoch (0 until then; 32 bits, the ESP32 has no
-/// 64-bit atomics; enough until 2106): the callback runs on
-/// lwIP's task, whose stack is small, so it only stores it and `run` formats the line.
-static CLOCK_SYNCED_SECS: AtomicU32 = AtomicU32::new(0);
-/// How often `run`'s loop looks for the first sync's line while the clock is not synced, in ms.
-const SYNC_LINE_POLL_MS: u64 = 1_000;
-
-/// The engine's saves wait at most this long for the clock, from the station's start, in ms.
-pub const CLOCK_WAIT_MS: u64 = 20_000;
-/// The `memory-network:` snapshot is logged this long after the first `serving:` line, in ms.
-const SNAPSHOT_AFTER_MS: u64 = 10_000;
-/// The server's port.
-pub const HTTP_PORT: u16 = 80;
 /// While the setup hotspot is live, the loop looks at it this often, in ms.
 const PORTAL_TICK_MS: u64 = 250;
 /// The hotspot's interface is waited for this long before its DNS socket is made, in ms.
 const AP_ADDRESS_WAIT_MS: u64 = 3_000;
-
-/// What wakes `main`'s loop: the Wi-Fi driver's events, and the engine's home.
-pub enum Event {
-    Started,
-    /// The station associated with its network (no address yet).
-    Associated,
-    Disconnected(u16),
-    GotIp(Ipv4Addr),
-    /// A phone joined the setup hotspot, or left it.
-    PhoneJoined,
-    PhoneLeft,
-    /// The engine has loaded the home: the server can start.
-    Home(Shared),
-    /// The engine stopped before it had a home.
-    NoHome(String),
-}
-
-/// The DHCP host name, `solite-<6 hex>`: the last three bytes of the station's MAC address.
-fn host_name(mac: [u8; 6]) -> String {
-    format!("solite-{:02x}{:02x}{:02x}", mac[3], mac[4], mac[5])
-}
 
 /// The settings live in RAM only: ESP-IDF never writes the SSID or the password to NVS (D33).
 #[allow(unsafe_code)]
@@ -106,13 +62,6 @@ fn keep_in_ram() -> Result<(), String> {
 fn quiet_driver_log() {
     // SAFETY: the tag is a static NUL-terminated string; the call only records a level for it.
     unsafe { esp_log_level_set(c"wifi".as_ptr(), esp_log_level_t_ESP_LOG_WARN) };
-}
-
-/// The time server the DHCP server gives (option 42) is taken when it gives one (R3.1).
-#[allow(unsafe_code)]
-fn ntp_from_dhcp() {
-    // SAFETY: takes a flag; called before the DHCP client starts, as ESP-IDF asks.
-    unsafe { esp_sntp_servermode_dhcp(true) };
 }
 
 /// Power save off (R1.5): the box is on USB or mains, and the modem sleep delays every packet.
@@ -141,13 +90,14 @@ fn check(code: i32, what: &str) -> Result<(), String> {
     }
 }
 
-/// The station, its event subscriptions and its clock service, kept for the whole run.
+/// The station and its event subscriptions, kept for the whole run.
 pub struct Station {
     wifi: EspWifi<'static>,
     name: &'static str,
     /// The setup hotspot's state, shared with the HTTP server (never behind the home's lock).
     portal: Arc<Mutex<Portal>>,
-    /// The portal's clock starts here: the station's start.
+    /// The portal's clock starts here: the station's start, or the boot when the Wi-Fi starts
+    /// after the Ethernet (its window counts from the power-on).
     origin: Instant,
     /// The network the station is set to and retries: the stored one, then the one a phone chose
     /// once it was joined. `None` for a box with no settings.
@@ -158,7 +108,6 @@ pub struct Station {
     access_point: Option<AccessPoint>,
     _wifi_events: EspSubscription<'static, System>,
     _ip_events: EspSubscription<'static, System>,
-    sntp: Option<EspSntp<'static>>,
 }
 
 struct AccessPoint {
@@ -167,11 +116,6 @@ struct AccessPoint {
 }
 
 impl Station {
-    /// The setup hotspot's state, for the HTTP server.
-    pub fn portal(&self) -> Arc<Mutex<Portal>> {
-        Arc::clone(&self.portal)
-    }
-
     /// The driver's configuration now: the station's network, with the access point while open.
     fn configuration(&self) -> Configuration {
         let client = self.client.clone().unwrap_or_default();
@@ -232,17 +176,37 @@ fn ap_netif() -> Result<EspNetif, String> {
     .map_err(|e| format!("wifi: cannot make the hotspot's interface: {e}"))
 }
 
-/// Starts the Wi-Fi station and SNTP with the settings (`wifi: connecting` once), or the station
-/// alone when the box has none and only the setup hotspot will use it. The events are sent to
-/// `events`. `opening` is the portal's decision for this boot (the caller logged why a hotspot
-/// never opens).
+/// What the station starts with (one argument, so no argument of `start` is passed on the stack,
+/// D130).
+pub struct Start {
+    /// The box's name (`serving::box_name`, the same on both links).
+    pub name: &'static str,
+    /// The setup hotspot's state, shared with the HTTP server: set to this boot's decision.
+    pub portal: Arc<Mutex<Portal>>,
+    pub settings: Option<WifiSettings>,
+    /// The portal's decision for this boot (the caller logged why a hotspot never opens).
+    pub opening: Opening,
+    /// The origin of the portal's clock.
+    pub origin: Instant,
+}
+
+/// Starts the Wi-Fi station with the settings (`wifi: connecting` once), or the station alone
+/// when the box has none and only the setup hotspot will use it. The events are sent to
+/// `events`; the address events of another interface (the Ethernet's) are left out. The system
+/// event loop is the one `run_radio` took.
 pub fn start(
     modem: Modem<'static>,
-    settings: Option<&WifiSettings>,
-    opening: Opening,
+    sysloop: &EspSystemEventLoop,
+    start: Start,
     events: &Sender<Event>,
 ) -> Result<Station, String> {
-    let sysloop = EspSystemEventLoop::take().map_err(|e| format!("wifi: {e}"))?;
+    let Start {
+        name,
+        portal,
+        settings,
+        opening,
+        origin,
+    } = start;
     // No NVS partition: ESP-IDF's `nvs_enable` is 0 (R1.4).
     let driver = WifiDriver::new(modem, sysloop.clone(), None).map_err(|e| format!("wifi: {e}"))?;
     let mut wifi = EspWifi::wrap_all(
@@ -253,14 +217,9 @@ pub fn start(
     .map_err(|e| format!("wifi: {e}"))?;
     keep_in_ram()?;
     quiet_driver_log();
-    let mac = wifi
-        .driver()
-        .get_mac(WifiDeviceId::Sta)
-        .map_err(|e| format!("wifi: cannot read the MAC address: {e}"))?;
-    let name: &'static str = Box::leak(host_name(mac).into_boxed_str());
     set_host_name(&wifi, name)?;
-    let client = settings.map(client_configuration).transpose()?;
-    let open = settings.is_some_and(|s| s.password().is_empty());
+    let client = settings.as_ref().map(client_configuration).transpose()?;
+    let open = settings.as_ref().is_some_and(|s| s.password().is_empty());
     // Never printed: the configuration holds the password (and esp-idf-svc's debug line about it
     // stays below the log level, see `main`).
     wifi.set_configuration(&Configuration::Client(client.clone().unwrap_or_default()))
@@ -286,15 +245,18 @@ pub fn start(
         })
         .map_err(|e| format!("wifi: cannot follow its events: {e}"))?;
     let sender = events.clone();
+    // Only the station's own address: the event loop is shared with the Ethernet's interface.
+    let station_netif = wifi.sta_netif().handle() as usize;
     let ip_events = sysloop
         .subscribe::<IpEvent, _>(move |event| {
-            if let IpEvent::DhcpIpAssigned(assignment) = event {
+            if let IpEvent::DhcpIpAssigned(assignment) = event
+                && assignment.netif_handle() as usize == station_netif
+            {
                 let _ = sender.send(Event::GotIp(assignment.ip()));
             }
         })
         .map_err(|e| format!("wifi: cannot follow the IP events: {e}"))?;
 
-    ntp_from_dhcp();
     if settings.is_some() {
         log::info!("wifi: connecting");
     }
@@ -308,54 +270,22 @@ pub fn start(
         WIFI_STARTED.store(false, Ordering::SeqCst);
         return Err(e);
     }
-    // The clock runs from a network joined; a box with no settings starts it when a phone's
-    // choice is joined.
-    let sntp = settings.and_then(|_| start_clock());
-    let origin = Instant::now();
+    *lock(&portal) = Portal::new(name, opening, 0);
     Ok(Station {
         wifi,
         name,
-        portal: Arc::new(Mutex::new(Portal::new(name, opening, 0))),
+        portal,
         origin,
         client,
         chosen: None,
         access_point: None,
         _wifi_events: wifi_events,
         _ip_events: ip_events,
-        sntp,
     })
 }
 
-/// SNTP on `pool.ntp.org`, twice: the DHCP server's time server, when it gives one, takes the
-/// first place (lwIP's rule), and `pool.ntp.org` stays in the second. ESP-IDF resyncs every hour.
-fn start_clock() -> Option<EspSntp<'static>> {
-    let conf = SntpConf {
-        servers: ["pool.ntp.org"; 2],
-        ..Default::default()
-    };
-    match EspSntp::new_with_callback(&conf, |since_epoch| {
-        // On lwIP's task: flags only, no formatting and no log line.
-        if CLOCK_SYNCED_SECS.load(Ordering::SeqCst) == 0 {
-            let secs = u32::try_from(since_epoch.as_secs()).unwrap_or(u32::MAX);
-            CLOCK_SYNCED_SECS.store(secs.max(1), Ordering::SeqCst);
-        }
-        CLOCK_SET.store(true, Ordering::SeqCst);
-    }) {
-        Ok(sntp) => Some(sntp),
-        Err(e) => {
-            log::warn!("clock: cannot start SNTP: {e}");
-            None
-        }
-    }
-}
-
-/// The address of the link, while it is up.
-struct Up {
-    address: Ipv4Addr,
-}
-
-/// What `run` keeps about the link between two events.
-struct Link {
+/// What the Wi-Fi keeps about its retries between two events.
+struct Retries {
     backoff: Backoff,
     connected_before: bool,
     retry_at: Option<Instant>,
@@ -372,206 +302,122 @@ fn portal_ms(station: &Station) -> u64 {
     u64::try_from(station.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// `main`'s loop with a station: reconnects after the core's waits, logs the link's lines, drives
-/// the setup hotspot, ends the clock wait, starts the server when the home arrives, logs the
-/// network snapshot. Never returns.
-pub fn run(mut station: Station, events: &Receiver<Event>) -> ! {
-    let started = station.origin;
-    let mut link = Link {
-        backoff: Backoff::new(),
-        connected_before: false,
-        retry_at: None,
-        joining: false,
-        paused: false,
-    };
-    let mut up: Option<Up> = None;
-    let mut server: Option<Server> = None;
-    let mut snapshot_at: Option<Instant> = None;
-    // The home, for the announce's `attached` (spec 102): read every `mdns::POLL_MS` once the
-    // announce runs, and announced again when it changed.
-    let mut home: Option<Arc<Mutex<Home>>> = None;
-    let mut announced_attached: Option<bool> = None;
-    let mut announce_retry_at: Option<Instant> = None;
-    let mut announce_txt_failed = false;
-    let clock_deadline = started + Duration::from_millis(CLOCK_WAIT_MS);
-    loop {
-        let now = Instant::now();
-        let mut next = now + Duration::from_secs(60);
-        for at in [link.retry_at, snapshot_at].into_iter().flatten() {
-            next = next.min(at);
+/// The Wi-Fi's part of the serving loop: the station and its retries.
+pub struct Wifi {
+    station: Station,
+    retries: Retries,
+}
+
+impl Wifi {
+    pub fn new(station: Station) -> Wifi {
+        Wifi {
+            station,
+            retries: Retries {
+                backoff: Backoff::new(),
+                connected_before: false,
+                retry_at: None,
+                joining: false,
+                paused: false,
+            },
         }
-        if mdns::running() {
-            next = next.min(now + Duration::from_millis(mdns::POLL_MS));
+    }
+
+    /// When the link has something to do next: a retry, the hotspot's tick.
+    pub fn next_at(&self, now: Instant) -> Option<Instant> {
+        let tick = lock(&self.station.portal)
+            .is_live()
+            .then(|| now + Duration::from_millis(PORTAL_TICK_MS));
+        match (self.retries.retry_at, tick) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
         }
-        if let Some(at) = announce_retry_at
-            && !mdns::running()
-        {
-            next = next.min(at);
+    }
+
+    /// One turn of the serving loop: reconnects after the core's waits, logs the link's lines,
+    /// drives the setup hotspot; says whether the box got or lost its address.
+    pub fn turn(&mut self, event: Option<&Event>, now: Instant) -> Change {
+        let Wifi { station, retries } = self;
+        if retries.retry_at.is_some_and(|at| now >= at) {
+            retries.retry_at = None;
+            connect(station, retries);
         }
-        if !CLOCK_SET.load(Ordering::SeqCst) {
-            next = next.min(clock_deadline);
-        }
-        if !CLOCK_SYNCED.load(Ordering::SeqCst) {
-            next = next.min(now + Duration::from_millis(SYNC_LINE_POLL_MS));
-        }
-        // The hotspot's window, fallback and lingers are counted here.
-        if lock(&station.portal).is_live() {
-            next = next.min(now + Duration::from_millis(PORTAL_TICK_MS));
-        }
-        let event = match events.recv_timeout(next.saturating_duration_since(now)) {
-            Ok(event) => Some(event),
-            Err(RecvTimeoutError::Timeout) => None,
-            // Never: the station's subscriptions hold senders for the whole run.
-            Err(RecvTimeoutError::Disconnected) => None,
-        };
-        let now = Instant::now();
-        let synced_ms = u64::from(CLOCK_SYNCED_SECS.load(Ordering::SeqCst)) * 1_000;
-        if synced_ms != 0 && !CLOCK_SYNCED.swap(true, Ordering::SeqCst) {
-            log::info!(
-                "clock: synced, {}",
-                solite_core::devices::format_iso(synced_ms)
-            );
-        }
-        if !CLOCK_SET.load(Ordering::SeqCst) && now >= clock_deadline {
-            CLOCK_SET.store(true, Ordering::SeqCst);
-            log::warn!(
-                "clock: not synced after {} s, dates count from 1970 until it is",
-                CLOCK_WAIT_MS / 1000
-            );
-        }
-        if link.retry_at.is_some_and(|at| now >= at) {
-            link.retry_at = None;
-            connect(&mut station, &mut link);
-        }
-        if snapshot_at.is_some_and(|at| now >= at) {
-            snapshot_at = None;
-            log::info!("{}", network_snapshot());
-        }
-        match event {
-            None => {}
+        let change = match event {
             Some(Event::Started) => {
                 if station.client.is_some() {
-                    connect(&mut station, &mut link);
+                    connect(station, retries);
                 }
+                Change::Same
             }
             Some(Event::Associated) => {
-                if link.joining {
-                    portal_event(&station, PortalEvent::Associated);
+                if retries.joining {
+                    portal_event(station, PortalEvent::Associated);
                 }
+                Change::Same
             }
-            Some(Event::PhoneJoined) => portal_event(&station, PortalEvent::PhoneJoined),
-            Some(Event::PhoneLeft) => portal_event(&station, PortalEvent::PhoneLeft),
+            Some(Event::PhoneJoined) => {
+                portal_event(station, PortalEvent::PhoneJoined);
+                Change::Same
+            }
+            Some(Event::PhoneLeft) => {
+                portal_event(station, PortalEvent::PhoneLeft);
+                Change::Same
+            }
             Some(Event::Disconnected(code)) => {
-                up = None;
-                if link.joining {
+                let code = *code;
+                if retries.joining {
                     // A join of a phone's choice: its own events, the box's own leave left out.
                     if code != REASON_ASSOC_LEAVE {
-                        portal_event(&station, PortalEvent::Disconnected(code));
+                        portal_event(station, PortalEvent::Disconnected(code));
                         // The driver does not retry by itself: the second attempt is ours.
                         if lock(&station.portal).is_joining() && station.wifi.connect().is_err() {
-                            portal_event(&station, PortalEvent::Disconnected(0));
+                            portal_event(station, PortalEvent::Disconnected(0));
                         }
                     }
-                } else if link.paused || station.client.is_none() {
+                } else if retries.paused || station.client.is_none() {
                     // The stored network's retries are paused, or there is none to retry.
-                } else if link.retry_at.is_none() {
+                } else if retries.retry_at.is_none() {
                     // A disconnection seen while a retry already waits changes nothing.
-                    let delay = link.backoff.next_delay_ms();
+                    let delay = retries.backoff.next_delay_ms();
                     log::warn!(
                         "{}",
-                        retry_line(&wifi_reason(code), link.connected_before, delay)
+                        retry_line(&wifi_reason(code), retries.connected_before, delay)
                     );
-                    link.retry_at = Some(Instant::now() + Duration::from_millis(delay));
+                    retries.retry_at = Some(Instant::now() + Duration::from_millis(delay));
                 }
+                Change::Down
             }
             Some(Event::GotIp(address)) => {
-                if link.joining {
-                    link.joining = false;
+                let address = *address;
+                if retries.joining {
+                    retries.joining = false;
                     // The network of the phone's choice is the station's now, and its retries too.
-                    link.paused = false;
+                    retries.paused = false;
                     station.client = station.chosen.take().or(station.client.take());
-                    portal_event(&station, PortalEvent::Joined(address));
+                    portal_event(station, PortalEvent::Joined(address));
                 } else {
-                    portal_event(&station, PortalEvent::StoredJoined);
+                    portal_event(station, PortalEvent::StoredJoined);
                 }
-                link.backoff.reset();
-                link.connected_before = true;
-                link.retry_at = None;
+                retries.backoff.reset();
+                retries.connected_before = true;
+                retries.retry_at = None;
                 let (channel, rssi) = station
                     .wifi
                     .driver()
                     .get_ap_info()
                     .map_or((0, 0), |info| (info.channel, info.signal_strength));
                 log::info!("{}", connected_line(address, station.name, channel, rssi));
-                up = Some(Up { address });
-                if server.is_some() {
-                    serving(address, &mut snapshot_at);
-                }
+                Change::Up(address)
             }
-            Some(Event::Home(shared)) => {
-                home = Some(Arc::clone(&shared.home));
-                match http_server::start(shared, station.name, HTTP_PORT, station.portal()) {
-                    Ok(started) => {
-                        server = Some(started);
-                        if let Some(link) = &up {
-                            serving(link.address, &mut snapshot_at);
-                        }
-                    }
-                    Err(e) => log::error!("serving: none ({e})"),
-                }
-            }
-            Some(Event::NoHome(reason)) => log::error!("serving: none ({reason})"),
-        }
-        drive_portal(&mut station, &mut link);
-        // The announce (spec 102): started on the turn that gives the box both its address and
-        // its server; its `attached` follows the link. A start that fails is logged once and
-        // tried again every `mdns::RETRY_MS`; a TXT that cannot be set is logged once and tried
-        // again at the next poll.
-        if let (true, true, Some(home)) = (up.is_some(), server.is_some(), &home) {
-            let attached = lock(home).sowel_link().is_some();
-            if !mdns::running() {
-                if announce_retry_at.is_none_or(|at| now >= at) {
-                    match mdns::start(station.name, attached) {
-                        Ok(()) => announced_attached = Some(attached),
-                        Err(e) => {
-                            if announce_retry_at.is_none() {
-                                log::warn!("{e}, tried again every {} s", mdns::RETRY_MS / 1000);
-                            }
-                            announce_retry_at =
-                                Some(Instant::now() + Duration::from_millis(mdns::RETRY_MS));
-                        }
-                    }
-                }
-            } else if announced_attached != Some(attached) {
-                match mdns::set_attached(attached) {
-                    Ok(()) => {
-                        announced_attached = Some(attached);
-                        announce_txt_failed = false;
-                    }
-                    Err(e) => {
-                        if !announce_txt_failed {
-                            log::warn!("{e}, tried again every {} s", mdns::POLL_MS / 1000);
-                        }
-                        announce_txt_failed = true;
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The `serving:` line; the first one schedules the network snapshot.
-fn serving(address: Ipv4Addr, snapshot_at: &mut Option<Instant>) {
-    static FIRST: AtomicBool = AtomicBool::new(true);
-    log::info!("serving: http://{address}/");
-    if FIRST.swap(false, Ordering::SeqCst) {
-        *snapshot_at = Some(Instant::now() + Duration::from_millis(SNAPSHOT_AFTER_MS));
+            _ => Change::Same,
+        };
+        drive_portal(station, retries);
+        change
     }
 }
 
 /// Asks the driver to connect. When the request itself fails, no disconnection event follows:
 /// the retry is scheduled here, after the core's wait, with the core's line (R2.1).
-fn connect(station: &mut Station, link: &mut Link) {
+fn connect(station: &mut Station, link: &mut Retries) {
     if link.paused || link.joining || station.client.is_none() {
         return;
     }
@@ -591,7 +437,7 @@ fn portal_event(station: &Station, event: PortalEvent) {
 }
 
 /// One turn of the hotspot: the time passes, the portal's lines are logged, its actions done.
-fn drive_portal(station: &mut Station, link: &mut Link) {
+fn drive_portal(station: &mut Station, link: &mut Retries) {
     let now = portal_ms(station);
     let (actions, lines) = {
         let mut portal = lock(&station.portal);
@@ -613,7 +459,7 @@ fn drive_portal(station: &mut Station, link: &mut Link) {
     }
 }
 
-fn do_action(station: &mut Station, link: &mut Link, action: Action) {
+fn do_action(station: &mut Station, link: &mut Retries, action: Action) {
     match action {
         Action::OpenAp => open_ap(station),
         Action::PauseStored => {
@@ -645,11 +491,8 @@ fn do_action(station: &mut Station, link: &mut Link, action: Action) {
             };
             portal_event(station, PortalEvent::SaveResult(saved));
         }
-        Action::StartSntp => {
-            if station.sntp.is_none() {
-                station.sntp = start_clock();
-            }
-        }
+        // The serving loop starts SNTP at the link's first address: the join's address is one.
+        Action::StartSntp => {}
         Action::CloseAp(reason) => close_ap(station, link, reason),
     }
 }
@@ -705,7 +548,7 @@ fn open_ap(station: &mut Station) {
 }
 
 /// Back to the station alone: the DNS stops, the access point and its DHCP are freed.
-fn close_ap(station: &mut Station, link: &mut Link, reason: CloseReason) {
+fn close_ap(station: &mut Station, link: &mut Retries, reason: CloseReason) {
     if let Some(ap) = station.access_point.take()
         && let Some(stop) = ap.dns_stop
     {
@@ -727,7 +570,7 @@ fn close_ap(station: &mut Station, link: &mut Link, reason: CloseReason) {
 
 /// Joins the network a phone chose: the stored network is let go, the station is set to the new
 /// one (the access point stays) and connects.
-fn join(station: &mut Station, link: &mut Link, settings: &WifiSettings) {
+fn join(station: &mut Station, link: &mut Retries, settings: &WifiSettings) {
     link.joining = true;
     link.paused = true;
     link.retry_at = None;
@@ -781,18 +624,5 @@ fn scan(wifi: &mut EspWifi<'static>) -> Option<Vec<ScanRecord>> {
                 }
             })
             .collect(),
-    )
-}
-
-/// The free memory with the server idle, for information (R9.1): not the network's cost.
-fn network_snapshot() -> String {
-    let now = memory::read();
-    let (psram_free, psram_total) = now.psram.map_or((0, 0), |p| (p.free, p.total));
-    format!(
-        "memory-network: internal {} KB free (largest block {} KB), psram {} KB free of {} KB",
-        now.internal_free / 1024,
-        now.internal_largest / 1024,
-        psram_free / 1024,
-        psram_total / 1024
     )
 }

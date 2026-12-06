@@ -2522,15 +2522,65 @@ fn log_radio_with_wifi_passes_and_prints_its_four_network_lines() {
 #[test]
 fn log_radio_with_the_ethernet_setting_needs_no_wifi_line() {
     let env = Env::new();
+    // The choice `ethernet` without a cable: no `wifi:` line, no `ethernet:` line yet.
     let text = radio_log_without(&["wifi:", "serving:", "clock:", "memory-network:"]).replace(
         "network: wifi (setting auto)\n",
-        "network: ethernet (setting ethernet), not in this image, no link started\n",
+        "network: ethernet (setting ethernet)\n",
     );
     let out = log_from(&env, &text, &["--image", "radio"]);
     assert_eq!(out.code, 0, "{}", out.text);
     assert!(
+        out.text.contains("network: ethernet (setting ethernet)"),
+        "{}",
         out.text
-            .contains("network: ethernet (setting ethernet), not in this image, no link started"),
+    );
+}
+
+/// A radio image's log on Ethernet (spec 109): a cable at boot on `auto`, the link, the address,
+/// then the server.
+fn ethernet_log() -> String {
+    radio_log_without(&["wifi:", "serving:", "clock:", "memory-network:"])
+        .replace(
+            "network: wifi (setting auto)\n",
+            "network: ethernet (setting auto, cable)\n",
+        )
+        .replace(
+            "I (901) solite: pairing: open for 180 s\n",
+            "I (901) solite: pairing: open for 180 s\n\
+             I (3200) solite: ethernet: link up 100M full\n\
+             I (3400) solite: ethernet: address 192.168.1.30\n\
+             I (3500) solite: serving: http://192.168.1.30/\n\
+             I (3600) solite: mdns: solite.local for 192.168.1.30\n",
+        )
+}
+
+#[test]
+fn log_radio_on_ethernet_passes_and_prints_its_link_lines() {
+    let env = Env::new();
+    let out = log_from(&env, &ethernet_log(), &["--image", "radio"]);
+    assert_eq!(out.code, 0, "{}", out.text);
+    for line in [
+        "network: ethernet (setting auto, cable)",
+        "ethernet: address 192.168.1.30",
+        "serving: http://192.168.1.30/",
+    ] {
+        assert!(out.text.contains(line), "{line} missing in {}", out.text);
+    }
+}
+
+#[test]
+fn log_radio_on_ethernet_fails_when_no_serving_line_follows_the_address() {
+    let env = Env::new();
+    let text: String = ethernet_log()
+        .lines()
+        .filter(|l| !l.contains("serving:"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let out = log_from(&env, &text, &["--image", "radio"]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(
+        out.text
+            .contains("the log is missing the serving line (serving: http://...)"),
         "{}",
         out.text
     );

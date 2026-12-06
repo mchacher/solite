@@ -321,6 +321,29 @@ pub struct Resources {
     /// The recipes' task's queues (spec 099, R10): the deliveries waiting, the events dropped since
     /// the boot, the settles merged.
     pub recipe_queue: RecipeQueueResources,
+    /// The box's active network link (spec 109 R6), set by the box; the Mac host has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network: Option<NetworkResources>,
+}
+
+/// The active link of `GET /system/resources` (spec 109 R6, Solite's own field): `wifi` or
+/// `ethernet`, and the Ethernet's speed in Mbit/s once its link is up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkResources {
+    pub link: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed_mbps: Option<u32>,
+}
+
+impl NetworkResources {
+    /// The figures of `link`, with the Ethernet's speed (never given for Wi-Fi).
+    pub fn of(link: crate::network::Link, speed_mbps: Option<u32>) -> NetworkResources {
+        NetworkResources {
+            link: link.as_str(),
+            speed_mbps: speed_mbps.filter(|_| link == crate::network::Link::Ethernet),
+        }
+    }
 }
 
 /// The recipes' task's queue figures, as `GET /system/resources` gives them.

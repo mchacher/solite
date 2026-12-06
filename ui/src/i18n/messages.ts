@@ -629,6 +629,7 @@ export const en: Messages = {
   "resources.catalogueRead": "Recipe catalogue read: {{date}}",
   "resources.failed": "Failed",
   "resources.refused": "Refused",
+  "resources.network": "Network: {{link}}",
   "recipeStore.description":
     "Script recipes you can install, from the catalogue. A removed recipe takes its instances with it.",
   "recipeStore.empty": "The catalogue lists no recipe.",
@@ -1355,6 +1356,7 @@ export const fr: Messages = {
   "resources.catalogueRead": "Catalogue de recettes lu : {{date}}",
   "resources.failed": "En échec",
   "resources.refused": "Refusée",
+  "resources.network": "Réseau : {{link}}",
   "recipeStore.description":
     "Les recettes en script que vous pouvez installer, depuis le catalogue. Une recette retirée emporte ses instances.",
   "recipeStore.empty": "Le catalogue ne liste aucune recette.",

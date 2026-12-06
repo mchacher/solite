@@ -352,9 +352,12 @@ pub(crate) fn private_ipv4(host: &str) -> bool {
 /// True when the `Host` header is one the server accepts for this reach. Under `Loopback`:
 /// `127.0.0.1:<port>` and `localhost:<port>`, so a page of another origin cannot reach the API
 /// through a DNS name that points here. Under `Lan`, without case: a private IPv4 address,
-/// `localhost` or the box's name (alone or with a home suffix), the port, when given, being the
-/// server's; anything else (a public address, an IPv6 literal, another name) is refused, which
-/// also stops DNS rebinding.
+/// `localhost`, the box's name (alone or with a home suffix) or its mDNS alias (`solite` and
+/// `solite.local` only, spec 109: the names the box announces), the port, when given, being the
+/// server's; anything else (a public address, an IPv6
+/// literal, another name) is refused, which also stops DNS rebinding. The alias is accepted
+/// whether or not the box holds it (D138): it is a local name no outside DNS gives, so it opens
+/// no rebinding.
 pub fn host_allowed(host: Option<&str>, port: u16, reach: Reach) -> bool {
     let Some(host) = host else {
         return false;
@@ -376,8 +379,11 @@ pub fn host_allowed(host: Option<&str>, port: u16, reach: Reach) -> bool {
                 return false;
             }
             let name = name.to_ascii_lowercase();
+            let alias = crate::network::ALIAS;
             private_ipv4(name_part)
                 || name_part == "localhost"
+                || name_part == alias
+                || name_part.strip_suffix(".local") == Some(alias)
                 || (!name.is_empty()
                     && (name_part == name
                         || NAME_SUFFIXES

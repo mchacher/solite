@@ -125,6 +125,29 @@ fn the_box_name_with_a_home_suffix_is_allowed_whatever_its_case() {
 }
 
 #[test]
+fn the_solite_local_alias_is_allowed_whatever_its_case() {
+    // Spec 109 R3: the box answers `solite.local` as well as its own name.
+    let mut home = home();
+    for host in ["solite.local", "SOLITE.LOCAL:80", "solite"] {
+        let response = lan(&mut home, Some(host), "GET", "/api/v1/devices");
+        assert_eq!(response.status, 200, "{host}");
+    }
+    for host in [
+        "solite.local:8080",
+        "solite.evil.example",
+        "xsolite.local",
+        "solite-.local",
+        // Only the names the box announces: a router's `solite.lan` is always another device.
+        "solite.lan",
+        "solite.home",
+        "solite.home.arpa",
+    ] {
+        let response = lan(&mut home, Some(host), "GET", "/api/v1/devices");
+        assert_eq!(response.status, 403, "{host}");
+    }
+}
+
+#[test]
 fn public_addresses_ipv6_other_names_other_ports_and_no_host_are_refused_on_the_lan() {
     let mut home = home();
     for host in [

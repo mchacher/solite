@@ -143,22 +143,352 @@ pub fn boot_lines(text: Option<&str>, cable: bool) -> Vec<String> {
     lines
 }
 
-/// The radio image's `network:` lines (spec 022): as `boot_lines`, but the Wi-Fi link is started
-/// by the image, so its line has no `no link started`. `ethernet` is not in this image.
-pub fn boot_lines_radio(text: Option<&str>, cable: bool) -> Vec<String> {
+/// What the cable test found at boot (spec 109 R1, R8), for the radio image's choice and its line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cable {
+    /// No test ran: the choice `wifi` (the PHY stays off) or `ethernet` (started without waiting).
+    Untested,
+    /// `auto`: the link came up within `CABLE_WAIT_MS`.
+    Present,
+    /// `auto`: no link within `CABLE_WAIT_MS` (a link up later is taken at the next start).
+    Absent,
+    /// `auto` after a lost-cable restart since the power-on: no test, Wi-Fi until the next
+    /// power-on.
+    LostEarlier,
+}
+
+impl Cable {
+    pub fn present(self) -> bool {
+        self == Cable::Present
+    }
+}
+
+/// What the radio image does with the Ethernet PHY at boot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CableTest {
+    /// The PHY is never powered: the choice `wifi`, or `auto` after a lost-cable restart.
+    Off,
+    /// `auto`: the PHY powered, the EMAC started, the link waited for up to `CABLE_WAIT_MS`.
+    Wait,
+    /// `ethernet`: the PHY powered and the link started without waiting.
+    Start,
+}
+
+/// The longest wait for the link at boot, for the choice `auto`, in milliseconds.
+pub const CABLE_WAIT_MS: u64 = 5_000;
+
+/// The cable test for the setting: only `auto` waits for the link, and not after a lost-cable
+/// restart since the power-on (`cable_lost_earlier`, the supervisor's mark). The engine's mode is
+/// not an input: the safe mode keeps the cable test.
+pub fn cable_test(setting: NetworkSetting, cable_lost_earlier: bool) -> CableTest {
+    match setting {
+        NetworkSetting::Wifi => CableTest::Off,
+        NetworkSetting::Ethernet => CableTest::Start,
+        NetworkSetting::Auto if cable_lost_earlier => CableTest::Off,
+        NetworkSetting::Auto => CableTest::Wait,
+    }
+}
+
+/// The radio image's `network:` lines (specs 022, 109): the fallback reason when the setting fell
+/// back to `auto`, then the link the image starts, with what the cable test said for `auto`:
+/// `network: ethernet (setting auto, cable)`, `network: wifi (setting auto, no cable)`,
+/// `network: wifi (setting wifi)`, `network: ethernet (setting ethernet)`.
+pub fn boot_lines_radio(text: Option<&str>, cable: Cable) -> Vec<String> {
     let (setting, fallback) = parse(text);
     let mut lines = Vec::new();
     if let Some(reason) = fallback {
         lines.push(reason.message());
     }
-    lines.push(match choose(setting, cable) {
-        Link::Wifi => format!("network: wifi (setting {})", setting.as_str()),
-        Link::Ethernet => format!(
-            "network: ethernet (setting {}), not in this image, no link started",
-            setting.as_str()
-        ),
-    });
+    let link = choose(setting, cable.present());
+    let why = match (setting, cable) {
+        (NetworkSetting::Auto, Cable::Present) => ", cable",
+        (NetworkSetting::Auto, Cable::LostEarlier) => {
+            ", cable lost since the power-on: Wi-Fi until the next power-on"
+        }
+        (NetworkSetting::Auto, _) => ", no cable",
+        _ => "",
+    };
+    lines.push(format!(
+        "network: {} (setting {}{why})",
+        link.as_str(),
+        setting.as_str()
+    ));
     lines
+}
+
+/// The box's name, `solite-<6 hex>`: the last three bytes of the Wi-Fi station's MAC address,
+/// read from the eFuse on both links (spec 109 R8), so the box keeps one name (DHCP host name,
+/// mDNS host name, setup hotspot) whether it runs on Wi-Fi or Ethernet. The Ethernet MAC (the
+/// station's plus 3 on the ESP32) is never used for it.
+pub fn host_name(station_mac: [u8; 6]) -> String {
+    format!(
+        "solite-{:02x}{:02x}{:02x}",
+        station_mac[3], station_mac[4], station_mac[5]
+    )
+}
+
+/// Whether the saver's clock gate opens at once at boot (spec 109 R8): only for Wi-Fi without
+/// settings (a box with the hotspot only has the clock once a phone's choice is joined), or when
+/// no link could be started; never on Ethernet, where SNTP runs and the gate waits for it or for
+/// the clock wait.
+pub fn clock_set_at_once(link: Link, wifi_settings: bool, link_started: bool) -> bool {
+    !link_started || (link == Link::Wifi && !wifi_settings)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Ethernet link (spec 109)
+// ---------------------------------------------------------------------------------------------
+
+/// The link down this long in a row restarts the box on Wi-Fi (R4), in milliseconds.
+pub const CABLE_LOST_MS: u64 = 60_000;
+/// No address this long after the Ethernet's start opens the Wi-Fi setup at a first install (R8),
+/// in milliseconds.
+pub const NO_ADDRESS_MS: u64 = 60_000;
+
+/// What the Ethernet's watch asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EthernetStep {
+    /// Nothing to do.
+    Stay,
+    /// Restart the box with the reason `cable-lost` (`CABLE_LOST_LINE`): `auto` will pick Wi-Fi.
+    RestartOnWifi,
+    /// Restart the box with the reason `cable-lost` (`NO_ADDRESS_RESTART_LINE`): a cable that gives
+    /// no address counts as lost, with the same once-per-power-on mark.
+    RestartNoAddress,
+    /// Stop the Ethernet and open the setup hotspot on Wi-Fi.
+    OpenWifiSetup,
+    /// Log `NO_ADDRESS_YET_LINE` once: no address yet, DHCP goes on.
+    NoAddressYet,
+}
+
+/// The Ethernet's rules, fed with the link's state, the address and the monotonic time
+/// (milliseconds since the boot). On `auto` with Wi-Fi settings stored, the box restarts onto
+/// Wi-Fi, once (the caller's mark caps it per power-on), when the link is down for
+/// `CABLE_LOST_MS` in a row (R4; a link back before that resets the count; the count is the
+/// link's, not the address's) or when no first address came `NO_ADDRESS_MS` after the start. On
+/// `auto`, at a power-on, with no Wi-Fi settings, no first address after `NO_ADDRESS_MS` and inside
+/// the first account's window opens the Wi-Fi setup, once (R8). Otherwise (the choice `ethernet`,
+/// or no settings outside that window) the box waits for the cable and DHCP, and says once that
+/// no address came.
+#[derive(Debug, Clone)]
+pub struct EthernetWatch {
+    may_restart: bool,
+    may_open_setup: bool,
+    started_ms: u64,
+    down_since: Option<u64>,
+    had_address: bool,
+    told_no_address: bool,
+    done: bool,
+}
+
+impl EthernetWatch {
+    /// The watch of an Ethernet started at `now_ms` (since the boot).
+    pub fn new(
+        setting: NetworkSetting,
+        wifi_settings: bool,
+        power_on: bool,
+        now_ms: u64,
+    ) -> EthernetWatch {
+        let auto = setting == NetworkSetting::Auto;
+        EthernetWatch {
+            may_restart: auto && wifi_settings,
+            may_open_setup: auto && power_on && !wifi_settings,
+            started_ms: now_ms,
+            down_since: None,
+            had_address: false,
+            told_no_address: false,
+            done: false,
+        }
+    }
+
+    /// The link went up or down at `now_ms`.
+    pub fn link(&mut self, up: bool, now_ms: u64) {
+        if up {
+            self.down_since = None;
+        } else if self.down_since.is_none() {
+            self.down_since = Some(now_ms);
+        }
+    }
+
+    /// The link got an address.
+    pub fn address(&mut self) {
+        self.had_address = true;
+    }
+
+    /// When `step` has something to say next, if ever (for the loop's wait).
+    pub fn next_at(&self) -> Option<u64> {
+        if self.done {
+            return None;
+        }
+        let restart = self
+            .down_since
+            .filter(|_| self.may_restart)
+            .map(|since| since.saturating_add(CABLE_LOST_MS));
+        let no_address = (!self.had_address && !self.told_no_address)
+            .then(|| self.started_ms.saturating_add(NO_ADDRESS_MS));
+        match (restart, no_address) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// What to do at `now_ms`; a restart or the setup is given once and ends the watch.
+    pub fn step(&mut self, now_ms: u64) -> EthernetStep {
+        if self.done {
+            return EthernetStep::Stay;
+        }
+        if self.may_restart
+            && let Some(since) = self.down_since
+            && now_ms.saturating_sub(since) >= CABLE_LOST_MS
+        {
+            self.done = true;
+            return EthernetStep::RestartOnWifi;
+        }
+        if self.had_address
+            || self.told_no_address
+            || now_ms.saturating_sub(self.started_ms) < NO_ADDRESS_MS
+        {
+            return EthernetStep::Stay;
+        }
+        if self.may_restart {
+            self.done = true;
+            return EthernetStep::RestartNoAddress;
+        }
+        self.told_no_address = true;
+        if self.may_open_setup && now_ms < crate::portal::SETUP_WINDOW_MS {
+            self.done = true;
+            return EthernetStep::OpenWifiSetup;
+        }
+        EthernetStep::NoAddressYet
+    }
+}
+
+/// The Ethernet's link speed, as the driver reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speed {
+    Mbps10,
+    Mbps100,
+}
+
+impl Speed {
+    pub fn mbps(self) -> u32 {
+        match self {
+            Speed::Mbps10 => 10,
+            Speed::Mbps100 => 100,
+        }
+    }
+}
+
+/// `ethernet: link up 100M full` (`half` for half duplex; `?` for what the driver did not say).
+pub fn link_up_line(speed: Option<Speed>, full_duplex: Option<bool>) -> String {
+    let speed = speed.map_or("?".to_string(), |s| s.mbps().to_string());
+    let duplex = match full_duplex {
+        Some(true) => "full",
+        Some(false) => "half",
+        None => "?",
+    };
+    format!("ethernet: link up {speed}M {duplex}")
+}
+
+/// `ethernet: address <ip>`.
+pub fn ethernet_address_line(address: Ipv4Addr) -> String {
+    format!("ethernet: address {address}")
+}
+
+pub const LINK_DOWN_LINE: &str = "ethernet: link down";
+pub const CABLE_LOST_LINE: &str = "ethernet: no link for 60 s, restarting on Wi-Fi";
+pub const NO_ADDRESS_LINE: &str = "ethernet: no address in 60 s, opening the Wi-Fi setup";
+pub const NO_ADDRESS_RESTART_LINE: &str = "ethernet: no address in 60 s, restarting on Wi-Fi";
+pub const NO_ADDRESS_YET_LINE: &str = "ethernet: no address yet after 60 s, DHCP retried";
+
+// ---------------------------------------------------------------------------------------------
+// The `solite.local` alias (spec 109 R3)
+// ---------------------------------------------------------------------------------------------
+
+/// The alias's host name (`solite.local`).
+pub const ALIAS: &str = "solite";
+/// How long the box asks whether someone already answers the alias, in milliseconds.
+pub const ALIAS_QUERY_MS: u32 = 2_000;
+
+/// What the firmware does with the alias at a new address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AliasStep {
+    /// Ask whether `solite.local` answers (`ALIAS_QUERY_MS`), then `Alias::answered`.
+    Query,
+    /// The alias is the box's: move it to the new address.
+    Move,
+    /// Nothing: the same address, or the alias is someone else's.
+    Keep,
+}
+
+/// What an answer to the query decides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AliasAnswer {
+    /// Nobody (or the box itself) answers: add the alias for the address.
+    Add,
+    /// Another device holds it: dropped for the run, the line to log.
+    Taken(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AliasState {
+    Unknown,
+    Held(Ipv4Addr),
+    Taken,
+}
+
+/// The alias's state for the run: asked once, at the first address; moved with the address once
+/// held; dropped for good when another device answers. Two boxes starting together may both take
+/// it (accepted).
+#[derive(Debug, Clone)]
+pub struct Alias {
+    state: AliasState,
+}
+
+impl Default for Alias {
+    fn default() -> Self {
+        Alias::new()
+    }
+}
+
+impl Alias {
+    pub fn new() -> Alias {
+        Alias {
+            state: AliasState::Unknown,
+        }
+    }
+
+    /// The box got `address` (a lease, a new lease, the link back).
+    pub fn on_address(&mut self, address: Ipv4Addr) -> AliasStep {
+        match self.state {
+            AliasState::Unknown => AliasStep::Query,
+            AliasState::Held(held) if held == address => AliasStep::Keep,
+            AliasState::Held(_) => {
+                self.state = AliasState::Held(address);
+                AliasStep::Move
+            }
+            AliasState::Taken => AliasStep::Keep,
+        }
+    }
+
+    /// The query's answer (`None`: nobody answered) for the box at `own`, named `name`.
+    pub fn answered(&mut self, answer: Option<Ipv4Addr>, own: Ipv4Addr, name: &str) -> AliasAnswer {
+        match answer {
+            Some(other) if other != own => {
+                self.state = AliasState::Taken;
+                AliasAnswer::Taken(format!("mdns: {ALIAS}.local taken, kept {name}.local"))
+            }
+            _ => {
+                self.state = AliasState::Held(own);
+                AliasAnswer::Add
+            }
+        }
+    }
+
+    /// The alias could not be added: asked again at the next address.
+    pub fn failed(&mut self) {
+        self.state = AliasState::Unknown;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
