@@ -201,16 +201,20 @@ if [ "$MODE" = sim ] || [ "$STORAGE_KIND" != blank ]; then
     "$WORK/storage" >/dev/null || fail "the data partition's image could not be made (wl_fatfsgen.py)."
   # The damage (spec 087): the good image with bytes overwritten by zeros. `damaged`: the first
   # 16 KB (the FAT's boot sector and tables). `wl-damaged`: the two copies of the wear-levelling's
-  # state, at the end of the partition (2 x 32 KB before the 4 KB config sector, as
-  # solite_core::storage_mount::trailer_size computes them for this partition).
+  # state, at the end of the partition (two copies before the 4 KB config sector, sized from the
+  # partition as solite_core::storage_mount::trailer_size computes them).
   PART_BYTES=$(fw_bytes "$STORAGE_SIZE")
+  WL_SECTORS=$((PART_BYTES / 4096))
+  WL_STATE=$(((64 + WL_SECTORS * 16 + 4095) / 4096 * 4096))
+  [ "$WL_STATE" -ge 4096 ] || WL_STATE=4096
+  WL_TRAILER=$((2 * WL_STATE + 4096))
   case "$STORAGE_KIND" in
     damaged)
       dd if=/dev/zero of="$WORK/storage.bin" bs=1024 count=16 conv=notrunc 2>/dev/null \
         || fail "cannot damage the data partition's image."
       ;;
     wl-damaged)
-      dd if=/dev/zero of="$WORK/storage.bin" bs=1024 seek=$(((PART_BYTES - 0x11000) / 1024)) count=64 conv=notrunc 2>/dev/null \
+      dd if=/dev/zero of="$WORK/storage.bin" bs=1024 seek=$(((PART_BYTES - WL_TRAILER) / 1024)) count=$((2 * WL_STATE / 1024)) conv=notrunc 2>/dev/null \
         || fail "cannot damage the data partition's image."
       ;;
   esac

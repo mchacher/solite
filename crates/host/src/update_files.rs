@@ -226,7 +226,7 @@ mod tests {
     fn an_installation_writes_slot_1_and_a_pending_boot_record() {
         let data = data();
         let mut adapter = FileAdapter::new(&data);
-        assert_eq!(adapter.capacity(), 0x40_0000);
+        assert_eq!(adapter.capacity(), 0x50_0000);
         assert!(!adapter.pending());
         let image: Vec<u8> = (0..5000u32)
             .map(|i| u8::try_from(i % 251).unwrap())

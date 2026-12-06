@@ -35,8 +35,8 @@ Each of the three programs starts and says which tool it is, with its version:
   Dongle Max's.
   After the memory line, the firmware mounts its data partition (FAT, at `/data`; the mount is tried
   three times, 200 ms apart; it formats the partition, and logs `storage: formatted (<reason>)`, only
-  when its data region (all of it but the wear-levelling's trailer, 0x11000 bytes at the end for the
-  box's 0x7E0000 partition) is blank, every byte `0xFF`: `blank partition`; a partition that does not
+  when its data region (all of it but the wear-levelling's trailer, 0xD000 bytes at the end for the
+  box's 0x5E0000 partition) is blank, every byte `0xFF`: `blank partition`; a partition that does not
   mount and holds data is kept, never formatted: the firmware logs `storage: cannot mount /data
   (<reason>), the partition holds data (at 0x<offset>): kept, not formatted`, then every 60 s `storage:
   kept unreadable; to recover: sh scripts/box.sh backup --out <folder>, then sh scripts/box.sh flash
@@ -224,7 +224,7 @@ Each of the three programs starts and says which tool it is, with its version:
   when that line is missing or fewer than 2048 bytes stay unused.
   The measuring image (`flash-saves`) runs the same check at its boot, without the scripts. `sh scripts/validate.sh` runs it. The image
   holds the bootloader, the 16 MB partition table of `firmware/partitions.csv` (settings, two
-  application slots of 4 MB, and a data partition of about 7.9 MB, made on the host at every run
+  application slots of 5 MB, and a data partition of about 5.9 MB, made on the host at every run
   already holding the realistic home for the sim image, blank for the box's image) and the
   application in the first slot, at the offset the built table gives. Allocations above 4 KB go
   to PSRAM; 64 KB of internal RAM are kept for the network and DMA, and the TLS library takes its
@@ -796,7 +796,7 @@ except:
   `http://127.0.0.1:5173`) are accepted as on the Mac. The subprotocol `bearer.none` is echoed; the token is read from the second subprotocol (or the `Authorization` header), so a client that offers only `bearer.<token>` gets no subprotocol echoed and its browser drops the socket.
   A dead client is found by TCP keep-alive (about 45 s) instead of 60 s of silence.
 - A body sent without a length is answered 411 `Length required` (the update route is the exception: with neither `Content-Length` nor `Transfer-Encoding` its body is empty, which pulls the latest release; a chunked upload to it is 411, and the backup restore keeps its 411); a body over 16 KB, 413 (except
-  the update route's, streamed up to 4 MB and a header, see "Updates itself from a signed file", and the backup restore's, streamed up to 2 MiB); a body
+  the update route's, streamed up to 5 MB and a header, see "Updates itself from a signed file", and the backup restore's, streamed up to 2 MiB); a body
   that stops for 2 s, 408 `Request timeout`, its connection closed; a request head over 4096 bytes,
   431 (the backup's password header can need 1536 of them). A method other than GET, POST, PUT, DELETE and PATCH is answered 405 by ESP-IDF itself.
 - A body that nests arrays and objects deeper than 16 levels (`MAX_JSON_DEPTH`) is
@@ -2600,7 +2600,7 @@ application image of the slot, as `esptool elf2image` writes it, the same as `sc
   `Malformed update header`), signature (400 `Invalid signature`; a non-canonical signature is
   refused), version strictly newer than the running one, compared as (major, minor, patch) (400
   `Version <x.y.z> is not newer than <running>`), image length within the slot (413 `Image too
-  large for the update slot`; the slot holds 4 MB). A file shorter than 128 bytes is 400
+  large for the update slot`; the slot holds 5 MB; a box still on the old 4 MB table refuses by its own slot's size, read on the chip, before any write). A file shorter than 128 bytes is 400
   `Truncated update`. No downgrade goes through the API: an equal or older version is refused, a
   downgrade is a flash.
 - **Streaming.** The image is never held whole. It is read at most 4096 bytes at a time into one
@@ -2655,7 +2655,7 @@ application image of the slot, as `esptool elf2image` writes it, the same as `sc
   (`Content-Length: 0`, or neither `Content-Length` nor `Transfer-Encoding`; any content type),
   which pulls the latest release (a deviation from Sowel's route, which takes no body, decisions
   D53 and D65). Another method on any of them: 405. The body limit (32 KB and 128 bytes) does not apply to the
-  update route; a declared `Content-Length` over 128 bytes + 4 MB + 1 is 413 before any read, and
+  update route; a declared `Content-Length` over 128 bytes + 5 MB + 1 is 413 before any read, and
   on the box a chunked upload is 411. The body ends at `Content-Length` bytes, so the check for a
   longer file never waits on the socket. Every refusal of this route that leaves body bytes unread
   (401, 403, 405, 409, 411, 413, 415, 503, a header refused, an error mid-image) closes the
@@ -2672,7 +2672,7 @@ application image of the slot, as `esptool elf2image` writes it, the same as `sc
   probation, rollback).
   - **The manifest.** Fetched whole, at most 16 KB (`Manifest too large`); `format` must be 1
     (`Unsupported manifest format <n>`); `version`, `minVersion` (null, absent or `x.y.z`),
-    `image.size` (129 bytes to 128 + 4 MB), `image.sha256` (64 hex characters) and `image.url`
+    `image.size` (129 bytes to 128 + 5 MB), `image.sha256` (64 hex characters) and `image.url`
     are checked (`Invalid manifest: <field>`); the notes and the date are not kept. One entry is
     kept (the cache): the version, the minimum version, the file's address, size and hash, and the
     release page, which for a GitHub asset address is `https://github.com/<owner>/<repo>/releases/tag/<tag>`
@@ -3044,7 +3044,7 @@ The steps a maintainer follows are in `docs/release.md` (the `/solite-release` s
 
 `solite-host --update-sign <image> --version <x.y.z> --key <file> --out <file>.sup` writes the file
 above and prints `signed: <out>, version <x.y.z>, <bytes> bytes, key <first 8 hex>` (the bytes are
-the image's). It refuses (exit 2, nothing written) an empty image or one over 4 MB, a version that
+the image's). It refuses (exit 2, nothing written) an empty image or one over 5 MB, a version that
 is not `x.y.z` of numbers up to 65535, a key file that is not 64 hex characters, and an existing
 `<out>`. When the image is an ESP32 application image (first byte `0xE9`, magic `0xABCD5432` at
 offset 32), the version of its application descriptor (offset 48, 32 bytes) must equal
@@ -3170,7 +3170,12 @@ Python environment in `firmware/.embuild/`. The port is `--port`, or the only US
   image: a sim image's /data is a test home`, and the radio image's warning about the
   erase of `zigbee.json` is not printed. Without it, the plan is as above and the warning ends
   `(use --keep-storage to keep them)`. With `--image box` or `sim` it is refused (`--keep-storage is
-  for the radio image: the sim image seeds /data`, exit 2). The radio image's plan also prints
+  for the radio image: the sim image seeds /data`, exit 2). Before anything is erased it reads the
+  box's partition table (0x8000, 0xC00 bytes) and compares it with the image's, the 0xFF padding
+  ignored; when they differ, or the table cannot be read, it refuses and writes nothing
+  (`--keep-storage needs the box's partition table; this image changes it: move the box with
+  docs/release.md, "Moving a box to the 5 MB slots"`, exit 1): the kept data would sit at the wrong
+  place on the new table. The radio image's plan also prints
   `the box drives this radio's network itself: never start a Mac host with this network's backup on
   another radio while the box runs`: one network, one coordinator at a time. The same holds for a
   full backup (see "Backs up and restores the whole box"): never restore one onto a second box
@@ -3305,7 +3310,7 @@ Without it nothing is flashed and nothing is written through the API: preflight,
   localhost, ::1): <address> refused`, exit 2).
 
 `sh scripts/validate.sh` prints, after the firmware builds, each image's size and its share of the
-4 MB `ota_0` slot (`<image>: <n> KB, <p> % of the 4096 KB ota_0 slot`), with `WARNING: above 75 %
+5 MB `ota_0` slot (`<image>: <n> KB, <p> % of the 5120 KB ota_0 slot`), with `WARNING: above 75 %
 of the slot` past three quarters, and fails when an image passes the ceiling of 90 % of the slot
 (the line ends with `ERROR: above the 90 % ceiling of the slot`); the box session's step P5 is KO
 then, and `scripts/release.sh` refuses to sign such an image.
@@ -3364,7 +3369,7 @@ snapshot measured on the box; the network's cost as a difference of two `heap:` 
 projection for the realistic home are not computed) and one for the 17 requests' time on the box,
 not measured (it needs a relay paired). The firmware is built for size (link-time optimisation
 across all its crates, Rust's standard library without its backtrace symbolizer, ESP-IDF's
-assertions without their text), and every image must stay under 90 % of its 4 MB slot, so an update always fits;
+assertions without their text), and every image must stay under 90 % of its 5 MB slot, so an update always fits;
 `docs/memory-budget.md` keeps the radio image's size and what takes it. `docs/memory-budget.md` also has the time the engine holds the home lock for one batch of
 measures, measured on the Mac. It shares the box's 2 MB
 of PSRAM and its internal RAM item by item, and `docs/hardware.md` is the sheet of the Dongle Max's
