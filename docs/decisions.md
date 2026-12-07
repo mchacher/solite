@@ -3414,7 +3414,7 @@ later.
   budget goes from 170 to 200 KB gzip** (`ui/scripts/check-bundle-budget.mjs`), since the 5 MB
   application slots of spec 107 (D136) left the image room; the first load stays measured by the
   same check, and the bound on the whole interface packed in the image (`crates/ui-embed/tests/embed.rs`,
-  the budget plus the hotspot's 10 KB) follows it, from 180 to 210 KB.
+  the budget plus the hotspot's 10 KB) goes from 180 to 195 KB (188,942 B with the card; 195 rather than the budget plus 10 KB, so a lazy chunk that grows is still seen).
 - **Why**: the month in an annex must answer "does it hold?"; a slow leak or a box that degrades
   is only seen as a trend, and the serial `heap:` lines need a cable. Once a day keeps the flash
   wear at one sector pair a day; the slot file keeps a power cut from tearing the directory; the

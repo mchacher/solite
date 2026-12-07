@@ -113,7 +113,7 @@ existing 24 h chart component (the equipment page's history, spec 067):
   port stays unchanged.
 - **The embedded interface's bound**: `crates/ui-embed/tests/embed.rs` bounds the whole
   interface packed in the image (the application, its lazy chunks and the hotspot's page) at the
-  first-load budget plus 10 KB: it follows the budget, 180 to 210 KB (188,942 bytes with this card).
+  first-load budget plus 10 KB: 195 KB, 180 before (188,942 bytes with this card; the budget plus 10 KB would be 210, the lower bound keeps lazy-chunk growth seen).
 - **Answer extras**: `linkKind` (`wifi`, `ethernet` or `null`), `limits`, `floors` and `verdict`
   beside R3's fields; `lockMs` with one decimal; `link` points are the half hour's lowest RSSI on
   Wi-Fi, its minutes down on Ethernet, `null` for a half hour of the other kind.
@@ -137,9 +137,9 @@ Corrected in this change: `docs/design-system.md` (first load under 170 KB, now 
 cards: the Resources and Health cards, now with Health over time between them; the saved files);
 `docs/living-spec/README.md` (the Resources page's cards; the slot files, `health.slots` beside
 `state.slots` and `energy.slots`); `docs/sowel-subset.md` (the administrator-only reads).
-Left for the session: `.claude/agents/code-reviewer.md`, `.claude/agents/spec-reviewer.md` and
-`.claude/skills/solite-feature/SKILL.md` still say 170 KB (agent and skill files, not edited by
-the implementer); `docs/roadmap.html` (main only, D101).
+`.claude/agents/code-reviewer.md`, `.claude/agents/spec-reviewer.md` and
+`.claude/skills/solite-feature/SKILL.md` (the interface's budget, 200 KB). `docs/roadmap.html` is
+changed on main only (D101).
 
 ## Acceptance criteria
 
