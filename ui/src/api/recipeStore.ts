@@ -101,6 +101,8 @@ export interface Resources {
   runtime?: { held: number; limit: number; recipes?: number };
   /** The recipe catalogue's last read: when (ISO 8601, `null` before any) and why it failed. */
   catalogue: { readAt: string | null; error: string | null };
+  /** The box's active link (spec 109), and the Ethernet's speed in Mbit/s; absent on the Mac host. */
+  network?: { link: "wifi" | "ethernet"; speedMbps?: number };
 }
 
 export async function getResources(): Promise<Resources> {

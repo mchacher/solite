@@ -375,6 +375,7 @@ fn the_record_round_trips_with_every_field_set() {
         restarts: (1..=6).map(|n| n * 0x1_0000_0001).collect(),
         boots: 4_000_000_000,
         safe_entries: 7,
+        cable_lost: true,
     };
     assert_eq!(Record::decode(&record.encode()), Some(record));
     let fresh = Record::default();
@@ -420,7 +421,7 @@ fn a_corrupt_record_is_ignored_and_the_boot_starts_a_fresh_one() {
     seal(&mut words);
     cases.push(("pending code", words));
     let mut words = good;
-    words[3] = 17;
+    words[3] = 18;
     seal(&mut words);
     cases.push(("last code", words));
     let mut words = good;
@@ -489,6 +490,7 @@ fn the_reasons_have_stable_codes_and_only_the_faults_count() {
         (Reason::Unexpected, 8, "unexpected", true),
         (Reason::Asked, 9, "asked", false),
         (Reason::SafeModeRetry, 10, "safe-mode-retry", false),
+        (Reason::CableLost, 17, "cable-lost", false),
     ];
     for (reason, code, text, counts) in all {
         assert_eq!(reason.code(), code);
@@ -497,7 +499,7 @@ fn the_reasons_have_stable_codes_and_only_the_faults_count() {
         assert_eq!(reason.counts(), counts, "{text}");
     }
     assert_eq!(Reason::from_code(0), None);
-    assert_eq!(Reason::from_code(17), None);
+    assert_eq!(Reason::from_code(18), None);
 }
 
 // ---- The last rung ----
@@ -629,7 +631,7 @@ fn the_stuck_reasons_have_codes_11_to_16_texts_and_count_toward_the_safe_mode() 
         assert_eq!(reason.text(), text);
         assert!(reason.counts(), "{text}");
     }
-    assert_eq!(Reason::from_code(17), None);
+    assert_eq!(Reason::from_code(18), None);
     // The old ones are unchanged.
     for (code, text) in [
         (1, "radio-stopped"),
@@ -666,4 +668,62 @@ fn three_stuck_restarts_in_an_hour_enter_the_safe_mode() {
         let expected = if i < 2 { Mode::Normal } else { Mode::Safe };
         assert_eq!(sup.status().mode, expected, "restart {}", i + 1);
     }
+}
+
+// ---- The lost cable (spec 109 R4, R8) ----
+
+#[test]
+fn a_cable_lost_restart_is_not_counted_and_marks_the_power_on() {
+    let mut fake = Fake::default();
+    let mut sup = power_on(&mut fake);
+    assert!(!sup.cable_lost_earlier());
+    let next = restart_for(&mut fake, &mut sup, MINUTE, Reason::CableLost);
+    assert_eq!(next.status().boot_cause, "cable-lost");
+    assert_eq!(next.status().restarts_last_hour, 0);
+    assert_eq!(next.status().last_incident, None);
+    assert_eq!(next.mode(), Mode::Normal);
+    assert!(next.cable_lost_earlier());
+}
+
+#[test]
+fn the_lost_cable_mark_lasts_until_the_next_power_on_at_most_one_restart_per_power_on() {
+    let mut fake = Fake::default();
+    let mut sup = power_on(&mut fake);
+    sup = restart_for(&mut fake, &mut sup, MINUTE, Reason::CableLost);
+    // Any later restart keeps the mark: `auto` stays on Wi-Fi, no second cable-lost restart.
+    sup = crash(&mut fake, &mut sup, MINUTE, ResetReason::Panic);
+    assert!(sup.cable_lost_earlier());
+    sup = restart_for(&mut fake, &mut sup, MINUTE, Reason::Asked);
+    assert!(sup.cable_lost_earlier());
+    assert_eq!(
+        solite_core::network::cable_test(solite_core::network::NetworkSetting::Auto, true),
+        solite_core::network::CableTest::Off
+    );
+    // A power-on clears it.
+    let sup = power_on(&mut fake);
+    assert!(!sup.cable_lost_earlier());
+    assert!(!record(&fake).cable_lost);
+}
+
+#[test]
+fn a_cable_lost_restart_in_safe_mode_keeps_the_safe_mode() {
+    let mut fake = Fake::default();
+    let mut sup = into_safe_mode(&mut fake);
+    let before = sup.status().restarts_last_hour;
+    let next = restart_for(&mut fake, &mut sup, MINUTE, Reason::CableLost);
+    assert_eq!(next.mode(), Mode::Safe);
+    assert_eq!(next.status().restarts_last_hour, before);
+    assert!(next.cable_lost_earlier());
+}
+
+#[test]
+fn a_record_written_before_the_mark_reads_without_it() {
+    let words = Record {
+        restarts: [1_000, 2_000].into_iter().collect(),
+        ..Record::default()
+    }
+    .encode();
+    let record = Record::decode(&words).expect("a valid record");
+    assert!(!record.cable_lost);
+    assert_eq!(record.restarts.len(), 2);
 }

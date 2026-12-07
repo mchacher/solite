@@ -45,3 +45,15 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
 # measure of this spec is about. lwIP's own buffers stay internal (the component is lwIP's client).
 CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
 CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
+# The Ethernet link (spec 109): the ESP32's EMAC and the Dongle Max's IP101 PHY on RMII, the 50 MHz
+# clock coming in on GPIO0 (the box's external oscillator). DMA buffers of 512 bytes, 10 to receive
+# and 10 to transmit (the probe of 2026-12-06): about 10 KB of internal RAM, held only while the
+# driver runs (a Wi-Fi boot frees them after the cable test).
+CONFIG_ETH_ENABLED=y
+CONFIG_ETH_USE_ESP32_EMAC=y
+CONFIG_ETH_PHY_INTERFACE_RMII=y
+CONFIG_ETH_RMII_CLK_INPUT=y
+CONFIG_ETH_RMII_CLK_IN_GPIO=0
+CONFIG_ETH_DMA_BUFFER_SIZE=512
+CONFIG_ETH_DMA_RX_BUFFER_NUM=10
+CONFIG_ETH_DMA_TX_BUFFER_NUM=10

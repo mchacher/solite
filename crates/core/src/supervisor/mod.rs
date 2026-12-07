@@ -48,6 +48,9 @@ const MAGIC: u32 = 0x5353_5631; // "SSV1"
 const VERSION: u32 = 1;
 const NONE_WORD: u32 = u32::MAX;
 const POWER_ON: &str = "power-on";
+/// The lost cable's mark in word 8, above the count of restart times (at most `MAX_KEPT`): a
+/// record written before spec 109 reads without it.
+const CABLE_LOST_BIT: u32 = 1 << 31;
 
 /// Why the box restarted (spec 036 R1): a stable code and a text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +73,10 @@ pub enum Reason {
     ServerStuck = 15,
     /// The `api` thread (spec 099): the API's requests that change something.
     ApiStuck = 16,
+    /// The Ethernet cable lost for a minute on the choice `auto` with Wi-Fi settings stored (spec
+    /// 109 R4): the box restarts on Wi-Fi. Not counted, and at most once per power-on (the record's
+    /// mark).
+    CableLost = 17,
 }
 
 impl Reason {
@@ -97,6 +104,7 @@ impl Reason {
             14 => Reason::WorkersStuck,
             15 => Reason::ServerStuck,
             16 => Reason::ApiStuck,
+            17 => Reason::CableLost,
             _ => return None,
         })
     }
@@ -120,15 +128,16 @@ impl Reason {
             Reason::WorkersStuck => "workers-stuck",
             Reason::ServerStuck => "server-stuck",
             Reason::ApiStuck => "api-stuck",
+            Reason::CableLost => "cable-lost",
         }
     }
 
-    /// True when the restart counts toward the safe mode: a brown-out, a restart asked and the
-    /// safe mode's retry do not.
+    /// True when the restart counts toward the safe mode: a brown-out, a restart asked, the
+    /// safe mode's retry and a lost cable do not.
     pub fn counts(self) -> bool {
         !matches!(
             self,
-            Reason::BrownOut | Reason::Asked | Reason::SafeModeRetry
+            Reason::BrownOut | Reason::Asked | Reason::SafeModeRetry | Reason::CableLost
         )
     }
 
@@ -177,7 +186,7 @@ pub struct Status {
     pub mode: Mode,
     /// A reason's text, or `power-on`.
     pub boot_cause: &'static str,
-    /// The last reason but `asked` and `safe-mode-retry` since the power-on.
+    /// The last reason but `asked`, `safe-mode-retry` and `cable-lost` since the power-on.
     pub last_incident: Option<&'static str>,
     pub restarts_last_hour: usize,
     pub restarts_last_day: usize,
@@ -212,6 +221,9 @@ pub struct Record {
     pub boots: u32,
     /// Safe-mode entries since the power-on.
     pub safe_entries: u32,
+    /// The box restarted for a lost cable since the power-on (spec 109 R8): the choice `auto`
+    /// stays on Wi-Fi until the next power-on. Kept in the high bit of the count's word.
+    pub cable_lost: bool,
 }
 
 fn fnv1a(words: &[u32]) -> u32 {
@@ -251,7 +263,7 @@ impl Record {
             (words[9 + 2 * i], words[10 + 2 * i]) = split(*time);
             kept += 1;
         }
-        words[8] = kept;
+        words[8] = kept | if self.cable_lost { CABLE_LOST_BIT } else { 0 };
         words[21] = self.boots;
         words[22] = self.safe_entries;
         words[23] = fnv1a(&words[..23]);
@@ -270,7 +282,10 @@ impl Record {
         };
         let pending = optional(words[2])?;
         let last = optional(words[3])?;
-        let count = usize::try_from(words[8]).ok().filter(|n| *n <= MAX_KEPT)?;
+        let cable_lost = words[8] & CABLE_LOST_BIT != 0;
+        let count = usize::try_from(words[8] & !CABLE_LOST_BIT)
+            .ok()
+            .filter(|n| *n <= MAX_KEPT)?;
         let safe_since = if words[6] == NONE_WORD && words[7] == NONE_WORD {
             None
         } else {
@@ -286,6 +301,7 @@ impl Record {
                 .collect(),
             boots: words[21],
             safe_entries: words[22],
+            cable_lost,
         })
     }
 }
@@ -340,6 +356,9 @@ impl Supervisor {
                     record.restarts.clear();
                     record.safe_since = None;
                 }
+                // Not an incident and not counted: the mark keeps `auto` on Wi-Fi until the next
+                // power-on, and the safe mode, if any, goes on.
+                Reason::CableLost => record.cable_lost = true,
                 _ => {
                     record.last = Some(reason);
                     if reason.counts() {
@@ -424,6 +443,12 @@ impl Supervisor {
 
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// True when the box restarted for a lost cable since the power-on (spec 109 R8): the
+    /// choice `auto` runs no cable test and stays on Wi-Fi.
+    pub fn cable_lost_earlier(&self) -> bool {
+        self.record.cable_lost
     }
 
     /// What the API shows, the counts taken at the current clock.

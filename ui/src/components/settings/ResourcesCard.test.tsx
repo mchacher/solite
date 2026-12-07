@@ -319,4 +319,34 @@ describe("ResourcesCard, the detail", () => {
       setLanguage("en");
     }
   });
+
+  it("names the active link: Ethernet with its speed, Wi-Fi, nothing on the Mac host", async () => {
+    await show({ ...BOX, network: { link: "ethernet", speedMbps: 100 } });
+    expect(screen.getByTestId("resources-network").textContent).toBe(
+      "Network: Ethernet, 100 Mbit/s",
+    );
+    cleanup();
+    await show({ ...BOX, network: { link: "ethernet" } });
+    expect(screen.getByTestId("resources-network").textContent).toBe("Network: Ethernet");
+    cleanup();
+    await show({ ...BOX, network: { link: "wifi" } });
+    expect(screen.getByTestId("resources-network").textContent).toBe("Network: Wi-Fi");
+    cleanup();
+    await show(BOX);
+    expect(screen.queryByTestId("resources-network")).toBeNull();
+  });
+
+  it("names the active link in French", async () => {
+    vi.spyOn(navigator, "language", "get").mockReturnValue("fr-FR");
+    const { setLanguage, detectLanguage } = await import("../../i18n");
+    setLanguage(detectLanguage());
+    try {
+      await show({ ...BOX, network: { link: "ethernet", speedMbps: 100 } });
+      expect(screen.getByTestId("resources-network").textContent).toBe(
+        "Réseau : Ethernet, 100 Mbit/s",
+      );
+    } finally {
+      setLanguage("en");
+    }
+  });
 });

@@ -54,8 +54,8 @@ unchanged.
 
 ## Acceptance criteria
 
-- [ ] `SHARED_MEMORY_LIMIT` is 732 KB; the budget's margin reads +8 KB.
-- [ ] The Mac tests with script recipes are green; the QEMU script phase passes (eight scripts
+- [x] `SHARED_MEMORY_LIMIT` is 732 KB; the budget's margin reads +8 KB.
+- [x] The Mac tests with script recipes are green; the QEMU script phase passes (eight scripts
       loaded under the new limit, the admission criterion kept).
 
 ## Edge cases
@@ -72,3 +72,5 @@ None: nothing exposed changes except a number in `/system/resources`.
 ## How the user will check it
 
 `docs/memory-budget.md` reads +8 KB; `GET /system/resources` shows a runtime limit of 749,568 B.
+
+**Result (2026-12-06).** QEMU (`validate.sh --pre-merge`): 8 scripts at 599,985 B of the 749,568 B limit, the 8th admitted with 41,270 B to spare; the box runs the limit from the release image 0.14.0 (its Resources card shows `limit 749568`).

@@ -6,7 +6,7 @@
 //! The thread is on the task watchdog (as is the `saver` thread, which writes the files, spec 083); an error that ends it (radio that stays silent or
 //! stopped, no radio start, an engine error) goes through the supervisor's last rung: the files
 //! are saved and the ESP32 restarts with the reason kept (spec 036).
-//! With Wi-Fi (spec 023) it hands the loaded home and its live hub to `main`, which serves them;
+//! It hands the loaded home and its live hub to `main`'s serving loop (specs 023, 109), on either link;
 //! its saves wait for the clock (the saver's gate), and a stop asked by the console saves the
 //! files before the ESP32 restarts. The logic (probe, reset steps, boot window, restart, report timing and lines) is in the core,
 //! tested on the Mac; this file gives it the hardware.
@@ -62,9 +62,10 @@ use crate::memory;
 use crate::ota::ENGINE_RUNNING;
 use crate::radio_uart::{UartTransport, reset_radio};
 use crate::saver_thread::{self, SaverThread, SharedSaver, with_saver};
+use crate::serving::{CLOCK_SET, Event};
 use crate::storage::{self, BASE, FatStorage};
 use crate::supervisor;
-use crate::wifi::{CLOCK_SET, Event, WIFI_STARTED};
+use crate::wifi::WIFI_STARTED;
 
 /// The engine thread's stack, in bytes, in internal RAM (spec 021 R1.2; 24 KB since spec 099, D124: no
 /// script runs on it any more, but the QEMU image's gate (4 KB unused) failed at 16 KB by about 300
@@ -240,12 +241,39 @@ fn write_backup(network: &Network, keys: &solite_core::radio::NetworkKeys) -> Re
     storage::write_text(BACKUP_FILE, &backup::text(network, keys))
 }
 
+/// Set while the entropy source is kept on for the whole run: an Ethernet boot, where no radio of
+/// the ESP32 feeds the generator (spec 109 R8, D138).
+static ENTROPY_KEPT: AtomicBool = AtomicBool::new(false);
+
+/// An Ethernet boot: the hardware entropy source is switched on for the run (the Wi-Fi does not
+/// start in that boot, or `release_entropy` runs first).
+#[allow(unsafe_code)]
+pub fn keep_entropy() {
+    if WIFI_STARTED.load(Ordering::SeqCst) || ENTROPY_KEPT.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // SAFETY: takes no argument; switches the hardware entropy source on, as the documentation
+    // asks for random numbers without Wi-Fi or Bluetooth. No RF and no ADC run in this boot.
+    unsafe { bootloader_random_enable() };
+}
+
+/// Switches the kept entropy source off, before the Wi-Fi starts in an Ethernet boot (no address
+/// at a first install): from its start, the Wi-Fi's radio feeds the generator.
+#[allow(unsafe_code)]
+pub fn release_entropy() {
+    if ENTROPY_KEPT.swap(false, Ordering::SeqCst) {
+        // SAFETY: takes no argument; switches it off before any RF feature starts.
+        unsafe { bootloader_random_disable() };
+    }
+}
+
 /// The ESP32's random generator needs its entropy source on while no radio of the ESP32 runs;
 /// it is on only while the network starts (forming draws the keys). Once the Wi-Fi station has
-/// started, its radio feeds the generator and the switch must not run (spec 023 R3.4).
+/// started, its radio feeds the generator and the switch must not run (spec 023 R3.4); on an
+/// Ethernet boot the source is on for the whole run (`keep_entropy`).
 #[allow(unsafe_code)]
 fn with_entropy<R>(body: impl FnOnce() -> R) -> R {
-    if WIFI_STARTED.load(Ordering::SeqCst) {
+    if WIFI_STARTED.load(Ordering::SeqCst) || ENTROPY_KEPT.load(Ordering::SeqCst) {
         return body();
     }
     // SAFETY: takes no argument; switches the hardware entropy source on, as the documentation
@@ -717,8 +745,8 @@ fn engine_thread(events: Option<Sender<Event>>) {
     STOPPED.store(true, Ordering::SeqCst);
 }
 
-/// Starts the engine thread on core 1, with `STACK_BYTES` of stack in internal RAM. With Wi-Fi,
-/// `events` receives the shared home once it is loaded.
+/// Starts the engine thread on core 1, with `STACK_BYTES` of stack in internal RAM. `events`
+/// receives the shared home once it is loaded (the serving loop serves it on either link).
 pub fn spawn(events: Option<Sender<Event>>) -> Result<JoinHandle<()>, String> {
     ThreadSpawnConfiguration {
         name: Some(c"engine"),

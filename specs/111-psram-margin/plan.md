@@ -6,7 +6,7 @@
 - [x] 2. Core: `SHARED_MEMORY_LIMIT` 732 KB, comments
 - [x] 3. Tests and fixtures that name the figure
 - [x] 4. Docs: memory budget, D139, index
-- [ ] 5. Validate (`--changed`, QEMU script phase)
+- [x] 5. Validate (`--changed`, QEMU script phase)
 
 ## Test plan
 
@@ -20,5 +20,5 @@
 
 ## Validation
 
-- [ ] Validate command green
-- [ ] Agent review done, blocking findings fixed
+- [x] Validate command green
+- [x] Agent review done, blocking findings fixed

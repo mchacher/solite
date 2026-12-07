@@ -205,7 +205,7 @@ interface's files).
 | `POST /api/v1/system/update` | Installs the signed update file in its body, or, with no body, pulls the latest release (Sowel's route takes no body, D53, D65) |
 | `POST /api/v1/system/restart` | Restarts the box (Sowel's route, Solite's answer, D79) |
 | `GET /api/v1/system/supervisor` | The supervisor's status: mode, boot cause, last incident, restarts (deviation, D58) |
-| `GET /api/v1/system/resources` | The memories, the storage and the script recipes' rows (deviation, D78; `internal.total` and `runtime.recipes`, D95) |
+| `GET /api/v1/system/resources` | The memories, the storage and the script recipes' rows (deviation, D78; `internal.total` and `runtime.recipes`, D95; `network`, the active link, spec 109) |
 | `GET /api/v1/system/wifi` | The setup hotspot's status (deviation, D127; `portal::ROUTES`, served only through the hotspot, 404 elsewhere) |
 | `GET /api/v1/system/wifi/networks` | The networks the box hears (deviation, D127; same reach) |
 | `POST /api/v1/system/wifi` | The network a phone chose, to join (deviation, D127; same reach) |

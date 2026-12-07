@@ -1,9 +1,10 @@
 //! Solite on the ESP32: starts ESP-IDF, writes its banner and its free memory to the serial log,
 //! mounts its data partition and reads its network setting. The image of the box starts no radio
 //! and no link; the image QEMU runs (feature `sim`) runs the engine on the simulated radio; the
-//! radio image (feature `radio`) drives the EFR32 over the UART and runs the engine on it, joins
-//! the Wi-Fi network of `/data/wifi.json`, sets its clock by SNTP, serves Sowel's API, `/ws` and
-//! the interface on port 80, and takes the Wi-Fi settings on its serial console (spec 023).
+//! radio image (feature `radio`) drives the EFR32 over the UART and runs the engine on it, runs on
+//! Ethernet when a cable is there (spec 109) or joins the Wi-Fi network of `/data/wifi.json`, sets
+//! its clock by SNTP, serves Sowel's API, `/ws` and the interface on port 80, and takes the Wi-Fi
+//! settings on its serial console (spec 023).
 
 mod app_desc;
 mod backup_files;
@@ -11,6 +12,8 @@ mod backup_files;
 mod captive_dns;
 #[cfg(feature = "radio")]
 mod console;
+#[cfg(feature = "radio")]
+mod ethernet;
 #[cfg(feature = "radio")]
 mod fetch;
 #[cfg(feature = "radio")]
@@ -42,6 +45,8 @@ mod saver_thread;
 mod script_alloc;
 #[cfg(feature = "scripts")]
 mod scripts;
+#[cfg(feature = "radio")]
+mod serving;
 #[cfg(feature = "sim")]
 mod simulated;
 mod slot_files;
@@ -166,48 +171,162 @@ fn run_engine() {
 }
 
 /// The Wi-Fi settings to start the station with, or `None` with the line that says why not
-/// (spec 023 R1.1, R1.3).
+/// (spec 023 R1.1, R1.3). On Ethernet (`lines` false) they are only looked at, for the lost cable
+/// and the first install's rules (spec 109), and nothing is logged.
 #[cfg(feature = "radio")]
-fn wifi_settings() -> Option<solite_core::network::WifiSettings> {
+fn wifi_settings(lines: bool) -> Option<solite_core::network::WifiSettings> {
     use solite_core::network::{loaded_line, no_settings_line, refused_line, wifi_settings};
     let text = match storage::FatStorage::new().read(console::WIFI_FILE) {
         Ok(Some(text)) => text,
         Ok(None) => {
-            log::warn!("{}", no_settings_line());
+            if lines {
+                log::warn!("{}", no_settings_line());
+            }
             return None;
         }
         Err(e) => {
-            log::warn!("{e}, no link started");
+            if lines {
+                log::warn!("{e}, no link started");
+            }
             return None;
         }
     };
     match wifi_settings(&text) {
         Ok(settings) => {
-            log::info!("{}", loaded_line(&settings));
+            if lines {
+                log::info!("{}", loaded_line(&settings));
+            }
             Some(settings)
         }
         Err(refusal) => {
-            log::warn!("{}", refused_line(refusal));
+            if lines {
+                log::warn!("{}", refused_line(refusal));
+            }
             None
         }
     }
 }
 
-/// The radio image after the storage: the link chosen, the interface's marker, the console, the
-/// Wi-Fi station, the engine; then `main` runs the link's loop (with Wi-Fi) or waits for the
-/// engine (without).
+/// The radio image after the storage: the cable test and the link chosen (spec 109), the
+/// interface's marker, the console, the link started, the engine; then `main` runs the serving
+/// loop on the link (or waits for the engine when no link could start).
 #[cfg(feature = "radio")]
 fn run_radio() {
-    use solite_core::network::{Link, boot_lines_radio, choose, parse};
+    use esp_idf_svc::eventloop::EspSystemEventLoop;
+    use esp_idf_svc::hal::peripherals::Peripherals;
+    use solite_core::network::{
+        Cable, CableTest, EthernetWatch, Link, boot_lines_radio, cable_test, choose,
+        clock_set_at_once, parse,
+    };
+    use solite_core::portal::{self, Opening, Portal};
+    use solite_core::radio::serial::ResetReason;
     use solite_core::supervisor::Mode;
     use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Mutex};
 
     // The supervisor first (spec 036): why the box restarted, and whether the engine runs at all.
     let mode = supervisor::boot();
+    let boot = std::time::Instant::now();
     let text = network_setting();
-    // No cable detection in this image: `auto` means Wi-Fi (Ethernet is E3e).
-    for line in boot_lines_radio(text.as_deref(), false) {
+    let setting = parse(text.as_deref()).0;
+    // The peripherals and the system event loop, taken once and handed to the links.
+    let peripherals = match Peripherals::take() {
+        Ok(peripherals) => Some(peripherals),
+        Err(e) => {
+            log::error!("network: {e}, no link started");
+            None
+        }
+    };
+    let sysloop = match EspSystemEventLoop::take() {
+        Ok(sysloop) => Some(sysloop),
+        Err(e) => {
+            log::error!("network: {e}, no link started");
+            None
+        }
+    };
+    let name = serving::box_name().unwrap_or_else(|e| {
+        log::error!("{e}");
+        "solite-000000"
+    });
+    let (modem, hardware) = match peripherals {
+        Some(p) => {
+            let pins = p.pins;
+            let hardware = ethernet::Hardware {
+                mac: p.mac,
+                power: pins.gpio5,
+                clock: pins.gpio0,
+                mdc: pins.gpio23,
+                mdio: pins.gpio18,
+                rxd0: pins.gpio25,
+                rxd1: pins.gpio26,
+                crs_dv: pins.gpio27,
+                txd0: pins.gpio19,
+                txd1: pins.gpio22,
+                tx_en: pins.gpio21,
+            };
+            (Some(p.modem), Some(hardware))
+        }
+        None => (None, None),
+    };
+    let (sender, events) = std::sync::mpsc::channel();
+    // The TCP/IP stack first: the SNTP setting below posts to its task (it aborted without it).
+    match serving::init_stack() {
+        Ok(()) => serving::ntp_from_dhcp(),
+        Err(e) => log::error!("{e}"),
+    }
+    // The cable test (spec 109 R1): `auto` waits for the link, `ethernet` starts it, `wifi` (and
+    // `auto` after a lost-cable restart) never powers the PHY. The safe mode keeps it.
+    let test = cable_test(setting, supervisor::cable_lost_earlier());
+    let mut wired = None;
+    // A boot that does not use the Ethernet drives GPIO5 low (the PHY off) for the run;
+    // `ethernet::start` does it itself on any error.
+    let unused = |test: CableTest, hardware: Option<ethernet::Hardware>| {
+        if let Some(hardware) = hardware {
+            ethernet::keep_off(hardware.power);
+        }
+        match test {
+            CableTest::Off if setting == solite_core::network::NetworkSetting::Auto => {
+                Cable::LostEarlier
+            }
+            CableTest::Wait => Cable::Absent,
+            _ => Cable::Untested,
+        }
+    };
+    let cable = match (test, hardware, &sysloop) {
+        (CableTest::Off, hardware, _) | (_, hardware, None) => unused(test, hardware),
+        (test, Some(hardware), Some(sysloop)) => {
+            match ethernet::start(hardware, sysloop, name, &sender, boot) {
+                Ok(eth) => {
+                    let cable = match test {
+                        CableTest::Wait if eth.wait_link() => Cable::Present,
+                        CableTest::Wait => Cable::Absent,
+                        _ => Cable::Untested,
+                    };
+                    wired = Some(eth);
+                    cable
+                }
+                Err(e) => {
+                    log::error!("{e}");
+                    if test == CableTest::Wait {
+                        Cable::Absent
+                    } else {
+                        Cable::Untested
+                    }
+                }
+            }
+        }
+        (test, None, _) => unused(test, None),
+    };
+    for line in boot_lines_radio(text.as_deref(), cable) {
         log::info!("{line}");
+    }
+    let link = choose(setting, cable.present());
+    // Wi-Fi chosen: the Ethernet is stopped and freed, its PHY powered off, before the Wi-Fi
+    // starts; the two links never run together.
+    if link == Link::Wifi
+        && let Some(eth) = wired.take()
+    {
+        eth.stop();
     }
     log::info!("{}", ui_files::UI_MARKER);
     if let Err(e) = console::start() {
@@ -217,47 +336,72 @@ fn run_radio() {
     if let Err(e) = ota::start() {
         log::error!("{e}");
     }
-    let link = choose(parse(text.as_deref()).0, false);
-    let settings = match link {
-        Link::Wifi => wifi_settings(),
-        Link::Ethernet => None,
-    };
+    let settings = wifi_settings(link == Link::Wifi);
+    let power_on = radio_engine::reset_reason() == ResetReason::PowerOn;
     // The setup hotspot (spec 101): decided once, from the choice, the settings and the boot.
-    let opening = solite_core::portal::opening(
-        link,
-        settings.is_some(),
-        radio_engine::reset_reason() == solite_core::radio::serial::ResetReason::PowerOn,
-    );
-    if let solite_core::portal::Opening::Never(reason) = opening
-        && let Some(line) = solite_core::portal::never_line(reason, settings.is_some())
+    let opening = portal::opening(link, settings.is_some(), power_on);
+    if let Opening::Never(reason) = opening
+        && let Some(line) = portal::never_line(reason, settings.is_some())
     {
         log::warn!("{line}");
     }
-    let wifi_wanted = settings.is_some()
-        || (link == Link::Wifi && !matches!(opening, solite_core::portal::Opening::Never(_)));
-    let (sender, events) = std::sync::mpsc::channel();
-    let station = wifi_wanted
-        .then(|| {
-            let modem = match esp_idf_svc::hal::peripherals::Peripherals::take() {
-                Ok(peripherals) => peripherals.modem,
-                Err(e) => {
-                    log::error!("wifi: {e}, no link started");
-                    return None;
+    let base = serving::Base {
+        name,
+        portal: Arc::new(Mutex::new(Portal::new(name, opening, 0))),
+        boot,
+    };
+    let mut later = None;
+    let active = match link {
+        Link::Ethernet => match (wired, modem, &sysloop) {
+            (Some(mut eth), modem, sysloop) => {
+                // No radio of the ESP32 feeds the generator in an Ethernet boot (D138).
+                radio_engine::keep_entropy();
+                let since_boot = u64::try_from(boot.elapsed().as_millis()).unwrap_or(u64::MAX);
+                eth.arm(EthernetWatch::new(
+                    setting,
+                    settings.is_some(),
+                    power_on,
+                    since_boot,
+                ));
+                if let (Some(modem), Some(sysloop)) = (modem, sysloop) {
+                    later = Some(serving::WifiLater {
+                        modem,
+                        sysloop: sysloop.clone(),
+                        sender: sender.clone(),
+                    });
                 }
-            };
-            match wifi::start(modem, settings.as_ref(), opening, &sender) {
-                Ok(station) => Some(station),
-                Err(e) => {
-                    log::error!("{e}, no link started");
-                    None
-                }
+                serving::Active::Ethernet(Box::new(eth))
             }
-        })
-        .flatten();
-    if settings.is_none() || station.is_none() {
+            (None, _, _) => serving::Active::Idle,
+        },
+        Link::Wifi => {
+            let wanted = settings.is_some() || !matches!(opening, Opening::Never(_));
+            match (wanted, modem, &sysloop) {
+                (true, Some(modem), Some(sysloop)) => {
+                    let start = wifi::Start {
+                        name,
+                        portal: Arc::clone(&base.portal),
+                        settings: settings.clone(),
+                        opening,
+                        origin: std::time::Instant::now(),
+                    };
+                    match wifi::start(modem, sysloop, start, &sender) {
+                        Ok(station) => serving::Active::Wifi(Box::new(wifi::Wifi::new(station))),
+                        Err(e) => {
+                            log::error!("{e}, no link started");
+                            serving::Active::Idle
+                        }
+                    }
+                }
+                _ => serving::Active::Idle,
+            }
+        }
+    };
+    let started = !matches!(active, serving::Active::Idle);
+    if clock_set_at_once(link, settings.is_some(), started) {
         // Nothing to wait for: the saves are never held without a network to join (a box with the
         // hotspot only has the clock once a phone's choice is joined).
-        wifi::CLOCK_SET.store(true, Ordering::SeqCst);
+        serving::CLOCK_SET.store(true, Ordering::SeqCst);
     }
     if mode != Mode::Normal {
         // Safe mode: no engine thread, no radio. The API serves the saved home, refuses the
@@ -270,18 +414,18 @@ fn run_radio() {
             }
         };
         let hub = solite_core::devices::lock(&home).live();
-        let _ = sender.send(wifi::Event::Home(radio_engine::Shared { home, hub }));
+        let _ = sender.send(serving::Event::Home(radio_engine::Shared { home, hub }));
         drop(sender);
-        // Neither arm returns: `wifi::run` serves for good, the idle loop waits for the restart.
-        match station {
-            Some(station) => wifi::run(station, &events),
-            // Without Wi-Fi there is nothing to serve: the box idles until its retry restart.
-            None => loop {
-                std::thread::sleep(std::time::Duration::from_secs(60));
-            },
+        if started {
+            // The serving loop serves for good, on either link.
+            serving::run(active, later, base, &events);
+        }
+        // Without a link there is nothing to serve: the box idles until its retry restart.
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(60));
         }
     }
-    let handle = match radio_engine::spawn(station.is_some().then(|| sender.clone())) {
+    let handle = match radio_engine::spawn(started.then(|| sender.clone())) {
         Ok(handle) => handle,
         Err(e) => {
             // Never idle (spec 036 R2): no engine thread is an engine error, the box restarts.
@@ -296,8 +440,8 @@ fn run_radio() {
         }
     };
     drop(sender);
-    if let Some(station) = station {
-        wifi::run(station, &events);
+    if started {
+        serving::run(active, later, base, &events);
     }
     // The target's panic strategy is abort (spec 036 R7): a panic restarts the chip, `join` never
     // returns the error of a panicked thread; the branch is kept for the type.
