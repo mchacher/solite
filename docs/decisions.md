@@ -3333,3 +3333,20 @@ later.
 - **Checked by**: `crates/core/tests/full_backup.rs` (the complete-backup tests),
   `full_backup_api.rs`, `crates/host/tests/full_backup.rs`, `BackupPage.test.tsx`, and the box pass
   of spec 108.
+
+## D139: The scripts' runtime limit lowered to 732 KB (spec 111)
+
+- **Date**: 2026-12-06, the user's decision (option A).
+- **Decided**: `SHARED_MEMORY_LIMIT` goes from 784 KB to 732 KB (52 KB less, a multiple of 4 KB).
+  The PSRAM worst case reads 2040 KB of 2048 KB, a margin of **+8 KB** (was −44 KB since spec 099's
+  three stacks met D129's live seat and spec 095's workers). Nothing else changes: the recipes' share
+  stays 224 KB (229,376 B), the engine's ceiling and the stacks are untouched.
+- **Why**: a worst case below zero is a box that may run out of PSRAM when every bound is full at
+  once; the scripts' line is the one with the most slack, since eight recipes at 224 KB were never
+  held together.
+- **What a recipe loses**: nothing of its own share; the eight together have 52 KB less room, so
+  the install admission (limit less 160 KB, now 572 KB) refuses a recipe a little earlier in a
+  home full of large scripts.
+- **Alternatives**: accept the negative margin (it is on paper, the real use is lower); lower the
+  engine's ceiling (a larger change, bounds in the core).
+- **Checked by**: `memory_worst_case.rs`, the script recipe tests, QEMU's script phase.
