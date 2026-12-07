@@ -66,9 +66,9 @@ pub const MAX_PARAMS_BYTES: usize = 2048;
 // (2 MB); a home of a few instances holds a few KB.
 
 /// Script recipes loaded at once (spec 041, R3.3, spec 058). Worst case: 8 contexts in one runtime
-/// of at most `SHARED_MEMORY_LIMIT` (784 KB), each held to `SCRIPT_MEMORY_LIMIT` (224 KB) by the
+/// of at most `SHARED_MEMORY_LIMIT` (732 KB), each held to `SCRIPT_MEMORY_LIMIT` (224 KB) by the
 /// allocator's count of its share, the instances' books and the heap's block headers included:
-/// the scripts' line of the memory budget (spec 098, D123; 816 KB before, with the books beside
+/// the scripts' line of the memory budget (spec 111, D139; 784 KB before, since spec 098; 816 KB before that, with the books beside
 /// the limit).
 pub const MAX_SCRIPT_RECIPES: usize = 8;
 /// The memory limit of the engine's one runtime on the box (spec 058, D88): the allocator's
@@ -77,8 +77,9 @@ pub const MAX_SCRIPT_RECIPES: usize = 8;
 /// scripts' line: 896 KB less `L`, spec 088's measured saving (`G` = 128,320 B) rounded down to
 /// 16 bytes, 112 KB (D123, D115's formula); the books of the instances (at their bounds, 16
 /// instances: 27,632 B on the Mac, `memory_worst_case.rs`) are inside it, charged to their
-/// recipe's share.
-pub const SHARED_MEMORY_LIMIT: usize = 784 * 1024;
+/// recipe's share. Spec 111 (D139) lowered it by 52 KB, from 784 KB, to put the PSRAM worst case
+/// back above zero (+8 KB, `docs/memory-budget.md`).
+pub const SHARED_MEMORY_LIMIT: usize = 732 * 1024;
 /// The room a new recipe needs in the runtime to be installed: a script of 32 KB and its
 /// instances (spec 053's figures). A recipe is installed when the runtime holds at most its limit
 /// less this.

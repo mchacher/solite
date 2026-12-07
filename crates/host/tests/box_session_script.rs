@@ -2441,7 +2441,7 @@ fn sizes_line(peak3: u64) -> String {
 }
 
 /// The lines of the eight scripts in one runtime (spec 058).
-const EIGHT: &str = "I (9700) solite_firmware::simulated::script_phase: script phase: 8 scripts 8 loaded, runtime 595672 B of 802816 B, shares a=1 B (0 instances)\nI (9705) solite_firmware::simulated::script_phase: script phase: admission runtime - smallest share 540704 B, limit - 160 KB 638976 B\nI (9708) solite_firmware::simulated::script_phase: script phase: books of 16 instances at every bound internal RAM 80 KB free at the lowest (170 KB dip)\nI (9710) solite_firmware::simulated::script_phase: script phase: 8 scripts internal RAM 102 KB free at the lowest (153 KB dip)\nI (9711) solite_firmware::simulated::script_phase: script phase: room above the 8 scripts 207220 B, honest before 173156 B\nI (9712) solite_firmware::simulated::script_phase: script phase: after unload runtime 26316 B, anchor 26316 B, books 0 B, foreign owners 0\nI (9713) solite_firmware::simulated::script_phase: engine study: next context heap drop 41180 B, counted 41180 B, blocks 488\nI (9714) solite_firmware::simulated::script_phase: engine study: header self-test ok\nI (9715) solite_firmware::simulated::script_phase: engine study: shim compiles under 12288 B: ok\n";
+const EIGHT: &str = "I (9700) solite_firmware::simulated::script_phase: script phase: 8 scripts 8 loaded, runtime 595672 B of 749568 B, shares a=1 B (0 instances)\nI (9705) solite_firmware::simulated::script_phase: script phase: admission runtime - smallest share 540704 B, limit - 160 KB 585728 B\nI (9708) solite_firmware::simulated::script_phase: script phase: books of 16 instances at every bound internal RAM 80 KB free at the lowest (170 KB dip)\nI (9710) solite_firmware::simulated::script_phase: script phase: 8 scripts internal RAM 102 KB free at the lowest (153 KB dip)\nI (9711) solite_firmware::simulated::script_phase: script phase: room above the 8 scripts 207220 B, honest before 173156 B\nI (9712) solite_firmware::simulated::script_phase: script phase: after unload runtime 26316 B, anchor 26316 B, books 0 B, foreign owners 0\nI (9713) solite_firmware::simulated::script_phase: engine study: next context heap drop 41180 B, counted 41180 B, blocks 488\nI (9714) solite_firmware::simulated::script_phase: engine study: header self-test ok\nI (9715) solite_firmware::simulated::script_phase: engine study: shim compiles under 12288 B: ok\n";
 
 #[test]
 fn the_script_phase_needs_its_line_the_internal_ram_and_both_stacks() {
@@ -3078,20 +3078,20 @@ fn the_script_phase_needs_the_eight_scripts_loaded_in_a_runtime_under_its_limit(
     assert!(reason.contains("eight scripts' line"), "{reason}");
     let fewer = fine.replace("8 scripts 8 loaded", "8 scripts 7 loaded");
     assert!(!script_phase_check(&fewer).0);
-    let over = fine.replace("runtime 595672 B", "runtime 802817 B");
+    let over = fine.replace("runtime 595672 B", "runtime 749569 B");
     let (ok, reason) = script_phase_check(&over);
     assert!(!ok);
-    assert!(reason.contains("above the 784 KB limit"), "{reason}");
+    assert!(reason.contains("above the 732 KB limit"), "{reason}");
     let low = fine.replace("internal RAM 102 KB", "internal RAM 63 KB");
     assert!(!script_phase_check(&low).0);
     // The install rule's criterion: the runtime less the smallest share at the limit less 160 KB,
     // then one byte over (the last of the eight would not have been admitted).
     let at = fine.replace(
-        "smallest share 540704 B, limit - 160 KB 638976 B",
-        "smallest share 638976 B, limit - 160 KB 638976 B",
+        "smallest share 540704 B, limit - 160 KB 585728 B",
+        "smallest share 585728 B, limit - 160 KB 585728 B",
     );
     assert!(script_phase_check(&at).0, "{}", script_phase_check(&at).1);
-    let late = fine.replace("smallest share 540704 B", "smallest share 638977 B");
+    let late = fine.replace("smallest share 540704 B", "smallest share 585729 B");
     let (ok, reason) = script_phase_check(&late);
     assert!(!ok);
     assert!(reason.contains("would not have been admitted"), "{reason}");
@@ -3109,7 +3109,7 @@ fn the_script_phase_needs_the_eight_scripts_loaded_in_a_runtime_under_its_limit(
     );
     assert!(!script_phase_check(&no_books).0);
     let no_line = fine.replace(
-        "script phase: admission runtime - smallest share 540704 B, limit - 160 KB 638976 B",
+        "script phase: admission runtime - smallest share 540704 B, limit - 160 KB 585728 B",
         "other",
     );
     let (ok, reason) = script_phase_check(&no_line);

@@ -99,7 +99,7 @@
 //!   `recipes/script/slots.rs::MAX_SLOT_EQUIPMENTS`, `recipes/script/slots.rs::MAX_SLOTS`,
 //!   `recipes/script/slots.rs::MAX_TEXT_BYTES` (a `text` slot's value, 64 bytes, kept in the
 //!   instance's params, which `MAX_PARAMS_BYTES` already bounds; `motion-light` has no `text` slot)
-//!   (spec 041, script recipes): the script engine's one runtime (784 KB on the box, the instances' books inside it, 8 recipes of
+//!   (spec 041, script recipes): the script engine's one runtime (732 KB on the box, the instances' books inside it, 8 recipes of
 //!   at most 224 KB each, spec 058, spec 098) is QuickJS's own memory, which the counting allocator below
 //!   does not see (QuickJS allocates through the C library), on its own line of the budget. The
 //!   engine's worst case runs 16 instances of eight loaded `motion-light` scripts, 2 in each
@@ -108,7 +108,7 @@
 //!   (`scripts_pushed_to_their_limit_in_one_runtime_with_sixteen_instances`), which loads
 //!   `MAX_SCRIPT_RECIPES` scripts in one runtime, each with a ballast that takes the runtime to
 //!   about 85 % of its limit with the 16 instances. The Mac's limit is twice the box's (64-bit
-//!   pointers): the line it prints is the Mac's; the box's 784 KB is checked in QEMU. The bounds are
+//!   pointers): the line it prints is the Mac's; the box's 732 KB is checked in QEMU. The bounds are
 //!   tested in `script_recipes.rs` and `script_engine.rs`.
 //! - `recipes/mod.rs::MAX_CARRIED_EVENTS`: events left for the next turn when scripts ran out of
 //!   time (at most 128, the home's own queue bound); empty while no script is slow, as in this

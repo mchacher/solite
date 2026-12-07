@@ -215,7 +215,7 @@ Each of the three programs starts and says which tool it is, with its version:
   charged, a block is freed under an owner number nobody was ever given (a corrupt header), the allocator's count for a next context
   of the shim is below what the heap lost for it (`engine study: next context heap drop <n> B, counted <n> B`),
   the vendored QuickJS's header test or the shim's compile under 12 KB of stack fails, the
-  runtime holds more than `SHARED_MEMORY_LIMIT` KB (784 KB), or the runtime less the smallest share is above the limit less
+  runtime holds more than `SHARED_MEMORY_LIMIT` KB (732 KB), or the runtime less the smallest share is above the limit less
   160 KB (it logs `script phase: admission runtime - smallest share <n> B, limit - 160 KB <n> B`: the last of
   the eight would not have been admitted), or the internal RAM falls under 64 KB. The phase also logs the
   shim's cost in the first context and in each other one, the Rust-side bytes included (`engine study: shim ...`).
@@ -2024,7 +2024,7 @@ same routes and from a room's page, with the same log, state and events.
   them back, up to 8 on the box in all.
 - **Bounds**: 8 scripts of at most 32 KB, at most 4 instances of each and 16 in all (a fifth is
   refused: 400 `Too many instances of <recipe id> (max 4)`; on restore the fifth and later fail to
-  restore with that text and stay stopped); all run in one QuickJS runtime of at most `SHARED_MEMORY_LIMIT` (784 KB, the instances' bookkeeping
+  restore with that text and stay stopped); all run in one QuickJS runtime of at most `SHARED_MEMORY_LIMIT` (732 KB, the instances' bookkeeping
   included) on the
   box (twice that on the Mac, whose pointers are twice as large), each in a context of its own, shared by
   its instances. Each recipe has a share of at most 224 KB (448 KB on the Mac): the bytes allocated
@@ -3466,7 +3466,7 @@ In the emulated ESP32 it stays under 350 KB for the realistic home with the fixt
 playing on the simulated radio inside the image (no network, no HTTP client, logs as the scenario
 fills them). The same image pulls a release from an in-memory fetch adapter on a thread of 20 KB
 and must leave 8 KB of that stack unused, the room for the TLS handshake the box runs. Script
-recipes have a ceiling of their own, 784 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 8 recipes of at most 224 KB each, their instances' bookkeeping and the heap's block headers included), counted beside the
+recipes have a ceiling of their own, 732 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 8 recipes of at most 224 KB each, their instances' bookkeeping and the heap's block headers included), counted beside the
 engine's in both the realistic home and the worst case. It stays
 under 1056 KB (1 MiB and the 32 KB of Sowel's live seat, D129) with every bound of the core at its maximum (64 devices of 8 data, 5 energy meters
 and `energy.json` at its largest, 32 zones, 64
