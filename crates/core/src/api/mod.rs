@@ -139,6 +139,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/system/version"),
     ("GET", "/api/v1/system/supervisor"),
     ("GET", "/api/v1/system/resources"),
+    ("GET", "/api/v1/system/health"),
     ("POST", "/api/v1/system/update"),
     ("POST", "/api/v1/system/version/check"),
     ("POST", "/api/v1/system/restart"),

@@ -20,6 +20,7 @@ mod release_ops;
 #[cfg(feature = "script-recipes")]
 mod script_install;
 mod settings_ops;
+mod trend_ops;
 mod users_ops;
 
 pub use cursor::{CHUNK_ITEMS, ListCursor};
@@ -208,6 +209,11 @@ pub struct Home {
     /// The box's active link for `GET /system/resources` (spec 109 R6): one value, `None` on the
     /// Mac.
     network: Option<crate::NetworkResources>,
+    /// The box's health over time (spec 112): 48 half hours and at most `MAX_HEALTH_DAYS` days,
+    /// fixed records.
+    trends: crate::trends::HealthTrends,
+    /// The box's flash writes and RSSI for the samples; `None` on the Mac.
+    health_feed: Option<Arc<dyn crate::trends::HealthFeed>>,
 }
 
 /// The statuses are looked at again after this long with no recompute (a reading goes stale
@@ -356,6 +362,8 @@ impl Home {
             install: crate::recipes::install::InstallState::default(),
             energy: Meters::new(),
             network: None,
+            trends: crate::trends::HealthTrends::new(),
+            health_feed: None,
         }
     }
 

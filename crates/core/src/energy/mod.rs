@@ -8,7 +8,7 @@
 //! Memory: at most `MAX_ENERGY_METERS` meters of about 120 bytes, and at most `MAX_EQUIPMENTS`
 //! ids of equipments that qualify and are not counted (to log each once).
 
-mod periods;
+pub(crate) mod periods;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

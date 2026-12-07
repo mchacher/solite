@@ -108,6 +108,10 @@ name = "equipments"
 required-features = ["script-recipes"]
 
 [[test]]
+name = "health_trends_home"
+required-features = ["script-recipes"]
+
+[[test]]
 name = "saves"
 required-features = ["script-recipes"]
 

@@ -206,6 +206,7 @@ interface's files).
 | `POST /api/v1/system/restart` | Restarts the box (Sowel's route, Solite's answer, D79) |
 | `GET /api/v1/system/supervisor` | The supervisor's status: mode, boot cause, last incident, restarts (deviation, D58) |
 | `GET /api/v1/system/resources` | The memories, the storage and the script recipes' rows (deviation, D78; `internal.total` and `runtime.recipes`, D95; `network`, the active link, spec 109) |
+| `GET /api/v1/system/health` | The box's health over time: 48 half hours and the last 30 days, with the colour limits and the verdict (deviation, D140) |
 | `GET /api/v1/system/wifi` | The setup hotspot's status (deviation, D127; `portal::ROUTES`, served only through the hotspot, 404 elsewhere) |
 | `GET /api/v1/system/wifi/networks` | The networks the box hears (deviation, D127; same reach) |
 | `POST /api/v1/system/wifi` | The network a phone chose, to join (deviation, D127; same reach) |
@@ -349,6 +350,7 @@ D44, D47 to D49, D53, D56, D58, D65 to D67, D78 to D80, D89 to D91, D95, D99, D1
 | route | `POST /api/v1/system/sowel/pair` | D91 |
 | route | `GET /api/v1/system/supervisor` | D58 |
 | route | `GET /api/v1/system/resources` | D78 |
+| route | `GET /api/v1/system/health` | D140 |
 | route | `GET /api/v1/system/wifi` | D127 |
 | route | `GET /api/v1/system/wifi/networks` | D127 |
 | route | `POST /api/v1/system/wifi` | D127 |
@@ -430,7 +432,7 @@ a stranger the name exists); passwords of 8 to 128 characters (Sowel: 6); user n
 names of 1 to 64 characters without a control character; `preferences` limited to `language`
 (`fr` or `en`; `theme`, which Sowel's interface sends, is accepted and not kept, the interface keeps it in the browser, D106); `PUT /users/:id` answers 500 `Users file unreadable`, as every write of `/users`,
 for a file that cannot be understood (nothing is overwritten); 8 sessions in all, shared by every
-account; `GET /system/resources`, `GET /system/supervisor` and the `GET` of the pairing window are
+account; `GET /system/resources`, `GET /system/supervisor`, `GET /system/health` and the `GET` of the pairing window are
 administrator-only (Sowel has no such routes) while `GET /system/sowel` stays open to every role;
 `PUT /me`, `/me/preferences` and `/me/password` are open to every account. Left out: an administrator's password reset (Sowel has none),
 the notification

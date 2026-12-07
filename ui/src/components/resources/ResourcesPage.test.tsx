@@ -18,8 +18,27 @@ const SUPERVISOR = {
   restartsLastDay: 0,
 };
 
+/** The Mac's answer at its start: nothing measured yet, no day. */
+const nulls = Array<null>(48).fill(null);
+const HEALTH = {
+  series: { internalKb: nulls, psramKb: nulls, lockMs: nulls, link: nulls },
+  step: "PT30M",
+  from: "2026-12-05T10:30:00.000Z",
+  linkKind: null,
+  limits: {
+    internalKb: { warning: 80, error: 64 },
+    psramKb: null,
+    lockMs: { warning: 20, error: 100 },
+    rssiDbm: { warning: -70, error: -80 },
+    downMin: { warning: 1, error: 5 },
+  },
+  floors: { internalKb: 64, psramKb: 512, lockMs: 20, rssiDbm: -70 },
+  days: [],
+  verdict: { kind: "empty" },
+};
+
 describe("ResourcesPage (spec 073, R2)", () => {
-  it("shows the Resources card and the Health card", async () => {
+  it("shows the Resources card, the Health over time card (spec 112) and the Health card", async () => {
     mockApi({
       "GET /api/v1/system/resources": {
         body: {
@@ -30,11 +49,14 @@ describe("ResourcesPage (spec 073, R2)", () => {
       },
       "GET /api/v1/plugins": { body: [] },
       "GET /api/v1/system/supervisor": { body: SUPERVISOR },
+      "GET /api/v1/system/health": { body: HEALTH },
     });
     render(<ResourcesPage />);
     expect(screen.getByRole("heading", { level: 1, name: "Resources" })).toBeTruthy();
     expect(await screen.findByRole("heading", { level: 2, name: "Resources" })).toBeTruthy();
     expect(await screen.findByRole("heading", { level: 2, name: "Health" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 2, name: "Health over time" })).toBeTruthy();
+    expect(await screen.findByTestId("health-collecting")).toBeTruthy();
     // The host reads no memory: the Recipes bar only.
     expect(await screen.findByText("Recipes")).toBeTruthy();
     expect(screen.queryByText("Memory")).toBeNull();

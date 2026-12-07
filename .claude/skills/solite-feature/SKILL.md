@@ -78,7 +78,7 @@ recommended answer when you have one.
 | **Sowel contract** | Which Sowel types, fields, events or recipe slots it mirrors, with their file in the Sowel repository; any divergence from Sowel, and why (a divergence is a decision) |
 | **Where it runs** | Mac only (host), ESP32 (firmware), interface, or several; which adapters it needs (radio, storage, HTTP/WS, OTA) |
 | **Hardware** | Simulated radio, the Dongle Max's radio over TCP, a USB EFR32 dongle, or the box itself; which real device (model) is needed for the demo, and whether the user has it. Flashing the Dongle Max needs the user's explicit yes (decision D6) |
-| **Memory and size** | What grows with devices, events or history, and its bound (the ESP32 has 2 MB of PSRAM); for the interface, its effect on the 170 KB gzip budget |
+| **Memory and size** | What grows with devices, events or history, and its bound (the ESP32 has 2 MB of PSRAM); for the interface, its effect on the 200 KB gzip budget |
 | **Security** | Signatures, keys, passwords, network exposure; no key in the repository |
 
 Stop asking when you could write the spec without guessing. Ask the user if they have anything to

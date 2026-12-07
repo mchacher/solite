@@ -26,6 +26,10 @@ pub const MAX_VALUES_FILE_BYTES: usize = 128 * 1024;
 /// The energy meters' counters (spec 096), a JSON object of at most `MAX_ENERGY_FILE_BYTES`, written
 /// at most every 30 minutes; on the box kept in the A/B slots of `energy.slots`. In the backup (spec 108).
 pub const ENERGY_FILE: &str = "energy.json";
+/// The box's health over time (spec 112): at most `MAX_HEALTH_DAYS` day summaries in compact rows,
+/// at most `MAX_HEALTH_FILE_BYTES`, written once a day (and at a stop that saves); on the box kept
+/// in the A/B slots of `health.slots`. Not in the backup; a factory reset keeps it.
+pub const HEALTH_FILE: &str = "health.json";
 /// The zones.
 pub const ZONES_FILE: &str = "zones.json";
 /// The equipments with their bindings.
@@ -349,6 +353,25 @@ pub fn load_energy(storage: &dyn Storage) -> Option<String> {
     }
 }
 
+/// The text of `health.json` (spec 112); none when there is no file, and none, logged, when it
+/// cannot be read or is over its cap: the history starts empty, the box is never stopped by it.
+pub fn load_health(storage: &dyn Storage) -> Option<String> {
+    let max = crate::trends::MAX_HEALTH_FILE_BYTES;
+    match storage.read_capped(HEALTH_FILE, max) {
+        Ok(Some(text)) => Some(text),
+        Ok(None) => {
+            if storage.over_cap(HEALTH_FILE, max).unwrap_or(false) {
+                log::warn!("health: file ignored: over {max} bytes");
+            }
+            None
+        }
+        Err(e) => {
+            log::warn!("health: file ignored: {e}");
+            None
+        }
+    }
+}
+
 /// The state and logs of the recipe instances (spec 066), a file an older release never reads.
 pub const RECIPE_STATE_FILE: &str = "recipe-state.json";
 
@@ -477,6 +500,7 @@ pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
     home.load_auth(load_auth(storage)?);
     home.load_sowel_link(load_sowel_link(storage));
     home.load_energy(load_energy(storage).as_deref(), now);
+    home.load_health(load_health(storage).as_deref());
     drop_foreign_users(storage, home.account().map(|a| &a.id));
     Ok(home)
 }

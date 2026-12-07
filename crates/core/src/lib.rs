@@ -43,5 +43,6 @@ pub mod settings;
 pub mod sort;
 pub mod storage_mount;
 pub mod supervisor;
+pub mod trends;
 pub mod update;
 pub mod zones;

@@ -120,13 +120,14 @@ Each of the three programs starts and says which tool it is, with its version:
   `state.slots`, a file of 528 KB reserved once and kept open, written in turn, each slot with a
   sequence number and a check (CRC); the energy counters (`energy.json`, spec 096) are kept the
   same way in two slots of `energy.slots`, a file of 16 KB of its own, made at its first save and
-  kept open. A save rewrites only the sectors of the slot it writes, never
+  kept open, and the health days (`health.json`, spec 112, see "Shows its health over time") in two
+  slots of `health.slots`, 16 KB, the same way. A save rewrites only the sectors of the slot it writes, never
   the partition's directory or allocation table, so a power cut during it loses that save only
   (the other slot, the previous save, is read at the next start) and never another file; the
   names stay the names of that content, and the Mac host keeps them as files. A
   `device-values.json`, `recipe-state.json` or `energy.json` file found on the box (an older
-  release's) is read first, then removed after the next save of its slots. If `state.slots` or
-  `energy.slots` cannot be made (a full partition), the box logs `slots: <reason>, saving as
+  release's) is read first, then removed after the next save of its slots. If `state.slots`,
+  `energy.slots` or `health.slots` cannot be made (a full partition), the box logs `slots: <reason>, saving as
   files` once and saves them as files. The
   first read of each at a start logs `slots: <name>: seq <n> in slot A|B, the other <seq m|invalid>`
   or `slots: <name>: empty`. Its
@@ -2138,8 +2139,59 @@ figures are never read by the request (a worker's stack is in PSRAM and must not
 they are read at start and after each write or removal, by the thread that did it, and kept.
 `internal.total` is read once by the box (`heap_caps_get_total_size`); the host and a box that does not give it answer `internal` `null`.
 The Resources page of Administration has a "Resources" card (four bars in %: the two memories, the recipes, the storage; the detail
-one click away, a bar per script recipe); the Plugins page of Administration lists
+one click away, a bar per script recipe) and, under it, the "Health over time" card (see "Shows its
+health over time"); the Plugins page of Administration lists
 the recipes (see "Shows the home in the browser").
+
+### Shows its health over time
+
+The engine's loop takes one sample a minute (spec 112, D140), on the Mac and on the box: the free
+internal RAM and PSRAM (the memory probe of the recipe installs; the Mac reads none), the longest
+wait for the home lock in that minute (the `load:` line keeps its maximum since the boot), the
+flash writes since the boot and the Wi-Fi station's RSSI (the box only), and the active link
+(`network`, spec 109; Ethernet is down while it has no speed). In safe mode the engine does not
+run: no sample, and that start is not counted in its day.
+
+- **The last 24 hours**, in RAM, lost at a restart: 48 half hours aligned on the clock's (:00,
+  :30, UTC), each with its lowest internal RAM and PSRAM in KB, its longest lock wait in ms, and
+  its link (the lowest RSSI in dBm on Wi-Fi, the minutes down on Ethernet). Before the clock is set
+  the minutes are kept in one pending half hour, joined to the first dated one. A fixed ring of
+  768 bytes.
+- **One summary per local day** (`home.timezone`, the day closing at its midnight, at the new
+  midnight after a change): the date, the lowest internal RAM and PSRAM, the longest lock wait,
+  the minutes up that day, the restarts with their reasons (each start of the engine adds one,
+  with the supervisor's boot cause, `power-on` included; at most 4 reasons named, the rest as
+  `other`), the flash writes of that day and the link (Wi-Fi with its worst RSSI, or Ethernet with
+  its minutes down). No day is dated before the clock is set; the minutes taken before belong to
+  the date the engine started on, and that day closes at the first dated sample when it is not
+  today. The last **30** days are kept in `health.json` (compact rows, about 2 KB, at most 8,128
+  bytes; on the box in `health.slots`), written **once a day**, when a day closes; a 31st drops
+  the oldest. A stop that saves (an asked restart, an update, the supervisor's last rung, the
+  console's `saves flush`) also writes the day so far, and the next start continues that record
+  (lowest of the lowests, the longest wait, the sums); a crash or a power cut loses the figures
+  since the last midnight, never a closed day. A file that cannot be read is logged
+  (`health: file ignored, an empty history: <reason>`) and the history starts empty. Not in the
+  backup; a factory reset keeps it.
+- `GET /api/v1/system/health` (a Solite route, administrator) answers `{"series": {"internalKb",
+  "psramKb", "lockMs", "link"}, "step": "PT30M", "from", "linkKind", "limits", "floors", "days",
+  "verdict"}`: each series 48 numbers or `null` (a half hour not measured) from `from` (ISO 8601,
+  the first half hour's start), `lockMs` with one decimal, `link` the lowest RSSI on Wi-Fi or the
+  minutes down on Ethernet (`null` for a half hour of the other kind); `linkKind` `wifi`,
+  `ethernet` or `null`; `limits` the colours' thresholds, `{"warning", "error"}` for `internalKb`
+  (80, 64), `psramKb` (30 % and 15 % of the PSRAM's total, `null` on the Mac), `lockMs` (20, 100),
+  `rssiDbm` (-70, -80) and `downMin` (1, 5); `floors` the dashed lines (`internalKb` 64,
+  `psramKb` the install reserve, `lockMs` 20, `rssiDbm` -70); `days` newest first, today on top
+  once the clock is set, each `{"date", "internalMinKb", "psramMinKb", "lockMaxMs", "uptimeMin",
+  "restarts": [{"reason", "count"}], "incidents", "flashWrites", "link": {"kind": "wifi",
+  "worstRssi"} | {"kind": "ethernet", "downMin"} | null, "today": true}` (`today` only on today;
+  `incidents` the restarts whose reason the supervisor counts toward the safe mode); `verdict`
+  `{"kind": "empty"}`, `{"kind": "stable", "days"}` or `{"kind": "watch", "signal", "value",
+  "days"}`. Stable is every day green and the internal RAM's lowest down by 4 KB at most from the
+  first day to the last; otherwise the reddest signal, ties in this order: `restarts` (incidents:
+  1 in a day is orange, 2 red), `internalLow`, `internalDown` (more than 4 KB, orange), `psramLow`,
+  `lockSlow`, `wifiWeak` or `ethernetDown`. Lower is worse for the memories and the RSSI (red under
+  `error`, orange under `warning`), higher for the wait and the minutes down (red above `error`,
+  orange from `warning`).
 
 ### Shows the home in the browser
 
@@ -2454,8 +2506,8 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   sunset 16:58, day" (commas), live from the root zone; "Set the location to get the sun times" when
   unknown. **Sowel** (`#/sowel`): the **Link with Sowel** card. **Version** (`#/version`, Sowel's
   `VersionPage` and its version card): the card holds the **version badge** (below), then the
-  **Updates** card and the **Restart** card. **Resources** (`#/resources`): the **Resources** card and the
-  **Health** card. **Backup** (`#/backup`): the Backup card, then the **Factory reset** card in the
+  **Updates** card and the **Restart** card. **Resources** (`#/resources`): the **Resources** card, the
+  **Health over time** card and the **Health** card. **Backup** (`#/backup`): the Backup card, then the **Factory reset** card in the
   error colour. `#/settings` is My account (spec 077); an old link with Sowel's `?tab=` lands
   where Sowel's `legacySettingsTarget` sends it for an administrator (`general` on `#/house`,
   `system` on `#/version`), on My account for a standard user.
@@ -2512,6 +2564,22 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   "Each recipe": one bar per script recipe with its name (its id when the plugins list has none) and
   the % of its own limit, no version; a refused or failed recipe shows its state and reason in the
   error colour; the catalogue's last read and why a read failed at the foot. French and English.
+  The **Health over time** card (Resources page, spec 112) shows `GET /api/v1/system/health`, read
+  once when the page opens: four rows of the last 24 hours, Fast memory, lowest; Memory, lowest;
+  Responsiveness, longest wait; and Wi-Fi signal, weakest (or Ethernet, time down), each with the
+  last value at its right and a line of the 48 half hours under it (gaps where not measured),
+  coloured by the last value against `limits`, with its floor as a thin dashed line (none for
+  Ethernet); a pointer over the line, a tap or the arrow keys show that half hour's time and
+  value in place of the last one; a row whose series has no value is not shown (the Mac's
+  memories and link), and with none at all the card says "Collecting: the first point in up to
+  30 minutes.". Under a line, "Last 30 days": the verdict ("Stable today", "Stable over the last 7
+  days", "Watch: fast memory down 9 KB in 7 days", "Watch: 1 restart after an incident"...), then
+  a table, newest first, "Today" on top, a date missing between the newest and the oldest as
+  "Off", at most 31 rows: day, fast memory, memory, longest wait, time up ("24 h" for a whole
+  day), restarts (coloured by the incidents; the reasons on hover and on a tap) and network (the
+  worst RSSI or "<n> min down"), each figure coloured by `limits`; on a phone the table scrolls
+  sideways inside the card while the rows and the verdict stay. Until a day has closed the card
+  says "The first day closes at midnight.". French and English ("Santé dans le temps").
   The **Health** card (Resources page, spec 065) shows `GET /api/v1/system/supervisor`:
   the mode (a safe mode in the error colour, with a line saying the engine is stopped, the interface and the updates still work, and the
   box tries again by itself), why the box last started, the last incident (`None` when there is none; a reason the interface does not
@@ -3489,3 +3557,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 100 | The link with Sowel, increment 110a: attached, the box's interface stays editable (no read-only rule, no banner), Sowel's token has a standard session's rights plus its own detach instead of an administrator's, and the card shows the page's address with the pairing code |
 | 103 | The Sowel link card redone: the box's IPv4 address first (read on the request's socket) with its name under it and Copy buttons, a time-left bar, the attached card's Connexion line, a one-sentence detach confirmation; « Solite » for « boîtier » / « box » in the interface |
 | 109 | Ethernet: the cable tested at boot (`auto`), Ethernet started for a cable or the choice `ethernet` with DHCP and the box's one name, a first install by cable with no Wi-Fi step, `solite.local` beside `solite-<6 hex>.local`, a lost cable restarting the box on Wi-Fi once per power-on, the active link in the Resources card |
+| 112 | The box's health over time: 48 half hours of its memories, lock wait and link in RAM, 30 day summaries in `health.json` written once a day, `GET /system/health` and the "Health over time" card with its verdict and its table |

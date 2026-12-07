@@ -7,8 +7,9 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-/// The six longest times the loop and the recipes' task saw, since the meter was made. Fixed
-/// memory: six `AtomicU32` (24 bytes), nothing grows.
+/// The six longest times the loop and the recipes' task saw, since the meter was made, and the
+/// lock wait's window of the health sample (spec 112). Fixed memory: seven `AtomicU32` (28 bytes),
+/// nothing grows.
 #[derive(Debug, Default)]
 pub struct LoadMeter {
     lock_wait: AtomicU32,
@@ -19,6 +20,8 @@ pub struct LoadMeter {
     recipe_call: AtomicU32,
     /// The longest hold of the home lock by the recipes' task: one plan, host call or apply.
     recipe_lock: AtomicU32,
+    /// The longest lock wait since the health sample last took it (spec 112): the minute's.
+    lock_wait_window: AtomicU32,
 }
 
 /// A copy of the six maxima, in microseconds, for printing.
@@ -46,12 +49,21 @@ impl LoadMeter {
             save: AtomicU32::new(0),
             recipe_call: AtomicU32::new(0),
             recipe_lock: AtomicU32::new(0),
+            lock_wait_window: AtomicU32::new(0),
         }
     }
 
     /// The wait to take the home lock.
     pub fn record_lock_wait(&self, d: Duration) {
         self.lock_wait.fetch_max(micros(d), Ordering::Relaxed);
+        self.lock_wait_window
+            .fetch_max(micros(d), Ordering::Relaxed);
+    }
+
+    /// The longest lock wait since the last call, in microseconds, and the window started again
+    /// (the health sample's, spec 112); the maximum since boot is not touched.
+    pub fn take_lock_wait_window(&self) -> u32 {
+        self.lock_wait_window.swap(0, Ordering::Relaxed)
     }
 
     /// The time the home lock was held.

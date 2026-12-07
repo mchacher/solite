@@ -5,11 +5,13 @@
 // references the chunk) or through a static import of a first-load script.
 // Spec 101: the setup hotspot's page (wifi.html, a second entry) has a first load of its own, under
 // 25 KB gzip: a phone's sign-in sheet loads it, and the box serves it from its flash.
+// D140 (spec 112): the main budget is 200 KB gzip (170 before), the 5 MB application slots of
+// spec 107 (D136) having left the image room.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 
-const BUDGET_BYTES = 170 * 1024;
+const BUDGET_BYTES = 200 * 1024;
 const WIFI_BUDGET_BYTES = 25 * 1024;
 const dist = new URL("../dist/", import.meta.url).pathname;
 
