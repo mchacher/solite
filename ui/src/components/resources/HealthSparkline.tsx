@@ -27,6 +27,8 @@ interface HealthSparklineProps {
   label: string;
   active: number | null;
   onActive: (index: number | null) => void;
+  /** The scale, in the values' unit; fitted to the values and the floor when not given (spec 113). */
+  scale?: { min: number; max: number } | null;
   /** A short tick at the top of a point (the 30-day view's days with an incident). */
   marks?: (Tone | null)[];
 }
@@ -38,6 +40,7 @@ export function HealthSparkline({
   label,
   active,
   onActive,
+  scale,
   marks,
 }: HealthSparklineProps) {
   const last = values.length - 1;
@@ -46,8 +49,8 @@ export function HealthSparkline({
     const known = values.filter((v): v is number => v !== null);
     if (known.length === 0) return null;
     const all = floor === null || floor === undefined ? known : [...known, floor];
-    const min = Math.min(...all);
-    const max = Math.max(...all);
+    const min = scale ? scale.min : Math.min(...all);
+    const max = scale ? scale.max : Math.max(...all);
     const range = max - min || 1;
     const usable = HEIGHT - PADDING * 2;
     const x = (i: number) => (last > 0 ? (i / last) * WIDTH : WIDTH / 2);
@@ -75,7 +78,7 @@ export function HealthSparkline({
     flush();
     const floorY = floor === null || floor === undefined ? null : round(y(floor));
     return { path: segments.join(" "), floorY, x, y };
-  }, [values, floor, last]);
+  }, [values, floor, last, scale]);
 
   if (!drawing) return null;
 

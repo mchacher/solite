@@ -38,7 +38,7 @@ const HEALTH = {
 };
 
 describe("ResourcesPage (spec 073, R2)", () => {
-  it("shows the Resources card, the Health over time card (spec 112) and the Health card", async () => {
+  it("shows the one Resources card (spec 113), then the Health card", async () => {
     mockApi({
       "GET /api/v1/system/resources": {
         body: {
@@ -55,7 +55,10 @@ describe("ResourcesPage (spec 073, R2)", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Resources" })).toBeTruthy();
     expect(await screen.findByRole("heading", { level: 2, name: "Resources" })).toBeTruthy();
     expect(await screen.findByRole("heading", { level: 2, name: "Health" })).toBeTruthy();
-    expect(await screen.findByRole("heading", { level: 2, name: "Health over time" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { level: 2, name: "Health over time" })).toBeNull();
+    await screen.findByRole("heading", { level: 2, name: "Health" });
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(["Resources", "Health"]);
     expect(await screen.findByTestId("health-empty")).toBeTruthy();
     // The host reads no memory: the Recipes bar only.
     expect(await screen.findByText("Recipes")).toBeTruthy();
