@@ -7,6 +7,13 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.14.1 (2026-12-07)
+
+One card for the box's resources.
+
+- **Resources in one card**: Settings > Resources shows one card instead of two: the fast memory and the memory in % used, the responsiveness and the network over the last 24 hours or 30 days, then the recipes and the storage. The details of each day and of each recipe open on demand.
+- **Security**: the JSON library is updated for two flaws published on 2026-12-07.
+
 ## 0.14.0 (2026-12-07)
 
 The box on a cable, and its health over a month.
