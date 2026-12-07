@@ -44,6 +44,7 @@ pub(crate) fn counted<T>(result: T) -> T {
 }
 
 /// The writes to `/data` since boot, for the health samples (spec 112).
+#[cfg(feature = "radio")]
 pub fn writes_since_boot() -> u32 {
     WRITES.count()
 }
