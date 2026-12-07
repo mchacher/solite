@@ -7,6 +7,17 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.14.0 (2026-12-07)
+
+The box on a cable, and its health over a month.
+
+- **Ethernet**: plug a network cable before switching the box on and it uses it, no Wi-Fi needed, even for the first install. If the cable is pulled, the box restarts once on Wi-Fi.
+- **`http://solite.local`**: the box answers at this short address as well as at its own `solite-xxxxxx.local`, so a first install needs no name to copy.
+- **Health over time**: Settings > Resources shows four lines, the fast memory, the memory, the responsiveness and the network, over the last 24 hours or the last 30 days, with a one-line verdict ("Stable over the last 30 days" or what to watch); the details of each day open on demand.
+- **A complete backup**: the backup file also keeps the installed recipes, the energy counters, the user accounts (on request) and the network settings (on request), so a box replaced or reflashed gets everything back.
+- **Room for what comes next**: the firmware is about 250 KB smaller, and a box flashed from this release has application slots of 5 MB. A box updated from the interface keeps its 4 MB slots and works as before; this image fits them.
+- **Steadier with many recipes**: the recipes' shared memory is set so the box keeps room for everything else, even in the worst case.
+
 ## 0.13.0 (2026-12-06)
 
 The box joins Sowel, and runs on its own.
