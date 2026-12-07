@@ -25,12 +25,15 @@
 | core health_trends | Samples before the clock is set | no day, nothing to write; the minutes in the first dated half hour and in today |
 | core health_trends | Clock set at 00:20 after a start at 23:40 | the 6th closed with the start's restart; today the 7th |
 | core health_trends | A stop writes the day; a watchdog restart the same day | one record continued: minimums, maximum, uptime and writes summed, both restarts |
+| core health_trends | Boots 2 to 4 panic before their first sample, boot 5 the safe mode's retry | the day counts 3 `panic` and the retry; verdict `restarts`; the next start misses none |
+| core health_trends | A new power-on's boot 3, the file from an earlier power-on | `power-on` 1 and 2 under the last incident |
+| core health_trends | Ethernet down 2 minutes, restart on Wi-Fi | the day keeps both figures; the answer's link has both; verdict `ethernetDown` |
 | core health_trends | Flash count across midnight | each day its own writes |
 | core health_trends | Six restarts of five reasons | four named, one `other`; incidents counted |
 | core health_trends | 31 days closed | 30 kept, the oldest dropped; the file under half its cap |
 | core health_trends | A file with days out of order and gaps | in date order, the gaps absent |
 | core health_trends | Not JSON, another version, no days, over the cap; a bad row | an error (empty history); the row skipped |
-| core health_trends | A row written and read | the same record |
+| core health_trends | A row written and read typed | the same record, both link figures |
 | core health_trends | Seven green days, drop 4 KB / 9 KB | stable 7 / watch `internalDown` 9 |
 | core health_trends | Red RAM and orange wait; an incident and a wait; power-on and asked | `internalLow`; `restarts`; stable |
 | core health_trends | Each threshold at its edge | orange or red where the limits say |
@@ -48,15 +51,17 @@
 | core health_trends_home | The route: administrator, no token, other methods | 200 with the answer, 401, 405 |
 | core users, sowel_link | A standard session and Sowel's token on the route | 403 |
 | core memory_worst_case | 30 longest days, 48 points, the answer | under the ceiling, not raised |
-| ui HealthTrendsCard | The box's figures | four rows, today's value, tones, four dashed floors |
+| ui HealthTrendsCard | The box's figures, by default | the verdict, four lines over 24 h, tones, four dashed floors; no table, the disclosure closed |
+| ui HealthTrendsCard | The toggle on 30 days, the pointer on the first day | one point a day, today's value, four incident marks, the date and value; back to 24 h |
 | ui HealthTrendsCard | Pointer over a half hour, leave, arrow key | its time and value, coloured; today's back; the keys walk |
-| ui HealthTrendsCard | Three days with a gap | today on top, "Off", red cells, "24 h", the restart cell's reasons on a tap |
-| ui HealthTrendsCard | Watch, stable, a drop | the verdict's line |
-| ui HealthTrendsCard | Nothing measured, no day | the two empty states, no table |
-| ui HealthTrendsCard | The Mac | only the lock row; "Stable today"; the first-day line |
-| ui HealthTrendsCard | A phone's width | the table scrolls inside its own wrapper; verdict and rows outside it |
+| ui HealthTrendsCard | The disclosure opened, then closed | today on top, "Off", red cells, "24 h", the restart cell's reasons on a tap; the table gone |
+| ui HealthTrendsCard | A day that lost its cable | "-55 dBm, Ethernet 2 min down", orange; "The Ethernet cable was lost (1)" |
+| ui HealthTrendsCard | Stable, a drop | the verdict's line |
+| ui HealthTrendsCard | Nothing measured, no day; then 30 days | collecting, no verdict, no disclosure; the first-day line |
+| ui HealthTrendsCard | The Mac | only the lock row; "Stable today" |
+| ui HealthTrendsCard | A phone's width | the table scrolls inside its own wrapper; verdict and lines outside it |
 | ui HealthTrendsCard | French | the texts in French |
-| ui HealthTrendsCard | The route fails | the error, no row, no table |
+| ui HealthTrendsCard | The route fails | the error, no line, no table |
 | ui HealthTrendsCard | The colours at the limits; the table's off days | as the limits; gaps filled, 31 rows at most |
 | ui ResourcesPage | The page | the new card between Resources and Health |
 | box | After an hour; the morning after | two points per series; the first day closed, `flash:` +1 for it |

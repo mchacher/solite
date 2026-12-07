@@ -111,6 +111,15 @@ pub fn set_supervision(home: &mut Home) {
     home.set_supervision(status());
 }
 
+/// Gives the home this start's place among the box's (spec 112), once, at the engine's start: the
+/// health days count from it the starts that ended before their first sample.
+pub fn set_boot_run(home: &mut Home) {
+    if let Some(supervisor) = SUPERVISOR.get() {
+        let run = lock(supervisor).boot_run();
+        home.set_boot_run(run);
+    }
+}
+
 /// Keeps the served home's status current: the tick refreshes it every `STATUS_REFRESH_S`.
 pub fn watch_home(home: &Arc<Mutex<Home>>) {
     let _ = HOME.set(Arc::clone(home));

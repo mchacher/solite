@@ -12,11 +12,13 @@ mod answer;
 mod day;
 
 pub use answer::{Band, Limits, Signal, Tone, Verdict, limits, verdict};
-pub use day::{DayLink, DaySummary, MAX_NAMED_RESTARTS, OTHER_REASON, is_incident};
+pub use day::{
+    DayLink, DaySummary, LinkKind, MAX_NAMED_RESTARTS, OTHER_REASON, RowIn, is_incident,
+};
 
 use std::collections::VecDeque;
 
-use serde_json::Value;
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::energy::periods::periods_at;
 use crate::home::CLOCK_SET_AFTER_MS;
@@ -235,23 +237,18 @@ impl Today {
         match sample.link {
             LinkSample::None => {}
             LinkSample::Wifi { rssi } => {
-                let worst = match s.link {
-                    DayLink::Wifi { worst_rssi } => worst_rssi,
-                    _ => None,
+                let worst = match (s.link.rssi(), rssi) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, None) => a,
+                    (None, b) => b,
                 };
-                s.link = DayLink::Wifi {
-                    worst_rssi: match (worst, rssi) {
-                        (Some(a), Some(b)) => Some(a.min(b)),
-                        (a, None) => a,
-                        (None, b) => b,
-                    },
-                };
+                s.link.kind = LinkKind::Wifi;
+                s.link.worst_rssi = Some(worst);
             }
             LinkSample::Ethernet { up } => {
-                if !matches!(s.link, DayLink::Ethernet { .. }) {
-                    s.link = DayLink::Ethernet { down_min: 0 };
-                    self.down_ms = 0;
-                }
+                // The minutes down stay in the day after a switch to Wi-Fi (a lost cable).
+                s.link.kind = LinkKind::Ethernet;
+                s.link.down_min.get_or_insert(0);
                 if !up {
                     self.down_ms = self.down_ms.saturating_add(elapsed_ms);
                 }
@@ -267,11 +264,9 @@ impl Today {
             let writes = last.saturating_sub(base);
             day.flash_writes = Some(day.flash_writes.unwrap_or(0).saturating_add(writes));
         }
-        if let DayLink::Ethernet { down_min } = day.link {
+        if let Some(down) = day.link.down_min {
             let added = u16::try_from(self.down_ms / 60_000).unwrap_or(u16::MAX);
-            day.link = DayLink::Ethernet {
-                down_min: down_min.saturating_add(added),
-            };
+            day.link.down_min = Some(down.saturating_add(added));
         }
         day
     }
@@ -292,6 +287,25 @@ pub struct HealthTrends {
     link_kind: u8,
     /// A closed day not written yet.
     unsaved: bool,
+    /// This run's place among the box's starts, from the supervisor (`None` on the Mac), and the
+    /// last incident it kept: the starts missed since the run the file last saw are counted at
+    /// the first sample.
+    run: Option<BootRun>,
+    last_incident: Option<&'static str>,
+    /// The run the file last saw (its restart counted in the file).
+    kept_run: Option<BootRun>,
+    /// True while this run's restart is in today's part (not yet in a closed day).
+    restart_in_today: bool,
+}
+
+/// A start of the engine as the supervisor's kept record counts it (spec 112): the boots since
+/// the power-on, this one included, and the supervisor clock at this boot (milliseconds since the
+/// power-on, across restarts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootRun {
+    pub boots: u32,
+    pub clock_ms: u64,
 }
 
 impl Default for HealthTrends {
@@ -310,6 +324,50 @@ impl HealthTrends {
             last_mono: None,
             link_kind: KIND_NONE,
             unsaved: false,
+            run: None,
+            last_incident: None,
+            kept_run: None,
+            restart_in_today: false,
+        }
+    }
+
+    /// This run's place among the box's starts, and the supervisor's last incident (the box,
+    /// before the first sample).
+    pub fn set_run(&mut self, run: BootRun, last_incident: Option<&'static str>) {
+        self.run = Some(run);
+        self.last_incident = last_incident;
+    }
+
+    /// Keeps the run another (empty) trends was given, for a load after it.
+    pub fn take_run_from(&mut self, other: &HealthTrends) {
+        self.run = other.run;
+        self.last_incident = other.last_incident;
+    }
+
+    /// The starts that ended before their first sample since the run the file last saw (a crash
+    /// loop into the safe mode): counted in today's part, as the supervisor's last incident (`other`
+    /// when it kept none). A boot count lower than the file's, or a supervisor clock gone back, is a
+    /// new power-on: its first start was the power-on.
+    fn add_missed(&self, day: &mut DaySummary) {
+        let Some(run) = self.run else {
+            return;
+        };
+        let same_power_on = self
+            .kept_run
+            .filter(|kept| run.boots > kept.boots && run.clock_ms >= kept.clock_ms);
+        let missed = match same_power_on {
+            Some(kept) => run.boots - kept.boots - 1,
+            None => {
+                let before = run.boots.saturating_sub(1);
+                if before > 0 {
+                    day.add_restart("power-on", 1);
+                }
+                before.saturating_sub(1)
+            }
+        };
+        if missed > 0 {
+            let count = u16::try_from(missed).unwrap_or(u16::MAX);
+            day.add_restart(self.last_incident.unwrap_or(OTHER_REASON), count);
         }
     }
 
@@ -335,8 +393,10 @@ impl HealthTrends {
         if self.today.is_none() {
             // The engine's start: its writes since boot belong to this day.
             let mut today = Today::new(0, sample.flash_writes.map(|_| 0));
+            self.add_missed(&mut today.summary);
             today.summary.add_restart(boot_cause, 1);
             self.today = Some(today);
+            self.restart_in_today = true;
         }
         self.link_kind = match sample.link {
             LinkSample::None => KIND_NONE,
@@ -365,6 +425,7 @@ impl HealthTrends {
                 .or(sample.flash_writes);
             if let Some(today) = self.today.take() {
                 self.close(today.snapshot());
+                self.restart_in_today = false;
             }
             let mut today = Today::new(mono, base);
             today.dated = true;
@@ -462,19 +523,35 @@ impl HealthTrends {
         self.unsaved = true;
     }
 
-    /// `health.json`: the closed days, and today's so far with `with_today`.
+    /// `health.json`: the closed days, today's so far with `with_today`, and the run whose restart
+    /// they hold (this one once its restart is written, else the one the file saw). Serialized
+    /// from the records into one buffer, no JSON tree.
     pub fn file_json(&self, with_today: bool) -> String {
-        let mut rows: Vec<Value> = self.days.iter().map(DaySummary::to_row).collect();
-        if with_today && let Some(today) = self.today() {
-            rows.push(today.to_row());
+        let today = if with_today { self.today() } else { None };
+        let written = !self.restart_in_today || today.is_some();
+        let run = if written && self.today.is_some() {
+            self.run.or(self.kept_run)
+        } else {
+            self.kept_run
+        };
+        let file = FileOut {
+            version: FILE_VERSION,
+            run,
+            days: DaysOut {
+                days: &self.days,
+                today,
+            },
+        };
+        let mut out = Vec::with_capacity(MAX_HEALTH_FILE_BYTES / 2);
+        if serde_json::to_writer(&mut out, &file).is_err() {
+            return String::new();
         }
-        let file = serde_json::json!({"version": FILE_VERSION, "days": rows});
-        file.to_string()
+        String::from_utf8(out).unwrap_or_default()
     }
 
     /// The days of `health.json`; a file that is not one is the error (the caller logs it and
-    /// keeps an empty history). A row that is not one is skipped; past `MAX_HEALTH_DAYS` the oldest
-    /// are dropped.
+    /// keeps an empty history). A row that is not one (its length, a date, a figure out of range)
+    /// is skipped; past `MAX_HEALTH_DAYS` the oldest are dropped. Read typed, the texts borrowed.
     pub fn load(&mut self, text: &str) -> Result<(), String> {
         if text.len() > MAX_HEALTH_FILE_BYTES {
             return Err(format!(
@@ -482,16 +559,13 @@ impl HealthTrends {
                 text.len()
             ));
         }
-        let file: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if file.get("version").and_then(Value::as_u64) != Some(FILE_VERSION) {
+        let file: FileIn = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if file.version != FILE_VERSION {
             return Err("not version 1".to_string());
         }
-        let rows = file
-            .get("days")
-            .and_then(Value::as_array)
-            .ok_or("no days")?;
-        for row in rows {
-            match DaySummary::from_row(row) {
+        self.kept_run = file.run;
+        for row in file.days {
+            match row.0 {
                 Some(day) => self.insert(day),
                 None => log::warn!("health: a day of the file skipped"),
             }
@@ -521,4 +595,33 @@ impl HealthTrends {
             _ => None,
         }
     }
+}
+
+/// `health.json` as it is written.
+#[derive(Serialize)]
+struct FileOut<'a> {
+    version: u64,
+    run: Option<BootRun>,
+    days: DaysOut<'a>,
+}
+
+/// The closed days then today's, as one list.
+struct DaysOut<'a> {
+    days: &'a VecDeque<DaySummary>,
+    today: Option<DaySummary>,
+}
+
+impl Serialize for DaysOut<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.days.iter().chain(self.today.iter()))
+    }
+}
+
+/// `health.json` as it is read.
+#[derive(Deserialize)]
+struct FileIn {
+    version: u64,
+    #[serde(default)]
+    run: Option<BootRun>,
+    days: Vec<RowIn>,
 }

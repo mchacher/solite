@@ -3424,7 +3424,13 @@ later.
   `energy.slots`, so FatFS's `max_files` goes from 7 to 8), compact rows of about 2 KB (at most
   8,128 bytes). A stop that saves also writes the day so far, and the next start continues that
   record; a crash or a power cut loses the figures since midnight, never a closed day. Each start
-  of the engine adds one restart to its day with the supervisor's boot cause. `GET
+  of the engine adds one restart to its day with the supervisor's boot cause; the starts that
+  ended before their first sample (a crash loop into the safe mode) are counted at the next
+  first sample from the supervisor's kept record (its boots since the power-on, against the run
+  the file holds). A day that changed link keeps both figures (a lost cable's minutes down beside
+  the Wi-Fi's RSSI). The file is written and read typed, never as a JSON tree (its small nodes
+  would go to internal RAM on the box). The card shows by default the verdict and the four lines,
+  over 24 h or 30 days, the per-day table behind a closed disclosure (the user, 2026-12-07). `GET
   /api/v1/system/health` (Solite's own, administrator) serves the half hours, the days newest
   first, the colour limits and a verdict the core computes ("stable over N days" or the worst
   signal). The Resources page shows it in a "Health over time" card. **The interface's first-load
@@ -3442,9 +3448,9 @@ later.
   rename could lose the directory entry, the risk spec 089 removed); the days in `energy.slots`
   (a region more changes its size, and a remade file would lose the counters).
 - **Checked by**: `crates/core/tests/health_trends.rs` (the half hours, the day's close at midnight,
-  a time zone change and a late clock, a restart merged, the flash writes per day, the four named
+  a time zone change and a late clock, a restart merged, the starts that crashed before their first sample and a new power-on's, a lost cable's minutes kept on Wi-Fi, the flash writes per day, the four named
   reasons, the ring at 30, the file, the verdict and its thresholds, the answer),
   `crates/core/tests/health_trends_home.rs` (the probe, the feed and the link, the saver's one
   write a day and the stop's, the read back, the route), `crates/core/tests/memory_worst_case.rs`
-  (30 days of the longest rows and every half hour, 1,612 bytes more, under the ceiling, which was
+  (30 days of the longest rows and every half hour, 1,860 bytes more, under the ceiling, which was
   not raised), `HealthTrendsCard.test.tsx`.

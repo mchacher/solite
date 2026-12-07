@@ -1,8 +1,8 @@
-// The 24 hours of one health figure (spec 112, R4): the equipment page's `Sparkline` drawing (Sowel's
+// One health figure over 24 hours or 30 days (spec 112, R4): the equipment page's `Sparkline` drawing (Sowel's
 // component, ported unchanged and bound to an equipment's series, so not reused as is) with what
 // the health rows add: the values given, half hours not measured left as gaps, a thin dashed line
-// for the floor, the line coloured by its tone, and the half hour under the pointer (hover, tap,
-// or the arrow keys) handed to the row, which shows its time and value.
+// for the floor, the line coloured by its tone, the 30-day view's incident marks, and the point
+// under the pointer (hover, tap, or the arrow keys) handed to the row, which shows its value.
 import { useMemo } from "react";
 
 export type Tone = "success" | "warning" | "error";
@@ -27,6 +27,8 @@ interface HealthSparklineProps {
   label: string;
   active: number | null;
   onActive: (index: number | null) => void;
+  /** A short tick at the top of a point (the 30-day view's days with an incident). */
+  marks?: (Tone | null)[];
 }
 
 export function HealthSparkline({
@@ -36,6 +38,7 @@ export function HealthSparkline({
   label,
   active,
   onActive,
+  marks,
 }: HealthSparklineProps) {
   const last = values.length - 1;
 
@@ -116,6 +119,21 @@ export function HealthSparkline({
           strokeDasharray="3 3"
           vectorEffect="non-scaling-stroke"
         />
+      )}
+      {marks?.map((mark, i) =>
+        mark ? (
+          <line
+            key={i}
+            data-testid="health-mark"
+            x1={drawing.x(i)}
+            x2={drawing.x(i)}
+            y1={0}
+            y2={6}
+            stroke={STROKE[mark]}
+            strokeWidth="2"
+            vectorEffect="non-scaling-stroke"
+          />
+        ) : null,
       )}
       <path
         d={drawing.path}

@@ -56,7 +56,7 @@ describe("ResourcesPage (spec 073, R2)", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Resources" })).toBeTruthy();
     expect(await screen.findByRole("heading", { level: 2, name: "Health" })).toBeTruthy();
     expect(await screen.findByRole("heading", { level: 2, name: "Health over time" })).toBeTruthy();
-    expect(await screen.findByTestId("health-collecting")).toBeTruthy();
+    expect(await screen.findByTestId("health-empty")).toBeTruthy();
     // The host reads no memory: the Recipes bar only.
     expect(await screen.findByText("Recipes")).toBeTruthy();
     expect(screen.queryByText("Memory")).toBeNull();

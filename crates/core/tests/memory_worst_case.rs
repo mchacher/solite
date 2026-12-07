@@ -808,11 +808,13 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
                 ],
                 4_294_967_294u32,
                 "w",
-                -128
+                -128,
+                65535,
+                1
             ])
         })
         .collect();
-    let health_text = json!({"version": 1, "days": rows}).to_string();
+    let health_text = json!({"version": 1, "run": {"boots": 4_294_967_295u32, "clockMs": u64::MAX}, "days": rows}).to_string();
     drop(rows);
     assert!(
         health_text.len() <= MAX_HEALTH_FILE_BYTES,

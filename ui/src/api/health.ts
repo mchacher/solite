@@ -15,8 +15,15 @@ export interface HealthRestart {
   count: number;
 }
 
-export type HealthLink =
-  { kind: "wifi"; worstRssi: number | null } | { kind: "ethernet"; downMin: number } | null;
+/** The day's last link kind, with each figure the day has: a day that lost its cable and went on
+ * over Wi-Fi keeps its minutes down beside its RSSI. */
+export type HealthLink = {
+  kind: "wifi" | "ethernet";
+  /** Present once Wi-Fi was the link that day; `null` while never joined. */
+  worstRssi?: number | null;
+  /** Present once Ethernet was the link that day. */
+  downMin?: number;
+} | null;
 
 /** One local day; `null` where the platform reads nothing (the Mac's memories). */
 export interface HealthDay {

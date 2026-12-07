@@ -5,7 +5,9 @@
 //! Memory: a record is fixed (no heap), about 56 bytes; the restarts are at most
 //! `MAX_NAMED_RESTARTS` reasons and one count of the others.
 
-use serde_json::Value;
+use serde::de::{DeserializeSeed, IgnoredAny, SeqAccess, Visitor};
+use serde::ser::{SerializeSeq, SerializeTuple};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::energy::periods::{Day, day_text, pack_day, parse_day, unpack_day};
 use crate::supervisor::Reason;
@@ -21,34 +23,72 @@ pub const OTHER_REASON: &str = "other";
 /// The longest day, in minutes.
 const DAY_MINUTES: u32 = 1440;
 
-/// The link of a day: Wi-Fi with its worst RSSI (dBm), or Ethernet with its minutes down.
+/// The kind of a day's last link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum DayLink {
+pub enum LinkKind {
     #[default]
     None,
-    Wifi {
-        worst_rssi: Option<i16>,
-    },
-    Ethernet {
-        down_min: u16,
-    },
+    Wifi,
+    Ethernet,
+}
+
+/// The link of a day: the kind of its last link, the worst Wi-Fi RSSI (dBm) and the Ethernet's
+/// minutes down. Both figures are kept when the day changed link (a lost cable restarts the box on
+/// Wi-Fi, spec 109: the minutes down stay in the day).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DayLink {
+    pub kind: LinkKind,
+    /// Some once Wi-Fi was the link that day (`Some(None)`: never joined).
+    pub worst_rssi: Option<Option<i16>>,
+    /// Some once Ethernet was the link that day.
+    pub down_min: Option<u16>,
 }
 
 impl DayLink {
-    /// Two parts of one day: the same kind merges (the worse RSSI, the minutes summed); another
-    /// kind gives the newer part's.
+    /// A day on Wi-Fi alone.
+    pub fn wifi(worst_rssi: Option<i16>) -> DayLink {
+        DayLink {
+            kind: LinkKind::Wifi,
+            worst_rssi: Some(worst_rssi),
+            down_min: None,
+        }
+    }
+
+    /// A day on Ethernet alone.
+    pub fn ethernet(down_min: u16) -> DayLink {
+        DayLink {
+            kind: LinkKind::Ethernet,
+            worst_rssi: None,
+            down_min: Some(down_min),
+        }
+    }
+
+    /// The worst RSSI of the day, when Wi-Fi was joined.
+    pub fn rssi(&self) -> Option<i16> {
+        self.worst_rssi.flatten()
+    }
+
+    /// Two parts of one day: the newer part's kind (when it had a link), the worse RSSI, the
+    /// minutes down summed.
     fn merge(self, newer: DayLink) -> DayLink {
-        match (self, newer) {
-            (DayLink::Wifi { worst_rssi: a }, DayLink::Wifi { worst_rssi: b }) => DayLink::Wifi {
-                worst_rssi: min_opt(a, b),
+        let worst_rssi = match (self.worst_rssi, newer.worst_rssi) {
+            (Some(a), Some(b)) => Some(min_opt(a, b)),
+            (a, None) => a,
+            (None, b) => b,
+        };
+        let down_min = match (self.down_min, newer.down_min) {
+            (Some(a), Some(b)) => Some(a.saturating_add(b)),
+            (a, None) => a,
+            (None, b) => b,
+        };
+        DayLink {
+            kind: if newer.kind == LinkKind::None {
+                self.kind
+            } else {
+                newer.kind
             },
-            (DayLink::Ethernet { down_min: a }, DayLink::Ethernet { down_min: b }) => {
-                DayLink::Ethernet {
-                    down_min: a.saturating_add(b),
-                }
-            }
-            (old, DayLink::None) => old,
-            (_, new) => new,
+            worst_rssi,
+            down_min,
         }
     }
 }
@@ -133,7 +173,7 @@ impl DaySummary {
             restarts: [(0, 0); MAX_NAMED_RESTARTS],
             other_restarts: 0,
             flash_writes: None,
-            link: DayLink::None,
+            link: DayLink::default(),
         }
     }
 
@@ -225,82 +265,186 @@ impl DaySummary {
 
     // ---- The file's compact row ----
 
-    /// `[date, internalMinKb, psramMinKb, lockMaxUs, uptimeMin, [[reason, count]...],
-    /// flashWrites, link, linkValue]`; `link` is `"w"`, `"e"` or `null`.
-    pub fn to_row(&self) -> Value {
-        let restarts: Vec<Value> = self
-            .restarts()
-            .into_iter()
-            .map(|(reason, count)| Value::from(vec![Value::from(reason), Value::from(count)]))
-            .collect();
-        let (kind, value) = match self.link {
-            DayLink::None => (Value::Null, Value::Null),
-            DayLink::Wifi { worst_rssi } => (Value::from("w"), Value::from(worst_rssi)),
-            DayLink::Ethernet { down_min } => (Value::from("e"), Value::from(down_min)),
+    /// A link given back from a row's three fields.
+    fn link_of(
+        kind: Option<&str>,
+        rssi: Option<i64>,
+        down: Option<u64>,
+        wifi_seen: bool,
+    ) -> Option<DayLink> {
+        let kind = match kind {
+            None => LinkKind::None,
+            Some("w") => LinkKind::Wifi,
+            Some("e") => LinkKind::Ethernet,
+            Some(_) => return None,
         };
-        Value::from(vec![
-            Value::from(self.date_text()),
-            Value::from(self.internal_min_kb),
-            Value::from(self.psram_min_kb),
-            Value::from(self.lock_max_us),
-            Value::from(self.uptime_min),
-            Value::from(restarts),
-            Value::from(self.flash_writes),
+        let worst_rssi = match rssi {
+            Some(r) => Some(Some(i16::try_from(r).ok()?)),
+            None if wifi_seen => Some(None),
+            None => None,
+        };
+        let down_min = match down {
+            Some(d) => Some(u16::try_from(d).ok()?),
+            None => None,
+        };
+        Some(DayLink {
             kind,
-            value,
-        ])
+            worst_rssi,
+            down_min,
+        })
     }
+}
 
-    /// A row of the file; `None` when it is not one (wrong length, a bad date or figure).
-    pub fn from_row(row: &Value) -> Option<DaySummary> {
-        let items = row.as_array().filter(|items| items.len() == 9)?;
-        let date = parse_day(items[0].as_str()?)?;
-        let mut day = DaySummary::new(date);
-        let opt_u16 = |v: &Value| -> Option<Option<u16>> {
-            if v.is_null() {
-                return Some(None);
+/// The restarts of a row, written from the record's fixed places (no list built).
+struct RowRestarts<'a>(&'a DaySummary);
+
+impl Serialize for RowRestarts<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let day = self.0;
+        let named = day.restarts.iter().filter(|(c, n)| *c != 0 && *n > 0);
+        let count = named.clone().count() + usize::from(day.other_restarts > 0);
+        let mut seq = serializer.serialize_seq(Some(count))?;
+        for (code, n) in named {
+            seq.serialize_element(&(text_of(*code), n))?;
+        }
+        if day.other_restarts > 0 {
+            seq.serialize_element(&(OTHER_REASON, day.other_restarts))?;
+        }
+        seq.end()
+    }
+}
+
+/// `YYYY-MM-DD`, written straight into the output.
+struct DateText((i32, u32, u32));
+
+impl std::fmt::Display for DateText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (y, m, d) = self.0;
+        write!(f, "{y:04}-{m:02}-{d:02}")
+    }
+}
+
+/// A row of `health.json`: `[date, internalMinKb, psramMinKb, lockMaxUs, uptimeMin, [[reason,
+/// count]...], flashWrites, link, worstRssi, downMin, wifi]`; `link` (the day's last kind) is
+/// `"w"`, `"e"` or `null`, `downMin` `null` when Ethernet was not the link that day, `wifi` 1 when
+/// Wi-Fi was. Serialized from the record's fields, no JSON tree.
+impl Serialize for DaySummary {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut row = serializer.serialize_tuple(11)?;
+        row.serialize_element(&format_args!("{}", DateText(self.date())))?;
+        row.serialize_element(&self.internal_min_kb)?;
+        row.serialize_element(&self.psram_min_kb)?;
+        row.serialize_element(&self.lock_max_us)?;
+        row.serialize_element(&self.uptime_min)?;
+        row.serialize_element(&RowRestarts(self))?;
+        row.serialize_element(&self.flash_writes)?;
+        row.serialize_element(&match self.link.kind {
+            LinkKind::None => None,
+            LinkKind::Wifi => Some("w"),
+            LinkKind::Ethernet => Some("e"),
+        })?;
+        row.serialize_element(&self.link.rssi())?;
+        row.serialize_element(&self.link.down_min)?;
+        row.serialize_element(&u8::from(self.link.worst_rssi.is_some()))?;
+        row.end()
+    }
+}
+
+/// A row read back: `None` for a row that is not one (its length, a date, a figure out of range),
+/// skipped by the caller; a value of the wrong JSON type is the file's error. Read with borrowed
+/// texts and the restarts folded into the record's places as they come (no JSON tree, no list).
+pub struct RowIn(pub Option<DaySummary>);
+
+impl<'de> Deserialize<'de> for RowIn {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_seq(RowVisitor)
+    }
+}
+
+struct RowVisitor;
+
+/// The restarts of a row, folded into a record.
+struct RestartsIn(DaySummary);
+
+impl<'de> DeserializeSeed<'de> for &mut RestartsIn {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        struct V<'a>(&'a mut DaySummary);
+        impl<'de> Visitor<'de> for V<'_> {
+            type Value = ();
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a list of [reason, count]")
             }
-            v.as_u64().and_then(|n| u16::try_from(n).ok()).map(Some)
-        };
-        day.internal_min_kb = opt_u16(&items[1])?;
-        day.psram_min_kb = opt_u16(&items[2])?;
-        day.lock_max_us = if items[3].is_null() {
-            None
-        } else {
-            Some(u32::try_from(items[3].as_u64()?).ok()?)
-        };
-        let uptime = u32::try_from(items[4].as_u64()?).ok()?;
-        day.add_uptime(uptime);
-        for pair in items[5].as_array()? {
-            let pair = pair.as_array().filter(|p| p.len() == 2)?;
-            let reason = pair[0].as_str()?;
-            let count = u16::try_from(pair[1].as_u64()?).unwrap_or(u16::MAX);
-            if reason == OTHER_REASON {
-                day.other_restarts = day.other_restarts.saturating_add(count);
-            } else {
-                day.add_restart(reason, count);
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+                while let Some((reason, count)) = seq.next_element::<(&str, u64)>()? {
+                    let count = u16::try_from(count).unwrap_or(u16::MAX);
+                    if reason == OTHER_REASON {
+                        self.0.other_restarts = self.0.other_restarts.saturating_add(count);
+                    } else {
+                        self.0.add_restart(reason, count);
+                    }
+                }
+                Ok(())
             }
         }
-        day.flash_writes = if items[6].is_null() {
-            None
-        } else {
-            Some(u32::try_from(items[6].as_u64()?).ok()?)
-        };
-        day.link = match items[7].as_str() {
-            None if items[7].is_null() => DayLink::None,
-            Some("w") => DayLink::Wifi {
-                worst_rssi: if items[8].is_null() {
-                    None
-                } else {
-                    Some(i16::try_from(items[8].as_i64()?).ok()?)
-                },
-            },
-            Some("e") => DayLink::Ethernet {
-                down_min: u16::try_from(items[8].as_u64()?).ok()?,
-            },
-            _ => return None,
-        };
-        Some(day)
+        deserializer.deserialize_seq(V(&mut self.0))
+    }
+}
+
+impl<'de> Visitor<'de> for RowVisitor {
+    type Value = RowIn;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a day row")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<RowIn, A::Error> {
+        // Every element is read whatever happens, so a row too short or too long is skipped
+        // without losing the rest of the file.
+        let date: Option<&str> = seq.next_element()?;
+        let internal: Option<Option<u64>> = seq.next_element()?;
+        let psram: Option<Option<u64>> = seq.next_element()?;
+        let lock: Option<Option<u64>> = seq.next_element()?;
+        let uptime: Option<u64> = seq.next_element()?;
+        let mut restarts = RestartsIn(DaySummary::new((1970, 1, 1)));
+        let has_restarts = seq.next_element_seed(&mut restarts)?.is_some();
+        let flash: Option<Option<u64>> = seq.next_element()?;
+        let kind: Option<Option<&str>> = seq.next_element()?;
+        let rssi: Option<Option<i64>> = seq.next_element()?;
+        let down: Option<Option<u64>> = seq.next_element()?;
+        let wifi: Option<u64> = seq.next_element()?;
+        let mut extra = false;
+        while seq.next_element::<IgnoredAny>()?.is_some() {
+            extra = true;
+        }
+        let row = (|| {
+            if extra || !has_restarts {
+                return None;
+            }
+            let mut day = restarts.0;
+            day.set_date(parse_day(date?)?);
+            let u16_of = |v: Option<u64>| -> Option<Option<u16>> {
+                match v {
+                    None => Some(None),
+                    Some(n) => u16::try_from(n).ok().map(Some),
+                }
+            };
+            let u32_of = |v: Option<u64>| -> Option<Option<u32>> {
+                match v {
+                    None => Some(None),
+                    Some(n) => u32::try_from(n).ok().map(Some),
+                }
+            };
+            day.internal_min_kb = u16_of(internal?)?;
+            day.psram_min_kb = u16_of(psram?)?;
+            day.lock_max_us = u32_of(lock?)?;
+            day.add_uptime(u32::try_from(uptime?).ok()?);
+            day.flash_writes = u32_of(flash?)?;
+            day.link = DaySummary::link_of(kind?, rssi?, down?, wifi? != 0)?;
+            Some(day)
+        })();
+        Ok(RowIn(row))
     }
 }
 

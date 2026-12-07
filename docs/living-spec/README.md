@@ -2150,7 +2150,7 @@ internal RAM and PSRAM (the memory probe of the recipe installs; the Mac reads n
 wait for the home lock in that minute (the `load:` line keeps its maximum since the boot), the
 flash writes since the boot and the Wi-Fi station's RSSI (the box only), and the active link
 (`network`, spec 109; Ethernet is down while it has no speed). In safe mode the engine does not
-run: no sample, and that start is not counted in its day.
+run: no sample; that start is counted by the next run's first sample.
 
 - **The last 24 hours**, in RAM, lost at a restart: 48 half hours aligned on the clock's (:00,
   :30, UTC), each with its lowest internal RAM and PSRAM in KB, its longest lock wait in ms, and
@@ -2159,13 +2159,19 @@ run: no sample, and that start is not counted in its day.
   768 bytes.
 - **One summary per local day** (`home.timezone`, the day closing at its midnight, at the new
   midnight after a change): the date, the lowest internal RAM and PSRAM, the longest lock wait,
-  the minutes up that day, the restarts with their reasons (each start of the engine adds one,
-  with the supervisor's boot cause, `power-on` included; at most 4 reasons named, the rest as
-  `other`), the flash writes of that day and the link (Wi-Fi with its worst RSSI, or Ethernet with
-  its minutes down). No day is dated before the clock is set; the minutes taken before belong to
+  the minutes up that day, the restarts with their reasons (each start of the engine adds one at
+  its first sample, with the supervisor's boot cause, `power-on` included; the starts that ended
+  before their first sample, a crash loop into the safe mode, are added then too, from the
+  supervisor's kept record: the file keeps the run whose restart it holds, its boots since the
+  power-on and the supervisor clock at that boot, and the boots between it and this one count
+  under the supervisor's last incident, `other` when it kept none, the first start of a new
+  power-on as `power-on`; the Mac has no record; at most 4 reasons named, the rest as `other`),
+  the flash writes of that day and the link (the kind of its last link, the worst Wi-Fi RSSI and
+  the Ethernet's minutes down, both kept when the day changed link: a lost cable that restarts
+  the box on Wi-Fi keeps its minutes down in the day). No day is dated before the clock is set; the minutes taken before belong to
   the date the engine started on, and that day closes at the first dated sample when it is not
-  today. The last **30** days are kept in `health.json` (compact rows, about 2 KB, at most 8,128
-  bytes; on the box in `health.slots`), written **once a day**, when a day closes; a 31st drops
+  today. The last **30** days are kept in `health.json` (compact rows, about 2.5 KB, at most 8,128
+  bytes, written and read without a JSON tree; on the box in `health.slots`), written **once a day**, when a day closes; a 31st drops
   the oldest. A stop that saves (an asked restart, an update, the supervisor's last rung, the
   console's `saves flush`) also writes the day so far, and the next start continues that record
   (lowest of the lowests, the longest wait, the sums); a crash or a power cut loses the figures
@@ -2182,9 +2188,11 @@ run: no sample, and that start is not counted in its day.
   `rssiDbm` (-70, -80) and `downMin` (1, 5); `floors` the dashed lines (`internalKb` 64,
   `psramKb` the install reserve, `lockMs` 20, `rssiDbm` -70); `days` newest first, today on top
   once the clock is set, each `{"date", "internalMinKb", "psramMinKb", "lockMaxMs", "uptimeMin",
-  "restarts": [{"reason", "count"}], "incidents", "flashWrites", "link": {"kind": "wifi",
-  "worstRssi"} | {"kind": "ethernet", "downMin"} | null, "today": true}` (`today` only on today;
-  `incidents` the restarts whose reason the supervisor counts toward the safe mode); `verdict`
+  "restarts": [{"reason", "count"}], "incidents", "flashWrites", "link": {"kind": "wifi" |
+  "ethernet", "worstRssi", "downMin"} | null, "today": true}` (`today` only on today;
+  `incidents` the restarts whose reason the supervisor counts toward the safe mode; in `link`,
+  `kind` is the day's last link, `worstRssi` is there once Wi-Fi was used that day, `null` while
+  never joined, `downMin` once Ethernet was); `verdict`
   `{"kind": "empty"}`, `{"kind": "stable", "days"}` or `{"kind": "watch", "signal", "value",
   "days"}`. Stable is every day green and the internal RAM's lowest down by 4 KB at most from the
   first day to the last; otherwise the reddest signal, ties in this order: `restarts` (incidents:
@@ -2565,21 +2573,26 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   the % of its own limit, no version; a refused or failed recipe shows its state and reason in the
   error colour; the catalogue's last read and why a read failed at the foot. French and English.
   The **Health over time** card (Resources page, spec 112) shows `GET /api/v1/system/health`, read
-  once when the page opens: four rows of the last 24 hours, Fast memory, lowest; Memory, lowest;
-  Responsiveness, longest wait; and Wi-Fi signal, weakest (or Ethernet, time down), each with the
-  last value at its right and a line of the 48 half hours under it (gaps where not measured),
-  coloured by the last value against `limits`, with its floor as a thin dashed line (none for
-  Ethernet); a pointer over the line, a tap or the arrow keys show that half hour's time and
-  value in place of the last one; a row whose series has no value is not shown (the Mac's
-  memories and link), and with none at all the card says "Collecting: the first point in up to
-  30 minutes.". Under a line, "Last 30 days": the verdict ("Stable today", "Stable over the last 7
-  days", "Watch: fast memory down 9 KB in 7 days", "Watch: 1 restart after an incident"...), then
-  a table, newest first, "Today" on top, a date missing between the newest and the oldest as
-  "Off", at most 31 rows: day, fast memory, memory, longest wait, time up ("24 h" for a whole
-  day), restarts (coloured by the incidents; the reasons on hover and on a tap) and network (the
-  worst RSSI or "<n> min down"), each figure coloured by `limits`; on a phone the table scrolls
-  sideways inside the card while the rows and the verdict stay. Until a day has closed the card
-  says "The first day closes at midnight.". French and English ("Santé dans le temps").
+  once when the page opens, kept simple (the user's decision of 2026-12-07): under its title the
+  verdict ("Stable today", "Stable over the last 7 days", "Watch: fast memory down 9 KB in 7
+  days", "Watch: 1 restart after an incident"...), then four lines, Fast memory, lowest; Memory,
+  lowest; Responsiveness, longest wait; and Wi-Fi signal, weakest (or Ethernet, time down), each
+  with the last value at its right and its line under it (gaps where not measured), coloured by
+  the last value against `limits`, with its floor as a thin dashed line (none for Ethernet); a
+  pointer over the line, a tap or the arrow keys show that point's time (or date) and value in
+  place of the last one; a row whose series has no value is not shown (the Mac's memories and
+  link). A segmented toggle at the right of the title, "24 h | 30 days" ("24 h | 30 jours"),
+  shows the lines over the 48 half hours (the default) or one point a day from `days` (the oldest
+  left, today right, a day off as a gap, a day with an incident marked by a short tick at the top
+  of each line). With nothing to draw the card says "Collecting: the first point in up to 30
+  minutes." (24 h) or "The first day closes at midnight." (30 days). Under a line, "Daily details"
+  ("Détails par jour"), a button closed by default (`aria-expanded`), opens the table: newest
+  first, "Today" on top, a date missing between the newest and the oldest as "Off", at most 31
+  rows: day, fast memory, memory, longest wait, time up ("24 h" for a whole day), restarts
+  (coloured by the incidents; the reasons on hover and on a tap) and network (the worst RSSI, "<n>
+  min down", or both for a day that lost its cable, "-55 dBm, Ethernet 2 min down", coloured by the
+  worse), each figure coloured by `limits`; on a phone the table scrolls sideways inside the card
+  while the lines and the verdict stay. French and English ("Santé dans le temps").
   The **Health** card (Resources page, spec 065) shows `GET /api/v1/system/supervisor`:
   the mode (a safe mode in the error colour, with a line saying the engine is stopped, the interface and the updates still work, and the
   box tries again by itself), why the box last started, the last incident (`None` when there is none; a reason the interface does not

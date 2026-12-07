@@ -52,19 +52,30 @@ link: {kind, worstRssi?|downMin?}, today?}]}`; nulls for half hours not yet meas
 ### R4: The interface (Resources page)
 
 A **"Health over time" card** under the current resources, with Sowel's card, tokens and the
-existing 24 h chart component (the equipment page's history, spec 067):
-- **Four sparkline rows**, each: label, today's value, a 24 h line with the floor drawn as a thin
-  dashed line (internal RAM 64 KB; PSRAM the reserve), coloured like the existing bars (green /
-  orange / red against the same thresholds); a tap or hover shows the half hour and its value.
-- **A "Last 30 days" table**: one row per day, newest first, today on top; columns date, RAM min,
-  PSRAM min, longest wait, uptime, restarts, link; each cell coloured by the same thresholds; a
-  restart cell names its reasons on hover/tap; a day the box was off shows "off".
-- **A one-line verdict** above the table: "Stable over the last N days" when every day is green and
+existing 24 h chart component (the equipment page's history, spec 067). Simplified on the user's
+decision of 2026-12-07: « Je n'afficherai pas par défaut toutes les données des jours précédents.
+Point. Il faut simplifier au max en se focalisant sur la vue graphique, éventuellement donner plus
+de détails en dévoilant quelque chose par la UX. »
+- **By default**: the one-line verdict and the four sparkline rows, no table, no intro text.
+- **A one-line verdict** at the top: "Stable over the last N days" when every day is green and
   RAM lowest has not dropped by more than 4 KB from the first to the last day; otherwise
   "Watch: <the worst signal>" (e.g. "internal RAM down 9 KB in 7 days").
+- **Four sparkline rows**, each: label, the last value, a line with the floor drawn as a thin
+  dashed line (internal RAM 64 KB; PSRAM the reserve), coloured like the existing bars (green /
+  orange / red against the same thresholds); a tap or hover shows the point's time or date and
+  its value.
+- **A segmented toggle "24 h | 30 jours"** ("24 h | 30 days") switches the four rows between the
+  48 half hours and one point per day from `days` (the oldest left, today right, a day off as a
+  gap), with the same floors and colours; on the 30-day view a day with an incident is marked by
+  a short tick at the top of each line.
+- **"Détails par jour"** ("Daily details"), a disclosure closed by default (a button with
+  `aria-expanded`), opens the per-day table: one row per day, newest first, today on top;
+  columns date, RAM min, PSRAM min, longest wait, uptime, restarts, link; each cell coloured by
+  the same thresholds; a restart cell names its reasons on hover/tap; a day the box was off shows
+  "off".
 - On a phone the table scrolls horizontally inside the card; the verdict and sparklines stay.
-- Empty states: "Collecting: the first point in up to 30 minutes" / "The first day closes at
-  midnight".
+- Empty states: "Collecting: the first point in up to 30 minutes" (24 h view) / "The first day
+  closes at midnight" (30-day view).
 - French and English; no raw colour; the UI's gzip budget raised from 170 to 200 KB (D140: the
   5 MB slots, spec 107, freed the room; the first load stays measured).
 
@@ -77,11 +88,17 @@ existing 24 h chart component (the equipment page's history, spec 067):
   maximum since boot), the flash writes since boot and the Wi-Fi RSSI from a feed the box gives
   (none on the Mac), the link kind and the Ethernet's up/down from the active link the box already
   sets (`network`, spec 109: up while it has a speed). In safe mode the engine does not run: no
-  sample, and that start is not counted in its day (the Health card's supervisor figures show it).
+  sample; that start is counted by the next run's first sample (below).
 - **Half hours**: aligned on the wall clock's half hours (:00, :30, UTC). Before the clock is set
   the minutes are kept in one pending half hour, merged into the first dated one.
 - **Restarts**: each start of the engine adds one restart to its day, with the supervisor's boot
-  cause (`power-on` included); a day is coloured by its incidents only (the reasons the supervisor
+  cause (`power-on` included), at its first sample. The starts that ended before theirs (a crash
+  loop into the safe mode) are counted then too, from the supervisor's kept record (code review,
+  B2): the file keeps the run whose restart it holds (`run`: the record's boots since the power-on
+  and the supervisor clock at that boot); the first sample adds the boots between that run and
+  this one, under the supervisor's last incident (`other` when it kept none). Fewer boots than the
+  file's, or a supervisor clock gone back, is a new power-on: its first start counts as
+  `power-on`, the others under the last incident. The Mac has no record: no such count; a day is coloured by its incidents only (the reasons the supervisor
   counts toward the safe mode): 0 green, 1 orange, 2 or more red. At most 4 reasons named, the
   rest in one `{"reason": "other", "count": n}` entry.
 - **A restart mid-day**: a stop that saves (an asked restart, an update, the supervisor's last
@@ -91,9 +108,12 @@ existing 24 h chart component (the equipment page's history, spec 067):
   restart and its reason.
 - **Late clock**: the day of the minutes taken before the clock was set is the local date of the
   engine's start; when that date is not today, that day is closed at the first dated sample.
-- **The file**: `health.json`, `{"version":1,"days":[[date, internalMinKb, psramMinKb,
-  lockMaxUs, uptimeMin, [[reason, count]...], flashWrites, link, linkValue]...]}` (compact rows:
-  30 days take about 2 KB, at most 4.5 KB), at most 8,128 bytes; on the box in `health.slots`,
+- **The file**: `health.json`, `{"version":1,"run":{"boots","clockMs"}|null,"days":[[date,
+  internalMinKb, psramMinKb, lockMaxUs, uptimeMin, [[reason, count]...], flashWrites, link,
+  worstRssi, downMin, wifi]...]}` (`link` the day's last kind, `"w"`, `"e"` or `null`; `downMin`
+  `null` when Ethernet was not the link that day; `wifi` 1 when Wi-Fi was; compact rows: 30 days
+  take about 2.5 KB, at most 5 KB), written and read typed (no JSON tree: the box would hold its
+  small nodes in internal RAM; review S2), at most 8,128 bytes; on the box in `health.slots`,
   one region of two slots of 2 sectors (16 KiB), kept open like `energy.slots` (no directory
   write); FatFS's `max_files` goes from 7 to 8 (one more file slot, about 4.6 KB). Not in the
   backup; a factory reset keeps it (it is the box's, not the home's).
@@ -114,6 +134,11 @@ existing 24 h chart component (the equipment page's history, spec 067):
 - **The embedded interface's bound**: `crates/ui-embed/tests/embed.rs` bounds the whole
   interface packed in the image (the application, its lazy chunks and the hotspot's page) at the
   first-load budget plus 10 KB: 195 KB, 180 before (188,942 bytes with this card; the budget plus 10 KB would be 210, the lower bound keeps lazy-chunk growth seen).
+- **A link changed in a day**: a lost cable restarts the box on Wi-Fi (spec 109); the day keeps
+  its Ethernet minutes down beside its Wi-Fi RSSI (review S1): `link` in a day is `{kind,
+  worstRssi?, downMin?}`, the kind the day's last, each figure present once that link was used;
+  the table shows both ("-55 dBm, Ethernet 2 min down"), coloured by the worse, and the verdict
+  sees the minutes down.
 - **Answer extras**: `linkKind` (`wifi`, `ethernet` or `null`), `limits`, `floors` and `verdict`
   beside R3's fields; `lockMs` with one decimal; `link` points are the half hour's lowest RSSI on
   Wi-Fi, its minutes down on Ethernet, `null` for a half hour of the other kind.
@@ -145,10 +170,12 @@ changed on main only (D101).
 
 - [ ] Core: the half-hour lowests from minute samples; the day record at local midnight, at a late
       first save, across a restart (the day's partial figures kept? the restart starts a new partial
-      merged into the same date); the ring at 30 (the 31st drops the oldest); the verdict rules;
+      merged into the same date); the starts that crashed before their first sample counted; a lost
+      cable's minutes kept after the restart on Wi-Fi; the ring at 30 (the 31st drops the oldest); the verdict rules;
       JSON shape (tests).
-- [ ] UI: the card with data, empty, a phone width, the colours at the thresholds, French and
-      English (tests and screenshots Hybrid and Dark).
+- [ ] UI: by default the verdict and the four lines, no table; the toggle switches the lines
+      between 24 h and 30 days; the disclosure opens the table; empty states, a phone width, the
+      colours at the thresholds, French and English (tests and screenshots Hybrid and Dark).
 - [ ] Box: after 1 hour, two points per series in the API and on the page; the file written once
       at the day's end (or forced by a test hook only in the measuring image), the flash-write
       count +1 per day.

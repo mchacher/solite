@@ -1,10 +1,12 @@
 // The "Health over time" card (spec 112, R4; D140): `GET /system/health` read once when the
-// Resources page opens. Four rows of the last 24 hours (internal RAM, PSRAM, the longest lock wait,
-// the link), each with its dashed floor and the half hour under the pointer; then the verdict and
-// the "Last 30 days" table, newest first, today on top, a day the box was off shown "Off", every
-// cell coloured by the limits the box sends (the Resources card's thresholds). The table scrolls
-// inside the card on a phone; a row whose figure the platform never reads is not shown (the Mac's
-// memories). Solite's own (Sowel has no such card): Sowel's `card` and tokens.
+// Resources page opens. Kept simple, the user's decision (2026-12-07): by default the one-line
+// verdict and four lines (internal RAM, PSRAM, the longest lock wait, the link), each with its
+// dashed floor and the value under the pointer; a toggle shows them over 24 h (48 half hours) or
+// 30 days (one point a day, the days with an incident marked); the per-day table is behind
+// "Daily details", closed by default, and scrolls inside the card on a phone. A row whose figure
+// the platform never reads is not shown (the Mac's memories). Colours from the limits the box
+// sends (the Resources card's thresholds). Solite's own (Sowel has no such card): Sowel's `card`
+// and tokens.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getHealthTrends, type Health, type HealthBand, type HealthDay } from "../../api";
@@ -81,6 +83,9 @@ export function tableRows(days: HealthDay[]): ({ day: HealthDay } | { off: strin
   return rows;
 }
 
+/** The two views of the rows: the 48 half hours, or one point a day (spec 112, R4). */
+type Span = "day" | "month";
+
 interface Row {
   id: string;
   label: string;
@@ -90,7 +95,16 @@ interface Row {
   text: (v: number | null) => string;
 }
 
-function SparkRow({ row, from }: { row: Row; from: number }) {
+function SparkRow({
+  row,
+  when,
+  marks,
+}: {
+  row: Row;
+  /** The time or the date of a point, for the pointer's value. */
+  when: (index: number) => string;
+  marks?: (Tone | null)[];
+}) {
   const { t } = useTranslation();
   const [active, setActive] = useState<number | null>(null);
   const now = latest(row.values);
@@ -107,9 +121,7 @@ function SparkRow({ row, from }: { row: Row; from: number }) {
           className={`font-medium tabular-nums ${shownTone ? INK[shownTone] : "text-text"}`}
         >
           {active !== null && (
-            <span className="text-text-tertiary font-normal mr-1.5">
-              {formatClockTime(from + active * STEP_MS)}
-            </span>
+            <span className="text-text-tertiary font-normal mr-1.5">{when(active)}</span>
           )}
           {shown === null ? t("health.notMeasured") : row.text(shown)}
         </span>
@@ -121,6 +133,7 @@ function SparkRow({ row, from }: { row: Row; from: number }) {
         label={row.label}
         active={active}
         onActive={setActive}
+        marks={marks}
       />
     </div>
   );
@@ -174,6 +187,8 @@ export function HealthTrendsCard() {
   const { t } = useTranslation();
   const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [span, setSpan] = useState<Span>("day");
+  const [details, setDetails] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -189,14 +204,20 @@ export function HealthTrendsCard() {
   const kb = (v: number | null) => formatWithUnit(v, t("health.unitKb"));
   const ms = (v: number | null) => formatWithUnit(v, "ms");
 
+  // The 30-day view: one point a day, the oldest left, today right, a day off as a gap.
+  const calendar = health ? tableRows(health.days).reverse() : [];
+  const daily = (pick: (d: HealthDay) => number | null) =>
+    calendar.map((r) => ("day" in r ? pick(r.day) : null));
+
   const rows: Row[] = [];
   if (health) {
     const { series, limits, floors } = health;
+    const month = span === "month";
     rows.push(
       {
         id: "internal",
         label: t("health.internal"),
-        values: series.internalKb,
+        values: month ? daily((d) => d.internalMinKb) : series.internalKb,
         floor: floors.internalKb,
         tone: (v) => toneLower(v, limits.internalKb),
         text: kb,
@@ -204,7 +225,7 @@ export function HealthTrendsCard() {
       {
         id: "psram",
         label: t("health.psram"),
-        values: series.psramKb,
+        values: month ? daily((d) => d.psramMinKb) : series.psramKb,
         floor: floors.psramKb,
         tone: (v) => toneLower(v, limits.psramKb),
         text: kb,
@@ -212,7 +233,7 @@ export function HealthTrendsCard() {
       {
         id: "lock",
         label: t("health.lock"),
-        values: series.lockMs,
+        values: month ? daily((d) => d.lockMaxMs) : series.lockMs,
         floor: floors.lockMs,
         tone: (v) => toneHigher(v, limits.lockMs),
         text: ms,
@@ -222,7 +243,7 @@ export function HealthTrendsCard() {
       rows.push({
         id: "link",
         label: t("health.wifi"),
-        values: series.link,
+        values: month ? daily((d) => d.link?.worstRssi ?? null) : series.link,
         floor: floors.rssiDbm,
         tone: (v) => toneLower(v, limits.rssiDbm),
         text: (v) => formatWithUnit(v, "dBm"),
@@ -231,61 +252,108 @@ export function HealthTrendsCard() {
       rows.push({
         id: "link",
         label: t("health.ethernet"),
-        values: series.link,
+        values: month ? daily((d) => d.link?.downMin ?? null) : series.link,
         floor: null,
         tone: (v) => toneHigher(v, limits.downMin),
         text: (v) => t("health.downValue", { value: formatWithUnit(v, "") }),
       });
     }
   }
-  // A figure the platform never reads (the Mac's memories) has no row; all empty: collecting.
+  // A figure the platform never reads (the Mac's memories) has no row; all empty: the empty state.
   const measured = rows.filter((row) => row.values.some((v) => v !== null));
   const from = health ? Date.parse(health.from) : 0;
+  const when =
+    span === "day"
+      ? (i: number) => formatClockTime(from + i * STEP_MS)
+      : (i: number) => {
+          const r = calendar[i];
+          if (!r) return "";
+          return "day" in r && r.day.today
+            ? t("health.today")
+            : formatDay("day" in r ? r.day.date : r.off);
+        };
+  // The restarts as marks on the 30-day lines: a day with an incident.
+  const marks =
+    span === "month"
+      ? calendar.map((r) =>
+          "day" in r && r.day.incidents > 0 ? incidentsTone(r.day.incidents) : null,
+        )
+      : undefined;
   const days = health?.days ?? [];
-  const closed = days.some((d) => !d.today);
   const verdict = health ? verdictText(health, t) : null;
   const verdictTone: Tone = health?.verdict.kind === "watch" ? "warning" : "success";
+  const spans: Span[] = ["day", "month"];
 
   return (
     <section data-testid="health-trends" className="card p-5">
-      <h2 className="text-body font-semibold text-text mb-1">{t("health.title")}</h2>
-      <p className="text-caption text-text-tertiary mb-4">{t("health.description")}</p>
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <h2 className="text-body font-semibold text-text">{t("health.title")}</h2>
+        {health && (
+          <div
+            role="group"
+            aria-label={t("health.span")}
+            className="inline-flex rounded-md border border-border-light p-0.5"
+          >
+            {spans.map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={span === s}
+                onClick={() => setSpan(s)}
+                className={`px-2.5 py-0.5 rounded-sm text-caption cursor-pointer ${
+                  span === s ? "bg-primary-light text-primary font-semibold" : "text-text-secondary"
+                }`}
+              >
+                {t(`health.span.${s}`)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       {error && <p className="text-small text-error">{error}</p>}
       {health && (
         <>
+          {verdict && (
+            <p
+              data-testid="health-verdict"
+              data-tone={verdictTone}
+              className={`text-small font-medium mb-4 ${INK[verdictTone]}`}
+            >
+              {verdict}
+            </p>
+          )}
           {measured.length === 0 ? (
-            <p data-testid="health-collecting" className="text-small text-text-secondary mb-4">
-              {t("health.collecting")}
+            <p data-testid="health-empty" className="text-small text-text-secondary mb-2">
+              {span === "day" ? t("health.collecting") : t("health.firstDay")}
             </p>
           ) : (
-            <div className="mb-4">
+            <div data-testid={`health-rows-${span}`} className="mb-2">
               {measured.map((row) => (
-                <SparkRow key={row.id} row={row} from={from} />
+                <SparkRow key={`${span}-${row.id}`} row={row} when={when} marks={marks} />
               ))}
               <div className="flex justify-between text-caption text-text-tertiary">
-                <span>{t("health.axisStart")}</span>
+                <span>{span === "day" ? t("health.axisStart") : t("health.axisStartMonth")}</span>
                 <span>{t("health.axisEnd")}</span>
               </div>
             </div>
           )}
-          <div className="pt-4 border-t border-border-light">
-            <h3 className="text-small font-semibold text-text mb-1">{t("health.days")}</h3>
-            {verdict && (
-              <p
-                data-testid="health-verdict"
-                data-tone={verdictTone}
-                className={`text-small font-medium mb-3 ${INK[verdictTone]}`}
+          {days.length > 0 && (
+            <div className="pt-3 mt-3 border-t border-border-light">
+              <button
+                type="button"
+                aria-expanded={details}
+                onClick={() => setDetails(!details)}
+                className="text-small text-primary hover:underline cursor-pointer"
               >
-                {verdict}
-              </p>
-            )}
-            {days.length > 0 && <DaysTable health={health} />}
-            {!closed && (
-              <p data-testid="health-first-day" className="text-small text-text-secondary mt-2">
-                {t("health.firstDay")}
-              </p>
-            )}
-          </div>
+                {details ? t("health.hideDetails") : t("health.details")}
+              </button>
+              {details && (
+                <div className="mt-3">
+                  <DaysTable health={health} />
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </section>
@@ -305,17 +373,28 @@ function DaysTable({ health }: { health: Health }) {
     </td>
   );
   const linkCell = (day: HealthDay) => {
-    if (day.link === null) return cell(formatWithUnit(null, ""), null);
-    if (day.link.kind === "wifi") {
-      return cell(
-        formatWithUnit(day.link.worstRssi, "dBm"),
-        toneLower(day.link.worstRssi, limits.rssiDbm),
-      );
-    }
-    return cell(
-      t("health.downValue", { value: formatWithUnit(day.link.downMin, "") }),
-      toneHigher(day.link.downMin, limits.downMin),
-    );
+    const link = day.link;
+    if (link === null) return cell(formatWithUnit(null, ""), null);
+    const rssi = link.worstRssi ?? null;
+    const down = link.downMin ?? null;
+    const rssiText = formatWithUnit(rssi, "dBm");
+    const downText = t("health.downValue", { value: formatWithUnit(down, "") });
+    const tones = [toneLower(rssi, limits.rssiDbm), toneHigher(down, limits.downMin)];
+    const worst: Tone | null = tones.includes("error")
+      ? "error"
+      : tones.includes("warning")
+        ? "warning"
+        : tones.includes("success")
+          ? "success"
+          : null;
+    // A day that lost its cable and went on over Wi-Fi shows both.
+    const text =
+      link.kind === "wifi"
+        ? down !== null
+          ? t("health.linkBoth", { rssi: rssiText, down: downText })
+          : rssiText
+        : downText;
+    return cell(text, worst);
   };
   return (
     <div data-testid="health-table" className="overflow-x-auto -mx-5 px-5">

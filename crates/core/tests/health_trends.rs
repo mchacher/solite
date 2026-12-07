@@ -7,8 +7,8 @@ use solite_core::devices::parse_iso;
 use solite_core::home::CLOCK_SET_AFTER_MS;
 use solite_core::settings::tz::TimeZone;
 use solite_core::trends::{
-    DayLink, DaySummary, HealthTrends, LinkSample, MAX_HEALTH_DAYS, MAX_HEALTH_FILE_BYTES, Sample,
-    Signal, Verdict, limits, verdict,
+    BootRun, DayLink, DaySummary, HealthTrends, LinkKind, LinkSample, MAX_HEALTH_DAYS,
+    MAX_HEALTH_FILE_BYTES, RowIn, Sample, Signal, Verdict, limits, verdict,
 };
 
 const MINUTE: u64 = 60_000;
@@ -367,11 +367,160 @@ fn a_restart_mid_day_continues_the_day_written_at_the_stop() {
     assert_eq!(today.restarts(), vec![("power-on", 1), ("watchdog", 1)]);
     // 5 writes before the stop (all since boot), 1 after the restart.
     assert_eq!(today.flash_writes, Some(5 + 1));
+    assert_eq!(today.link, DayLink::wifi(Some(-72)));
+}
+
+#[test]
+fn starts_that_crashed_before_their_first_sample_count_as_restarts_and_the_verdict_watches() {
+    let zone = TimeZone::UTC;
+    // A run that saw its first sample and wrote the file at its stop: boot 1 of this power-on.
+    let mut first = HealthTrends::new();
+    first.set_run(
+        BootRun {
+            boots: 1,
+            clock_ms: 0,
+        },
+        None,
+    );
+    let start = at("2026-12-06T08:00:00.000Z");
+    run(&mut first, start, MINUTE, 5, &zone, "power-on", |_| {
+        sample(90, 1700, 0)
+    });
+    let file = first.file_json(true);
+    // Boots 2, 3 and 4 panicked within 30 s (no sample, nothing written), the supervisor entered
+    // the safe mode, and boot 5 is its retry, hours later.
+    let mut retry = HealthTrends::new();
+    retry.load(&file).unwrap();
+    retry.set_run(
+        BootRun {
+            boots: 5,
+            clock_ms: 4 * 3_600_000,
+        },
+        Some("panic"),
+    );
+    let back = at("2026-12-06T12:00:00.000Z");
+    run(
+        &mut retry,
+        back,
+        MINUTE,
+        2,
+        &zone,
+        "safe-mode-retry",
+        |_| sample(90, 1700, 0),
+    );
+    let today = retry.today().unwrap();
+    assert_eq!(
+        today.restarts(),
+        vec![("power-on", 1), ("panic", 3), ("safe-mode-retry", 1)]
+    );
+    assert_eq!(today.incident_count(), 3);
+    let body = answer(&retry, back + MINUTE);
+    assert_eq!(body["verdict"]["kind"], "watch");
+    assert_eq!(body["verdict"]["signal"], "restarts");
+    // Written at the next stop, the file names boot 5: the start after it misses none.
+    let file = retry.file_json(true);
+    let mut after = HealthTrends::new();
+    after.load(&file).unwrap();
+    after.set_run(
+        BootRun {
+            boots: 6,
+            clock_ms: 5 * 3_600_000,
+        },
+        Some("panic"),
+    );
+    run(
+        &mut after,
+        back + 10 * MINUTE,
+        MINUTE,
+        1,
+        &zone,
+        "asked",
+        |_| sample(90, 1700, 0),
+    );
+    assert_eq!(after.today().unwrap().restart_count(), 5 + 1);
+}
+
+#[test]
+fn a_new_power_on_counts_its_own_earlier_starts_only() {
+    let zone = TimeZone::UTC;
+    // The file was written in an earlier power-on, at its boot 7.
+    let mut earlier = HealthTrends::new();
+    earlier.set_run(
+        BootRun {
+            boots: 7,
+            clock_ms: 50_000_000,
+        },
+        None,
+    );
+    let start = at("2026-12-05T08:00:00.000Z");
+    run(&mut earlier, start, MINUTE, 2, &zone, "asked", |_| {
+        sample(90, 1700, 0)
+    });
+    let file = earlier.file_json(true);
+    // A power-on, then two watchdog starts with no sample: this is boot 3 of the new power-on.
+    let mut now = HealthTrends::new();
+    now.load(&file).unwrap();
+    now.set_run(
+        BootRun {
+            boots: 3,
+            clock_ms: 120_000,
+        },
+        Some("watchdog"),
+    );
+    let back = at("2026-12-06T08:00:00.000Z");
+    run(&mut now, back, MINUTE, 1, &zone, "watchdog", |_| {
+        sample(90, 1700, 0)
+    });
+    assert_eq!(
+        now.today().unwrap().restarts(),
+        vec![("power-on", 1), ("watchdog", 2)]
+    );
+}
+
+#[test]
+fn a_lost_cable_keeps_its_minutes_down_in_the_day_after_the_restart_on_wifi() {
+    let zone = TimeZone::UTC;
+    let mut cable = HealthTrends::new();
+    let start = at("2026-12-06T09:00:00.000Z");
+    run(&mut cable, start, MINUTE, 60, &zone, "power-on", |i| {
+        Sample {
+            link: LinkSample::Ethernet { up: i < 58 },
+            ..sample(90, 1700, 0)
+        }
+    });
+    let file = cable.file_json(true);
+    // The box restarts on Wi-Fi (spec 109): the rest of the day over the air.
+    let mut wifi = HealthTrends::new();
+    wifi.load(&file).unwrap();
+    run(
+        &mut wifi,
+        start + 62 * MINUTE,
+        MINUTE,
+        30,
+        &zone,
+        "cable-lost",
+        |_| Sample {
+            link: LinkSample::Wifi { rssi: Some(-55) },
+            ..sample(90, 1700, 0)
+        },
+    );
+    let today = wifi.today().unwrap();
     assert_eq!(
         today.link,
-        DayLink::Wifi {
-            worst_rssi: Some(-72)
+        DayLink {
+            kind: LinkKind::Wifi,
+            worst_rssi: Some(Some(-55)),
+            down_min: Some(2),
         }
+    );
+    let body = answer(&wifi, start + 91 * MINUTE);
+    assert_eq!(
+        body["days"][0]["link"],
+        json!({"kind": "wifi", "worstRssi": -55, "downMin": 2})
+    );
+    assert_eq!(
+        body["verdict"],
+        json!({"kind": "watch", "signal": "ethernetDown", "value": 2.0, "days": 1})
     );
 }
 
@@ -467,9 +616,9 @@ fn the_ring_keeps_30_days_and_the_31st_drops_the_oldest() {
 fn days_the_box_was_off_are_absent_and_the_days_stay_in_date_order() {
     let mut trends = HealthTrends::new();
     let text = json!({"version": 1, "days": [
-        ["2026-12-01", 90, 1700, 100, 1440, [], 3, null, null],
-        ["2026-12-04", 91, 1700, 100, 600, [["power-on", 1]], 2, "w", -60],
-        ["2026-12-02", 92, 1700, 100, 1440, [], 1, "e", 0],
+        ["2026-12-01", 90, 1700, 100, 1440, [], 3, null, null, null, 0],
+        ["2026-12-04", 91, 1700, 100, 600, [["power-on", 1]], 2, "w", -60, null, 1],
+        ["2026-12-02", 92, 1700, 100, 1440, [], 1, "e", null, 0, 0],
     ]});
     trends.load(&text.to_string()).unwrap();
     let days: Vec<String> = trends.days().map(DaySummary::date_text).collect();
@@ -490,8 +639,8 @@ fn a_file_that_is_not_one_leaves_an_empty_history() {
     // A bad row is skipped, the others kept.
     let mut trends = HealthTrends::new();
     let text = json!({"version": 1, "days": [
-        ["2026-02-30", 90, 1700, 100, 1440, [], 3, null, null],
-        ["2026-12-04", 91, 1700, 100, 600, [], 2, "w", -60],
+        ["2026-02-30", 90, 1700, 100, 1440, [], 3, null, null, null, 0],
+        ["2026-12-04", 91, 1700, 100, 600, [], 2, "w", -60, null, 1],
         ["2026-12-05", 91],
     ]});
     trends.load(&text.to_string()).unwrap();
@@ -507,8 +656,13 @@ fn a_day_row_reads_back_as_it_was_written() {
     day.add_uptime(1_500);
     day.add_restart("watchdog", 2);
     day.flash_writes = Some(17);
-    day.link = DayLink::Ethernet { down_min: 3 };
-    let row = day.to_row();
+    // Ethernet in the morning (3 minutes down), Wi-Fi after the lost cable's restart.
+    day.link = DayLink {
+        kind: LinkKind::Wifi,
+        worst_rssi: Some(Some(-58)),
+        down_min: Some(3),
+    };
+    let row = serde_json::to_value(day).unwrap();
     assert_eq!(
         row,
         json!([
@@ -519,11 +673,15 @@ fn a_day_row_reads_back_as_it_was_written() {
             1440,
             [["watchdog", 2]],
             17,
-            "e",
-            3
+            "w",
+            -58,
+            3,
+            1
         ])
     );
-    assert_eq!(DaySummary::from_row(&row), Some(day));
+    let text = row.to_string();
+    let RowIn(back) = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, Some(day));
 }
 
 // ---- R4: the verdict ----
@@ -533,9 +691,7 @@ fn day(date: u32, internal: u16) -> DaySummary {
     day.internal_min_kb = Some(internal);
     day.psram_min_kb = Some(1700);
     day.lock_max_us = Some(2_000);
-    day.link = DayLink::Wifi {
-        worst_rssi: Some(-60),
-    };
+    day.link = DayLink::wifi(Some(-60));
     day
 }
 
@@ -631,23 +787,19 @@ fn each_threshold_turns_its_signal_orange_or_red() {
         watch(Signal::LockSlow(20.0))
     );
     assert_eq!(
-        one(&|d| d.link = DayLink::Wifi {
-            worst_rssi: Some(-71)
-        }),
+        one(&|d| d.link = DayLink::wifi(Some(-71))),
         watch(Signal::WifiWeak(-71))
     );
     assert_eq!(
-        one(&|d| d.link = DayLink::Wifi {
-            worst_rssi: Some(-70)
-        }),
+        one(&|d| d.link = DayLink::wifi(Some(-70))),
         Verdict::Stable { days: 1 }
     );
     assert_eq!(
-        one(&|d| d.link = DayLink::Ethernet { down_min: 1 }),
+        one(&|d| d.link = DayLink::ethernet(1)),
         watch(Signal::EthernetDown(1))
     );
     assert_eq!(
-        one(&|d| d.link = DayLink::Ethernet { down_min: 0 }),
+        one(&|d| d.link = DayLink::ethernet(0)),
         Verdict::Stable { days: 1 }
     );
 }
@@ -663,7 +815,7 @@ fn no_day_is_an_empty_verdict() {
 fn the_answer_has_today_on_top_then_the_kept_days_and_the_verdict() {
     let mut trends = HealthTrends::new();
     let text = json!({"version": 1, "days": [
-        ["2026-12-05", 90, 1700, 1500, 1440, [["watchdog", 1]], 3, "w", -66],
+        ["2026-12-05", 90, 1700, 1500, 1440, [["watchdog", 1]], 3, "w", -66, null, 1],
     ]});
     trends.load(&text.to_string()).unwrap();
     let start = at("2026-12-06T10:00:00.000Z");

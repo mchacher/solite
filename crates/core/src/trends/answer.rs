@@ -5,7 +5,7 @@
 use serde::Serialize;
 
 use super::{
-    DayLink, DaySummary, HEALTH_POINTS, HealthTrends, KIND_ETHERNET, KIND_WIFI, MAX_HEALTH_DAYS,
+    DaySummary, HEALTH_POINTS, HealthTrends, KIND_ETHERNET, KIND_WIFI, LinkKind, MAX_HEALTH_DAYS,
     NO_KB, NO_LINK, NO_US,
 };
 use crate::devices::format_iso;
@@ -205,23 +205,14 @@ pub fn verdict(days: &[DaySummary], limits: &Limits) -> Verdict {
         };
         candidates.push((tone, Signal::LockSlow(lock_ms(us))));
     }
-    let rssi = days
-        .iter()
-        .filter_map(|d| match d.link {
-            DayLink::Wifi { worst_rssi } => worst_rssi,
-            _ => None,
-        })
-        .min();
+    let rssi = days.iter().filter_map(|d| d.link.rssi()).min();
     if let Some(rssi) = rssi {
         let rssi = i32::from(rssi);
         candidates.push((limits.rssi_dbm.lower_worse(rssi), Signal::WifiWeak(rssi)));
     }
     let down = days
         .iter()
-        .filter_map(|d| match d.link {
-            DayLink::Ethernet { down_min } => Some(u32::from(down_min)),
-            _ => None,
-        })
+        .filter_map(|d| d.link.down_min.map(u32::from))
         .max();
     if let Some(down) = down {
         candidates.push((
@@ -268,13 +259,16 @@ struct RestartJson {
     count: u32,
 }
 
+/// The day's last link kind, with each figure the day has: a day that lost its cable and
+/// went on over Wi-Fi keeps its minutes down beside its RSSI.
 #[derive(Serialize)]
-#[serde(tag = "kind")]
-enum LinkJson {
-    #[serde(rename = "wifi", rename_all = "camelCase")]
-    Wifi { worst_rssi: Option<i16> },
-    #[serde(rename = "ethernet", rename_all = "camelCase")]
-    Ethernet { down_min: u16 },
+#[serde(rename_all = "camelCase")]
+struct LinkJson {
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    worst_rssi: Option<Option<i16>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    down_min: Option<u16>,
 }
 
 #[derive(Serialize)]
@@ -309,10 +303,17 @@ impl DayJson {
                 .collect(),
             incidents: day.incident_count(),
             flash_writes: day.flash_writes,
-            link: match day.link {
-                DayLink::None => None,
-                DayLink::Wifi { worst_rssi } => Some(LinkJson::Wifi { worst_rssi }),
-                DayLink::Ethernet { down_min } => Some(LinkJson::Ethernet { down_min }),
+            link: match day.link.kind {
+                LinkKind::None => None,
+                kind => Some(LinkJson {
+                    kind: if kind == LinkKind::Wifi {
+                        "wifi"
+                    } else {
+                        "ethernet"
+                    },
+                    worst_rssi: day.link.worst_rssi,
+                    down_min: day.link.down_min,
+                }),
             },
             today,
         }

@@ -445,6 +445,7 @@ fn run(events: Option<&Sender<Event>>, home_sent: &mut bool) -> Result<(), Failu
             Arc::new(mono),
         ));
         supervisor::set_supervision(&mut guard);
+        supervisor::set_boot_run(&mut guard);
         guard.set_health_feed(Arc::new(BoxFeed));
         crate::ota::share_status(&mut guard);
         // The installed script recipes are checked and loaded before the instances start (spec

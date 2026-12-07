@@ -7,12 +7,19 @@ use std::sync::Arc;
 use super::Home;
 use crate::home::cursor::ListCursor;
 use crate::recipes::install::SCRIPT_PSRAM_RESERVE;
-use crate::trends::{HealthFeed, HealthTrends, LinkSample, Sample};
+use crate::trends::{BootRun, HealthFeed, HealthTrends, LinkSample, Sample};
 
 impl Home {
     /// The box's own figures for the samples (the Mac gives none).
     pub fn set_health_feed(&mut self, feed: Arc<dyn HealthFeed>) {
         self.health_feed = Some(feed);
+    }
+
+    /// This start among the box's, from the supervisor's kept record (the box, at the engine's
+    /// start); the supervisor's last incident is read from the status already set.
+    pub fn set_boot_run(&mut self, run: BootRun) {
+        let last = self.supervision.last_incident;
+        self.trends.set_run(run, last);
     }
 
     /// The trends, for the tests and the answer.
@@ -96,7 +103,10 @@ impl Home {
         };
         let mut trends = HealthTrends::new();
         match trends.load(text) {
-            Ok(()) => self.trends = trends,
+            Ok(()) => {
+                trends.take_run_from(&self.trends);
+                self.trends = trends;
+            }
             Err(reason) => log::warn!("health: file ignored, an empty history: {reason}"),
         }
     }
