@@ -74,3 +74,4 @@ None: nothing exposed changes except a number in `/system/resources`.
 `docs/memory-budget.md` reads +8 KB; `GET /system/resources` shows a runtime limit of 749,568 B.
 
 **Result (2026-12-06).** QEMU (`validate.sh --pre-merge`): 8 scripts at 599,985 B of the 749,568 B limit, the 8th admitted with 41,270 B to spare; the box runs the limit from the release image 0.14.0 (its Resources card shows `limit 749568`).
+The pull request's QEMU run then failed spec 098's room gate (room 149,687 B, below the 171,880 B measured at a 798,720 B limit): the gate compared rooms at two limits. Its baseline is now taken at the run's limit (`room_before_at` in `firmware/src/script_phase.rs`), so it still fails when the eight scripts take more, and passes a limit lowered on purpose.
