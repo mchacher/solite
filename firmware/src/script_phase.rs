@@ -1287,10 +1287,13 @@ fn eight_scripts(
     // The room above the 8 scripts, counted honestly (spec 098, R6): the heap's own block header
     // is in the count now (`HEAP_BLOCK_OVERHEAD` a block) and the books are inside the limit.
     // The room before is a constant measured at the spec's step 1, never recomputed from this run
-    // (a figure taken from the same run could not fail).
+    // (a figure taken from the same run could not fail). It is taken at the limit of this run: a
+    // limit lowered on purpose (spec 111, D139) lowers the room by the same bytes, and the gate
+    // still fails when the eight scripts themselves take more.
     log::info!(
-        "script phase: room above the 8 scripts {} B, honest before {ROOM_BEFORE_SPEC_098} B",
-        limit.saturating_sub(total)
+        "script phase: room above the 8 scripts {} B, honest before {} B",
+        limit.saturating_sub(total),
+        room_before_at(limit)
     );
     log::info!(
         "script phase: runtime anchor (the empty context kept first) {} B",
@@ -1309,6 +1312,14 @@ fn eight_scripts(
 /// lower, measured figure (the stricter baseline would be the higher one; the gate's margin is
 /// larger than the gap).
 const ROOM_BEFORE_SPEC_098: usize = 171_880;
+
+/// The script memory limit of the run that measured `ROOM_BEFORE_SPEC_098` (798,720 B).
+const LIMIT_AT_SPEC_098: usize = 798_720;
+
+/// The room before spec 098 at another limit: the same runtime, so the room moves with the limit.
+fn room_before_at(limit: usize) -> usize {
+    (ROOM_BEFORE_SPEC_098 + limit).saturating_sub(LIMIT_AT_SPEC_098)
+}
 
 /// The books of 16 instances at every bound of the script API (spec 088): the 8 scripts go, 8 copies
 /// of `book-bounds.js` take their places with 2 instances each, and the internal RAM's lowest is
