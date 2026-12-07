@@ -2138,9 +2138,9 @@ script given by `--recipe-script`; a refused file has `held` 0. The Mac answers 
 figures are never read by the request (a worker's stack is in PSRAM and must not touch the flash):
 they are read at start and after each write or removal, by the thread that did it, and kept.
 `internal.total` is read once by the box (`heap_caps_get_total_size`); the host and a box that does not give it answer `internal` `null`.
-The Resources page of Administration has a "Resources" card (four bars in %: the two memories, the recipes, the storage; the detail
-one click away, a bar per script recipe) and, under it, the "Health over time" card (see "Shows its
-health over time"); the Plugins page of Administration lists
+The Resources page of Administration has one "Resources" card (the lines over time, the recipes and
+storage bars, the recipe detail one click away; see "Shows its health over time") and, under it, the
+"Health" card; the Plugins page of Administration lists
 the recipes (see "Shows the home in the browser").
 
 ### Shows its health over time
@@ -2514,8 +2514,8 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   sunset 16:58, day" (commas), live from the root zone; "Set the location to get the sun times" when
   unknown. **Sowel** (`#/sowel`): the **Link with Sowel** card. **Version** (`#/version`, Sowel's
   `VersionPage` and its version card): the card holds the **version badge** (below), then the
-  **Updates** card and the **Restart** card. **Resources** (`#/resources`): the **Resources** card, the
-  **Health over time** card and the **Health** card. **Backup** (`#/backup`): the Backup card, then the **Factory reset** card in the
+  **Updates** card and the **Restart** card. **Resources** (`#/resources`): the **Resources** card and
+  the **Health** card. **Backup** (`#/backup`): the Backup card, then the **Factory reset** card in the
   error colour. `#/settings` is My account (spec 077); an old link with Sowel's `?tab=` lands
   where Sowel's `legacySettingsTarget` sends it for an administrator (`general` on `#/house`,
   `system` on `#/version`), on My account for a standard user.
@@ -2556,43 +2556,69 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   is chosen and during the upload ("Installing..."); the upload opens the overlay, a refusal (400,
   413, ...) closes it and shows the server's text under the input. The file goes as the body,
   `Content-Type: application/octet-stream`, with the bearer token. French and English labels.
-  The **Resources** card (Resources page) shows `GET /api/v1/system/resources` as four bars in % of their
-  total, read once when the page opens: Memory (the PSRAM used), Fast memory (the internal RAM used,
-  from `internal.total`; its colour comes from its free RAM, not its %: green from 80 KB free,
-  orange from 64 KB (the floor the box keeps), red under, and the detail line says "Safety floor:
-  64 KB"), Recipes (the script runtime held against its limit; "7 recipes installed
-  out of 8 possible" from `runtime.recipes`) and Storage; a bar whose figures are missing (`null`, a
-  total or limit of 0) is not shown, a % is held between 0 and 100. Another bar is green below 70 %,
-  orange from 70 % to 85 % included, red above 85 % (the exact value, the text rounded). A badge at
-  the right of the title gives the worst colour: "All good", "Watch", "Critical" (none when no bar
-  shows). Under the description, a line names the box's active link from `network`: "Network:
-  Ethernet, 100 Mbit/s" ("Network: Ethernet" while the link is down or before its speed is known), "Network: Wi-Fi", none
-  when `network` is absent (French "Réseau : ..."). Under the bars the legend and "Show details" (opens in place, "Hide details" closes): one
-  line of figures per bar (the PSRAM's highest since the start, the internal RAM's lowest free), then
-  "Each recipe": one bar per script recipe with its name (its id when the plugins list has none) and
-  the % of its own limit, no version; a refused or failed recipe shows its state and reason in the
-  error colour; the catalogue's last read and why a read failed at the foot. French and English.
-  The **Health over time** card (Resources page, spec 112) shows `GET /api/v1/system/health`, read
-  once when the page opens, kept simple (the user's decision of 2026-12-07): under its title the
-  verdict ("Stable today", "Stable over the last 7 days", "Watch: fast memory down 9 KB in 7
-  days", "Watch: 1 restart after an incident"...), then four lines, Fast memory, lowest; Memory,
-  lowest; Responsiveness, longest wait; and Wi-Fi signal, weakest (or Ethernet, time down), each
-  with the last value at its right and its line under it (gaps where not measured), coloured by
-  the last value against `limits`, with its floor as a thin dashed line (none for Ethernet); a
-  pointer over the line, a tap or the arrow keys show that point's time (or date) and value in
-  place of the last one; a row whose series has no value is not shown (the Mac's memories and
-  link). A segmented toggle at the right of the title, "24 h | 30 days" ("24 h | 30 jours"),
-  shows the lines over the 48 half hours (the default) or one point a day from `days` (the oldest
-  left, today right, a day off as a gap, a day with an incident marked by a short tick at the top
-  of each line). With nothing to draw the card says "Collecting: the first point in up to 30
-  minutes." (24 h) or "The first day closes at midnight." (30 days). Under a line, "Daily details"
-  ("Détails par jour"), a button closed by default (`aria-expanded`), opens the table: newest
-  first, "Today" on top, a date missing between the newest and the oldest as "Off", at most 31
-  rows: day, fast memory, memory, longest wait, time up ("24 h" for a whole day), restarts
-  (coloured by the incidents; the reasons on hover and on a tap) and network (the worst RSSI, "<n>
-  min down", or both for a day that lost its cable, "-55 dBm, Ethernet 2 min down", coloured by the
-  worse), each figure coloured by `limits`; on a phone the table scrolls sideways inside the card
-  while the lines and the verdict stay. French and English ("Santé dans le temps").
+  The **Resources** card (Resources page, specs 068, 112 and 113) is one card that reads, once each
+  when the page opens, `GET /api/v1/system/resources`, `GET /api/v1/system/health` and
+  `GET /api/v1/plugins` (the recipes' names; a recipe shows its id when it fails). From top to
+  bottom: the title "Resources" ("Ressources") with, at its right, one **badge**, the worst of the
+  verdict (`stable` green, `watch` the colour of its signal against `limits`, `restarts`: one
+  incident in a day orange, two or more red), the last measured half hour of each line (whatever
+  the toggle shows, so the toggle never changes the badge) and the Recipes and Storage bars: "All
+  good", "Watch", "Critical" ("Tout va bien", "À surveiller", "Critique"), none while nothing has
+  answered or there is nothing to colour; the **error line** when a route fails (one line, the
+  first failure's text); the **network line** from `network`: "Network: Ethernet, 100 Mbit/s"
+  ("Network: Ethernet" while the speed is unknown), "Network: Wi-Fi", none when `network` is absent
+  (French "Réseau : ..."); a **toolbar** with the verdict at its left ("Stable today", "Stable over
+  the last 7 days", "Watch: fast memory up 2 % in 7 days", "Watch: fast memory used up to 84 %",
+  "Watch: memory used up to 88 %", "Watch: 1 restart after an incident"..., the memories' figures
+  in % of their total, the rise rounded to at least 1 %, in KB free as the box sends it when a
+  total is missing; none for `empty`) and at its right the segmented toggle "24 h | 30 days"
+  ("24 h | 30 jours"), 24 h by default; then **four lines**, Fast memory, Memory, Responsiveness
+  and Wi-Fi signal (or Ethernet, time down), then the axis ("24 h ago" ... "Now", "30 days ago"
+  ... "Now"). Each line has its label, under it the **worst of the period shown** coloured by
+  `limits` ("worst: 84 %", "pire : 84 %": the highest % for the memories, the longest wait, the
+  weakest RSSI, the most minutes down; it follows the toggle; none without a point), the last
+  value at its right and the line under it (gaps where not measured), coloured by its last value
+  against `limits`, with its floor as a thin dashed line (none for Ethernet); a pointer over the
+  line, a tap or the arrow keys show that point's time (or date) and value in place of the last
+  one. **The two memories read in % used**: a point is `100 x (1 - lowest free KB x 1024 /
+  total)` held between 0 and 100, with `total` from `internal.total` (Fast memory) and
+  `psram.total` (Memory), labelled "Fast memory, highest use" and "Memory, highest use" ("Mémoire
+  rapide, au plus haut", "Mémoire, au plus haut"); the pointer adds the free KB, "84 %, 60 KB free"
+  ("84 %, 60 Ko libres"); the colour still comes from the free KB against `limits`
+  (`internalKb` 80 / 64, `psramKb` 30 % / 15 % of the total free), the dashed floor is the floor
+  turned into % the same way, and the scale is fitted to the points and the floor but never
+  narrower than 10 % (centred on the points and the floor). Without a total (`internal` or `psram` `null`, a
+  total of 0, the resources route failed) the line stays in KB free ("Fast memory, lowest", "Memory,
+  lowest"); the memory lines wait for the resources route, so they never change from KB to %. A
+  line whose series has no value is not shown (the Mac's memories and link). The 24 h view draws
+  from the first measured half hour, the earlier ones empty; the 30 days view has 31 places,
+  today at the right, a day not recorded an empty place, a day with an incident marked by a short
+  tick at the top of each line. With nothing to draw the card says "Collecting: the first point
+  in up to 30 minutes." (24 h) or "The first day closes at midnight." (30 days) in place of the
+  lines. Under the lines, two small bars side by side (one under the other below 480 px),
+  **Recipes** (the script runtime held against its limit) and **Storage**, each with its % at the
+  right and its figures under it ("555 KB of 784 KB"; for Recipes also "7 recipes installed out
+  of 8 possible" from `runtime.recipes`): green below 70 %, orange from 70 % to 85 % included,
+  red above 85 % (the exact value, the text rounded); a bar whose figures are missing (`null`, a
+  total or limit of 0) is not shown, a % is held between 0 and 100. At the foot, two buttons side
+  by side, each opening its panel in place under the foot, closed by default (`aria-expanded`) and
+  independent (Daily details' panel first): "Daily details" ("Détails par jour"; "Hide daily
+  details"), shown when there is a day, opens the table: newest first, "Today" on top, a date
+  missing between the newest and the oldest as "Off", at most 31 rows: day, fast memory, memory
+  (both in % used when their total is known, in KB free otherwise), longest wait, time up ("24 h"
+  for a whole day), restarts (coloured by the incidents; the reasons on hover and on a tap) and
+  network (the worst RSSI, "<n> min down", or both for a day that lost its cable, "-55 dBm,
+  Ethernet 2 min down", coloured by the worse), each figure coloured by `limits`; on a phone the
+  table scrolls sideways inside the card while the lines stay. "Recipe details" ("Détail des
+  recettes"; "Hide recipe details"), shown once the resources route has answered, opens "Each
+  recipe": one bar per script recipe with its name (its id when the plugins list has none) and the
+  % of its own limit, no version; a refused or failed recipe shows its state and reason in the
+  error colour; "No script recipe." when there is none; then the catalogue's last read and why a
+  read failed. When health fails, the card has the error line, no toolbar, lines or Daily
+  details, and keeps the network line, the bars and Recipe details (the badge from the bars);
+  when resources fails, the error line, the lines and the verdict in KB free, no network line,
+  bars or Recipe details; when both fail, the title and one error line. On the Mac (no memory,
+  `storage.total` `null`) the memory lines and the Storage bar are not shown. French and English.
   The **Health** card (Resources page, spec 065) shows `GET /api/v1/system/supervisor`:
   the mode (a safe mode in the error colour, with a line saying the engine is stopped, the interface and the updates still work, and the
   box tries again by itself), why the box last started, the last incident (`None` when there is none; a reason the interface does not
@@ -3571,3 +3597,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 103 | The Sowel link card redone: the box's IPv4 address first (read on the request's socket) with its name under it and Copy buttons, a time-left bar, the attached card's Connexion line, a one-sentence detach confirmation; « Solite » for « boîtier » / « box » in the interface |
 | 109 | Ethernet: the cable tested at boot (`auto`), Ethernet started for a cable or the choice `ethernet` with DHCP and the box's one name, a first install by cable with no Wi-Fi step, `solite.local` beside `solite-<6 hex>.local`, a lost cable restarting the box on Wi-Fi once per power-on, the active link in the Resources card |
 | 112 | The box's health over time: 48 half hours of its memories, lock wait and link in RAM, 30 day summaries in `health.json` written once a day, `GET /system/health` and the "Health over time" card with its verdict and its table |
+| 113 | One "Resources" card on the Resources page in place of the Resources and Health over time cards: the lines over time with the memories in % used, a worst figure under each, the Recipes and Storage bars, Daily details and Recipe details, one badge |
