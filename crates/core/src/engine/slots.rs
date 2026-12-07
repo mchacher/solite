@@ -77,6 +77,14 @@ pub const ENERGY_REGIONS: [Region; 1] = [Region {
     max_payload: crate::energy::MAX_ENERGY_FILE_BYTES,
 }];
 
+/// The health days' slot file (spec 112): one region of two slots of 2 sectors (8 KiB each, a
+/// payload of at most `MAX_HEALTH_FILE_BYTES`), 16 KiB in all, made at the first save.
+pub const HEALTH_SLOTS_FILE: &str = "health.slots";
+pub const HEALTH_REGIONS: [Region; 1] = [Region {
+    name: super::HEALTH_FILE,
+    max_payload: crate::trends::MAX_HEALTH_FILE_BYTES,
+}];
+
 /// The probe's slot file (R4): one region of two slots of 3 sectors.
 pub const PROBE_SLOTS_FILE: &str = "probe.slots";
 pub const PROBE_REGIONS: [Region; 1] = [Region {

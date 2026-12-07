@@ -27,9 +27,9 @@ use esp_idf_svc::sys::{
     esp_reset_reason_t_ESP_RST_INT_WDT, esp_reset_reason_t_ESP_RST_PANIC,
     esp_reset_reason_t_ESP_RST_POWERON, esp_reset_reason_t_ESP_RST_PWR_GLITCH,
     esp_reset_reason_t_ESP_RST_SW, esp_reset_reason_t_ESP_RST_TASK_WDT,
-    esp_reset_reason_t_ESP_RST_USB, esp_reset_reason_t_ESP_RST_WDT,
+    esp_reset_reason_t_ESP_RST_USB, esp_reset_reason_t_ESP_RST_WDT, esp_wifi_sta_get_ap_info,
     heap_caps_get_largest_free_block, heap_caps_get_minimum_free_size,
-    uxTaskGetStackHighWaterMark2,
+    uxTaskGetStackHighWaterMark2, wifi_ap_record_t,
 };
 use solite_core::HeapStats;
 use solite_core::auth::BootPresence;
@@ -154,6 +154,30 @@ fn heap_stats() -> HeapStats {
         http_stack: http_server::http_stack(),
         script_stack: crate::scripts::script_stack(),
         api_stack: http_server::api_stack(),
+    }
+}
+
+/// What the box gives the health samples (spec 112): its flash writes since boot and the Wi-Fi
+/// station's RSSI.
+#[derive(Debug)]
+struct BoxFeed;
+
+impl solite_core::trends::HealthFeed for BoxFeed {
+    fn flash_writes(&self) -> Option<u32> {
+        Some(storage::writes_since_boot())
+    }
+
+    #[allow(unsafe_code)]
+    fn rssi(&self) -> Option<i16> {
+        // SAFETY: `record` is a plain C struct, all zeros a valid value, written by the call for
+        // its duration only; the call reads the joined access point's record and fails (non-zero)
+        // when the station is not joined or the Wi-Fi is not started.
+        let (code, rssi) = unsafe {
+            let mut record: wifi_ap_record_t = std::mem::zeroed();
+            let code = esp_wifi_sta_get_ap_info(&mut record);
+            (code, record.rssi)
+        };
+        (code == 0).then_some(i16::from(rssi))
     }
 }
 
@@ -421,6 +445,8 @@ fn run(events: Option<&Sender<Event>>, home_sent: &mut bool) -> Result<(), Failu
             Arc::new(mono),
         ));
         supervisor::set_supervision(&mut guard);
+        supervisor::set_boot_run(&mut guard);
+        guard.set_health_feed(Arc::new(BoxFeed));
         crate::ota::share_status(&mut guard);
         // The installed script recipes are checked and loaded before the instances start (spec
         // 042 R3.7); no script is built into the image.

@@ -1,6 +1,7 @@
 //! The slot files of the data partition (spec 089, 096): `state.slots` holds the readings and the
 //! recipes' state in two slots each (the core's `engine::slots` owns the format and every
-//! decision), `energy.slots` the energy counters' (spec 096), `probe.slots` the probe's. This file gives the core a medium, a `std::fs::File` kept
+//! decision), `energy.slots` the energy counters' (spec 096), `health.slots` the health days'
+//! (spec 112), `probe.slots` the probe's. This file gives the core a medium, a `std::fs::File` kept
 //! open and never synced, and keeps the state of each slot file in a `static` behind a mutex.
 //!
 //! Why never synced nor closed: FatFS updates a file's directory entry only on a sync or a close,
@@ -26,9 +27,9 @@ use std::time::Instant;
 
 use solite_core::engine::slots::OldFiles;
 use solite_core::engine::{
-    ENERGY_REGIONS, ENERGY_SLOTS_FILE, PROBE_REGIONS, PROBE_SLOTS_FILE, Region, SLOT_SECTOR,
-    STATE_REGIONS, STATE_SLOTS_FILE, SlotMedium, Slots, complete_name, file_bytes, read_slotted,
-    remove_slotted, save_slotted_from, temporary_name,
+    ENERGY_REGIONS, ENERGY_SLOTS_FILE, HEALTH_REGIONS, HEALTH_SLOTS_FILE, PROBE_REGIONS,
+    PROBE_SLOTS_FILE, Region, SLOT_SECTOR, STATE_REGIONS, STATE_SLOTS_FILE, SlotMedium, Slots,
+    complete_name, file_bytes, read_slotted, remove_slotted, save_slotted_from, temporary_name,
 };
 
 use crate::storage::{BASE, FatStorage, counted, flash_allowed};
@@ -151,6 +152,9 @@ struct Kept {
 static STATE: Kept = Kept::new(STATE_SLOTS_FILE, &STATE_REGIONS, true);
 /// `energy.slots`: the energy counters (spec 096), made at the first save and kept open.
 static ENERGY: Kept = Kept::new(ENERGY_SLOTS_FILE, &ENERGY_REGIONS, true);
+/// `health.slots`: the health days (spec 112), made at the first save (the first day's close) and
+/// kept open, written once a day.
+static HEALTH: Kept = Kept::new(HEALTH_SLOTS_FILE, &HEALTH_REGIONS, true);
 /// `probe.slots`: the probe's, opened when it writes and closed at its end.
 #[cfg_attr(
     not(any(feature = "radio", feature = "power-cut-probe")),
@@ -388,14 +392,14 @@ impl Kept {
     }
 }
 
-/// The kept slot file whose regions hold `name`: `state.slots` or `energy.slots`.
+/// The kept slot file whose regions hold `name`: `state.slots`, `energy.slots` or `health.slots`.
 fn kept_of(name: &str) -> Option<&'static Kept> {
-    [&STATE, &ENERGY]
+    [&STATE, &ENERGY, &HEALTH]
         .into_iter()
         .find(|kept| kept.regions.iter().any(|r| r.name == name))
 }
 
-/// Whether `name` is kept in `state.slots` or `energy.slots`.
+/// Whether `name` is kept in `state.slots`, `energy.slots` or `health.slots`.
 pub fn is_slotted(name: &str) -> bool {
     kept_of(name).is_some()
 }
@@ -451,6 +455,7 @@ fn count_files(dir: &Path, top: bool) -> (u64, u64) {
             if top
                 && (name == STATE_SLOTS_FILE
                     || name == ENERGY_SLOTS_FILE
+                    || name == HEALTH_SLOTS_FILE
                     || name == PROBE_SLOTS_FILE)
             {
                 continue;

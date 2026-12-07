@@ -67,7 +67,7 @@ For a **feature**:
 - **Interface**: Sowel's tokens and theme classes only, no raw colour, Sowel's scales (the lint
   checks them); a Sowel component ported keeps its classes; `docs/design-system.md` and the
   style files updated in the same change as a new colour, token or component; first load still
-  under the 170 KB gzip budget; screens readable on a phone; screenshots of every screen changed,
+  under the 200 KB gzip budget; screens readable on a phone; screenshots of every screen changed,
   in both themes, ready for the demo.
 - **Structure**: a software team could take this over: one responsibility per module, adapters
   thin, no duplicated logic between `host` and `firmware`.

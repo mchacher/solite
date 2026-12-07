@@ -42,7 +42,7 @@ three files of the spec, `docs/living-spec/README.md` and the pages the spec tou
 - **Hardware and demo**: the demo says which radio (simulated, Dongle Max over TCP, USB dongle) or
   device is used; a demo that flashes the Dongle Max says the user must agree first (D6).
 - **Bounds**: anything that grows with devices, events or history has a stated bound (2 MB of
-  PSRAM); an interface change states its effect on the 170 KB gzip budget.
+  PSRAM); an interface change states its effect on the 200 KB gzip budget.
 - **Security**: signatures, keys and passwords are specified (algorithm, where the key lives);
   no key in the repository; no common default password (EN 18031).
 

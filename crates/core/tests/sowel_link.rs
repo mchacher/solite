@@ -783,6 +783,7 @@ fn sowels_token_is_403_on_the_reads_a_standard_session_is_refused() {
         "/api/v1/settings",
         "/api/v1/system/resources",
         "/api/v1/system/supervisor",
+        "/api/v1/system/health",
         "/api/v1/integrations/solite/permit-join",
     ] {
         let (status, body) = l.server.get(path, Some(&l.token));

@@ -82,7 +82,7 @@ fn admin_read(segments: &[&str], method: &str) -> bool {
     match segments {
         ["users", ..] | ["backup", ..] => true,
         ["settings"] => method == "GET",
-        ["system", "resources" | "supervisor"] => method == "GET",
+        ["system", "resources" | "supervisor" | "health"] => method == "GET",
         ["integrations", "solite", "permit-join"] => method == "GET",
         _ => false,
     }

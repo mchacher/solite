@@ -760,6 +760,7 @@ fn a_standard_session_reads_the_home_but_not_the_admin_reads() {
         "/api/v1/settings",
         "/api/v1/system/resources",
         "/api/v1/system/supervisor",
+        "/api/v1/system/health",
         "/api/v1/integrations/solite/permit-join",
     ] {
         let (status, body) = server.get(path, &lea);

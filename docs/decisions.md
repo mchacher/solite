@@ -3406,3 +3406,51 @@ later.
 - **Alternatives**: accept the negative margin (it is on paper, the real use is lower); lower the
   engine's ceiling (a larger change, bounds in the core).
 - **Checked by**: `memory_worst_case.rs`, the script recipe tests, QEMU's script phase.
+
+## D140: The box keeps its health over time: 48 half hours in RAM, 30 day summaries in a slot file written once a day; the interface's budget 200 KB (spec 112)
+
+- **Date**: 2026-12-07, decided while building spec 112 (the user asked for it on 2026-12-06,
+  "with a careful experience").
+- **Decided**: the engine's loop takes one sample a minute under the home lock it already holds:
+  the free internal RAM and PSRAM from the home's memory probe, the longest home-lock wait of that
+  minute (a second maximum in the load meter, taken and reset by the sample), the flash writes
+  since boot and the Wi-Fi RSSI from a feed the box gives, the Ethernet's up or down from the
+  active link (up while it has a speed). The samples fold into 48 half hours (the lowest memories,
+  the longest wait, the lowest RSSI or the minutes down), a fixed ring of 768 bytes lost at a
+  restart, and into today's summary. At the local midnight of `home.timezone` (or, when the clock
+  is set late, at the first dated sample, for the date the engine started on) the day closes into
+  a ring of **30 fixed records**, written to **`health.json` once a day**: on the box in its own
+  slot file `health.slots` (spec 089's format: two slots of 2 sectors, 16 KiB, kept open like
+  `energy.slots`, so FatFS's `max_files` goes from 7 to 8), compact rows of about 2 KB (at most
+  8,128 bytes). A stop that saves also writes the day so far, and the next start continues that
+  record; a crash or a power cut loses the figures since midnight, never a closed day. Each start
+  of the engine adds one restart to its day with the supervisor's boot cause; the starts that
+  ended before their first sample (a crash loop into the safe mode) are counted at the next
+  first sample from the supervisor's kept record (its boots since the power-on, against the run
+  the file holds). A day that changed link keeps both figures (a lost cable's minutes down beside
+  the Wi-Fi's RSSI). The file is written and read typed, never as a JSON tree (its small nodes
+  would go to internal RAM on the box). The card shows by default the verdict and the four lines,
+  over 24 h or 30 days, the per-day table behind a closed disclosure (the user, 2026-12-07). `GET
+  /api/v1/system/health` (Solite's own, administrator) serves the half hours, the days newest
+  first, the colour limits and a verdict the core computes ("stable over N days" or the worst
+  signal). The Resources page shows it in a "Health over time" card. **The interface's first-load
+  budget goes from 170 to 200 KB gzip** (`ui/scripts/check-bundle-budget.mjs`), since the 5 MB
+  application slots of spec 107 (D136) left the image room; the first load stays measured by the
+  same check, and the bound on the whole interface packed in the image (`crates/ui-embed/tests/embed.rs`,
+  the budget plus the hotspot's 10 KB) goes from 180 to 195 KB (188,942 B with the card; 195 rather than the budget plus 10 KB, so a lazy chunk that grows is still seen).
+- **Why**: the month in an annex must answer "does it hold?"; a slow leak or a box that degrades
+  is only seen as a trend, and the serial `heap:` lines need a cable. Once a day keeps the flash
+  wear at one sector pair a day; the slot file keeps a power cut from tearing the directory; the
+  minute's lowest from a sample, not ESP-IDF's minimum since boot, which cannot be reset.
+- **Alternatives**: the history of spec 067 for these series (its 8 series are the equipments';
+  taking 4 would starve them, and it keeps means, not lowests); a write every half hour (48 writes
+  a day for a figure read once a day); a plain file written by rename (a power cut during the
+  rename could lose the directory entry, the risk spec 089 removed); the days in `energy.slots`
+  (a region more changes its size, and a remade file would lose the counters).
+- **Checked by**: `crates/core/tests/health_trends.rs` (the half hours, the day's close at midnight,
+  a time zone change and a late clock, a restart merged, the starts that crashed before their first sample and a new power-on's, a lost cable's minutes kept on Wi-Fi, the flash writes per day, the four named
+  reasons, the ring at 30, the file, the verdict and its thresholds, the answer),
+  `crates/core/tests/health_trends_home.rs` (the probe, the feed and the link, the saver's one
+  write a day and the stop's, the read back, the route), `crates/core/tests/memory_worst_case.rs`
+  (30 days of the longest rows and every half hour, 1,860 bytes more, under the ceiling, which was
+  not raised), `HealthTrendsCard.test.tsx`.

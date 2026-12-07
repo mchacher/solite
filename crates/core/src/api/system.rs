@@ -5,7 +5,8 @@
 //! (`Reply::VersionCheck`, `Reply::Update`, `Reply::UpdatePull`, spec 032 and 039, D53, D65), only their other
 //! methods are answered here (`/backup` is the streaming handler's too, spec 035). Sowel's other
 //! `/system` routes (mode...) are not Solite's. `POST /system/factory-reset` is Solite's (spec 029,
-//! D48). `GET /system/supervisor` is Solite's too (spec 036, D58): the supervisor's status.
+//! D48). `GET /system/supervisor` is Solite's too (spec 036, D58): the supervisor's status; and `GET
+//! /system/health` (spec 112, D140): the box's health over 24 hours and 30 days.
 
 use serde::Serialize;
 use serde_json::{Number, Value};
@@ -37,12 +38,18 @@ pub fn route(
         (["system", "supervisor"], "GET") => json(200, home.supervision()),
         // The memories, the storage and the script recipes (spec 042 R5): Solite's own.
         (["system", "resources"], "GET") => json(200, &home.resources()),
+        // The health over time (spec 112): Solite's own, administrator.
+        (["system", "health"], "GET") => Response {
+            status: 200,
+            body: Some(home.health_answer(now)),
+        },
         (
             ["system", "version"]
             | ["system", "version", "check"]
             | ["system", "update"]
             | ["system", "supervisor"]
-            | ["system", "resources"],
+            | ["system", "resources"]
+            | ["system", "health"],
             _,
         ) => method_not_allowed(),
         _ => error(404, "Not found"),

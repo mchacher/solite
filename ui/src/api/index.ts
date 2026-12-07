@@ -15,3 +15,4 @@ export * from "./users";
 export * from "./proposals";
 export * from "./sowel";
 export * from "./supervisor";
+export * from "./health";

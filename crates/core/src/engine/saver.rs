@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::storage::{
-    AUTH_FILE, DEVICE_VALUES_FILE, DEVICES_FILE, ENERGY_FILE, EQUIPMENTS_FILE, MODES_FILE,
-    RECIPE_STATE_FILE, RECIPES_FILE, SETTINGS_FILE, SOWEL_FILE, Storage, ZONES_FILE,
+    AUTH_FILE, DEVICE_VALUES_FILE, DEVICES_FILE, ENERGY_FILE, EQUIPMENTS_FILE, HEALTH_FILE,
+    MODES_FILE, RECIPE_STATE_FILE, RECIPES_FILE, SETTINGS_FILE, SOWEL_FILE, Storage, ZONES_FILE,
 };
 use crate::backup::{BackupState, WriteMark};
 use crate::devices::{STATE_WRITE_INTERVAL_MS, WritePolicy, lock};
@@ -123,6 +123,8 @@ pub struct Saver<S: Storage> {
     /// When `energy.json` was last written (or the saver made, or the gate opened), for its own
     /// interval.
     energy_at: u64,
+    /// Not before this time is a failed `health.json` tried again.
+    health_retry_at: u64,
     /// The hold and flush of the serial console; `None`: never held.
     control: Option<&'static SaveControl>,
     /// The definition delay, in milliseconds; 0: definitions written at the next turn.
@@ -150,6 +152,7 @@ impl<S: Storage> Saver<S> {
             sink: Box::new(|message| log::warn!("{message}")),
             gate: None,
             control: None,
+            health_retry_at: 0,
             delay_ms: 0,
             pending_since: None,
             gate_was_closed: false,
@@ -477,6 +480,33 @@ impl<S: Storage> Saver<S> {
                 }
             }
         } else if energy_unsaved {
+            skipped = true;
+        }
+        // The health days (spec 112): once a day, when a day closed; on a stop or a flush with
+        // today's so far, so a restart continues the day. A failure is tried again after
+        // `RETRY_MS`.
+        let health_unsaved =
+            (forced || now >= self.health_retry_at) && lock(home).health_unsaved(forced);
+        let health_mark = if health_unsaved {
+            write_mark(&state, stopping)
+        } else {
+            None
+        };
+        if health_mark.is_some() {
+            let cursor = lock(home).take_health_cursor(forced);
+            if let Some(cursor) = cursor {
+                match self.write(home, cursor, HEALTH_FILE) {
+                    Ok(()) => written += 1,
+                    Err(message) if stopping => return Err(message),
+                    Err(message) => {
+                        failed = true;
+                        (self.sink)(&message);
+                        lock(home).mark_health_unsaved();
+                        self.health_retry_at = now + RETRY_MS;
+                    }
+                }
+            }
+        } else if health_unsaved {
             skipped = true;
         }
         Ok((written, failed, skipped))

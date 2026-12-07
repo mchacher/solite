@@ -5,7 +5,7 @@
 /firmware/.embuild/
 /firmware/sdkconfig
 # UI
-/ui/node_modules/
+/ui/node_modules
 /ui/dist/
 # Tools
 /tools/*/node_modules/

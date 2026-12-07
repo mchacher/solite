@@ -43,6 +43,12 @@ pub(crate) fn counted<T>(result: T) -> T {
     result
 }
 
+/// The writes to `/data` since boot, for the health samples (spec 112).
+#[cfg(feature = "radio")]
+pub fn writes_since_boot() -> u32 {
+    WRITES.count()
+}
+
 /// Set once the PSRAM-stack refusal has been logged (once per boot).
 static PSRAM_STACK_LOGGED: AtomicBool = AtomicBool::new(false);
 
@@ -80,10 +86,10 @@ fn try_mount(format_if_mount_failed: bool) -> Result<(), String> {
     let label = CString::new(LABEL).map_err(|e| e.to_string())?;
     let config = esp_vfs_fat_mount_config_t {
         format_if_mount_failed,
-        // 7: the kept `state.slots` and `energy.slots`, the probe's `probe.slots` while it runs
-        // (spec 089, 096), and the four of before (a save's `.tmp`, an API read, a backup's
-        // staging and its source).
-        max_files: 7,
+        // 8: the kept `state.slots`, `energy.slots` and `health.slots`, the probe's `probe.slots`
+        // while it runs (spec 089, 096, 112), and the four of before (a save's `.tmp`, an API
+        // read, a backup's staging and its source).
+        max_files: 8,
         // 0: one allocation unit is one sector of the wear-levelling layer.
         allocation_unit_size: 0,
         disk_status_check_enable: false,

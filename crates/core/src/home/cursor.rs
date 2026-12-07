@@ -46,6 +46,10 @@ enum Kind {
     SavedRecipeState,
     /// `energy.json` (spec 096): a JSON object whose `meters` array is the list, one meter a chunk.
     SavedEnergy,
+    /// `health.json` (spec 112): one JSON object, written whole in one chunk (at most
+    /// `MAX_HEALTH_FILE_BYTES`); with today's day so far for `SavedHealthToday`.
+    SavedHealth,
+    SavedHealthToday,
 }
 
 /// Where a streamed list stands. At most 64 ids (devices, equipments and zones are bounded, and
@@ -194,6 +198,16 @@ impl ListCursor {
         ListCursor::new(Kind::SavedSowel, Vec::new(), 0)
     }
 
+    /// `health.json`: the kept days, and today's so far with `with_today` (a stop, a flush).
+    pub fn saved_health(with_today: bool) -> Self {
+        let kind = if with_today {
+            Kind::SavedHealthToday
+        } else {
+            Kind::SavedHealth
+        };
+        ListCursor::new(kind, Vec::new(), 0)
+    }
+
     /// `energy.json`: the meters, in the order they took their place, one chunk each.
     pub fn saved_energy(home: &Home) -> Self {
         let ids = home.energy().list().iter().map(|m| m.equipment()).collect();
@@ -229,6 +243,11 @@ impl ListCursor {
         }
         if self.kind == Kind::SavedAuth {
             w.write_all(home.auth_json().as_bytes())?;
+            return Ok((0, true, true));
+        }
+        if matches!(self.kind, Kind::SavedHealth | Kind::SavedHealthToday) {
+            let with_today = self.kind == Kind::SavedHealthToday;
+            w.write_all(home.health_file_json(with_today).as_bytes())?;
             return Ok((0, true, true));
         }
         let mut wrote_any = self.wrote_any;
@@ -274,7 +293,11 @@ impl ListCursor {
         match self.kind {
             Kind::Devices | Kind::SavedDevices => home.devices.get_by_id(id).is_some(),
             Kind::SavedValues => home.devices.get_by_id(id).is_some_and(has_reading),
-            Kind::SavedSettings | Kind::SavedAuth | Kind::SavedSowel => false,
+            Kind::SavedSettings
+            | Kind::SavedAuth
+            | Kind::SavedSowel
+            | Kind::SavedHealth
+            | Kind::SavedHealthToday => false,
             Kind::SavedEnergy => home.energy().get(id).is_some(),
             Kind::SavedZones => home.zones().get(id).is_some(),
             Kind::SavedModes => home.modes().get(id).is_some(),
@@ -330,7 +353,11 @@ impl ListCursor {
                 Some(text) => return w.write_all(text.as_bytes()),
                 None => return Ok(()),
             },
-            Kind::SavedSettings | Kind::SavedAuth | Kind::SavedSowel => return Ok(()),
+            Kind::SavedSettings
+            | Kind::SavedAuth
+            | Kind::SavedSowel
+            | Kind::SavedHealth
+            | Kind::SavedHealthToday => return Ok(()),
             Kind::SavedRecipeState => {
                 return home.recipes().write_kept(id, w).map(|_| ());
             }

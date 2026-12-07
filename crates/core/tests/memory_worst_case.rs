@@ -135,6 +135,12 @@
 //!   about 1.9 KB; the worst case makes 9 series wanted (the temperature of devices 16 to 24, each
 //!   bound by an equipment, the catalog's shared key `temperature`) and 50 half hours of reports,
 //!   so the 8 kept are full and the ninth refused.
+//! - `trends/mod.rs::MAX_HEALTH_DAYS`, `trends/mod.rs::MAX_HEALTH_FILE_BYTES`,
+//!   `trends/day.rs::MAX_NAMED_RESTARTS` (spec 112): the health over time. The 48 half hours are a
+//!   fixed ring inside the home (768 bytes); `health.json` is loaded with 30 days of the longest
+//!   rows (4 reasons named and an `other` count each day), so the ring of fixed records is full;
+//!   48 samples, one per half hour, fill every point and today; the answer of `GET
+//!   /api/v1/system/health` (built as text, no JSON tree) is held over the peak.
 //! - `energy/mod.rs::MAX_ENERGY_METERS`, `energy/mod.rs::MAX_ENERGY_FILE_BYTES` (spec 096): the
 //!   first device of each of the first `MAX_ENERGY_METERS` groups of four that equipments 32 and
 //!   after bind is a meter (`energy` and `energy_total`, as the catalog has them), so 5 equipments
@@ -299,6 +305,7 @@ use solite_core::radio::zcl::Command;
 use solite_core::radio::{MeasureEvent, Sender};
 use solite_core::recipes::{MAX_INSTANCES, MAX_LOG_ENTRIES};
 use solite_core::settings::MAX_HOME_NAME_CHARS;
+use solite_core::trends::{MAX_HEALTH_DAYS, MAX_HEALTH_FILE_BYTES};
 use solite_core::zones::MAX_ZONES;
 use worst_case::{T0, created_id, device, is_meter_device, key, request};
 
@@ -781,6 +788,51 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         }
     }
     assert_eq!(full, MAX_HISTORY_SERIES);
+
+    // The health over time (spec 112): 30 days of the longest rows, every half hour measured, the
+    // answer held.
+    let rows: Vec<serde_json::Value> = (0..MAX_HEALTH_DAYS)
+        .map(|d| {
+            json!([
+                format!("2026-10-{:02}", d + 1),
+                65535,
+                65535,
+                4_294_967_294u32,
+                1440,
+                [
+                    ["safe-mode-retry", 65535],
+                    ["workers-stuck", 65535],
+                    ["radio-stopped", 65535],
+                    ["engine-error", 65535],
+                    ["other", 65535]
+                ],
+                4_294_967_294u32,
+                "w",
+                -128,
+                65535,
+                1
+            ])
+        })
+        .collect();
+    let health_text = json!({"version": 1, "run": {"boots": 4_294_967_295u32, "clockMs": u64::MAX}, "days": rows}).to_string();
+    drop(rows);
+    assert!(
+        health_text.len() <= MAX_HEALTH_FILE_BYTES,
+        "{}",
+        health_text.len()
+    );
+    // The file is the storage's (read, parsed, dropped): the test's copies are not the engine's.
+    home.load_health(Some(&health_text));
+    drop(health_text);
+    assert_eq!(home.health_trends().days().count(), MAX_HEALTH_DAYS);
+    for step in 0..48u64 {
+        let wall = T0 - 47 * BUCKET_MS + step * BUCKET_MS;
+        home.sample_health(wall, (step + 1) * 60_000, Some(1_000));
+    }
+    // The answer lives for its request, as every other answer: built at this level, then sent.
+    let health_answer = home.health_answer(T0);
+    assert!(health_answer.contains("\"today\":true"));
+    drop(health_answer);
 
     // Live clients: the four pages, listening to everything, queues full (a report from a new
     // device away from overflowing), and a batch being written by each: an event taken and held,

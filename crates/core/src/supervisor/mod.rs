@@ -463,6 +463,16 @@ impl Supervisor {
         }
     }
 
+    /// This start among the box's (spec 112): the boots since the power-on, this one included,
+    /// and the supervisor clock at this boot. The health days count the starts that ended before
+    /// their first sample from it.
+    pub fn boot_run(&self) -> crate::trends::BootRun {
+        crate::trends::BootRun {
+            boots: self.record.boots,
+            clock_ms: self.base_ms,
+        }
+    }
+
     /// The supervisor clock now, in milliseconds.
     pub fn clock_ms(&self) -> u64 {
         self.clock_ms
