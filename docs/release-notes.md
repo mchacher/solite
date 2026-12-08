@@ -7,6 +7,13 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.14.2 (2026-12-08)
+
+A calmer Resources card.
+
+- **No false alarm after an update**: the memory used while an update downloads no longer counts, so a normal update leaves the Resources card as it was.
+- **Clearer colours**: the card's badge reads "Watch" in orange when its line says "Watch"; red is kept for a value in the red now, or for repeated crashes. The fast memory turns orange under 15 % free and red under 10 % free.
+
 ## 0.14.1 (2026-12-07)
 
 One card for the box's resources.
