@@ -90,6 +90,19 @@ impl UpdateStatus {
         }
     }
 
+    /// True from the claim of an installation (its download included) until the restart: the
+    /// health samples leave the memories out meanwhile (the download's buffers and TLS are not the
+    /// box's steady state).
+    pub fn installing(&self) -> bool {
+        matches!(*lock(&self.state), State::Installing | State::Installed)
+    }
+
+    /// An installation in progress, for the tests of what reads it.
+    #[cfg(test)]
+    pub(crate) fn set_installing_for_test(&self) {
+        *lock(&self.state) = State::Installing;
+    }
+
     /// Why a restart now would do harm (`None`: it can go on): an installation in progress, or the
     /// running image on probation (a reset then makes the bootloader roll the update back). An
     /// update installed and waiting for its restart does not refuse: the box restarts anyway.

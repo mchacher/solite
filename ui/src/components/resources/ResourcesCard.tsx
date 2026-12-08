@@ -178,9 +178,7 @@ export function ResourcesCard() {
   const barTones = [recipes, disk].filter((v): v is number => v !== null).map(toneOf);
   const worst = worstTone([
     ...barTones,
-    ...(healthReady
-      ? [verdictTone(health.verdict, health.limits, health.days), ...lastTones(dayRows)]
-      : []),
+    ...(healthReady ? [verdictTone(health.verdict, health.days), ...lastTones(dayRows)] : []),
   ]);
 
   const from = health ? Date.parse(health.from) : 0;

@@ -48,7 +48,7 @@ fn run(
 }
 
 fn answer(trends: &HealthTrends, now: u64) -> Value {
-    serde_json::from_str(&trends.answer(now, Some(2048 * KB), 512 * KB)).unwrap()
+    serde_json::from_str(&trends.answer(now, (Some(2048 * KB), Some(380 * KB)), 512 * KB)).unwrap()
 }
 
 // ---- R1: the half hours ----
@@ -702,14 +702,14 @@ fn week(internals: [u16; 7]) -> Vec<DaySummary> {
 
 #[test]
 fn every_day_green_and_a_drop_of_4_kb_is_stable() {
-    let limits = limits(Some(2048 * KB));
+    let limits = limits(Some(2048 * KB), Some(380 * KB));
     let days = week([86, 87, 88, 89, 90, 90, 90]);
     assert_eq!(verdict(&days, &limits), Verdict::Stable { days: 7 });
 }
 
 #[test]
 fn a_drop_of_more_than_4_kb_from_the_first_day_to_the_last_is_to_watch() {
-    let limits = limits(Some(2048 * KB));
+    let limits = limits(Some(2048 * KB), Some(380 * KB));
     let days = week([81, 84, 86, 88, 89, 90, 90]);
     assert_eq!(
         verdict(&days, &limits),
@@ -722,15 +722,15 @@ fn a_drop_of_more_than_4_kb_from_the_first_day_to_the_last_is_to_watch() {
 
 #[test]
 fn the_reddest_signal_wins_and_ties_go_to_the_restarts_first() {
-    let limits = limits(Some(2048 * KB));
+    let limits = limits(Some(2048 * KB), Some(380 * KB));
     // Internal RAM under the floor (red) beats a slow lock wait (orange).
     let mut days = week([90; 7]);
-    days[2].internal_min_kb = Some(60);
+    days[2].internal_min_kb = Some(37);
     days[0].lock_max_us = Some(30_000);
     assert_eq!(
         verdict(&days, &limits),
         Verdict::Watch {
-            signal: Signal::InternalLow(60),
+            signal: Signal::InternalLow(37),
             days: 7
         }
     );
@@ -754,7 +754,7 @@ fn the_reddest_signal_wins_and_ties_go_to_the_restarts_first() {
 
 #[test]
 fn each_threshold_turns_its_signal_orange_or_red() {
-    let limits = limits(Some(2048 * KB));
+    let limits = limits(Some(2048 * KB), Some(380 * KB));
     let one = |change: &dyn Fn(&mut DaySummary)| {
         let mut d = day(6, 90);
         change(&mut d);
@@ -762,12 +762,18 @@ fn each_threshold_turns_its_signal_orange_or_red() {
     };
     let watch = |signal| Verdict::Watch { signal, days: 1 };
     assert_eq!(
-        one(&|d| d.internal_min_kb = Some(80)),
+        one(&|d| d.internal_min_kb = Some(57)),
+        Verdict::Stable { days: 1 }
+    );
+    // Internal RAM: 15 % of 380 KB free is 57 KB (orange under it), 10 % 38 KB (red under it);
+    // the 62 KB of an update day is no longer a watch.
+    assert_eq!(
+        one(&|d| d.internal_min_kb = Some(62)),
         Verdict::Stable { days: 1 }
     );
     assert_eq!(
-        one(&|d| d.internal_min_kb = Some(79)),
-        watch(Signal::InternalLow(79))
+        one(&|d| d.internal_min_kb = Some(56)),
+        watch(Signal::InternalLow(56))
     );
     // PSRAM: 30 % of 2048 KB free is 70 % used (orange); under 15 % is red.
     assert_eq!(
@@ -806,7 +812,7 @@ fn each_threshold_turns_its_signal_orange_or_red() {
 
 #[test]
 fn no_day_is_an_empty_verdict() {
-    assert_eq!(verdict(&[], &limits(None)), Verdict::Empty);
+    assert_eq!(verdict(&[], &limits(None, None)), Verdict::Empty);
 }
 
 // ---- R3: the answer ----
@@ -850,7 +856,7 @@ fn the_answer_has_today_on_top_then_the_kept_days_and_the_verdict() {
     );
     assert_eq!(
         body["limits"],
-        json!({"internalKb": {"warning": 80, "error": 64},
+        json!({"internalKb": {"warning": 57, "error": 38},
                "psramKb": {"warning": 615, "error": 307},
                "lockMs": {"warning": 20, "error": 100},
                "rssiDbm": {"warning": -70, "error": -80},
@@ -858,7 +864,7 @@ fn the_answer_has_today_on_top_then_the_kept_days_and_the_verdict() {
     );
     assert_eq!(
         body["floors"],
-        json!({"internalKb": 64, "psramKb": 512, "lockMs": 20, "rssiDbm": -70})
+        json!({"internalKb": 38, "psramKb": 512, "lockMs": 20, "rssiDbm": -70})
     );
     let keys: Vec<&str> = body
         .as_object()
