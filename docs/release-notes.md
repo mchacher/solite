@@ -7,6 +7,12 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.14.3 (2026-12-08)
+
+No false alarm after a start.
+
+- **A calm start**: the box's first half hour after a start or an update no longer makes the Resources card read "Watch: responsiveness"; that half hour still shows on the 24 h line.
+
 ## 0.14.2 (2026-12-08)
 
 A calmer Resources card.
