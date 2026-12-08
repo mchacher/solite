@@ -825,6 +825,7 @@ fn the_answer_has_today_on_top_then_the_kept_days_and_the_verdict() {
     ]});
     trends.load(&text.to_string()).unwrap();
     let start = at("2026-12-06T10:00:00.000Z");
+    // Two minutes into a run: its lock waits are not the day's yet (the start's half hour).
     run(
         &mut trends,
         start,
@@ -842,7 +843,7 @@ fn the_answer_has_today_on_top_then_the_kept_days_and_the_verdict() {
     assert_eq!(
         body["days"],
         json!([
-            {"date": "2026-12-06", "internalMinKb": 91, "psramMinKb": 1690, "lockMaxMs": 0.8,
+            {"date": "2026-12-06", "internalMinKb": 91, "psramMinKb": 1690, "lockMaxMs": null,
              "uptimeMin": 2, "restarts": [{"reason": "power-on", "count": 1}], "incidents": 0,
              "flashWrites": 4, "link": {"kind": "wifi", "worstRssi": -61}, "today": true},
             {"date": "2026-12-05", "internalMinKb": 90, "psramMinKb": 1700, "lockMaxMs": 1.5,
@@ -904,4 +905,33 @@ fn a_sample_is_due_once_a_minute() {
     trends.record(&Sample::default(), 0, 60_000, &TimeZone::UTC, "power-on");
     assert!(!trends.sample_due(119_999));
     assert!(trends.sample_due(120_000));
+}
+
+#[test]
+fn the_first_half_hour_of_a_start_stays_on_the_line_but_not_in_the_day() {
+    let mut trends = HealthTrends::new();
+    let start = at("2026-12-08T07:00:00.000Z");
+    // A start: 176 ms at minute 3 (the catalogue, the Wi-Fi), then 1 ms; 30 ms at minute 40.
+    run(
+        &mut trends,
+        start,
+        MINUTE,
+        60,
+        &TimeZone::UTC,
+        "asked",
+        |i| match i {
+            3 => sample(90, 1700, 176_300),
+            40 => sample(90, 1700, 30_000),
+            _ => sample(90, 1700, 1_000),
+        },
+    );
+    let body = answer(&trends, start + 59 * MINUTE);
+    // The line keeps the spike.
+    assert_eq!(body["series"]["lockMs"][46], json!(176.3));
+    // The day, and so the verdict, counts from the 30th minute after the start.
+    assert_eq!(body["days"][0]["lockMaxMs"], json!(30.0));
+    assert_eq!(
+        body["verdict"],
+        json!({"kind": "watch", "signal": "lockSlow", "value": 30.0, "days": 1})
+    );
 }

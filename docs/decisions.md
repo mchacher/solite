@@ -3473,3 +3473,18 @@ later.
 - **Checked by**: `crates/core/tests/health_trends.rs` (the thresholds, the answer's limits and
   floors), the unit tests of `crates/core/src/home/trend_ops.rs` (an update in progress),
   `ui/src/components/resources/health-rows.test.ts` (the badge's colour).
+
+## D142: A run's first half hour leaves its lock waits out of the day
+
+- **Date**: 2026-12-08, decided by the user after the 0.14.2 update read "Watch: responsiveness"
+  (176 ms in the first minutes, then about 1 ms).
+- **Decided**: the samples of a run's first 30 minutes give the half-hour line its lock waits but
+  not the day's summary, so the verdict never reads a normal start. The memories and the other
+  figures still count from the first sample (a start's memory is the box's).
+- **Why**: a start reads the catalogue, joins the Wi-Fi, loads the recipes and confirms an
+  update's image under the home lock; that wait is expected, and a day's figure kept 30 days made
+  one update a month of "Watch".
+- **Alternatives**: no exclusion (the alarm after every start); a shorter verdict window (it
+  would also forget a real slowness sooner).
+- **Checked by**: `crates/core/tests/health_trends.rs`
+  (`the_first_half_hour_of_a_start_stays_on_the_line_but_not_in_the_day`).
