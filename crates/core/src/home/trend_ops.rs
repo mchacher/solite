@@ -34,7 +34,7 @@ impl Home {
 
     /// One sample at `wall` and `mono`: the free memories from the probe, `lock_wait_us` (the
     /// longest lock wait since the last sample), the feed's flash writes and RSSI, the link from
-    /// the active one (Ethernet up while it has a speed).
+    /// the active one (Ethernet up while it has a speed); no memories while an update is installed.
     pub fn sample_health(&mut self, wall: u64, mono: u64, lock_wait_us: Option<u32>) {
         let reading = self.install.installs.probe().read();
         let feed = self.health_feed.as_ref();
@@ -47,6 +47,8 @@ impl Home {
             },
             _ => LinkSample::None,
         };
+        // An update's download and install are left out of the memories' lows.
+        let reading = reading.filter(|_| !self.update_status.installing());
         let sample = Sample {
             internal_free: reading.map(|r| r.stats.internal_free),
             psram_free: reading.and_then(|r| r.stats.psram.map(|p| p.free)),
@@ -61,13 +63,11 @@ impl Home {
 
     /// `GET /api/v1/system/health` at `now`.
     pub fn health_answer(&self, now: u64) -> String {
-        let total = self
-            .install
-            .installs
-            .probe()
-            .read()
-            .and_then(|r| r.stats.psram.map(|p| p.total));
-        self.trends.answer(now, total, SCRIPT_PSRAM_RESERVE)
+        let reading = self.install.installs.probe().read();
+        let psram = reading.and_then(|r| r.stats.psram.map(|p| p.total));
+        let internal = reading.and_then(|r| r.internal_total);
+        self.trends
+            .answer(now, (psram, internal), SCRIPT_PSRAM_RESERVE)
     }
 
     /// True when `health.json` has a closed day to write; with `forced` (a stop, a flush) also
@@ -109,5 +109,70 @@ impl Home {
             }
             Err(reason) => log::warn!("health: file ignored, an empty history: {reason}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::recipes::install::RecipeInstalls;
+    use crate::{MemoryProbe, MemoryReading, MemoryStats, PsramStats};
+
+    use super::Home;
+
+    const NOW: u64 = 1_796_000_000_000;
+    const MINUTE: u64 = 60_000;
+
+    #[derive(Debug)]
+    struct Probe;
+
+    impl MemoryProbe for Probe {
+        fn read(&self) -> Option<MemoryReading> {
+            Some(MemoryReading {
+                stats: MemoryStats {
+                    internal_free: 62 * 1024,
+                    internal_largest: 30 * 1024,
+                    psram: Some(PsramStats {
+                        free: 1500 * 1024,
+                        total: 2048 * 1024,
+                    }),
+                },
+                internal_min: 62 * 1024,
+                psram_min: 1500 * 1024,
+                internal_total: Some(300 * 1024),
+            })
+        }
+    }
+
+    fn home() -> Home {
+        let mut home = Home::new(NOW);
+        let (installs, _) = RecipeInstalls::from_key_text(None, Arc::new(Probe));
+        home.set_recipe_installs(installs);
+        home
+    }
+
+    fn today_internal(home: &Home) -> Option<u16> {
+        home.health_trends().today().and_then(|d| d.internal_min_kb)
+    }
+
+    #[test]
+    fn an_update_in_progress_leaves_the_memories_out_of_the_lows() {
+        let mut home = home();
+        home.update_status.set_installing_for_test();
+        home.sample_health(NOW, MINUTE, Some(500));
+        assert_eq!(today_internal(&home), None);
+        let body: serde_json::Value = serde_json::from_str(&home.health_answer(NOW)).unwrap();
+        assert_eq!(body["series"]["internalKb"][47], serde_json::Value::Null);
+        assert_eq!(body["series"]["psramKb"][47], serde_json::Value::Null);
+        // The lock wait is still measured.
+        assert!(!body["series"]["lockMs"][47].is_null());
+    }
+
+    #[test]
+    fn without_an_update_the_memories_count() {
+        let mut home = home();
+        home.sample_health(NOW, MINUTE, Some(500));
+        assert_eq!(today_internal(&home), Some(62));
     }
 }

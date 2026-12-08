@@ -316,43 +316,19 @@ export function lastTones(rows: Row[]): (Tone | null)[] {
   });
 }
 
-/** The verdict's colour for the badge: green when stable, else the signal's own colour against
- * the limits, at least orange; for restarts the worst day's (one incident in a day orange, two or
- * more red): the verdict's value is the incidents of all the days, not of one. */
-export function verdictTone(
-  verdict: HealthVerdict,
-  limits: Health["limits"],
-  days: HealthDay[],
-): Tone | null {
+/** The verdict's colour for the badge: green when stable, orange for a watch (as its line says),
+ * whatever its value; for restarts the worst day's (one incident in a day orange, two or more
+ * red): the verdict's value is the incidents of all the days, not of one. */
+export function verdictTone(verdict: HealthVerdict, days: HealthDay[]): Tone | null {
   if (verdict.kind === "empty") return null;
   if (verdict.kind === "stable") return "success";
-  const v = verdict.value;
-  let signal: Tone | null = null;
-  switch (verdict.signal) {
-    case "restarts":
-      return (
-        worstTone(days.filter((d) => d.incidents > 0).map((d) => incidentsTone(d.incidents))) ??
-        "warning"
-      );
-    case "internalLow":
-      signal = toneLower(v, limits.internalKb);
-      break;
-    case "psramLow":
-      signal = toneLower(v, limits.psramKb);
-      break;
-    case "lockSlow":
-      signal = toneHigher(v, limits.lockMs);
-      break;
-    case "wifiWeak":
-      signal = toneLower(v, limits.rssiDbm);
-      break;
-    case "ethernetDown":
-      signal = toneHigher(v, limits.downMin);
-      break;
-    case "internalDown":
-      break;
+  if (verdict.signal === "restarts") {
+    return (
+      worstTone(days.filter((d) => d.incidents > 0).map((d) => incidentsTone(d.incidents))) ??
+      "warning"
+    );
   }
-  return signal === "error" ? "error" : "warning";
+  return "warning";
 }
 
 /** The verdict's sentence; the memories in % of their total, in KB free without one. */

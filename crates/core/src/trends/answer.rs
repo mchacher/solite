@@ -10,9 +10,14 @@ use super::{
 };
 use crate::devices::format_iso;
 
-/// Internal RAM, in KB: red under the floor the box keeps, orange under 80 (the Resources card's).
-pub const INTERNAL_ERROR_KB: u32 = 64;
-pub const INTERNAL_WARNING_KB: u32 = 80;
+/// Internal RAM, in % of its total free: red under 10 % (near where a TLS connection fails),
+/// orange under 15 %. A field alarm, apart from the 64 KB margin the QEMU check keeps while
+/// developing (D27): the box ran fine at 62 KB during an update (the user, 2026-12-08).
+const INTERNAL_WARNING_FREE_PERCENT: u32 = 15;
+const INTERNAL_ERROR_FREE_PERCENT: u32 = 10;
+/// The same in KB when the total is unknown (the Mac): 15 % and 10 % of the box's 379 KB.
+pub const INTERNAL_WARNING_KB: u32 = 57;
+pub const INTERNAL_ERROR_KB: u32 = 38;
 /// The PSRAM as the Memory bar: orange from 70 % used, red above 85 %.
 const PSRAM_WARNING_USED_PERCENT: u32 = 70;
 const PSRAM_ERROR_USED_PERCENT: u32 = 85;
@@ -83,8 +88,9 @@ fn to_i32(value: u32) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-/// The limits, the PSRAM's from its total in bytes (free KB under 30 % of it is 70 % used).
-pub fn limits(psram_total: Option<usize>) -> Limits {
+/// The limits, the PSRAM's from its total in bytes (free KB under 30 % of it is 70 % used), the
+/// internal RAM's from its total in bytes (orange under 15 % free, red under 10 %).
+pub fn limits(psram_total: Option<usize>, internal_total: Option<usize>) -> Limits {
     let psram_kb = psram_total.map(|total| {
         let total_kb = u32::try_from(total / 1024).unwrap_or(u32::MAX);
         Band {
@@ -92,11 +98,21 @@ pub fn limits(psram_total: Option<usize>) -> Limits {
             error: to_i32(total_kb * (100 - PSRAM_ERROR_USED_PERCENT) / 100),
         }
     });
-    Limits {
-        internal_kb: Band {
+    let internal_kb = internal_total.map_or(
+        Band {
             warning: to_i32(INTERNAL_WARNING_KB),
             error: to_i32(INTERNAL_ERROR_KB),
         },
+        |total| {
+            let total_kb = u32::try_from(total / 1024).unwrap_or(u32::MAX);
+            Band {
+                warning: to_i32(total_kb * INTERNAL_WARNING_FREE_PERCENT / 100),
+                error: to_i32(total_kb * INTERNAL_ERROR_FREE_PERCENT / 100),
+            }
+        },
+    );
+    Limits {
+        internal_kb,
         psram_kb,
         lock_ms: Band {
             warning: to_i32(LOCK_WARNING_MS),
@@ -401,9 +417,14 @@ impl HealthTrends {
         list
     }
 
-    /// The answer of `GET /api/v1/system/health` at `now`; `psram_total` and `psram_reserve` in
-    /// bytes give the PSRAM's limits and dashed line.
-    pub fn answer(&self, now: u64, psram_total: Option<usize>, psram_reserve: usize) -> String {
+    /// The answer of `GET /api/v1/system/health` at `now`; `totals` (PSRAM, internal RAM) and
+    /// `psram_reserve` in bytes give the limits and the dashed lines.
+    pub fn answer(
+        &self,
+        now: u64,
+        totals: (Option<usize>, Option<usize>),
+        psram_reserve: usize,
+    ) -> String {
         let (from, window) = self.window(now);
         let current = self.link_kind;
         let mut series = Series {
@@ -432,7 +453,9 @@ impl HealthTrends {
             }));
         }
         let days = self.days_newest_first();
-        let limits = limits(psram_total);
+        let limits = limits(totals.0, totals.1);
+        // The dashed line of the internal RAM is its red limit.
+        let internal_floor = u32::try_from(limits.internal_kb.error).unwrap_or(0);
         let summaries: Vec<DaySummary> = days.iter().map(|(d, _)| *d).collect();
         let verdict = verdict(&summaries, &limits);
         let answer = Answer {
@@ -442,7 +465,7 @@ impl HealthTrends {
             link_kind: self.link_kind(),
             limits,
             floors: Floors {
-                internal_kb: INTERNAL_ERROR_KB,
+                internal_kb: internal_floor,
                 psram_kb: u32::try_from(psram_reserve / 1024).unwrap_or(u32::MAX),
                 lock_ms: LOCK_WARNING_MS,
                 rssi_dbm: RSSI_WARNING_DBM,

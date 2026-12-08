@@ -154,25 +154,29 @@ describe("the badge's tones (spec 113, R4)", () => {
   });
 
   it("a stable verdict is green, a watch orange, two incidents in a day red", () => {
-    expect(verdictTone({ kind: "stable", days: 7 }, LIMITS, [])).toBe("success");
-    expect(verdictTone({ kind: "empty" }, LIMITS, [])).toBeNull();
-    expect(
-      verdictTone({ kind: "watch", signal: "internalLow", value: 70, days: 3 }, LIMITS, []),
-    ).toBe("warning");
-    expect(
-      verdictTone({ kind: "watch", signal: "internalLow", value: 60, days: 3 }, LIMITS, []),
-    ).toBe("error");
-    expect(
-      verdictTone({ kind: "watch", signal: "internalDown", value: 9, days: 7 }, LIMITS, []),
-    ).toBe("warning");
+    expect(verdictTone({ kind: "stable", days: 7 }, [])).toBe("success");
+    expect(verdictTone({ kind: "empty" }, [])).toBeNull();
+    expect(verdictTone({ kind: "watch", signal: "internalLow", value: 70, days: 3 }, [])).toBe(
+      "warning",
+    );
+    expect(verdictTone({ kind: "watch", signal: "internalLow", value: 60, days: 3 }, [])).toBe(
+      "warning",
+    );
+    // A watch is orange whatever its value: the line says "Watch", the badge does not shout louder.
+    expect(verdictTone({ kind: "watch", signal: "lockSlow", value: 300, days: 1 }, [])).toBe(
+      "warning",
+    );
+    expect(verdictTone({ kind: "watch", signal: "internalDown", value: 9, days: 7 }, [])).toBe(
+      "warning",
+    );
     const oneEach = [day("2026-12-05", { incidents: 1 }), day("2026-12-04", { incidents: 1 })];
-    expect(
-      verdictTone({ kind: "watch", signal: "restarts", value: 2, days: 2 }, LIMITS, oneEach),
-    ).toBe("warning");
+    expect(verdictTone({ kind: "watch", signal: "restarts", value: 2, days: 2 }, oneEach)).toBe(
+      "warning",
+    );
     const twoInADay = [day("2026-12-05", { incidents: 2 }), day("2026-12-04")];
-    expect(
-      verdictTone({ kind: "watch", signal: "restarts", value: 2, days: 2 }, LIMITS, twoInADay),
-    ).toBe("error");
+    expect(verdictTone({ kind: "watch", signal: "restarts", value: 2, days: 2 }, twoInADay)).toBe(
+      "error",
+    );
   });
 
   it("the last value of each line gives its tone, the last measured half hour", () => {

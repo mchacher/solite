@@ -3454,3 +3454,22 @@ later.
   write a day and the stop's, the read back, the route), `crates/core/tests/memory_worst_case.rs`
   (30 days of the longest rows and every half hour, 1,860 bytes more, under the ceiling, which was
   not raised), `HealthTrendsCard.test.tsx`.
+
+## D141: The health's alarm on the internal RAM is a field limit in %, apart from the development margin; an update's minutes are left out
+
+- **Date**: 2026-12-08, decided by the user after the 0.14.1 update showed "Critical" on the
+  debug box ("il ne faut pas confondre surveillance et décisions de marge pendant le dev").
+- **Decided**: the Resources card's internal RAM is orange under 15 % of its total free and red
+  under 10 % (about 57 and 38 KB of the box's 379 KB; those KB when the total is unknown), the
+  dashed line at the red limit. The 64 KB reserve (D27) stays the margin the QEMU check and the
+  box runs hold while developing. While a firmware update is installed (claimed, downloaded,
+  waiting for its restart) a health sample has no memories. The badge colours a `watch` verdict
+  orange whatever its value; only two or more incidents in a day make it red.
+- **Why**: the box ran fine at 62 KB free during the update's TLS download, yet the card read
+  critical for a day and "watch" for 30. An alarm says the box is near failing (a TLS connection
+  needs about 40 KB in one block); a margin says how much room the developer keeps.
+- **Alternatives**: keep 80 / 64 KB (an alarm after every normal update); leave out every
+  download (a recipe install and the hourly check are the box's normal life, so they count).
+- **Checked by**: `crates/core/tests/health_trends.rs` (the thresholds, the answer's limits and
+  floors), the unit tests of `crates/core/src/home/trend_ops.rs` (an update in progress),
+  `ui/src/components/resources/health-rows.test.ts` (the badge's colour).

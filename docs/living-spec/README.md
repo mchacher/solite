@@ -2149,8 +2149,11 @@ The engine's loop takes one sample a minute (spec 112, D140), on the Mac and on 
 internal RAM and PSRAM (the memory probe of the recipe installs; the Mac reads none), the longest
 wait for the home lock in that minute (the `load:` line keeps its maximum since the boot), the
 flash writes since the boot and the Wi-Fi station's RSSI (the box only), and the active link
-(`network`, spec 109; Ethernet is down while it has no speed). In safe mode the engine does not
-run: no sample; that start is counted by the next run's first sample.
+(`network`, spec 109; Ethernet is down while it has no speed). While a firmware update is
+installed (from its claim, the download included, until the restart), a sample has no memories:
+the download's buffers and TLS are not the box's steady state, so a normal update never colours
+the lows. In safe mode the engine does not run: no sample; that start is counted by the next run's
+first sample.
 
 - **The last 24 hours**, in RAM, lost at a restart: 48 half hours aligned on the clock's (:00,
   :30, UTC), each with its lowest internal RAM and PSRAM in KB, its longest lock wait in ms, and
@@ -2184,8 +2187,10 @@ run: no sample; that start is counted by the next run's first sample.
   the first half hour's start), `lockMs` with one decimal, `link` the lowest RSSI on Wi-Fi or the
   minutes down on Ethernet (`null` for a half hour of the other kind); `linkKind` `wifi`,
   `ethernet` or `null`; `limits` the colours' thresholds, `{"warning", "error"}` for `internalKb`
-  (80, 64), `psramKb` (30 % and 15 % of the PSRAM's total, `null` on the Mac), `lockMs` (20, 100),
-  `rssiDbm` (-70, -80) and `downMin` (1, 5); `floors` the dashed lines (`internalKb` 64,
+  (15 % and 10 % of the internal RAM's total free, 57 and 38 KB without a total, as on the Mac:
+  a field alarm, apart from the 64 KB margin the QEMU check keeps while developing), `psramKb`
+  (30 % and 15 % of the PSRAM's total, `null` on the Mac), `lockMs` (20, 100),
+  `rssiDbm` (-70, -80) and `downMin` (1, 5); `floors` the dashed lines (`internalKb` its red limit,
   `psramKb` the install reserve, `lockMs` 20, `rssiDbm` -70); `days` newest first, today on top
   once the clock is set, each `{"date", "internalMinKb", "psramMinKb", "lockMaxMs", "uptimeMin",
   "restarts": [{"reason", "count"}], "incidents", "flashWrites", "link": {"kind": "wifi" |
@@ -2560,8 +2565,8 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   when the page opens, `GET /api/v1/system/resources`, `GET /api/v1/system/health` and
   `GET /api/v1/plugins` (the recipes' names; a recipe shows its id when it fails). From top to
   bottom: the title "Resources" ("Ressources") with, at its right, one **badge**, the worst of the
-  verdict (`stable` green, `watch` the colour of its signal against `limits`, `restarts`: one
-  incident in a day orange, two or more red), the last measured half hour of each line (whatever
+  verdict (`stable` green, `watch` orange whatever its value, as its line says "Watch",
+  `restarts`: one incident in a day orange, two or more red), the last measured half hour of each line (whatever
   the toggle shows, so the toggle never changes the badge) and the Recipes and Storage bars: "All
   good", "Watch", "Critical" ("Tout va bien", "À surveiller", "Critique"), none while nothing has
   answered or there is nothing to colour; the **error line** when a route fails (one line, the
@@ -2585,7 +2590,7 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   `psram.total` (Memory), labelled "Fast memory, highest use" and "Memory, highest use" ("Mémoire
   rapide, au plus haut", "Mémoire, au plus haut"); the pointer adds the free KB, "84 %, 60 KB free"
   ("84 %, 60 Ko libres"); the colour still comes from the free KB against `limits`
-  (`internalKb` 80 / 64, `psramKb` 30 % / 15 % of the total free), the dashed floor is the floor
+  (`internalKb` 15 % / 10 %, `psramKb` 30 % / 15 % of the total free), the dashed floor is the floor
   turned into % the same way, and the scale is fitted to the points and the floor but never
   narrower than 10 % (centred on the points and the floor). Without a total (`internal` or `psram` `null`, a
   total of 0, the resources route failed) the line stays in KB free ("Fast memory, lowest", "Memory,
