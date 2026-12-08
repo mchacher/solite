@@ -2161,7 +2161,9 @@ first sample.
   the minutes are kept in one pending half hour, joined to the first dated one. A fixed ring of
   768 bytes.
 - **One summary per local day** (`home.timezone`, the day closing at its midnight, at the new
-  midnight after a change): the date, the lowest internal RAM and PSRAM, the longest lock wait,
+  midnight after a change): the date, the lowest internal RAM and PSRAM, the longest lock wait
+  (but in a run's first half hour: a start's waits, the catalogue read, the Wi-Fi join, the
+  recipes' load, stay on the half-hour line but never reach the day, and so the verdict),
   the minutes up that day, the restarts with their reasons (each start of the engine adds one at
   its first sample, with the supervisor's boot cause, `power-on` included; the starts that ended
   before their first sample, a crash loop into the safe mode, are added then too, from the

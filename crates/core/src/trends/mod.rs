@@ -35,6 +35,9 @@ pub const MAX_HEALTH_FILE_BYTES: usize = 8_128;
 pub const STEP_MS: u64 = 30 * 60_000;
 /// The engine takes a sample this often, in milliseconds (monotonic).
 pub const SAMPLE_EVERY_MS: u64 = 60_000;
+/// The first half hour of a run: its lock waits (the catalogue read, the Wi-Fi join, the recipes'
+/// load) stay on the line but not in the day, so a normal start never makes the verdict.
+pub const START_SETTLE_MS: u64 = 30 * 60_000;
 /// The file's format.
 const FILE_VERSION: u64 = 1;
 
@@ -409,7 +412,7 @@ impl HealthTrends {
                 .get_or_insert(Point::new(0))
                 .add(sample, seconds);
             if let Some(today) = self.today.as_mut() {
-                today.add(sample, elapsed);
+                today.add(&settled(sample, mono), elapsed);
             }
             return;
         }
@@ -434,7 +437,7 @@ impl HealthTrends {
             self.today = Some(today);
         }
         if let Some(today) = self.today.as_mut() {
-            today.add(sample, elapsed);
+            today.add(&settled(sample, mono), elapsed);
         }
         let number = u32::try_from(wall / STEP_MS).unwrap_or(u32::MAX);
         let place = &mut self.points[number as usize % HEALTH_POINTS];
@@ -624,4 +627,16 @@ struct FileIn {
     #[serde(default)]
     run: Option<BootRun>,
     days: Vec<RowIn>,
+}
+
+/// The sample as the day counts it: no lock wait in a run's first half hour.
+fn settled(sample: &Sample, mono: u64) -> Sample {
+    if mono < START_SETTLE_MS {
+        Sample {
+            lock_wait_us: None,
+            ..*sample
+        }
+    } else {
+        *sample
+    }
 }
