@@ -36,7 +36,7 @@ agreed with the user (2026-12-10).
   the `Radio` icon, icon only under `sm`, as the other header buttons). It opens pairing for 180 s
   (`POST permit-join {"time": 180}`), as "Add a device" did.
 - While pairing is open, the button is hidden and a strip shows between the header and the list:
-  `bg-primary-light`, a `border-primary` border, `rounded-md`; at its left a pulsing dot (still
+  `bg-primary-light`, a light `border-primary/20` border (Sowel's info banners), `rounded-md`; at its left a pulsing dot (still
   with `prefers-reduced-motion`) and "Pairing allowed: put the device in pairing mode"
   ("Appairage autorisé : mettez l'appareil en mode appairage"), followed by the count of devices
   found while it is open ("2 found", "2 trouvés"; none at zero); at its right the countdown

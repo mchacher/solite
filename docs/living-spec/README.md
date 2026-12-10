@@ -2421,7 +2421,7 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   no room select.
   **Pairing** (spec 115, an administrator's): the header's primary button "Allow pairing"
   ("Autoriser l'appairage", `Radio` icon, icon only under `sm`) opens pairing for 180 s. While it
-  is open the button is hidden and a strip (`bg-primary-light`, `border-primary`, `rounded-md`)
+  is open the button is hidden and a strip (`bg-primary-light`, a light `border-primary/20`, `rounded-md`)
   shows between the header and the list: a pulsing dot (still with `prefers-reduced-motion`),
   "Pairing allowed: put the device in pairing mode", "N found" (nothing at zero), at the right the
   countdown from the route's `remaining` (tabular figures) and "Stop"; the radio's refusal shows

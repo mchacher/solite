@@ -11,7 +11,7 @@ export function PairingStrip({ found }: { found: number }) {
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4 px-4 py-2.5 rounded-md border border-primary bg-primary-light"
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4 px-4 py-2.5 rounded-md bg-primary-light border border-primary/20"
     >
       <p className="flex items-center gap-2 text-small text-text">
         <span
