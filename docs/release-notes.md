@@ -7,6 +7,15 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.14.4 (2026-12-10)
+
+See that the box hears its devices, and pair without leaving them.
+
+- **Is the radio alive?** Settings > Resources shows when the box last heard one of its devices and how many messages it heard in the last hour; the line turns orange after an unusual silence (10 minutes with a plug or relay, 25 hours with battery sensors only).
+- **Last seen**: the Devices list shows when each device was last heard, and it updates live.
+- **Pairing from the Devices page**: "Allow pairing" opens a strip above your devices with the countdown and Stop; each device found comes first, marked "New", with "Set up" on its row. The Discovery entry of the menu leads there.
+- **Security**: the serialization library is updated (its previous version was withdrawn).
+
 ## 0.14.3 (2026-12-08)
 
 No false alarm after a start.
