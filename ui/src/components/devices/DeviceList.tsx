@@ -1,7 +1,8 @@
 // Ported from Sowel ui/src/components/devices/DeviceList.tsx (Sowel commit 5da84dc1, UI 1.87.0),
 // cut (spec 019, R3): the table (status, name with its editor and the "New" mark, manufacturer,
-// model, the Equipment column, the actions); no sort buttons, source, battery, LQI or last-seen
-// columns; the rows come in the order given. A click on a row opens the device's page
+// model, the Equipment column, the last-seen column (spec 114, Sowel's header and cell, "Never"
+// when the device was never heard, no sort button), the actions); no sort buttons, source, battery
+// or LQI columns; the rows come in the order given. A click on a row opens the device's page
 // (`#/devices/<id>`, spec 030, R2), except on the name editor, the buttons and the links (the
 // equipment and room links of the Equipment column go to their own page). Added: delete with
 // confirmation (a refusal shows its text under the row for 5 s, a 404 removes the row). No
@@ -15,6 +16,7 @@ import { useEquipments } from "../../store/useEquipments";
 import { useZones } from "../../store/useZones";
 import type { Device } from "../../types";
 import { hashForDetail } from "../layout/admin-nav-items";
+import { RelativeTime } from "../RelativeTime";
 import { DeviceNameEditor } from "./DeviceNameEditor";
 import { EquipmentCell } from "./EquipmentCell";
 import { deviceEquipmentMap, type DeviceEquipment } from "./deviceEquipments";
@@ -114,6 +116,11 @@ function Row({
         <td className="py-2.5 px-3">
           <EquipmentCell equipments={equipments} />
         </td>
+        <td className="py-2.5 px-3 text-right hidden sm:table-cell">
+          <span className="text-micro text-text-tertiary">
+            {device.lastSeen ? <RelativeTime iso={device.lastSeen} /> : t("common.never")}
+          </span>
+        </td>
         <td className="py-2.5 px-3">
           <div className="flex items-center justify-end gap-1">
             <button
@@ -131,7 +138,7 @@ function Row({
       {error && (
         <tr className="border-b border-border-light last:border-b-0">
           <td />
-          <td colSpan={5} className="px-3 pb-2 text-caption text-error">
+          <td colSpan={6} className="px-3 pb-2 text-caption text-error">
             {error}
           </td>
         </tr>
@@ -164,6 +171,9 @@ export function DeviceList({ devices, newIds = [] }: { devices: Device[]; newIds
             </th>
             <th className="py-2 px-3 text-left text-caption font-semibold uppercase tracking-[0.04em] text-text-tertiary">
               {t("devices.col.equipment")}
+            </th>
+            <th className="py-2 px-3 text-right text-caption font-semibold uppercase tracking-[0.04em] text-text-tertiary hidden sm:table-cell">
+              {t("devices.col.lastSeen")}
             </th>
             <th className="py-2 px-3" />
           </tr>

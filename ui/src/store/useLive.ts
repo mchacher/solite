@@ -174,6 +174,8 @@ function apply(event: LiveEvent): void {
       break;
     case "device.data.updated":
       useDeviceDetail.getState().handleDataUpdated(event);
+      // As Sowel: a data update is the device heard (the Devices list's last seen, spec 114).
+      useDevices.getState().updateDeviceHeartbeat(event.deviceId, event.timestamp);
       break;
     case "device.status_changed":
       useDevices.getState().updateDeviceStatus(event.deviceId, event.status);

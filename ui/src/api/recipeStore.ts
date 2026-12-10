@@ -103,6 +103,19 @@ export interface Resources {
   catalogue: { readAt: string | null; error: string | null };
   /** The box's active link (spec 109), and the Ethernet's speed in Mbit/s; absent on the Mac host. */
   network?: { link: "wifi" | "ethernet"; speedMbps?: number };
+  /** What the radio heard from the paired devices (spec 114); absent on an older box. */
+  radio?: {
+    /** ISO 8601 of the last message since the start, `null` before the first. */
+    lastMessageAt: string | null;
+    /** The messages of the last 60 minutes. */
+    perHour: number;
+    /** The paired devices. */
+    devices: number;
+    /** 10 with a mains device, 1500 otherwise, `null` with no device. */
+    silentAfterMin: number | null;
+    /** True past the limit, decided by the box. */
+    silent: boolean;
+  };
 }
 
 export async function getResources(): Promise<Resources> {

@@ -3488,3 +3488,27 @@ later.
   would also forget a real slowness sooner).
 - **Checked by**: `crates/core/tests/health_trends.rs`
   (`the_first_half_hour_of_a_start_stays_on_the_line_but_not_in_the_day`).
+
+## D143: The radio is silent after 10 minutes with a mains device, 25 hours without (spec 114)
+
+- **Date**: 2026-12-10, decided in autonomy for the user's wish to see at a glance that the box
+  still hears its devices.
+- **Decided**: the Resources card's Zigbee line turns orange, and the badge "Watch", when no
+  paired device has been heard for more than 10 minutes while at least one is on mains, or for more
+  than 25 hours otherwise (battery devices and those of unknown power); counted from the last
+  message, or from the engine's first turn when none came since the start. It is the radio as a
+  whole: the offline rule of each device (the same two limits, Zigbee2MQTT's availability) is
+  unchanged. The messages of a paired device are counted where the registry marks it seen (ping
+  answers included), kept in RAM (the last one and a ring of 60 minutes, about 0.5 KB).
+- **Why**: a mains device answers the pings at least every 10 minutes, so ten minutes of silence
+  from all of them means the radio, not the devices; a home of battery sensors may be quiet for
+  hours, and an alarm after one would be noise.
+- **Alternatives**: one fixed limit (false alarms in a battery-only home, or a late alarm with a
+  relay); the limit from the mains devices still online only (a dead radio turns them all
+  offline after 10 minutes, the limit would then jump to 25 hours and the alarm never come; a
+  relay unplugged for good gives an orange line instead, which its offline status explains); the
+  silence of any single device (already the offline rule's job); a history of the
+  rate (out of scope, the health lines stay four).
+- **Checked by**: `crates/core/src/devices/radio_stats.rs` (unit tests),
+  `crates/core/tests/devices.rs` (the limits, the recording), `crates/core/tests/api.rs` (the
+  route's `radio`), `ui/src/components/resources/ResourcesCard.test.tsx`.

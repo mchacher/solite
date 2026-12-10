@@ -324,6 +324,25 @@ pub struct Resources {
     /// The box's active network link (spec 109 R6), set by the box; the Mac host has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network: Option<NetworkResources>,
+    /// What the radio heard from the paired devices (spec 114, Solite's own field). Always there
+    /// from the core; optional so the interface copes with an older box.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radio: Option<RadioResources>,
+}
+
+/// The radio as a whole in `GET /system/resources` (spec 114): the last message of a paired
+/// device, the messages of the last hour, and whether the silence is past its limit.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RadioResources {
+    /// ISO 8601 with milliseconds; `null` before the first message since the start.
+    pub last_message_at: Option<String>,
+    pub per_hour: u32,
+    /// The paired devices.
+    pub devices: usize,
+    /// 10 with a mains device, 1500 otherwise; `null` with no device.
+    pub silent_after_min: Option<u32>,
+    pub silent: bool,
 }
 
 /// The active link of `GET /system/resources` (spec 109 R6, Solite's own field): `wifi` or

@@ -388,6 +388,10 @@ impl Home {
     /// moves forward by the jump (see `Devices::shift_before_clock`). The first call only records. Call it first in each turn, before anything reads or writes a date.
     pub fn observe_wall(&mut self, now: u64) {
         let last = self.last_wall.replace(now);
+        if last.is_none() {
+            // The radio's silence counts from the first turn (spec 114).
+            self.devices.start_radio(now);
+        }
         if let Some(last) = last
             && last < CLOCK_SET_AFTER_MS
             && now >= CLOCK_SET_AFTER_MS

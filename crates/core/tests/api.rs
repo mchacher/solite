@@ -406,3 +406,37 @@ fn a_removed_device_that_announces_itself_outside_a_pairing_window_is_not_added_
     let gone = local(&mut home, "GET", &format!("/api/v1/devices/{th}"), "");
     assert_eq!(gone.status, 404);
 }
+
+#[test]
+fn the_resources_route_gives_the_radio_with_its_five_fields() {
+    let (mut home, _, _) = two_devices();
+    let response = call(
+        &mut home,
+        "GET",
+        "/api/v1/system/resources",
+        Some(HOST),
+        b"",
+    );
+    assert_eq!(response.status, 200);
+    let body: serde_json::Value = serde_json::from_str(&response.body.unwrap()).unwrap();
+    let radio = body["radio"].as_object().unwrap();
+    let mut names: Vec<&str> = radio.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "devices",
+            "lastMessageAt",
+            "perHour",
+            "silent",
+            "silentAfterMin"
+        ]
+    );
+    assert_eq!(radio["devices"], 2);
+    // Both devices were paired with no power source: the 25 hours limit.
+    assert_eq!(radio["silentAfterMin"], 1500);
+    assert_eq!(radio["silent"], false);
+    // The last message is the second device's setup, a second after T0.
+    assert_eq!(radio["lastMessageAt"], "2026-11-21T09:12:04.120Z");
+    assert_eq!(radio["perHour"], 4);
+}

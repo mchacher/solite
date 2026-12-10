@@ -16,6 +16,7 @@ import {
   zone,
   type Route,
 } from "../../test-utils";
+import { setLanguage } from "../../i18n";
 import type { Device, EquipmentWithDetails } from "../../types";
 
 const tree = () => [
@@ -32,6 +33,7 @@ afterEach(async () => {
   cleanup();
   resetStores();
   vi.useRealTimers();
+  setLanguage("en");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   // Preact's effects wait for a frame (a 100 ms timer): let it fire before the test environment goes.
@@ -103,6 +105,44 @@ describe("devices page", () => {
     act(() => FakeWebSocket.last.receive({ type: "equipment.created" }));
     await advance(0);
     expect(within(row("Relay")).getAllByRole("cell")[4].textContent).toBe("Garage›Lumière");
+  });
+
+  it("shows when each device was last seen, and never for one never heard (spec 114, R4)", async () => {
+    const twoMinutesAgo = new Date(Date.now() - 120_000).toISOString();
+    await boot([
+      device("a", "Heard", { lastSeen: twoMinutesAgo }),
+      device("b", "Silent one", { lastSeen: null }),
+    ]);
+    expect(within(screen.getAllByRole("row")[0]).getByText("Last seen")).toBeTruthy();
+    expect(within(row("Heard")).getAllByRole("cell")[5].textContent).toMatch(/^2.*ago$/);
+    expect(within(row("Silent one")).getAllByRole("cell")[5].textContent).toBe("never");
+    // Sowel's list: the column hides under the sm width.
+    expect(within(row("Heard")).getAllByRole("cell")[5].className).toContain(
+      "hidden sm:table-cell",
+    );
+  });
+
+  it("updates the last seen cell with a live change (spec 114, R4)", async () => {
+    await boot([device("a", "Quiet", { lastSeen: null, status: "unknown" })]);
+    expect(within(row("Quiet")).getAllByRole("cell")[5].textContent).toBe("never");
+    act(() =>
+      FakeWebSocket.last.receive({
+        type: "device.status_changed",
+        deviceId: "a",
+        deviceName: "Quiet",
+        status: "online",
+      }),
+    );
+    await waitFor(() =>
+      expect(within(row("Quiet")).getAllByRole("cell")[5].textContent).toBe("just now"),
+    );
+  });
+
+  it("speaks French in the last seen column (spec 114, R4)", async () => {
+    await boot([device("a", "Muet", { lastSeen: null })], {});
+    act(() => setLanguage("fr"));
+    expect(await screen.findByText("Vu le")).toBeTruthy();
+    expect(within(row("Muet")).getAllByRole("cell")[5].textContent).toBe("jamais");
   });
 
   it("says there is no device and where to pair one", async () => {

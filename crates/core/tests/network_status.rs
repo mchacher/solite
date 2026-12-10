@@ -7,7 +7,7 @@ use solite_core::home::Home;
 use solite_core::network::Link;
 
 fn resources(home: &Home) -> Value {
-    serde_json::to_value(home.resources()).unwrap()
+    serde_json::to_value(home.resources(0)).unwrap()
 }
 
 #[test]
