@@ -6,7 +6,7 @@ import { TopBarFrame } from "./components/layout/TopBarFrame";
 import { NoRoomState, ZoneLoading, ZoneNotFound, ZonePage } from "./components/home/ZonePage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DevicesPage } from "./components/devices/DevicesPage";
-import { DiscoveryPage } from "./components/discovery/DiscoveryPage";
+import { DiscoveryShortcut } from "./components/discovery/DiscoveryShortcut";
 import {
   adminPageFromHash,
   detailIdFromHash,
@@ -194,9 +194,7 @@ function Home() {
             ) : page === "settings" ? (
               <SettingsPage hash={hash} />
             ) : page === "discovery" ? (
-              <AdminRoute>
-                <DiscoveryPage hash={hash} />
-              </AdminRoute>
+              <DiscoveryShortcut />
             ) : page === "plugins" ? (
               <AdminRoute>
                 <PluginsPage />

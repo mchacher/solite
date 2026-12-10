@@ -1333,7 +1333,7 @@ enabled and disabled (see "Shows the home in the browser").
   installed, params}`; for an installed recipe `params` is the settings of an instance made from the
   room (the zone slot is the room, an equipment slot takes the room's equipments of the types its
   constraint names, all for a list slot, a required slot takes its default), and a recipe whose
-  required slot the room cannot fill is left out; `null` for one not installed. In Discovery, a
+  required slot the room cannot fill is left out; `null` for one not installed. On the Devices page, a
   "Set up" button on each device found opens a dialog: the proposed equipment, or one per output of a multi-output relay (each name editable), the
   room (an existing zone, or a new one), then the recipes that fit it, each added with one click
   (installed from the catalogue first when the box does not hold it).
@@ -2215,7 +2215,7 @@ With `--serve`, `http://127.0.0.1:<port>/` opens the interface (built by `npm ru
 still answers, `/` answers 404 `Interface not built: run npm run build in ui/`, and the host
 prints `interface: <folder> not found, run npm run build in ui/`. `cd ui && npm run dev` serves
 it on `http://localhost:5173` with the API of a host running on port 8080. The interface pairs
-the devices (Discovery), makes the rooms (Topology) and the equipments (Equipments, the "+" of
+the devices (Devices), makes the rooms (Topology) and the equipments (Equipments, the "+" of
 a room's Equipments panel), sets the recipes (a room's Behaviours panel) and the home's location and time zone (Property), as well
 as showing them. It also shows an equipment's page (its values, devices and bindings, completed or
 changed one by one, enabled or disabled) and a device's page (its data and orders). The interface also opens at
@@ -2416,9 +2416,26 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   to its page, the equipment's name a link to its own page; "None" when none) and when it was last
   seen (spec 114: Sowel's "Last seen" ("Vu le") column at the right, hidden under the `sm` width, the
   device's `lastSeen` as Sowel's live relative time, "never" ("jamais") when it was never heard, no
-  sort button); delete (confirmed; a refusal shows its text for 5 s); "Add devices" opens
-  Discovery. A click on a row opens the device's page, except on the name editor, delete and the
-  links, which keep their action. A device has no room select.
+  sort button); delete (confirmed; a refusal shows its text for 5 s). A click on a row opens the device's page,
+  except on the name editor, delete, "Set up" and the links, which keep their action. A device has
+  no room select.
+  **Pairing** (spec 115, an administrator's): the header's primary button "Allow pairing"
+  ("Autoriser l'appairage", `Radio` icon, icon only under `sm`) opens pairing for 180 s. While it
+  is open the button is hidden and a strip (`bg-primary-light`, a light `border-primary/20`, `rounded-md`)
+  shows between the header and the list: a pulsing dot (still with `prefers-reduced-motion`),
+  "Pairing allowed: put the device in pairing mode", "N found" (nothing at zero), at the right the
+  countdown from the route's `remaining` (tabular figures) and "Stop"; the radio's refusal shows
+  under the strip. The page reads the route when it opens: pairing opened from another tab shows the
+  strip with the time left, a failed read shows its text in the error line and keeps the button.
+  At the end of the countdown or on "Stop" the strip goes and the button comes back. A device
+  discovered while the page is open, whether pairing was allowed from the page or not, is marked
+  "New", comes first (the latest first, the others by name, inside each tab too), its row
+  highlighted (`bg-primary-light`), with "Set up" beside delete (the dialog above); "N found"
+  counts the marks of the visit (it does not restart when pairing is allowed again). A marked
+  device removed leaves the list, the count and its dialog. The marks stay when pairing ends and
+  go when the page is left; at most 64. The empty page says "No device yet" and, to an
+  administrator, "Allow pairing, then put the device in pairing mode"; a standard user has no
+  button, no strip and no "Set up".
 - **Device page** (`#/devices/<id>`): a back link "Devices"; a radio icon, the name (editable, as
   on the list) and the status badge (online, offline, unknown), read like the list's, so a rename
   and a status change show at once. The information: manufacturer and model, the source device id,
@@ -2432,11 +2449,12 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   shows its text. An unknown device shows "Device not found" with the back link; another failure
   shows its text and "Retry". A malformed or empty id (`#/devices/%`, `#/devices/`) shows the
   list.
-- **Discovery** (`#/discovery/<integration>`, Zigbee's is `#/discovery/solite`): the integration's
-  name as a heading (Zigbee), a tab bar only past one integration; "Add a device" opens pairing for 180 s (a countdown from the route's
-  `remaining`, and "Stop"); the devices discovered while the screen is open appear first, marked
-  "New", as rows of the Devices list; leaving the screen empties it. It follows
-  `device.discovered`, `device.removed` and `device.status_changed` live.
+- **Discovery** (the sidebar's entry in Connections, `#/discovery` and `#/discovery/<integration>`):
+  a shortcut with no screen of its own: it opens the Devices page and, for an administrator,
+  allows pairing unless it is already open (the countdown goes on). The address is replaced by
+  `#/devices` (Back does not return to it, a reload does not allow pairing again) and the sidebar
+  highlights Devices. A standard user, who has no Devices page, goes to the dashboard: no pairing,
+  no error.
 - **Topology** (`#/zones`): the tree from `Maison`; add a zone (under the root) or a sub-zone; edit
   its name, parent (never under itself or a descendant) and description; delete it (confirmed;
   refused with Sowel's text when it has sub-zones or equipments, shown 5 s). The root is renamed but never deleted or moved.

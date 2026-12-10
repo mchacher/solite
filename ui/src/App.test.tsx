@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { setLanguage } from "./i18n";
+import { usePairing } from "./store/usePairing";
 import { useSupervisor } from "./store/useSupervisor";
 import {
   FakeWebSocket,
@@ -441,7 +442,6 @@ describe("App", () => {
     ["#/modes", "Modes", "Modes"],
     ["#/equipments", "Equipments", "Equipments"],
     ["#/devices", "Devices", "Devices"],
-    ["#/discovery/solite", "Discovery", "Discovery"],
     ["#/plugins", "Plugins", "Plugins"],
     ["#/backup", "Backup / Restore", "Backup"],
     ["#/house", "Property", "Property"],
@@ -586,18 +586,69 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeTruthy();
   });
 
-  it.each(["#/discovery", "#/discovery/unknown"])(
-    "shows Zigbee's Discovery at %s",
+  const PERMIT = "/api/v1/integrations/solite/permit-join";
+  /** The radio as the route shows it: `POST` sets the window, `GET` reads it. */
+  const radio = (): Record<string, Route> => {
+    let state = { permitJoin: false, remaining: 0 };
+    return {
+      [`GET ${PERMIT}`]: () => ({ body: state }),
+      [`POST ${PERMIT}`]: ({ body }) => {
+        const time = (body as { time: number }).time;
+        state = { permitJoin: time > 0, remaining: time };
+        return { status: 202, body: state };
+      },
+    };
+  };
+
+  it.each(["#/discovery", "#/discovery/solite", "#/discovery/unknown"])(
+    "%s lands on #/devices, replaced, with pairing allowed (spec 115, R3)",
     async (hash) => {
       window.location.hash = hash;
-      await boot({ zones: tree() });
-      expect(await screen.findByRole("heading", { level: 1, name: "Discovery" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Add a device" })).toBeTruthy();
+      const api = await boot({ zones: tree() }, radio());
+      expect(await screen.findByRole("heading", { level: 1, name: "Devices" })).toBeTruthy();
+      expect(window.location.hash).toBe("#/devices");
+      await waitFor(() => expect(api.count(`POST ${PERMIT}`)).toBe(1));
+      expect(api.calls.find((c) => c.key === `POST ${PERMIT}`)!.body).toEqual({ time: 180 });
+      expect(await screen.findByText(/Pairing allowed/)).toBeTruthy();
       expect(
-        within(nav()).getByRole("link", { name: "Discovery" }).getAttribute("aria-current"),
+        within(nav()).getByRole("link", { name: "Devices" }).getAttribute("aria-current"),
       ).toBe("page");
     },
   );
+
+  it("the sidebar's Discovery entry opens Devices with pairing allowed (spec 115, R3)", async () => {
+    window.location.hash = "#/zone/house";
+    const api = await boot(
+      { zones: tree(), equipments: [light("l", "House light", "house", false)] },
+      radio(),
+    );
+    await screen.findByRole("heading", { level: 1, name: "House" });
+    fireEvent.click(within(nav()).getByRole("button", { name: "Administration" }));
+    fireEvent.click(within(nav()).getByRole("link", { name: "Discovery" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Devices" })).toBeTruthy();
+    await waitFor(() => expect(api.count(`POST ${PERMIT}`)).toBe(1));
+    expect(window.location.hash).toBe("#/devices");
+  });
+
+  it("#/discovery while pairing is open posts nothing and the countdown goes on", async () => {
+    window.location.hash = "#/discovery";
+    const api = await boot(
+      { zones: tree() },
+      { [`GET ${PERMIT}`]: { body: { permitJoin: true, remaining: 100 } } },
+    );
+    expect(await screen.findByText(/Pairing allowed/)).toBeTruthy();
+    expect(screen.getByText("100 s")).toBeTruthy();
+    expect(api.count(`POST ${PERMIT}`)).toBe(0);
+  });
+
+  it("#/discovery by a standard user lands on #/dashboard (Devices is the administrator's), no POST, no error", async () => {
+    window.location.hash = "#/discovery";
+    const api = await bootStandard();
+    await waitFor(() => expect(window.location.hash).toBe("#/dashboard"));
+    expect(api.count(`POST ${PERMIT}`)).toBe(0);
+    expect(api.count(`GET ${PERMIT}`)).toBe(0);
+    expect(usePairing.getState().error).toBeNull();
+  });
 
   it("lists the Administration entries in Sowel's groups and order", async () => {
     window.location.hash = "#/zone/house";
