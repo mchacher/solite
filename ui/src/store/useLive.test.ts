@@ -398,7 +398,7 @@ describe("live store", () => {
     expect(useDevices.getState().devices.a.lastSeen).toBe("2026-12-10T18:00:12.000Z");
   });
 
-  it("marks no device new while the Discovery screen is not open", () => {
+  it("marks no device new while the Devices page is not open", () => {
     connect();
     FakeWebSocket.last.open();
     FakeWebSocket.last.receive({ type: "device.discovered", device: device("a", "A") });

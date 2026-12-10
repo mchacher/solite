@@ -1824,7 +1824,7 @@ gestures() {
   gesture H4 023 "switch the access point off for 60 s, then on" "the box answers again (the lost link)"
   gesture H5 023 "boot the box with the access point off" "the date is not 1970 once the link is back"
   gesture H6 023 "unplug the relay" "an order answers 502 in the interface"
-  gesture H7 029 "open the interface in the browser" "the login screen, /ws live with the token, Discovery's \"Add a device\" opens pairing"
+  gesture H7 029 "open the interface in the browser" "the login screen, /ws live with the token, the Devices page's \"Allow pairing\" opens pairing"
   gesture H8 029 "restart the box by software (the interface's restart, or box.sh wifi again)" "it asks to log in again and keeps the account"
   gesture H9 032 "unplug the box during the minute after an update" "the old image comes back"
   gesture H10 032 "make the box refuse a file in the Firmware update card" "the card shows the error"

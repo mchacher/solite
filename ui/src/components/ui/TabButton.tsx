@@ -1,6 +1,6 @@
 // Sowel's `TabButton` (ui/src/pages/DevicesPage.tsx, Sowel commit 5da84dc1), unchanged: an
-// integration's tab with the count of its devices. Used by Discovery and, past one integration,
-// by the Devices page (spec 019).
+// integration's tab with the count of its devices. Used, past one integration, by the Devices page
+// (spec 019).
 export function TabButton({
   label,
   count,

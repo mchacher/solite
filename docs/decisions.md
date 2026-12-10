@@ -3512,3 +3512,24 @@ later.
 - **Checked by**: `crates/core/src/devices/radio_stats.rs` (unit tests),
   `crates/core/tests/devices.rs` (the limits, the recording), `crates/core/tests/api.rs` (the
   route's `radio`), `ui/src/components/resources/ResourcesCard.test.tsx`.
+
+## D144: Pairing happens on the Devices page; the Discovery entry is a shortcut; the layout is Solite's own (spec 115)
+
+- **Date**: 2026-12-10, decided with the user, who found that "Discovery" lost the view of the
+  paired devices and that its "Set up" buttons sat away from their rows.
+- **Decided**: "Allow pairing" ("Autoriser l'appairage") is the Devices page's header button; while
+  pairing is open a strip shows the state, the count of devices found, the countdown and "Stop".
+  A device found comes first in the list, marked "New", its row highlighted, with "Set up" on it. The
+  sidebar's "Discovery" entry stays as a shortcut: it opens Devices and, for an administrator,
+  allows pairing unless it is already open; the Discovery screen is gone. The layout is Solite's
+  own, built from Sowel's parts (`PageHeader`, `PageHeaderButton`, `DeviceList`, the "New" badge,
+  tokens): Sowel has no pairing screen to port, its Zigbee2MQTT plugin pairs through Zigbee2MQTT's
+  own web page. It replaces D30's "a Discovery screen per integration in the place of Sowel's
+  Integrations entry".
+- **Why**: pairing is something done while looking at the home's devices; one list, with the new
+  ones first, shows what was found without leaving it, and "Set up" on the row is the next step.
+- **Alternatives**: keep the Discovery screen and add the paired devices to it (two lists of the
+  same devices); a side panel (no room on a phone); a hint after pairing ("add it to an
+  equipment"): "Set up" on the row does it.
+- **Checked by**: `ui/src/components/devices/DevicesPage.test.tsx` (the strip, the marks, "Set
+  up", French), `ui/src/App.test.tsx` (the shortcut).

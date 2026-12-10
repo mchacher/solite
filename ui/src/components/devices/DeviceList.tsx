@@ -7,6 +7,7 @@
 // equipment and room links of the Equipment column go to their own page). Added: delete with
 // confirmation (a refusal shows its text under the row for 5 s, a 404 removes the row). No
 // equipment is made from a row (spec 037, R1; Sowel's `EquipmentCell` shows "—" and no action).
+// Spec 115: a row marked "New" is highlighted and has "Set up" beside delete when `onSetup` is given.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -34,10 +35,12 @@ function Row({
   device,
   isNew,
   equipments,
+  onSetup,
 }: {
   device: Device;
   isNew: boolean;
   equipments: DeviceEquipment[] | undefined;
+  onSetup?: (device: Device) => void;
 }) {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +84,7 @@ function Row({
           e.preventDefault();
           window.location.hash = hashForDetail("devices", device.id);
         }}
-        className={`${error ? "" : "border-b border-border-light"} last:border-b-0 cursor-pointer hover:bg-primary-light/40 transition-colors duration-100`}
+        className={`${error ? "" : "border-b border-border-light"} last:border-b-0 cursor-pointer ${isNew ? "bg-primary-light/40" : "hover:bg-primary-light/40"} transition-colors duration-100`}
       >
         <td className="py-2.5 px-3 text-center">
           <span
@@ -123,6 +126,16 @@ function Row({
         </td>
         <td className="py-2.5 px-3">
           <div className="flex items-center justify-end gap-1">
+            {isNew && onSetup && (
+              <button
+                type="button"
+                aria-label={`${t("setup.action")} ${device.name}`}
+                onClick={() => onSetup(device)}
+                className="px-3 py-1.5 rounded-sm border border-border text-small font-medium text-text hover:bg-border-light"
+              >
+                {t("setup.action")}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void remove()}
@@ -147,7 +160,16 @@ function Row({
   );
 }
 
-export function DeviceList({ devices, newIds = [] }: { devices: Device[]; newIds?: string[] }) {
+export function DeviceList({
+  devices,
+  newIds = [],
+  onSetup,
+}: {
+  devices: Device[];
+  newIds?: string[];
+  /** "Set up" on the rows marked "New" (spec 115); without it those rows have none. */
+  onSetup?: (device: Device) => void;
+}) {
   const { t } = useTranslation();
   const equipments = useEquipments((s) => s.equipments);
   const tree = useZones((s) => s.tree);
@@ -185,6 +207,7 @@ export function DeviceList({ devices, newIds = [] }: { devices: Device[]; newIds
               device={device}
               isNew={newIds.includes(device.id)}
               equipments={byDevice.get(device.id)}
+              onSetup={onSetup}
             />
           ))}
         </tbody>

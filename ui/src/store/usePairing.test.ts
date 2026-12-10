@@ -81,4 +81,13 @@ describe("pairing store", () => {
     expect(api.calls.filter((c) => c.key === `POST ${ROUTE}`)[1].body).toEqual({ time: 0 });
     expect(usePairing.getState()).toMatchObject({ open: false, remaining: 0 });
   });
+
+  it("keeps the last 64 marks: the oldest drops", () => {
+    usePairing.getState().setPageOpen(true);
+    for (let i = 0; i < 65; i++) usePairing.getState().markNew(`d${i}`);
+    const ids = usePairing.getState().newIds;
+    expect(ids).toHaveLength(64);
+    expect(ids).not.toContain("d0");
+    expect(ids).toContain("d64");
+  });
 });

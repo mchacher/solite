@@ -133,23 +133,20 @@ try {
   });
 
   await step("discovery-add-a-device", async () => {
+    // The Discovery address is a shortcut (spec 115): Devices, with pairing allowed.
     await page.goto(`${base}/#/discovery`);
-    await page.getByRole("heading", { level: 2, name: "Zigbee" }).waitFor();
-    check(
-      (await page.getByRole("button", { name: /^Zigbee/ }).count()) === 0,
-      "Discovery shows a tab bar with one integration",
-    );
-    await page.getByRole("button", { name: "Add a device" }).click();
+    await page.getByText("Pairing allowed").waitFor();
+    check(page.url().endsWith("#/devices"), "Discovery did not land on #/devices");
     // The three simulated devices join within 8 simulated seconds (speed 10).
     for (const model of ["ZBMINIR2", "TH01", "MS01"]) {
       await row(model).waitFor();
       await row(model).getByText("New", { exact: true }).waitFor();
     }
-    check((await page.locator("tbody tr").count()) === 3, "Discovery does not list 3 devices");
+    check((await page.locator("tbody tr").count()) === 3, "Devices does not list 3 devices");
     check(
       (await page.locator("tbody tr").getByRole("button", { name: "Create equipment" }).count()) ===
         0,
-      "a Discovery row has a Create equipment button",
+      "a Devices row has a Create equipment button",
     );
   });
 
