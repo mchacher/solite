@@ -12,7 +12,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "zigbee-herdsman-converters": "26.135.0"
+    "zigbee-herdsman-converters": "26.136.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
