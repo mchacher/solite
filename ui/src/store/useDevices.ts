@@ -1,5 +1,6 @@
 // Ported from Sowel ui/src/store/useDevices.ts (Sowel commit 5da84dc1, UI 1.87.0). Cuts: the device
-// data and heartbeat (the devices page shows none, spec 017) and `updateDeviceName`'s siblings.
+// data (the devices page shows none, spec 017) and `updateDeviceName`'s siblings. Sowel's
+// `updateDeviceHeartbeat` is back (spec 114): a data update moves the device's last seen.
 // Added: `deleteDevice`. A device has no room of its own: nothing here writes `zoneId` (spec 019).
 import { create } from "zustand";
 import type { Device, DeviceStatus } from "../types";
@@ -16,6 +17,7 @@ interface DevicesState {
   addDevice: (device: Device) => void;
   removeDevice: (deviceId: string) => void;
   updateDeviceStatus: (deviceId: string, status: DeviceStatus) => void;
+  updateDeviceHeartbeat: (deviceId: string, timestamp: string) => void;
   updateDeviceName: (deviceId: string, name: string) => Promise<void>;
   deleteDevice: (deviceId: string) => Promise<void>;
 }
@@ -63,6 +65,16 @@ export const useDevices = create<DevicesState>((set, get) => ({
           ...state.devices,
           [deviceId]: { ...device, status, lastSeen: now, updatedAt: now },
         },
+      };
+    });
+  },
+
+  updateDeviceHeartbeat: (deviceId, timestamp) => {
+    set((state) => {
+      const device = state.devices[deviceId];
+      if (!device) return state;
+      return {
+        devices: { ...state.devices, [deviceId]: { ...device, lastSeen: timestamp } },
       };
     });
   },

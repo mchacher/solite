@@ -383,6 +383,21 @@ describe("live store", () => {
     expect(useDevices.getState().devices).toEqual({});
   });
 
+  it("moves a device's last seen on device.data.updated, as Sowel", () => {
+    connect();
+    FakeWebSocket.last.open();
+    FakeWebSocket.last.receive({ type: "device.discovered", device: device("a", "A") });
+    FakeWebSocket.last.receive({
+      type: "device.data.updated",
+      deviceId: "a",
+      dataId: "d1",
+      key: "temperature",
+      value: 21,
+      timestamp: "2026-12-10T18:00:12.000Z",
+    });
+    expect(useDevices.getState().devices.a.lastSeen).toBe("2026-12-10T18:00:12.000Z");
+  });
+
   it("marks no device new while the Discovery screen is not open", () => {
     connect();
     FakeWebSocket.last.open();

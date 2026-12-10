@@ -37,7 +37,7 @@ pub fn route(
         (["system", "version"], "GET") => version_response(&home.releases()),
         (["system", "supervisor"], "GET") => json(200, home.supervision()),
         // The memories, the storage and the script recipes (spec 042 R5): Solite's own.
-        (["system", "resources"], "GET") => json(200, &home.resources()),
+        (["system", "resources"], "GET") => json(200, &home.resources(now)),
         // The health over time (spec 112): Solite's own, administrator.
         (["system", "health"], "GET") => Response {
             status: 200,

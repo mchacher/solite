@@ -12,8 +12,11 @@ use super::model::{
     Device, DeviceData, DeviceOrder, DeviceStatus, DeviceWithDetails, Id, PowerSource, Route,
     ValueType,
 };
+use super::radio_stats::RadioStats;
+use super::time::format_iso;
 use crate::home::CLOCK_SET_AFTER_MS;
 use crate::live::{EngineEvent, LiveHandle, Topic};
+use crate::memory::RadioResources;
 use crate::orders::{DEFAULT_ENDPOINT, parse_eui64};
 use crate::radio::measures::Value as MeasureValue;
 use crate::radio::{
@@ -125,6 +128,8 @@ pub struct Devices {
     pings: Vec<(Id, u64, u8)>,
     /// When the last batch of pings was handed to the radio.
     last_ping_batch: Option<u64>,
+    /// The messages of the paired devices (spec 114): fixed size, in RAM only.
+    radio: RadioStats,
 }
 
 impl Devices {
@@ -234,6 +239,7 @@ impl Devices {
     /// the jump. Marks the measures as changed, and the definitions when a `createdAt` moved (a
     /// definition field, spec 082). True when a date moved.
     pub fn shift_before_clock(&mut self, jump: u64) -> bool {
+        self.radio.shift_before_clock(jump);
         let mut moved = false;
         let shift = |date: &mut u64| {
             if *date < CLOCK_SET_AFTER_MS {
@@ -764,6 +770,7 @@ impl Devices {
 
     fn mark_seen(&mut self, index: usize, now: u64) {
         self.items[index].device.last_seen = Some(now);
+        self.radio.record(now);
         self.measures = true;
         let id = self.items[index].device.id;
         self.pings.retain(|(p, _, _)| *p != id);
@@ -844,6 +851,36 @@ impl Devices {
         }
         self.mark_seen(index, now);
         self.refresh_status(now);
+    }
+
+    /// The engine's first turn: the radio's silence is counted from it before any message
+    /// (spec 114).
+    pub fn start_radio(&mut self, now: u64) {
+        self.radio.start(now);
+    }
+
+    /// What the radio heard from the paired devices (spec 114, `GET /system/resources`). The
+    /// silence limit is 10 minutes when a paired device is on mains (its pings make it answer),
+    /// else 25 hours (battery devices and those of unknown power); none with no device.
+    pub fn radio_resources(&self, now: u64) -> RadioResources {
+        let limit_min = if self.items.is_empty() {
+            None
+        } else if self
+            .items
+            .iter()
+            .any(|d| d.device.power_source == PowerSource::Mains)
+        {
+            Some((MAINS_TIMEOUT_MS / 60_000) as u32)
+        } else {
+            Some((BATTERY_TIMEOUT_MS / 60_000) as u32)
+        };
+        RadioResources {
+            last_message_at: self.radio.last_message().map(format_iso),
+            per_hour: self.radio.per_hour(now),
+            devices: self.items.len(),
+            silent_after_min: limit_min,
+            silent: limit_min.is_some_and(|min| self.radio.silent(now, u64::from(min) * 60_000)),
+        }
     }
 
     /// The device sent a message: `lastSeen`. A sender known by its network address only, or

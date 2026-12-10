@@ -1,7 +1,8 @@
 // The Resources card (specs 042, 068, 112 and 113; D140): one card for the box's resources and its
 // health over time. `GET /system/resources`, `GET /system/health` and `GET /plugins` are read once
 // when the page opens. From top to bottom: the title and one badge (the worst of the verdict, the
-// last value of each line over 24 h and the two bars), the error line, the network line (spec 109),
+// last value of each line over 24 h, the two bars and the radio's silence), the error line, the
+// network line (spec 109), the Zigbee line (spec 114),
 // the verdict and the "24 h | 30 days" toggle, the lines (the memories in % used from their totals,
 // in KB free without a total; they wait for the resources route so they never change unit), two
 // small bars (Recipes, Storage: the box keeps no history of them) and the foot: "Daily details" and
@@ -19,6 +20,7 @@ import {
 } from "../../api";
 import { formErrorText } from "../../lib/form-error";
 import { formatClockTime, formatDay, formatNumber } from "../../lib/format";
+import { RelativeTime } from "../RelativeTime";
 import { Bar, RecipeRow, percentOf, toneOf } from "./bars";
 import { DaysTable } from "./DaysTable";
 import { HealthSparkline, type Tone } from "./HealthSparkline";
@@ -40,6 +42,25 @@ import {
 } from "./health-rows";
 
 const kb = (bytes: number) => formatNumber(Math.round(bytes / 1024));
+
+const AGE = "\u0000";
+
+/** "Zigbee: last message <age>, N in the last hour": the age is Sowel's live `RelativeTime`. */
+function ZigbeeLast({ iso, perHour }: { iso: string; perHour: number }) {
+  const { t } = useTranslation();
+  const [before, after = ""] = t("resources.zigbee.last", {
+    age: AGE,
+    n: perHour,
+    interpolation: { escapeValue: false },
+  }).split(AGE);
+  return (
+    <>
+      {before}
+      <RelativeTime iso={iso} />
+      {after}
+    </>
+  );
+}
 
 const BADGE: Record<Tone, string> = {
   success: "bg-success/10 text-success",
@@ -151,6 +172,7 @@ export function ResourcesCard() {
   }, []);
 
   const network = resources?.network;
+  const radio = resources?.radio;
   const scripts: ScriptResource[] = resources?.scripts ?? [];
   const runtime = resources?.runtime;
   const storage = resources?.storage;
@@ -178,6 +200,8 @@ export function ResourcesCard() {
   const barTones = [recipes, disk].filter((v): v is number => v !== null).map(toneOf);
   const worst = worstTone([
     ...barTones,
+    // The radio's silence (spec 114): orange only; no device or no message yet add nothing.
+    ...(radio?.silent ? (["warning"] as Tone[]) : []),
     ...(healthReady ? [verdictTone(health.verdict, health.days), ...lastTones(dayRows)] : []),
   ]);
 
@@ -219,7 +243,10 @@ export function ResourcesCard() {
       </div>
       {error && <p className="text-small text-error mb-2">{error}</p>}
       {network && (
-        <p data-testid="resources-network" className="text-small text-text-secondary mb-3">
+        <p
+          data-testid="resources-network"
+          className={`text-small text-text-secondary ${radio ? "mb-1" : "mb-3"}`}
+        >
           {/* The links' names are the same in both languages. */}
           {t("resources.network", {
             link:
@@ -227,6 +254,21 @@ export function ResourcesCard() {
                 ? "Wi-Fi"
                 : `Ethernet${network.speedMbps ? `, ${network.speedMbps} Mbit/s` : ""}`,
           })}
+        </p>
+      )}
+      {radio && (
+        <p
+          data-testid="resources-zigbee"
+          data-tone={radio.silent ? "warning" : undefined}
+          className={`text-small mb-3 ${radio.silent ? "text-warning-ink" : "text-text-secondary"}`}
+        >
+          {radio.devices === 0 ? (
+            t("resources.zigbee.noDevice")
+          ) : radio.lastMessageAt === null ? (
+            t("resources.zigbee.none")
+          ) : (
+            <ZigbeeLast iso={radio.lastMessageAt} perHour={radio.perHour} />
+          )}
         </p>
       )}
       {healthReady && (

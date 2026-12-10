@@ -419,7 +419,7 @@ impl Home {
 
     // ---- GET /system/resources (R5) ----
 
-    pub fn resources(&self) -> Resources {
+    pub fn resources(&self, now: u64) -> Resources {
         let reading = self.install.installs.probe().read();
         let internal = reading.and_then(|r| {
             r.internal_total.map(|total| InternalResources {
@@ -465,6 +465,7 @@ impl Home {
                 }
             },
             network: self.network,
+            radio: Some(self.devices.radio_resources(now)),
         }
     }
 

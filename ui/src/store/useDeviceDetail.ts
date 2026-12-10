@@ -1,8 +1,8 @@
 // Solite's own file (spec 030, R7): the data and the orders of the one device whose page is open.
 // Sowel's `DeviceDetailPage` keeps them in component state and takes the live values from
 // `useDevices`; Solite's `useDevices` holds no data (spec 017), so the page's own store follows the
-// `device.data.updated` events. The name, status and last seen stay in `useDevices` (a rename and
-// `device.status_changed` update them there). One device at a time: the store does not grow.
+// `device.data.updated` events. The name, status and last seen stay in `useDevices` (a rename,
+// `device.status_changed` and, for the last seen, `device.data.updated` update them there). One device at a time: the store does not grow.
 import { create } from "zustand";
 import type { DeviceData, DeviceOrder } from "../types";
 import { getDevice } from "../api";

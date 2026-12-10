@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod known;
 mod model;
 mod persist;
+mod radio_stats;
 mod registry;
 mod time;
 

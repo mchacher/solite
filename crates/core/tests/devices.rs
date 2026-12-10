@@ -2929,3 +2929,142 @@ mod known_models {
         assert_eq!(data_value(&loaded, "battery"), Some(Json::from(67)));
     }
 }
+
+// ---- The radio's freshness (spec 114) ----
+
+fn radio_home(capabilities: &[(u8, u8)]) -> Devices {
+    // (last byte of the address, capability): one paired device each.
+    let mut devices = Devices::new();
+    let mut random = counter();
+    for (last, capability) in capabilities {
+        devices.announced(eui(*last), *capability, T0);
+        devices
+            .identified(eui(*last), None, Some("TH01"), T0, &mut random)
+            .unwrap();
+    }
+    devices
+}
+
+fn heard_count(devices: &Devices, at: u64) -> u32 {
+    devices.radio_resources(at).per_hour
+}
+
+#[test]
+fn a_paired_devices_measure_message_and_announce_are_each_recorded() {
+    let mut devices = Devices::new();
+    snzb02(&mut devices, &mut counter());
+    let before = heard_count(&devices, T0 + 1000);
+    devices
+        .measures(&temperature(20.0), T0 + 1000, &mut counter())
+        .unwrap();
+    assert_eq!(heard_count(&devices, T0 + 1000), before + 1);
+    devices.apply_activity(
+        &Activity::Message {
+            sender: Sender::Eui64(EUI),
+        },
+        T0 + 2000,
+    );
+    assert_eq!(heard_count(&devices, T0 + 2000), before + 2);
+    devices.apply_activity(
+        &Activity::Announced {
+            eui64: EUI,
+            capability: 0x80,
+        },
+        T0 + 3000,
+    );
+    assert_eq!(heard_count(&devices, T0 + 3000), before + 3);
+    assert_eq!(
+        devices
+            .radio_resources(T0 + 3000)
+            .last_message_at
+            .as_deref(),
+        Some("2026-11-21T09:12:06.120Z")
+    );
+}
+
+#[test]
+fn a_strangers_message_is_not_recorded() {
+    let mut devices = Devices::new();
+    snzb02(&mut devices, &mut counter());
+    let before = devices.radio_resources(T0 + 5000);
+    devices.apply_activity(
+        &Activity::Message {
+            sender: Sender::Eui64(eui(0x99)),
+        },
+        T0 + 5000,
+    );
+    devices.apply_activity(
+        &Activity::Message {
+            sender: Sender::Nwk(0x1234),
+        },
+        T0 + 5000,
+    );
+    devices.apply_activity(
+        &Activity::Announced {
+            eui64: eui(0x99),
+            capability: 0x8C,
+        },
+        T0 + 5000,
+    );
+    assert_eq!(devices.radio_resources(T0 + 5000), before);
+}
+
+#[test]
+fn the_radio_silence_limit_follows_the_power_of_the_devices() {
+    let limit = |devices: &Devices| devices.radio_resources(T0).silent_after_min;
+    // A mains device, alone or with a battery one: 10 minutes.
+    assert_eq!(limit(&radio_home(&[(1, 0x8C)])), Some(10));
+    assert_eq!(limit(&radio_home(&[(1, 0x80), (2, 0x8C)])), Some(10));
+    // Battery or unknown power only: 25 hours.
+    assert_eq!(limit(&radio_home(&[(1, 0x80)])), Some(1500));
+    let mut unknown = Devices::new();
+    unknown
+        .identified(EUI, None, Some("TH01"), T0, &mut counter())
+        .unwrap();
+    assert_eq!(limit(&unknown), Some(1500));
+    // No device: no limit, never silent.
+    let none = Devices::new();
+    let mut none_started = Devices::new();
+    none_started.start_radio(T0);
+    let answer = none_started.radio_resources(T0 + 100 * HOUR);
+    assert_eq!(limit(&none), None);
+    assert_eq!(
+        (answer.silent_after_min, answer.silent, answer.devices),
+        (None, false, 0)
+    );
+}
+
+#[test]
+fn the_radio_is_silent_past_its_limit_from_the_last_message_or_the_start() {
+    let mut mains = radio_home(&[(1, 0x8C)]);
+    mains.start_radio(T0);
+    let at = |d: &Devices, ms: u64| d.radio_resources(T0 + ms).silent;
+    assert!(!at(&mains, 10 * MINUTE));
+    assert!(at(&mains, 10 * MINUTE + 1));
+    mains.apply_activity(
+        &Activity::Message {
+            sender: Sender::Eui64(eui(1)),
+        },
+        T0 + 8 * MINUTE,
+    );
+    assert!(!at(&mains, 18 * MINUTE));
+    assert!(at(&mains, 18 * MINUTE + 1));
+    // Battery only: 25 hours.
+    let mut battery = radio_home(&[(1, 0x80)]);
+    battery.start_radio(T0);
+    assert!(!at(&battery, 25 * HOUR));
+    assert!(at(&battery, 25 * HOUR + 1));
+}
+
+#[test]
+fn the_home_starts_the_radio_at_its_first_turn_and_shifts_it_when_the_clock_is_set() {
+    use solite_core::home::Home;
+    // A mains device; the engine's first turn before the clock is set, then the clock set.
+    let mut home = Home::from_devices(radio_home(&[(1, 0x8C)]), BOOT);
+    home.observe_wall(BOOT);
+    home.observe_wall(T0);
+    // The start moved with the clock: silent only 10 minutes after it, not at once.
+    let silent = |home: &Home, at: u64| home.resources(at).radio.map(|r| r.silent);
+    assert_eq!(silent(&home, T0 + 10 * MINUTE), Some(false));
+    assert_eq!(silent(&home, T0 + 10 * MINUTE + 1), Some(true));
+}

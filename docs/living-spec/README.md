@@ -2129,7 +2129,7 @@ sparkline of each recorded measure. The history is counted in the memory budget'
 "storage": {"used", "total" | null}, "scripts": [{"id", "version" | null, "source": "builtIn" |
 "installed", "state": "ready" | "failed" | "refused", "reason" | null, "held", "limit",
 "instances", "calls", "averageUs", "maxUs"}], "runtime": {"held", "limit", "recipes"}, "catalogue": {"readAt"
-(ISO 8601) | null, "error" | null}, "recipeQueue": {"waiting", "dropped", "settlesMerged"}, "network": {"link": "wifi" | "ethernet", "speedMbps"}}`, bytes and microseconds as numbers. `network` (spec 109, Solite's own field) is the box's active link, with the Ethernet's speed in Mbit/s once its link is up (left out on Wi-Fi); the Mac host leaves `network` out. `recipeQueue` (spec 099) is the recipes' task's queues: the events waiting for the recipes (128 at most, the oldest dropped first), the events dropped since the boot, and the settle merges since the boot; the counters of `scripts` and `runtime` are the ones the task last published (they do not wait for a call in progress). A script's `held` is its share
+(ISO 8601) | null, "error" | null}, "recipeQueue": {"waiting", "dropped", "settlesMerged"}, "network": {"link": "wifi" | "ethernet", "speedMbps"}, "radio": {"lastMessageAt" (ISO 8601) | null, "perHour", "devices", "silentAfterMin" | null, "silent"}}`, bytes and microseconds as numbers. `radio` (spec 114, Solite's own field, always sent by the core, Mac and box) is what the radio heard from the paired devices: `lastMessageAt` the last message of a paired device (a measure, a report, an announce or a ping answer; a stranger's frame is not counted; `null` before the first since the start, the box's first engine turn), `perHour` the messages of the last 60 minutes (a count per minute in a ring of 60 slots, saturating at 65,535 a minute; kept in RAM only, lost at a restart), `devices` the paired devices, `silentAfterMin` 10 when a paired device is on mains and 1500 (25 hours) otherwise (battery devices and those of unknown power), `null` with no device, and `silent` true when there is a device and the time since the last message (the start, before any) is strictly more than `silentAfterMin` minutes: the silence of the radio as a whole, decided by the core; one device quiet while others talk is the offline rule's. A clock set late moves the last message and the start with the other dates, and `perHour` counts only the minutes after the jump for the next hour. `network` (spec 109, Solite's own field) is the box's active link, with the Ethernet's speed in Mbit/s once its link is up (left out on Wi-Fi); the Mac host leaves `network` out. `recipeQueue` (spec 099) is the recipes' task's queues: the events waiting for the recipes (128 at most, the oldest dropped first), the events dropped since the boot, and the settle merges since the boot; the counters of `scripts` and `runtime` are the ones the task last published (they do not wait for a call in progress). A script's `held` is its share
 as counted, its instances' bookkeeping included, and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
 what the engine's one runtime holds in all (the instances' bookkeeping included), its limit and `recipes`, the number of script recipes the engine holds at most (8); `catalogue` is when the recipe catalogue
 was last read and why the last read failed (they were in the store's answer before D89). `builtIn` is a
@@ -2413,7 +2413,10 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   button. A duration typed as a fraction of a minute goes to the box in seconds, at least one. Duplicate leaves out an equipment slot saved empty.
 - **Devices**: `#/devices`: every device by name, with its status, name (editable), manufacturer,
   model and Equipment column ("Room › Equipment" for each equipment that binds it, the room a link
-  to its page, the equipment's name a link to its own page; "None" when none); delete (confirmed; a refusal shows its text for 5 s); "Add devices" opens
+  to its page, the equipment's name a link to its own page; "None" when none) and when it was last
+  seen (spec 114: Sowel's "Last seen" ("Vu le") column at the right, hidden under the `sm` width, the
+  device's `lastSeen` as Sowel's live relative time, "never" ("jamais") when it was never heard, no
+  sort button); delete (confirmed; a refusal shows its text for 5 s); "Add devices" opens
   Discovery. A click on a row opens the device's page, except on the name editor, delete and the
   links, which keep their action. A device has no room select.
 - **Device page** (`#/devices/<id>`): a back link "Devices"; a radio icon, the name (editable, as
@@ -2569,12 +2572,19 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   bottom: the title "Resources" ("Ressources") with, at its right, one **badge**, the worst of the
   verdict (`stable` green, `watch` orange whatever its value, as its line says "Watch",
   `restarts`: one incident in a day orange, two or more red), the last measured half hour of each line (whatever
-  the toggle shows, so the toggle never changes the badge) and the Recipes and Storage bars: "All
+  the toggle shows, so the toggle never changes the badge), the Recipes and Storage bars and the
+  radio's silence (`radio.silent`: orange; a radio not silent, with no device or with no message yet
+  adds nothing): "All
   good", "Watch", "Critical" ("Tout va bien", "À surveiller", "Critique"), none while nothing has
   answered or there is nothing to colour; the **error line** when a route fails (one line, the
   first failure's text); the **network line** from `network`: "Network: Ethernet, 100 Mbit/s"
   ("Network: Ethernet" while the speed is unknown), "Network: Wi-Fi", none when `network` is absent
-  (French "Réseau : ..."); a **toolbar** with the verdict at its left ("Stable today", "Stable over
+  (French "Réseau : ..."); the **Zigbee line** from `radio` (spec 114), under it, in the same style:
+  "Zigbee: last message 12 s ago, 85 in the last hour" (the age is Sowel's live relative time,
+  which ages on its own), "Zigbee: no message since the start", "Zigbee: no device paired"; the
+  same words in orange when `radio.silent`; none when `radio` is absent (an older box; French
+  "Zigbee : dernier message il y a 12 s, 85 sur la dernière heure", "Zigbee : aucun message depuis
+  le démarrage", "Zigbee : aucun appareil appairé"); a **toolbar** with the verdict at its left ("Stable today", "Stable over
   the last 7 days", "Watch: fast memory up 2 % in 7 days", "Watch: fast memory used up to 84 %",
   "Watch: memory used up to 88 %", "Watch: 1 restart after an incident"..., the memories' figures
   in % of their total, the rise rounded to at least 1 %, in KB free as the box sends it when a
@@ -2622,9 +2632,9 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   % of its own limit, no version; a refused or failed recipe shows its state and reason in the
   error colour; "No script recipe." when there is none; then the catalogue's last read and why a
   read failed. When health fails, the card has the error line, no toolbar, lines or Daily
-  details, and keeps the network line, the bars and Recipe details (the badge from the bars);
+  details, and keeps the network line, the Zigbee line, the bars and Recipe details (the badge from the bars and the radio);
   when resources fails, the error line, the lines and the verdict in KB free, no network line,
-  bars or Recipe details; when both fail, the title and one error line. On the Mac (no memory,
+  no Zigbee line, bars or Recipe details; when both fail, the title and one error line. On the Mac (no memory,
   `storage.total` `null`) the memory lines and the Storage bar are not shown. French and English.
   The **Health** card (Resources page, spec 065) shows `GET /api/v1/system/supervisor`:
   the mode (a safe mode in the error colour, with a line saying the engine is stopped, the interface and the updates still work, and the
@@ -3605,3 +3615,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 109 | Ethernet: the cable tested at boot (`auto`), Ethernet started for a cable or the choice `ethernet` with DHCP and the box's one name, a first install by cable with no Wi-Fi step, `solite.local` beside `solite-<6 hex>.local`, a lost cable restarting the box on Wi-Fi once per power-on, the active link in the Resources card |
 | 112 | The box's health over time: 48 half hours of its memories, lock wait and link in RAM, 30 day summaries in `health.json` written once a day, `GET /system/health` and the "Health over time" card with its verdict and its table |
 | 113 | One "Resources" card on the Resources page in place of the Resources and Health over time cards: the lines over time with the memories in % used, a worst figure under each, the Recipes and Storage bars, Daily details and Recipe details, one badge |
+| 114 | The box still hears its devices: the radio's last message and messages per hour in `GET /system/resources` (`radio`), the Zigbee line and the silence in the Resources card's badge, the Devices list's "Last seen" column |

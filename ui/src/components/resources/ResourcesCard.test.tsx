@@ -801,6 +801,88 @@ describe("ResourcesCard, the network line (carried from spec 109)", () => {
   });
 });
 
+const RADIO_OK: NonNullable<Resources["radio"]> = {
+  lastMessageAt: null,
+  perHour: 85,
+  devices: 3,
+  silentAfterMin: 10,
+  silent: false,
+};
+const zigbee = () => screen.getByTestId("resources-zigbee");
+const secondsAgo = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+
+describe("ResourcesCard, the Zigbee line (spec 114, R3)", () => {
+  it("says when the radio last heard a device and how many in the hour", async () => {
+    await show({
+      health: GREEN_HEALTH,
+      resources: { ...BOX_RES, radio: { ...RADIO_OK, lastMessageAt: secondsAgo(12) } },
+    });
+    expect(zigbee().textContent).toMatch(/^Zigbee: last message 1\d\ss ago, 85 in the last hour$/);
+    expect(zigbee().getAttribute("data-tone")).toBeNull();
+    expect(zigbee().className).toContain("text-text-secondary");
+    expect(badge()).toBe("All good");
+  });
+
+  it("says no message since the start", async () => {
+    await show({ health: GREEN_HEALTH, resources: { ...BOX_RES, radio: RADIO_OK } });
+    expect(zigbee().textContent).toBe("Zigbee: no message since the start");
+    expect(zigbee().className).not.toContain("text-warning-ink");
+    expect(badge()).toBe("All good");
+  });
+
+  it("says no device paired, never orange", async () => {
+    await show({
+      health: GREEN_HEALTH,
+      resources: {
+        ...BOX_RES,
+        radio: { ...RADIO_OK, devices: 0, perHour: 0, silentAfterMin: null },
+      },
+    });
+    expect(zigbee().textContent).toBe("Zigbee: no device paired");
+    expect(zigbee().className).not.toContain("text-warning-ink");
+    expect(badge()).toBe("All good");
+  });
+
+  it("is orange with the same words when silent, and the badge is Watch", async () => {
+    await show({
+      health: GREEN_HEALTH,
+      resources: {
+        ...BOX_RES,
+        radio: { ...RADIO_OK, lastMessageAt: secondsAgo(1200), perHour: 0, silent: true },
+      },
+    });
+    expect(zigbee().textContent).toMatch(/^Zigbee: last message 20\smin ago, 0 in the last hour$/);
+    expect(zigbee().className).toContain("text-warning-ink");
+    expect(badge()).toBe("Watch");
+  });
+
+  it("has no line without the radio field", async () => {
+    await show({ health: GREEN_HEALTH });
+    expect(screen.queryByTestId("resources-zigbee")).toBeNull();
+    expect(badge()).toBe("All good");
+  });
+
+  it("speaks French", async () => {
+    setLanguage("fr");
+    await show({
+      health: GREEN_HEALTH,
+      resources: { ...BOX_RES, radio: { ...RADIO_OK, lastMessageAt: secondsAgo(125) } },
+    });
+    expect(zigbee().textContent).toMatch(
+      /^Zigbee : dernier message il y a 2.*, 85 sur la dernière heure$/,
+    );
+    cleanup();
+    await show({ health: GREEN_HEALTH, resources: { ...BOX_RES, radio: RADIO_OK } });
+    expect(zigbee().textContent).toBe("Zigbee : aucun message depuis le démarrage");
+    cleanup();
+    await show({
+      health: GREEN_HEALTH,
+      resources: { ...BOX_RES, radio: { ...RADIO_OK, devices: 0, silentAfterMin: null } },
+    });
+    expect(zigbee().textContent).toBe("Zigbee : aucun appareil appairé");
+  });
+});
+
 describe("ResourcesCard in French", () => {
   it("speaks French: the title, the lines, the worst, the buttons, the badge, the network", async () => {
     setLanguage("fr");

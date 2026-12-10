@@ -2205,13 +2205,13 @@ fn an_uninstall_removes_a_refused_file_too() {
         "22222222-2222-4222-8222-222222222222",
     )]);
     world.boot();
-    assert_eq!(world.lock().resources().scripts[0].state, "refused");
+    assert_eq!(world.lock().resources(0).scripts[0].state, "refused");
     assert_eq!(world.lock().recipes().instances().count(), 1);
     assert_eq!(world.uninstall("bad").0, 200);
     // The instance the refused file left stays, as the uninstall of any recipe.
     assert_eq!(world.lock().recipes().instances().count(), 1);
     assert!(world.storage.file("scripts/bad.srs").is_none());
-    assert!(world.lock().resources().scripts.is_empty());
+    assert!(world.lock().resources(0).scripts.is_empty());
 }
 
 #[test]
@@ -2267,7 +2267,7 @@ fn at_boot_the_files_are_read_in_id_order_and_a_changed_file_is_refused_and_left
         Some(changed),
         "left in place"
     );
-    let rows = world.lock().resources().scripts;
+    let rows = world.lock().resources(0).scripts;
     assert_eq!((rows[0].id.as_str(), rows[0].state), ("b", "ready"));
     assert_eq!((rows[1].id.as_str(), rows[1].state), ("a", "refused"));
     assert!(
@@ -2384,7 +2384,7 @@ fn an_installed_id_that_a_recipe_script_also_has_is_refused_at_boot_the_script_w
     assert!(lines[0].ends_with("a: built in"), "{lines:?}");
     assert!(world.storage.file("scripts/a.srs").is_some());
     assert_eq!(world.version_of("a"), None);
-    let rows = world.lock().resources().scripts;
+    let rows = world.lock().resources(0).scripts;
     assert_eq!(
         rows.iter()
             .find(|r| r.state == "refused")
@@ -2404,11 +2404,11 @@ fn an_install_or_an_upload_over_a_refused_file_replaces_it() {
     *changed.last_mut().unwrap() ^= 1;
     world.storage.put("scripts/a.srs", &changed);
     world.boot();
-    assert_eq!(world.lock().resources().scripts[0].state, "refused");
+    assert_eq!(world.lock().resources(0).scripts[0].state, "refused");
     let (status, body) = world.upload(&good);
     assert_eq!(status, 200, "{body}");
     assert_eq!(world.storage.file("scripts/a.srs"), Some(good));
-    let rows = world.lock().resources().scripts;
+    let rows = world.lock().resources(0).scripts;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].state, "ready");
 }
@@ -2463,7 +2463,7 @@ fn in_the_safe_mode_no_file_is_loaded_and_each_is_shown_refused() {
     let lines = world.boot();
     assert!(lines[0].ends_with("a: Safe mode: not loaded"), "{lines:?}");
     assert_eq!(world.version_of("a"), None);
-    let rows = world.lock().resources().scripts;
+    let rows = world.lock().resources(0).scripts;
     assert_eq!(rows[0].reason.as_deref(), Some("Safe mode: not loaded"));
 }
 
@@ -2517,7 +2517,7 @@ fn a_factory_reset_drops_the_runtimes_and_the_saver_removes_the_files() {
     saver.tick(&world.home, T0 + 1, true).unwrap();
     assert!(world.file("a").is_none());
     assert_eq!(
-        world.lock().resources().storage.used,
+        world.lock().resources(0).storage.used,
         (&world.storage).usage().unwrap().0
     );
 }
