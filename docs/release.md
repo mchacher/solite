@@ -211,8 +211,16 @@ the roadmap's inbox.
 
 ## First flash from a release
 
-For a Dongle Max never flashed with Solite. The user types these (decision D6: the box's original
-firmware is replaced). Download two assets of the release into one folder:
+For a Dongle Max never flashed with Solite (decision D6: the box's original firmware is replaced).
+
+**The browser installer** (Chrome or Edge, a USB cable, no terminal): https://sowel.org/en/solite/install/
+(French: https://sowel.org/fr/solite/installer/). It identifies the dongle, saves a complete 16 MB
+copy first, installs the release, repairs a Solite box keeping its home when the partition table
+matches, and puts a copy back. The release it writes is the one pinned in sowel-site's
+`solite-release.json`, which each release bumps (the release skill, phase 4). The first steps with
+the box are in the user guide: https://sowel.org/en/solite/guide/.
+
+**The terminal way**, an alternative for developers. The user types these. Download two assets of the release into one folder:
 `solite-<version>-flash.bin` and `SHA256SUMS` (the `.sup` is for a box already running Solite).
 
 1. `shasum -a 256 -c --ignore-missing SHA256SUMS` (on Linux `sha256sum -c --ignore-missing
@@ -266,7 +274,9 @@ MB slots"`, so a box is moved before a session.
 3. Optional, the complete way back: `sh scripts/box.sh backup --out <folder>` (a full 16 MB copy of
    the flash, run by the user in a terminal).
 4. Flash over USB, **without** `--keep-storage` (the table changes, the storage is erased and
-   formatted blank at the first start, D114). With a build: `sh scripts/box.sh flash --image
+   formatted blank at the first start, D114). The browser installer can do this part (its copy, then
+   "Reinstall, erasing the home"; "Repair, keeping the home" is refused when the tables differ).
+   In a terminal, with a build: `sh scripts/box.sh flash --image
    radio`. From a release, with no build: `esptool.py --chip esp32 erase_flash`, then
    `esptool.py --chip esp32 write_flash 0x0 solite-<version>-flash.bin` (steps 1 to 4 of "First
    flash from a release").
