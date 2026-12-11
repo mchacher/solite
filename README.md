@@ -79,7 +79,11 @@ Without a flash, the Dongle Max keeps its original firmware.
 A release (the GitHub Releases page) holds `solite-<version>-flash.bin` (the whole image),
 `solite-<version>.sup` (the signed update file), `SHA256SUMS` and `manifest.json`.
 
-- **A Dongle Max never flashed with Solite**: download `solite-<version>-flash.bin` and `SHA256SUMS`
+- **Easiest**: the browser installer, https://sowel.org/en/solite/install/ (French:
+  https://sowel.org/fr/solite/installer/), in Chrome or Edge with a USB cable and no terminal: it
+  saves a copy of the dongle first, installs the release, repairs a box keeping its home, and puts
+  a copy back. The user guide, with a quick start: https://sowel.org/en/solite/guide/.
+- **A Dongle Max never flashed with Solite, from a terminal** (for developers): download `solite-<version>-flash.bin` and `SHA256SUMS`
   into one folder and check the image (`shasum -a 256 -c --ignore-missing SHA256SUMS`, on Linux
   `sha256sum -c --ignore-missing SHA256SUMS`: the line of the file you did not download is
   skipped), then

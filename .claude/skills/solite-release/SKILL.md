@@ -65,3 +65,19 @@ Present the version and the notes.
    `docs/release.md`, "First flash from a release", or the Firmware update card.
 
 > **GATE 3**: tag pushed, the run green, the release's address given to the user.
+
+## Phase 4: Pin the release on sowel.org
+
+The site's browser installer writes the release named in `solite-release.json` of
+`mchacher/sowel-site`, not the latest one: until this step is merged it writes the previous release.
+
+1. From the published release: `gh release download vX.Y.Z --pattern SHA256SUMS` in an empty folder,
+   and the sizes with `gh release view vX.Y.Z --json assets`.
+2. In a clone of `mchacher/sowel-site`, on a branch `chore/solite-vX.Y.Z`, edit
+   `solite-release.json`: `version`, `tag`, and for each file (`solite-X.Y.Z-flash.bin`,
+   `SHA256SUMS`) its `name`, `sha256` (from `SHA256SUMS`; the hash of `SHA256SUMS` itself with
+   `shasum -a 256`) and `size` in bytes.
+3. Open a pull request on `mchacher/sowel-site`; wait for its CI to be green; merge only on the
+   user's explicit yes (the merge deploys sowel.org).
+
+> **GATE 4**: the pull request merged and the site deployed, or the user told it is waiting.
