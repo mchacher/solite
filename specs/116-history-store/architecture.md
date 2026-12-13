@@ -14,8 +14,12 @@ saver tick (saver thread; the engine's loop on the Mac)
                      home released
                      directory changed? read current copy, ring_write the other copy
                      ring_write the hour sector (not if the directory failed)
-                     hour was 23:00-24:00 UTC? close the day: 24 hour records read one by one,
-                     32 × (min, max, sum, n), read the group's current copy, ring_write the other
+   └─ quiet tick (no hour waiting, no write failed)? every day before today, back to 7 days, not
+                     closed yet (the last closed day is in RAM; the first pass is the catch-up):
+                     24 hour records read one by one, 32 × (min, max, sum, n), read the group's
+                     two copies, ring_write the other; its own retry, never holds the hour writes
+
+safe mode (no saver): Home::history_read_directory once at start (the thread that builds the home)
 
 GET /history/:id/:alias (API worker)
    └─ home locked: History::plan(eq, alias, range, aggregation, now) → HistoryTicket
@@ -65,9 +69,10 @@ id and writes the directory in the same call.
 
 Host (`crates/host/src/store.rs`): a plain file, `seek` + `read_exact`/`write_all`, `set_len` to
 make it. Firmware (new `firmware/src/ring_file.rs`, after `slot_files.rs`): the file kept open in a
-`static` behind a mutex, made once (zeros sector by sector with the watchdog fed, or extended
-without data writes if FatFS does so: measured, written in D145), never synced nor closed while in
-use; an I/O error reopens the handle, never remakes; `flash_allowed()` first, as every flash call;
+`static` behind a mutex, made once by extending the new file with a seek past its end (ESP-IDF's
+`lseek` stretches the cluster chain and writes no sector, where `ftruncate` writes zeros: read in
+the sources, written in D145; the size checked after), so the making takes milliseconds and the
+file id guards the stale sectors; never synced nor closed while in use; an I/O error reopens the handle, never remakes; `flash_allowed()` first, as every flash call;
 the removal closes the handle first, or is left pending while a write holds it.
 `JobStorage` forwards the three calls to the permanent `impacts` thread (D128); the saver thread
 calls `FatStorage` directly (its stack is internal). `max_files` 8 → 9.
@@ -100,7 +105,7 @@ answer (RAM only). Host (`crates/host/src/server.rs` or its reply match) and fir
 | `crates/core/tests/sowel_contract.rs`, `support/mod.rs` | The answers' shapes; the new reply arm |
 | `crates/host/src/store.rs`, the host's reply match | `ring_read`/`ring_write`; `HistoryRead` |
 | `crates/host/tests/history_demo.rs` | New, `#[ignore]`: writes a year of a synthetic temperature into a data folder, for the demo |
-| `firmware/src/ring_file.rs`, `storage.rs`, the firmware's reply match, `main.rs` (mod) | The kept-open ring; `JobStorage` forwarding; `max_files` 9 |
+| `firmware/src/ring_file.rs`, `storage.rs`, the firmware's reply match, `main.rs` (mod; the safe home reads the directory) | The kept-open ring; `JobStorage` forwarding; `max_files` 9 |
 | `ui/src/components/history/HistoryPanel.tsx`, `TimeRangeSelector.tsx`, `HistoryChart.tsx`, `history-utils.ts` (+ tests) | Ported panel and selector; the SVG chart |
 | `ui/src/api/history.ts` | `getHistory(equipmentId)`, `getHistoryData(...)` |
 | `ui/src/components/equipments/EquipmentDetailPage.tsx` | The panel under the Values card; the sparklines' category list replaced by `GET /history/:id` |

@@ -55,11 +55,13 @@ pub fn id(counter: &mut u32) -> Id {
 pub fn device(index: usize, counter: &mut u32) -> DeviceWithDetails {
     let data = (0..MAX_DATA)
         .map(|rank| {
-            // Spec 067: the second data of devices 16 to 24 (nine buttons' devices, each bound by an
-            // equipment) is a `temperature`, which the history records: nine series wanted for the
-            // eight it keeps. Its key must be the catalog's, so it is shorter than the 32
-            // characters of the others; `memory_worst_case.rs` adds back what that saves.
-            let temperature = rank == 1 && (16..25).contains(&index);
+            // Spec 116: the second and third data of devices 16 to 31 (the sixteen buttons'
+            // devices, each bound by an equipment) are a `temperature` and a `humidity`, which the
+            // history records: 32 series, its places all taken. Their keys must be the catalog's,
+            // so they are shorter than the 32 characters of the others; `memory_worst_case.rs`
+            // adds back what that saves.
+            let temperature = rank == 1 && (16..32).contains(&index);
+            let humidity = rank == 2 && (16..32).contains(&index);
             // Spec 096: a meter device has the catalog's `energy` (Wh) and `energy_total` (kWh).
             let meter_key = match (is_meter_device(index), rank) {
                 (true, 1) => Some("energy"),
@@ -72,6 +74,8 @@ pub fn device(index: usize, counter: &mut u32) -> DeviceWithDetails {
                 Cow::Borrowed("voltage")
             } else if temperature {
                 Cow::Borrowed("temperature")
+            } else if humidity {
+                Cow::Borrowed("humidity")
             } else {
                 Cow::Owned(key("data", index, rank))
             };
@@ -94,6 +98,8 @@ pub fn device(index: usize, counter: &mut u32) -> DeviceWithDetails {
                     "energy"
                 } else if temperature {
                     "temperature"
+                } else if humidity {
+                    "humidity"
                 } else {
                     "measure"
                 }),
@@ -199,5 +205,145 @@ impl solite_core::engine::Storage for DiskFiles {
 
     fn locate(&self, name: &str) -> String {
         self.0.join(name).display().to_string()
+    }
+
+    fn remove(&self, name: &str) -> Result<(), String> {
+        match std::fs::remove_file(self.0.join(name)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    // The history's ring (spec 116) is a file of the disk: only what a call holds is counted.
+    fn ring_size(&self, name: &str) -> Result<Option<u64>, String> {
+        match std::fs::metadata(self.0.join(name)) {
+            Ok(meta) => Ok(Some(meta.len())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn ring_read(&self, name: &str, ranges: &[(u64, u32)]) -> Result<Option<Vec<u8>>, String> {
+        use std::io::{Read, Seek, SeekFrom};
+        let total: usize = ranges.iter().map(|r| r.1 as usize).sum();
+        assert!(total <= 8192, "a ring read of {total} bytes in one call");
+        let mut file = match std::fs::File::open(self.0.join(name)) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut out = Vec::with_capacity(total);
+        for (offset, length) in ranges {
+            file.seek(SeekFrom::Start(*offset))
+                .map_err(|e| e.to_string())?;
+            let at = out.len();
+            out.resize(at + *length as usize, 0);
+            file.read_exact(&mut out[at..]).map_err(|e| e.to_string())?;
+        }
+        Ok(Some(out))
+    }
+
+    fn ring_write(
+        &self,
+        name: &str,
+        size: u64,
+        sectors: &[(u64, &[u8])],
+        make: bool,
+    ) -> Result<(), String> {
+        use std::io::{Seek, SeekFrom, Write};
+        let path = self.0.join(name);
+        let mut file = if make {
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map_err(|e| e.to_string())?;
+            file.set_len(size).map_err(|e| e.to_string())?;
+            file
+        } else {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&path)
+                .map_err(|_| solite_core::engine::RING_MISSING.to_string())?
+        };
+        for (offset, bytes) in sectors {
+            assert!(
+                bytes.len() == 4096 && offset % 4096 == 0,
+                "not a whole aligned sector"
+            );
+            file.seek(SeekFrom::Start(*offset))
+                .map_err(|e| e.to_string())?;
+            file.write_all(bytes).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+/// The history's ring (spec 116) as the disk holds it for the worst case: the 7 days of hours and
+/// 370 days before `now` written for the 32 places, so that the two largest answers (576 `raw`
+/// points, a year of days) have their data. The file is on the disk: only what the home's reads
+/// and the saver's pass hold is counted.
+pub fn populate_ring(storage: &DiskFiles, file_id: u32, now: u64) {
+    use solite_core::engine::{HISTORY_RING_FILE, Storage};
+    use solite_core::history::ring::{
+        Directory, FILE_BYTES, HourCells, MAX_SERIES, SECTOR, day_of, day_offset, dir_offset,
+        encode_directory, encode_hour, hour_of, hour_offset, merge_day_sector,
+    };
+    let directory = encode_directory(&Directory::empty(file_id, 1));
+    storage
+        .ring_write(
+            HISTORY_RING_FILE,
+            FILE_BYTES,
+            &[(dir_offset(0), &directory)],
+            true,
+        )
+        .unwrap();
+    drop(directory);
+    let (current, today) = (hour_of(now), day_of(now));
+    let mut cells: HourCells = [[0.0; 12]; MAX_SERIES];
+    for (place, cell) in cells.iter_mut().enumerate() {
+        for (slot, mean) in cell.iter_mut().enumerate() {
+            *mean = 15.0 + place as f32 / 10.0 + slot as f32 / 10.0;
+        }
+    }
+    for hour in current - 167..=current {
+        let sector = encode_hour(file_id, hour, &cells);
+        storage
+            .ring_write(
+                HISTORY_RING_FILE,
+                FILE_BYTES,
+                &[(hour_offset(hour), &sector)],
+                false,
+            )
+            .unwrap();
+    }
+    let closed = [Some([10.0f32, 20.0, 30.0]); MAX_SERIES];
+    for day in today - 370..today {
+        let read = [
+            (day_offset(day, 0), SECTOR as u32),
+            (day_offset(day, 1), SECTOR as u32),
+        ];
+        let bytes = storage
+            .ring_read(HISTORY_RING_FILE, &read)
+            .unwrap()
+            .unwrap();
+        let (sector, copy) = merge_day_sector(
+            Some(&bytes[..SECTOR]),
+            Some(&bytes[SECTOR..]),
+            file_id,
+            day,
+            &closed,
+        );
+        storage
+            .ring_write(
+                HISTORY_RING_FILE,
+                FILE_BYTES,
+                &[(day_offset(day, copy), &sector)],
+                false,
+            )
+            .unwrap();
     }
 }

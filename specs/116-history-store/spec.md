@@ -64,7 +64,7 @@ the history cannot be held in RAM. It lives in a file of the data partition (5.9
    not recorded. The rule is one function in the core (`history::recorded`), its sets copied
    from Sowel's file and named in `docs/sowel-subset.md`.
 2. Nothing is recorded before the history is **ready** (R2.6): the clock set, the directory read,
-   the hour in progress loaded back. A reading that is not finite is ignored.
+   the hour in progress loaded back. A reading that is not finite is ignored, nor one that is not finite as an `f32` (1e39 would be stored as infinity).
 3. At most **32 series** (`MAX_SERIES`). A new series takes a free place; when none is free, the
    series whose binding no longer exists (equipment deleted, binding removed) are freed first; if
    none is, the new series is not recorded: a `debug` line each time, and one `warn` line per run
@@ -124,20 +124,34 @@ the history cannot be held in RAM. It lives in a file of the data partition (5.9
    lets the home go, then writes, in this order: the directory (when places were added or
    freed: the current copy read, the changed entries put, the other copy written); then the hour
    sector. If the directory write fails, the hour is not written (both tried again at the next
-   tick). After writing the hour 23:00-24:00 UTC of day `d`, the saver **closes day `d`**: it reads
-   the day's 24 hour cells place by place (one hour record at a time, 1.7 KB), accumulates 32 ×
-   (min, max, sum, count) of the 5-minute means at or after each place's `since`, then writes
-   the day's group sector to the other copy (the current copy read, the record put, the sequence
-   raised). The saver's transient buffers are at most one sector (4 KiB) and one hour record at a
-   time, never held with the slot files' 8 KiB (the saver writes one file at a time).
+   tick). The generation is compared before the writes: a taken hour of a generation the home has
+   left is dropped, not written. **The days are closed apart**, on a tick where no hour is waiting
+   and no write failed: every day before today, back to 7 days (`CLOSE_DAYS_BACK`), that is not
+   closed yet is **closed**, whether or not a reading came in its last hour. The saver keeps the
+   last closed day in RAM (started by the first pass after the file is known, R2.7); for a day it
+   reads the 24 hour headers (no hour record of that day: no record needed, nothing written; an
+   hour sector taken by a later week, the day 7 back: left alone, its record would be partial; a
+   day record already there: nothing written), then reads the day's 24 hour cells place by place
+   (one hour record at a time, 1.7 KB), accumulates 32 × (min, max, sum, count) of the 5-minute
+   means at or after each place's `since` (the home's now), and writes the day's group sector to
+   the other copy (both copies read, the record put, the sequence raised). **A day close that
+   fails has its own retry time** (`RETRY_MS`, apart from the hour writes') and never holds an
+   hour write nor a making; its state is dropped when the file id or the generation changes. The
+   saver's transient buffers: a write's sectors (directory, hour that ended, hour in progress, up
+   to 12 KiB) are dropped before a day closes; a day close holds the two copies of its sector
+   (8 KiB), the sector built (4 KiB) and one hour record (1.7 KB); the figures measured with every
+   client alive are in R5.1. Never held with the slot files' 8 KiB (the saver writes one file at a
+   time).
 6. **Ready at start**: the saver, at its first tick with the storage, reads the directory (the
    hashes and `since` into RAM; `history: <n> series, ring <file id>` or `history: no ring yet`);
    then, at its first tick with the clock set, reads the current hour's record if it exists and
    loads its cells back into RAM, then sets the history ready. Readings before ready are not
    recorded (a few hundred milliseconds after the clock is set). After a clock jump forward or
    back over one hour while running, the hour in progress restarts at the new time, as spec 067.
-7. **Catch-up**: once the history is ready, the days of the last 7 whose group sector has no valid
-   record for them while their hours are in the file (the box was off at midnight) are closed, once.
+7. **Catch-up**: the first pass of R2.5's day closing after the file is known (the history ready,
+   the ring present) is the catch-up of a box that was off at midnight: the same rule, from 7 days
+   back, closes the days whose hours are in the file and whose record is not. A day with no hour
+   record in the file, or whose hours a later week took, is not closed.
 8. **A stop that saves** (software restart, update, `saves flush`) writes the closed hour and the
    hour in progress as they are; a failure at a stop is logged, never the stop's error.
 9. **A power cut** loses the hour in progress (RAM), the closed hour not yet written, and at worst
@@ -148,19 +162,25 @@ the history cannot be held in RAM. It lives in a file of the data partition (5.9
     file is made when the core finds it missing (none at start, or removed by the factory reset),
     or removed and made again when its size is not `FILE_BYTES`; a making that fails (partition
     full: the free space read with `usage()` first) is tried again at most once a day; meanwhile
-    the RAM keeps recording and the routes answer the hours in RAM. The making writes every sector
-    once (zeros, as the slot files', the watchdog fed), about 25 s on the saver's thread the first
-    time; if the platform extends a file without writing its data, the making only writes the
-    directory, and the file id guards the stale sectors (the implementer measures and writes which
-    in D145).
+    the RAM keeps recording and the routes answer the hours in RAM. **The making never outlasts the
+    stop's 15 s wait for the saver**: it extends the file to its size without writing its data (on
+    the Mac `set_len`; on the box a seek past the end of the new file, which ESP-IDF's `lseek`
+    turns into a stretched cluster chain with no sector written, where `ftruncate` writes zeros: D145
+    has the reading of the sources), then the first write puts the directory and the hour in. The
+    sectors the making does not write hold whatever the partition held: the file id and the CRCs
+    make them no data (R2.2), and the first write puts the new directory in both copies, so an
+    older ring's directory copy, valid and of a higher sequence, never wins. The size is checked after the extension; one that is wrong fails the
+    making (tried again after a day).
 11. `saves hold` holds the hourly write; a hold longer than an hour loses the hours after the
     first closed one (R2.4), and the box says so in its log. Each write counts in `flash:`.
 12. **The factory reset** removes `history.ring` and empties the places, and raises the history's
     **generation**: an hour or a day the saver took before the reset is dropped, not written. On
     the box the open handle is closed before the removal; a removal asked while a save holds the
     file is left pending and done by the holder (the slot files' pattern,
-    `firmware/src/slot_files.rs`), and a removal skipped while a backup reads the files is done
-    after it (the energy's pattern, `home/energy_ops.rs`).
+    `firmware/src/slot_files.rs`). The ring is not in the backup (R2.13), so no backup reads it and
+    the removal never waits for one (the energy's pattern, `home/energy_ops.rs`, is not needed). A
+    write taken before the reset never restarts the history: it is dropped by the generation, and
+    a write that finds the ring gone after the reset leaves the new home's history alone.
 13. A **restore** does not touch `history.ring` (decided above).
 14. The engine never reads or writes the flash itself: it asks the program's `Storage`. Three
     calls are added: `ring_size(name)` (the size, `None` when missing), `ring_read(name, ranges)`
@@ -174,7 +194,10 @@ the history cannot be held in RAM. It lives in a file of the data partition (5.9
 ### R3: The routes (Sowel's `src/api/routes/history.ts`)
 
 Behind the home's password, as today; in safe mode as today (the routes are served, from what the
-file holds).
+file holds): the safe mode starts no engine and no saver, so its home **reads the ring's directory
+once at start** (`Home::history_read_directory`, in the thread that builds the home, whose stack is
+in internal RAM, D59): the places and the file id are set, nothing is recorded or written, and a
+missing file, one of another size or no valid directory leaves the history without a file.
 
 1. `GET /api/v1/history/<equipmentId>`: `{"aliases": [...]}`, the aliases of the equipment that
    have a place in the store. Read from RAM only (no flash read).
@@ -188,8 +211,11 @@ file holds).
    - `1h`: per hour, `value` the mean and `min`, `max` of its 5-minute means, in the last 7 days;
    - `1d`: per UTC day, `value` the mean and `min`, `max` of the day's 5-minute means, today
      (computed from its hours) and the 370 days before;
-   - `auto`: Sowel's rule as today: `raw` up to 6 hours (24 for `power`), `1h` up to 7 days, else
-     `1d`.
+   - `auto`: Sowel's `autoResolution` (`src/history/history-query.ts`) exactly, the range in hours
+     **not rounded** (6 h 1 min is over 6 hours): `raw` up to 6 hours, `1h` up to 168 hours, else
+     `1d`; for the category `power`, `raw` up to 24 hours, else `1h` whatever the length. Only the
+     box's bounds differ: the `1h` points exist for the last 7 days (a `power` `auto` over 30 days
+     holds the last 7 days of hours), and a `raw` over 48 hours is answered as `1h` (next).
    - **Bounds of an answer**: a `raw` range longer than 48 hours is answered as `1h`, and the body
      says `"resolution": "1h"`; at most 600 points (`MAX_ANSWER_POINTS`; a `1d` answer holds at most
      the 371 days kept).
@@ -201,8 +227,9 @@ file holds).
    what it needs (the place, `since`, the file id, the range, the hour in progress and the closed
    hour) into a ticket, lets the home go, reads the file (headers first, then only the cells of
    its place, in calls of at most 8 KiB), and writes the answer as text directly (no JSON tree,
-   D140's rule). The largest answers, 576 `raw` points and 371 `1d` points, are about 26 KB and
-   30 KB of text.
+   D140's rule), **streamed in pieces of about 2 KB** on the host and the box: the largest answers
+   (576 `raw` points, 27 KB; 371 `1d` points, 24 KB) held whole put the worst case 28 KB over the
+   ceiling (measured during the build).
 
 ### R4: The interface (equipment page)
 
@@ -228,9 +255,18 @@ file holds).
 ### R5: Memory, flash and budgets
 
 1. RAM: the places (about 2.1 KB) and the closed hour (1.7 KB) in place of spec 067's 1.9 KB. The
-   worst-case test fills the 32 places and the closed hour, writes an hour, closes a day, and
-   serves the two largest answers with everything else alive: **under the ceiling, which is not
-   raised**; the test's header lists the new bounds. If it does not fit, `MAX_SERIES` 24 (above).
+   worst-case test fills the 32 places and the closed hour, then, **with the four page clients and
+   Sowel's full queue alive**, runs the saver's two passes (a stop that writes the directory and
+   two hours; a day later, an hour and a day close) and serves the two largest answers:
+   **1,080,744 bytes, 600 bytes under the ceiling of 1,081,344, which is not raised** (the passes
+   transiently hold at most about 18.5 KB at a stop and 14.7 KB for a day close, measured with the
+   test's placeholder home counted). The peak itself is reached while the long lists stream; the
+   passes and the largest history answer sit about 33 KB under it, and the 1,540 bytes over the
+   first figure (1,079,204) are the closed hour, alive through that peak. The test counts one
+   transient at a time, as every worst-case figure: a saver pass beside the HTTP workers' peak is
+   not counted (a convention older than this spec, written in D145); the test's header lists the
+   new bounds. If it did not fit,
+   `MAX_SERIES` 24 (above).
 2. Flash: one sector an hour, one more a day, the directory when a series comes or goes: about
    26 writes a day. Each hour sector is rewritten once a week (about 260 times in 5 years); a day
    pair takes the 7 writes of its week once every 53 weeks, about 4 per copy (about 20 in 5 years).
@@ -304,24 +340,24 @@ Sentences false once this lands, rewritten in the present tense in the same chan
 
 ## Acceptance criteria
 
-- [ ] A temperature reported every minute for a simulated week reads back as 2016 five-minute
-      points (four `raw` queries of 48 h and one of 24 h), 168 hourly points (one `1h` query of
+- [x] A temperature reported every minute for a simulated week reads back as 2016 five-minute
+      points (three `raw` queries of 48 h and one of 24 h), 168 hourly points (one `1h` query of
       7 days) and 7 daily points, with means, minimums and maximums right.
-- [ ] After a stop that saves and a start, the curves are the same and the hour in progress
+- [x] After a stop that saves and a start, the curves are the same and the hour in progress
       continues; with the clock set late, the saved hour is loaded before any reading.
-- [ ] After a cut (no save at stop), only the hour in progress is missing; a cut during a day
+- [x] After a cut (no save at stop), only the hour in progress is missing; a cut during a day
       sector's write loses no closed day.
-- [ ] A series freed and its place reused shows none of the old series' data, in its hours and in
+- [x] A series freed and its place reused shows none of the old series' data, in its hours and in
       its days.
-- [ ] A file made again (factory reset) shows no data of the old one; an hour taken before the
+- [x] A file made again (factory reset) shows no data of the old one; an hour taken before the
       reset is not written after it.
-- [ ] Sowel's three routes answer with Sowel's shapes from the store; `auto` picks Sowel's
+- [x] Sowel's three routes answer with Sowel's shapes from the store; `auto` picks Sowel's
       resolution; a 3-day `raw` is answered as `1h`; no answer over 600 points.
-- [ ] The equipment page shows the history panel with its five ranges and the chart, in Hybrid and
+- [x] The equipment page shows the history panel with its five ranges and the chart, in Hybrid and
       Dark, on a phone width too.
-- [ ] The engine's worst case is under its ceiling, not raised; the interface under 200 KB first
+- [x] The engine's worst case is under its ceiling, not raised; the interface under 200 KB first
       load and 195 KB packed.
-- [ ] One sector written an hour, one more a day (counted by the test's storage).
+- [x] One sector written an hour, one more a day (counted by the test's storage).
 - [ ] On the box: the paired temperature sensor's curve over 24 hours, kept after a restart.
 
 ## Edge cases
@@ -331,9 +367,12 @@ Sentences false once this lands, rewritten in the present tense in the same chan
 - **The clock goes back** under an hour: readings of a closed 5 minutes dropped; over an hour: the
   hour in progress restarts at the new time; a `since` after the current hour is clamped to it;
   records of the hours that did not happen are not served past `now` and are overwritten as their
-  places come round.
+  places come round. A start with the clock back reads the directory's `since` in the future and
+  clamps it to the current hour (the series is not hidden until the clock passes it again).
 - **The clock jumps forward** (box off for days): no records for the gap; the days of the last 7
-  whose hours are in the file are closed (R2.7).
+  whose hours are in the file whole are closed (R2.7).
+- **A day with no reading in its last hour**: closed all the same, at the first quiet tick of the
+  next day (R2.5).
 - **The file missing**: made at the next write (new file id); **of the wrong size**: removed and
   made again; **a read or write error**: handle reopened, retried, never remade.
 - **The data partition full**: the making tried at most once a day; the routes answer the hours in
@@ -357,8 +396,9 @@ Sentences false once this lands, rewritten in the present tense in the same chan
 - What is recorded: `src/shared/history-defaults.ts` (`CATEGORY_DEFAULTS_ON`, `ALIAS_DEFAULTS_ON`,
   `ALIAS_DEFAULTS_OFF`, `resolveHistorize` without override).
 - Divergences (D145, replacing D94's): `raw` is the 5-minute mean (Sowel: every point); `min`
-  and `max` are those of the 5-minute means; days are UTC; `raw` over 48 hours answered as `1h`; at
-  most 600 points; retention 7 days of 5 minutes and 371 days of days; `energy`, booleans, enums
+  and `max` are those of the 5-minute means; days are UTC; `raw` over 48 hours answered as `1h`;
+  `auto` is Sowel's exactly, with a `power` range over 7 days answered as `1h` over the 7 days
+  held; at most 600 points; retention 7 days of 5 minutes and 371 days of days; `energy`, booleans, enums
   and texts not recorded; no `historize` override; `status`, `retention`, `bindings`, the `PUT`
   flag and the zone routes not served.
 - The interface ports Sowel's `HistoryPanel.tsx` and `TimeRangeSelector.tsx`
@@ -377,4 +417,16 @@ Sentences false once this lands, rewritten in the present tense in the same chan
    `flash:` count of the hour's write within the run's budget, the `heap:` line's internal RAM
    floor, the making's time.
 
-Result: (to be written after the runs).
+Result:
+
+- **Mac, 2026-12-13** (`solite-host --sim` with the TH01 of `scenarios/snzb02.json` in real time, an
+  account, a room and a `sensor` equipment made through the API): `GET /history/:id` lists
+  `temperature`, `humidity` and, after its first report, `battery` (Sowel's default rule has it);
+  after two five-minute slots, a stop by Ctrl-C and a start on the same data folder, the `raw` answer
+  is the same (19.5 at 20:15Z, 19.58 at 20:20Z). With the year of `history_demo` written for that
+  equipment: `auto` over 24 h answers 23 hourly points with min and max, over 7 days 167, over a
+  year 365 daily points. Screenshots of the panel at 24 h, 7 d, 30 d and 1 year in Hybrid and Dark,
+  and at a phone's width. The demo found the axis text scaled with the page's width (the chart now
+  draws at its measured width, tested) and a missing space after the colon of "Résolution".
+- **Box**: not run (no flash in this change's autonomy); the temperature sensor's 24-hour curve,
+  a restart, the `flash:` count, the `heap:` floor and the making's time wait for a box session.

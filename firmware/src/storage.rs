@@ -15,11 +15,12 @@ use esp_idf_svc::sys::{
     esp_vfs_fat_mount_config_t, esp_vfs_fat_spiflash_mount_rw_wl, wl_handle_t, wl_unmount,
 };
 use solite_core::engine::{
-    Storage, WriteCounter, complete_name, flash_line, recover_interrupted_save, temporary_name,
+    HISTORY_RING_FILE, Storage, WriteCounter, complete_name, flash_line, recover_interrupted_save,
+    temporary_name,
 };
 use solite_core::storage_mount::{MountOutcome, PartitionAccess, decide};
 
-use crate::slot_files;
+use crate::{ring_file, slot_files};
 
 // R3.8 (spec 089): a sync at every write would rewrite the directory at every slot save, the very
 // window the slots close. The cfg is the one `esp-idf-sys` makes of CONFIG_FATFS_IMMEDIATE_FSYNC.
@@ -86,10 +87,10 @@ fn try_mount(format_if_mount_failed: bool) -> Result<(), String> {
     let label = CString::new(LABEL).map_err(|e| e.to_string())?;
     let config = esp_vfs_fat_mount_config_t {
         format_if_mount_failed,
-        // 8: the kept `state.slots`, `energy.slots` and `health.slots`, the probe's `probe.slots`
-        // while it runs (spec 089, 096, 112), and the four of before (a save's `.tmp`, an API
-        // read, a backup's staging and its source).
-        max_files: 8,
+        // 9: the kept `state.slots`, `energy.slots` and `health.slots`, the probe's `probe.slots`
+        // while it runs (spec 089, 096, 112), the kept `history.ring` (spec 116), and the four of
+        // before (a save's `.tmp`, an API read, a backup's staging and its source).
+        max_files: 9,
         // 0: one allocation unit is one sector of the wear-levelling layer.
         allocation_unit_size: 0,
         disk_status_check_enable: false,
@@ -418,8 +419,41 @@ impl Storage for FatStorage {
         )
     }
 
+    fn ring_size(&self, name: &str) -> Result<Option<u64>, String> {
+        flash_allowed()?;
+        if name != HISTORY_RING_FILE {
+            return Err(format!("{name}: not a ring file"));
+        }
+        ring_file::size()
+    }
+
+    fn ring_read(&self, name: &str, ranges: &[(u64, u32)]) -> Result<Option<Vec<u8>>, String> {
+        flash_allowed()?;
+        if name != HISTORY_RING_FILE {
+            return Err(format!("{name}: not a ring file"));
+        }
+        ring_file::read(ranges)
+    }
+
+    fn ring_write(
+        &self,
+        name: &str,
+        size: u64,
+        sectors: &[(u64, &[u8])],
+        make: bool,
+    ) -> Result<(), String> {
+        flash_allowed()?;
+        if name != HISTORY_RING_FILE {
+            return Err(format!("{name}: not a ring file"));
+        }
+        ring_file::write(size, sectors, make)
+    }
+
     fn remove(&self, name: &str) -> Result<(), String> {
         flash_allowed()?;
+        if name == HISTORY_RING_FILE {
+            return ring_file::remove();
+        }
         if slot_files::is_slotted(name)
             && let Some(result) = slot_files::remove(name)
         {
@@ -683,6 +717,34 @@ impl Storage for JobStorage {
     fn remove(&self, name: &str) -> Result<(), String> {
         let name = name.to_string();
         on_internal_stack(move || FatStorage::new().remove(&name))
+    }
+
+    fn ring_size(&self, name: &str) -> Result<Option<u64>, String> {
+        let name = name.to_string();
+        on_internal_stack(move || FatStorage::new().ring_size(&name))
+    }
+
+    fn ring_read(&self, name: &str, ranges: &[(u64, u32)]) -> Result<Option<Vec<u8>>, String> {
+        let name = name.to_string();
+        let ranges = ranges.to_vec();
+        on_internal_stack(move || FatStorage::new().ring_read(&name, &ranges))
+    }
+
+    fn ring_write(
+        &self,
+        name: &str,
+        size: u64,
+        sectors: &[(u64, &[u8])],
+        make: bool,
+    ) -> Result<(), String> {
+        // The sectors are copied: the closure crosses to the thread (at most a few dozen KB).
+        let name = name.to_string();
+        let sectors: Vec<(u64, Vec<u8>)> = sectors.iter().map(|&(o, b)| (o, b.to_vec())).collect();
+        on_internal_stack(move || {
+            let views: Vec<(u64, &[u8])> =
+                sectors.iter().map(|(o, b)| (*o, b.as_slice())).collect();
+            FatStorage::new().ring_write(&name, size, &views, make)
+        })
     }
 
     fn locate(&self, name: &str) -> String {

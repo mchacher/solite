@@ -62,7 +62,7 @@
 //!   bindings are bound on all 64.
 //! - `equipments/mod.rs::MAX_ALIAS_CHARS`: aliases of 32 characters (the device keys), more
 //!   distinct ones than the table that shares aliases holds, so none is shared, except the
-//!   `temperature` alias of the 9 devices the history reads (spec 067).
+//!   `temperature` and `humidity` aliases of the 16 devices the history reads (spec 116).
 //! - `equipments/extras.rs::MAX_EXTRAS_BYTES`, `equipments/extras.rs::MAX_EXTRAS_TOTAL_BYTES`,
 //!   `equipments/extras.rs::MAX_ID_CHARS`: Sowel's optional equipment fields, 64 sets of 128
 //!   bytes (8192 in all, a vehicle id of 64 characters and a padded object in each), held beside
@@ -130,11 +130,27 @@
 //! - `recipe-sdk/src/bounds.rs::MAX_PARAMS_DEPTH`: the nesting of params, checked before they are
 //!   parsed a second time; not memory of its own (the params of 2 KB nested as deep as it allows
 //!   are what `recipe_params_memory.rs` measures).
-//! - `history/mod.rs::MAX_HISTORY_SERIES`, `history/mod.rs::MAX_HISTORY_BUCKETS` (spec 067): the 24 hours,
-//!   in RAM. 8 series, each 48 half-hour means of 4 bytes packed in a ring (about 230 bytes), so
-//!   about 1.9 KB; the worst case makes 9 series wanted (the temperature of devices 16 to 24, each
-//!   bound by an equipment, the catalog's shared key `temperature`) and 50 half hours of reports,
-//!   so the 8 kept are full and the ninth refused.
+//! - `history/mod.rs::MAX_HISTORY_SERIES`, `history/ring.rs::MAX_SERIES`,
+//!   `history/ring.rs::MAX_STORED_ALIAS_BYTES`, `history/ring.rs::MAX_RING_READ_BYTES`,
+//!   `history/mod.rs::MAX_ANSWER_POINTS`, `history/mod.rs::MAX_RAW_HOURS` (spec 116, D145): the
+//!   history of a year. In RAM, inside the home: 32 places of 64 bytes (a hash, a check, the hour
+//!   the series started, the 12 five-minute means of the hour in progress; one 2,048-byte
+//!   allocation) and the hour that ended and waits for the saver (1,540 bytes): 3,588 bytes, all
+//!   32 places taken here by the 16 buttons' `temperature` and `humidity` (a series wanted past 32
+//!   is not recorded), the closed hour full. The ring `history.ring` (1,130,496 bytes) is a file of
+//!   the disk, written by `populate_ring` (a week of hours, 370 days) and by the saver's pass
+//!   (`HistorySaver`: the directory read, the hour loaded, then the hour that ended and the hour in
+//!   progress written with the 32 names, then, a day later, the hour that ended and the day closed
+//!   from its 24 hour records read back one at a time), both run after the clients, Sowel's seat
+//!   and every other bound are alive: what a pass holds (a taken hour 1.5 KB and the hour in
+//!   progress 1.5 KB, the write's three sectors 12 KiB after the directory's two copies 8 KiB were
+//!   read and dropped; then the day's two sector copies 8 KiB, the sector built 4 KiB and one hour
+//!   record 1.7 KB) is alive and counted. The two largest answers
+//!   (576 `raw` points and the days of a year, about 27 KB and 24 KB of text) are served as the
+//!   host and the box send them, by the ticket's chunks of about 2 KB, none held whole, with the
+//!   rest of this test alive; every `ring_read` call is at most `MAX_RING_READ_BYTES` (the file's
+//!   `DiskFiles` asserts it). The 16 buttons' devices carry the catalog's short keys for it: the
+//!   ballast below pays back what that saves.
 //! - `trends/mod.rs::MAX_HEALTH_DAYS`, `trends/mod.rs::MAX_HEALTH_FILE_BYTES`,
 //!   `trends/day.rs::MAX_NAMED_RESTARTS` (spec 112): the health over time. The 48 half hours are a
 //!   fixed ring inside the home (768 bytes); `health.json` is loaded with 30 days of the longest
@@ -286,11 +302,14 @@ use solite_core::dashboard::{
 use solite_core::devices::{DeviceWithDetails, Devices, Id, MAX_DEVICES};
 use solite_core::energy::{MAX_ENERGY_FILE_BYTES, MAX_ENERGY_METERS};
 use solite_core::engine::MAX_VALUES_FILE_BYTES;
+use std::sync::Mutex;
+
+use solite_core::engine::HistorySaver;
 use solite_core::equipments::{
     Alias, Extras, Field, MAX_BINDINGS, MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, MAX_ID_CHARS,
     Piece, RawObject,
 };
-use solite_core::history::{BUCKET_MS, MAX_HISTORY_BUCKETS, MAX_HISTORY_SERIES};
+use solite_core::history::MAX_HISTORY_SERIES;
 use solite_core::home::events::{Event, EventQueue, EventValue, MAX_EVENTS, MAX_TEXT_BYTES};
 use solite_core::home::{Home, ListCursor};
 use solite_core::live::{
@@ -319,6 +338,7 @@ static ALLOCATOR: PeakAlloc = PeakAlloc;
 /// by the 32 KB of Sowel's own live seat (its queue, `MAX_SOWEL_QUEUED_BYTES`, D129).
 const CEILING_BYTES: usize = 1024 * 1024 + MAX_SOWEL_QUEUED_BYTES;
 const MAX_EQUIPMENTS_API: usize = 64;
+const DAY_MS: u64 = 86_400_000;
 /// HTTP workers of the host, each reading one body at most `api::MAX_BODY_BYTES` long.
 const HTTP_WORKERS: usize = 4;
 /// The radio's queues, by arithmetic and not measured: about 97 frames of up to 223 bytes (the
@@ -391,11 +411,12 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
     let base = ALLOCATOR.current_usage();
     ALLOCATOR.reset_peak_usage();
 
-    // Spec 067: nine devices carry the catalog's short key `temperature` instead of 32 characters
-    // (the history records by category, a measure reaches a data by the catalog's key): about
-    // 600 to 1,300 bytes less (main read 1,044,022 and 1,044,792 B in two runs). This ballast,
-    // 1.5 KB, held to the end, keeps the worst case at least as heavy as it was.
-    let ballast = vec![0x55u8; 1536];
+    // Spec 116: the 16 buttons' devices carry the catalog's short keys `temperature` and
+    // `humidity` instead of 32 characters (the history records by category, a measure reaches a
+    // data by the catalog's key): 1,744 bytes less (measured: the same test with the 32 keys at 32
+    // characters read 1,079,204 bytes, with the short ones 1,077,460). This ballast, 1,792 bytes,
+    // held to the end, keeps the worst case at least as heavy as it would be with long keys.
+    let ballast = vec![0x55u8; 1792];
 
     // Devices: 64, each with 8 data and 4 orders.
     let mut counter = 0u32;
@@ -752,21 +773,50 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         .collect();
     let radio = vec![0xA5u8; RADIO_ESTIMATE_BYTES];
 
-    // The history (spec 067): a temperature of each of the 9 devices every half hour for 50 half
-    // hours (before the home's time), which is more than a day: 9 series wanted, the 8 kept full.
-    for step in 0..50u64 {
-        for device in 16..25 {
-            let event = MeasureEvent {
-                sender: Sender::Eui64(eui(device)),
-                endpoint: 1,
-                measures: vec![Measure {
-                    kind: "temperature",
-                    value: MeasureValue::Number(20.0 + step as f64 / 10.0),
-                    unit: "mV",
-                    device_value: None,
-                }],
-            };
-            home.measures(&event, T0 - 50 * BUCKET_MS + step * BUCKET_MS, &mut |b| {
+    // The history (spec 116, D145): its ring is a file of the disk (the 370 days and the 7 days of
+    // hours for the 32 places, as `populate_ring` writes them); the saver's pass reads its
+    // directory, loads the hour, and later writes the hour that ended (and the one in progress as
+    // it is) with the directory's 32 names, closes the day that ended (24 hour records read back,
+    // one at a time, merged into the day sector) and tells the home. Its places (the 16 buttons'
+    // temperature and humidity: 32 series, all of them), the closed hour and the hour in progress
+    // are in the home, counted here; the two largest answers are served at the end of the test.
+    let history_dir = std::env::temp_dir().join(format!("solite-impacts-{}", std::process::id()));
+    std::fs::create_dir_all(&history_dir).unwrap();
+    let history_store = worst_case::DiskFiles(history_dir.clone());
+    let today_start = T0 / DAY_MS * DAY_MS;
+    worst_case::populate_ring(&history_store, 0x5A17_E001, T0);
+    let before_history = ALLOCATOR.current_usage();
+    let mut history_saver = HistorySaver::new();
+    let mut no_random = |_: &mut [u8]| -> Result<(), String> { Err("none".to_string()) };
+    let mut history_pass = |home: &mut Home, now: u64, forced: bool| {
+        let locked = Mutex::new(std::mem::replace(home, Home::new(T0)));
+        let writes = history_saver.run(&history_store, &locked, now, forced, &mut no_random);
+        *home = locked.into_inner().unwrap();
+        writes
+    };
+    history_pass(&mut home, T0 - 380 * DAY_MS, false);
+    assert!(home.history_ready(), "the history is ready");
+    let reading = |device: usize, value: f64| MeasureEvent {
+        sender: Sender::Eui64(eui(device)),
+        endpoint: 1,
+        measures: ["temperature", "humidity"]
+            .map(|kind| Measure {
+                kind,
+                value: MeasureValue::Number(value),
+                unit: "mV",
+                device_value: None,
+            })
+            .to_vec(),
+    };
+    // The series start a year ago; the last of the day before, then the first of today: the hour
+    // 23 closes (the closed hour) and the hour 0 is in progress, every place of both full.
+    for wall in [
+        T0 - 380 * DAY_MS,
+        today_start - 30 * 60_000,
+        today_start + 10 * 60_000,
+    ] {
+        for device in 16..32 {
+            home.measures(&reading(device, 20.0 + (wall % 7) as f64), wall, &mut |b| {
                 b.fill(0x44);
                 Ok(())
             })
@@ -776,18 +826,12 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
     assert_eq!(
         home.history().len(),
         MAX_HISTORY_SERIES,
-        "the series are full"
+        "the places are full"
     );
-    let last = T0 - BUCKET_MS;
-    let mut full = 0;
-    for item in home.equipments().list() {
-        for alias in home.history().aliases(&item.equipment.id, last) {
-            let values = home.history().sparkline(&item.equipment.id, &alias, last);
-            assert_eq!(values.len(), MAX_HISTORY_BUCKETS, "a series holds a day");
-            full += 1;
-        }
-    }
-    assert_eq!(full, MAX_HISTORY_SERIES);
+    println!(
+        "memory worst case, spec 116: the history holds {} bytes in the home (its places, and the hour that ended: counted by the allocator)",
+        ALLOCATOR.current_usage() - before_history
+    );
 
     // The health over time (spec 112): 30 days of the longest rows, every half hour measured, the
     // answer held.
@@ -826,7 +870,7 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
     drop(health_text);
     assert_eq!(home.health_trends().days().count(), MAX_HEALTH_DAYS);
     for step in 0..48u64 {
-        let wall = T0 - 47 * BUCKET_MS + step * BUCKET_MS;
+        let wall = T0 - 47 * 30 * 60_000 + step * 30 * 60_000;
         home.sample_health(wall, (step + 1) * 60_000, Some(1_000));
     }
     // The answer lives for its request, as every other answer: built at this level, then sent.
@@ -1018,11 +1062,68 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
 
     // Spec 071: the modes' impacts, the file at its cap, read and written by requests while
     // everything above is alive. The file is on the disk; only what a request holds is counted.
-    let impacts_dir = std::env::temp_dir().join(format!("solite-impacts-{}", std::process::id()));
-    std::fs::create_dir_all(&impacts_dir).unwrap();
+    let impacts_dir = history_dir.clone();
     home.set_impact_storage(std::sync::Arc::new(worst_case::DiskFiles(
         impacts_dir.clone(),
     )));
+    // The saver's history passes (spec 116, D145), with everything above alive (the four pages and
+    // Sowel's seat with their queues full, the answers, the settings, the workers' bodies): the
+    // first at a stop (`forced`), which takes the hour that ended and the hour in progress and
+    // writes them with the directory's 32 names (the call's three sectors, 12 KiB, are alive; the
+    // directory's two copies, 8 KiB, were read before them and are dropped); the second a day
+    // later, which writes the hour that ended and then closes the day that ended (24 hour records
+    // read back one at a time, the day sector's two copies, 8 KiB, and the sector built, 4 KiB).
+    // The days before today have their cells in the populated ring: no other day is closed.
+    let written = history_pass(&mut home, T0, true);
+    assert_eq!(written, 1, "the hours and the directory in one call");
+    let written = history_pass(&mut home, today_start + DAY_MS + 5 * 60_000, false);
+    assert_eq!(written, 2, "the hour that ended, then the day's close");
+    // The history's two largest answers (spec 116, R3), with everything alive: 48 hours of `raw`
+    // (up to 577 points) and the days of a year (up to 371), read from the ring on the disk, the
+    // plain handler holding the home where the box lets it go; the aliases and the sparkline too.
+    let mut history_answers = Vec::new();
+    for query in [
+        "temperature?aggregation=raw&from=-48h",
+        "temperature?aggregation=1d&from=-400d",
+        "temperature?aggregation=1h&from=-7d",
+    ] {
+        let path = format!("/api/v1/history/{}/{query}", buttons[0]);
+        // The way the host and the box answer: the ticket's chunks sent one at a time, never put
+        // together (the home's lock would be let go here).
+        let reply = solite_core::api::handle_stream(
+            &mut home,
+            &request("GET", &path, b""),
+            T0,
+            &mut random,
+        );
+        let solite_core::api::Reply::HistoryRead(ticket) = reply else {
+            panic!("{path}: a history ticket");
+        };
+        let mut stream = ticket.stream();
+        let mut bytes = 0;
+        while let Some(chunk) = stream.next_chunk() {
+            bytes += chunk.len();
+        }
+        history_answers.push(bytes);
+    }
+    let sparkline = format!("/api/v1/history/sparkline/{}/humidity", buttons[0]);
+    assert_eq!(
+        handle(&mut home, &request("GET", &sparkline, b""), T0, &mut random).status,
+        200
+    );
+    let aliases = format!("/api/v1/history/{}", buttons[0]);
+    assert_eq!(
+        handle(&mut home, &request("GET", &aliases, b""), T0, &mut random).status,
+        200
+    );
+    println!(
+        "memory worst case, spec 116: history answers of {history_answers:?} bytes (raw, days, hours)"
+    );
+    assert!(
+        history_answers[0] > 20_000 && history_answers[1] > 20_000,
+        "{history_answers:?}"
+    );
+
     let mode_ids: Vec<String> = home
         .modes()
         .list()

@@ -133,6 +133,8 @@ impl Server {
                 (200, serde_json::from_str(&text).unwrap())
             }
             Reply::Static(_) => (200, Value::Null),
+            // The history's ring is read with the lock let go: the ticket needs no home.
+            Reply::HistoryRead(ticket) => (200, serde_json::from_str(&ticket.answer()).unwrap()),
             Reply::Order(_)
             | Reply::ZoneOrder(_)
             | Reply::Update

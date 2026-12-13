@@ -254,6 +254,11 @@ pub enum Reply {
     /// the ticket to the recipes' task (`TaskInbox::submit_write`) and answers what it gives back.
     /// The recipes' task runs it, with no lock held while a recipe is called.
     RecipeWrite(RecipeWriteTicket),
+    /// `GET /history/<id>/<alias>` or `GET /history/sparkline/<id>/<alias>` (spec 116, R3.4): the
+    /// plan copied from the home; the caller releases the home, then answers with
+    /// `HistoryTicket::response`, which reads the history's ring file (on the box on a thread whose
+    /// stack is in internal RAM, D59).
+    HistoryRead(crate::history::HistoryTicket),
     /// `POST /backup` with its gate, content type, presence and pairing checks passed: the
     /// body is the archive, not read yet. The caller calls `BackupTicket::restore` with its
     /// reader, the lock being released. `wifi`: `?wifi=true` was given; `accounts`:
@@ -422,6 +427,8 @@ pub fn drain(home: &mut Home, reply: Reply) -> Response {
         Reply::RecipeJob(_) | Reply::CatalogueRefresh(_) => error(501, RECIPES_NEED_STREAMING),
         Reply::RecipeWrite(_) => error(501, RECIPE_WRITES_NEED_THE_TASK),
         Reply::BackupExport(_) | Reply::BackupRestore { .. } => error(501, BACKUPS_NEED_STREAMING),
+        // The plain handler holds the home for the whole call: there is no lock to let go.
+        Reply::HistoryRead(ticket) => ticket.response(),
         Reply::List(mut cursor) => {
             let mut body = String::new();
             loop {
@@ -1066,6 +1073,11 @@ fn dispatch(
         }
         return Reply::Whole(method_not_allowed());
     }
+    if segments.first() == Some(&"history") {
+        // Past the gate (or the plain handler, which has none): the caller is inside. The reads
+        // of the ring run with the lock let go (a ticket).
+        return history::route(home, &segments, request, query, now);
+    }
     let response = match segments.first().copied() {
         Some("devices") => devices::route(home, &segments, request, now),
         Some("zones") => zones::route(home, &segments, request, now, random),
@@ -1100,8 +1112,6 @@ fn dispatch(
             now,
             random,
         ),
-        // Past the gate (or the plain handler, which has none): the caller is inside.
-        Some("history") => history::route(home, &segments, request, query, now),
         Some("health") if segments.len() == 1 => health::answer(home, request.method, true),
         _ => error(404, "Not found"),
     };

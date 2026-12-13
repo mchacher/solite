@@ -30,6 +30,16 @@ impl Id {
         Id(bytes)
     }
 
+    /// The 16 bytes (the history's directory keeps ids as they are).
+    pub fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+
+    /// An id from the 16 bytes `as_bytes` gave.
+    pub fn from_bytes(bytes: [u8; 16]) -> Id {
+        Id(bytes)
+    }
+
     /// Reads `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`; `None` for anything else.
     pub fn parse(text: &str) -> Option<Id> {
         let b = text.as_bytes();

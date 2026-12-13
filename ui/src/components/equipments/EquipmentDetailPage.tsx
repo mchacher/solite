@@ -1,7 +1,7 @@
 // Ported from Sowel ui/src/pages/EquipmentDetailPage.tsx (Sowel commit 5da84dc1, UI 1.87.0), with
 // its `DevicesSection` and `ChangeDeviceModal` (spec 030, R3 to R6, decision D50). Added: the 24 h
-// sparkline of the recorded measures (spec 067). Cut: the history
-// section, the panels of the other types (shutter, thermostat, gate, timed command,
+// sparkline of the recorded measures (spec 067), and the history panel under the Values card (spec 116:
+// the aliases come from `GET /history/:id`). Cut: the panels of the other types (shutter, thermostat, gate, timed command,
 // family, button actions...), the type change on edit, the order outcome line, the admin test and
 // the router. The page takes the equipment from the store (`useEquipments`, live), not from its own
 // read; the back link goes to the equipment's room (Sowel's fallback: Solite has no router state);
@@ -70,6 +70,8 @@ import { VmcControl } from "./VmcControl";
 import { ShutterControl } from "./ShutterControl";
 import { MissingBindingsModal } from "./MissingBindingsModal";
 import { Sparkline } from "../history/Sparkline";
+import { HistoryPanel } from "../history/HistoryPanel";
+import { getHistory } from "../../api/history";
 import { SensorValues } from "./SensorValues";
 import { EnergyDataPanel } from "./EnergyDataPanel";
 import { ElectricalMeteringPanel } from "./ElectricalMeteringPanel";
@@ -129,19 +131,6 @@ function useFlash(): [string | null, (text: string) => void] {
   return [text, show];
 }
 
-/** The aliases the engine records whatever their category (`history::recorded`). */
-const HISTORY_ALIASES = new Set(["setpoint", "power"]);
-
-/** The categories the engine records (`history::recorded`): the numeric measures, not the counters. */
-const HISTORY_CATEGORIES = new Set([
-  "temperature",
-  "humidity",
-  "pressure",
-  "luminosity",
-  "power",
-  "current",
-]);
-
 export function EquipmentDetailPage({
   equipmentId,
   from = null,
@@ -174,6 +163,8 @@ export function EquipmentDetailPage({
   const [controlError, showControlError] = useFlash();
   const [bindingError, showBindingError] = useFlash();
   const [deleteError, showDeleteError] = useFlash();
+  // The aliases the box keeps a history of (spec 116): the panel's rows and the sparklines'.
+  const [historyAliases, setHistoryAliases] = useState<string[]>([]);
 
   const room = useMemo(() => {
     const zone = equipment
@@ -196,6 +187,21 @@ export function EquipmentDetailPage({
         orders: equipment.orderBindings.map((b) => [b.id, b.deviceId, b.deviceOrderId, b.alias]),
       })
     : "";
+
+  // Read again when the bindings change: a binding added can bring a series.
+  useEffect(() => {
+    let live = true;
+    getHistory(equipmentId)
+      .then((r) => {
+        if (live) setHistoryAliases(r.aliases);
+      })
+      .catch(() => {
+        if (live) setHistoryAliases([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [equipmentId, bindingSignature]);
 
   useEffect(() => {
     if (!showBindings || !equipment) return;
@@ -306,10 +312,8 @@ export function EquipmentDetailPage({
 
   const label = TYPE_LABELS[equipment.type];
   const sensorBindings = getSensorBindings(equipment.dataBindings);
-  // The data the box keeps 24 hours of (spec 067): the numbers of these categories.
-  const historyBindings = equipment.dataBindings.filter(
-    (b) => HISTORY_ALIASES.has(b.alias) || HISTORY_CATEGORIES.has(b.category),
-  );
+  // The data the box keeps a history of (spec 116): the aliases `GET /history/:id` answers.
+  const historyBindings = equipment.dataBindings.filter((b) => historyAliases.includes(b.alias));
   const showLight =
     SWITCHABLE.includes(equipment.type) &&
     equipment.enabled &&
@@ -456,6 +460,15 @@ export function EquipmentDetailPage({
             </div>
           )}
         </div>
+      )}
+
+      {/* History (spec 116): one chart per recorded alias, from 6 hours to a year. */}
+      {historyAliases.length > 0 && (
+        <HistoryPanel
+          equipmentId={equipment.id}
+          bindings={equipment.dataBindings}
+          aliases={historyAliases}
+        />
       )}
 
       {/* Energy (spec 096, Sowel's spec 196): the counters and the live electrical measures, one
