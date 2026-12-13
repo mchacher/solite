@@ -1,41 +1,53 @@
-//! `/history` (Sowel's `src/api/routes/history.ts`, spec 067): the three read routes that the box
-//! can serve from its 24 hours in RAM: the aliases of an equipment, the 24 h sparkline, and the
-//! time series with `from`, `to` and `aggregation`. Sowel's `status`, `retention`, `bindings`
-//! and the zone sparkline are InfluxDB's or a per-binding setting the box does not have.
+//! `/history` (Sowel's `src/api/routes/history.ts`, spec 067, rewritten on the ring by spec 116):
+//! the three read routes the box serves from its history store: the aliases of an equipment (from
+//! RAM), the 24 h sparkline, and the time series with `from`, `to` and `aggregation`. The two that
+//! read the flash return `Reply::HistoryRead`: the caller lets the home go, then runs
+//! [`HistoryTicket::answer`], so a slow read never holds the lock. Sowel's `status`, `retention`,
+//! `bindings`, the `PUT` flag and the zone sparkline are InfluxDB's or a per-binding setting the
+//! box does not have.
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 
-use super::{Request, Response, error, json as reply, method_not_allowed};
-use crate::devices::{Id, ValueType, format_iso, parse_iso};
-use crate::history::Aggregation;
+use super::{Reply, Request, Response, error, json as reply, method_not_allowed};
+use crate::devices::{Id, ValueType, parse_iso};
+use crate::history::{Aggregation, Ask, HistoryTicket};
 use crate::home::Home;
 
-pub fn route(home: &Home, segments: &[&str], request: &Request, query: &str, now: u64) -> Response {
+pub fn route(home: &Home, segments: &[&str], request: &Request, query: &str, now: u64) -> Reply {
     if request.method != "GET" {
-        return method_not_allowed();
+        return Reply::Whole(method_not_allowed());
     }
     match segments {
         ["history", "sparkline", id, alias] => {
             let Some(equipment) = equipment(home, id) else {
-                return error(404, "Equipment not found");
+                return Reply::Whole(error(404, "Equipment not found"));
             };
-            let alias = decode(alias);
-            reply(
-                200,
-                &json!({"values": home.history().sparkline(&equipment, &alias, now)}),
-            )
+            let plan = home.history_plan(&equipment, &decode(alias), now);
+            Reply::HistoryRead(HistoryTicket::new(plan, Ask::Sparkline))
         }
         ["history", id] => {
             let Some(equipment) = equipment(home, id) else {
-                return error(404, "Equipment not found");
+                return Reply::Whole(error(404, "Equipment not found"));
             };
-            reply(
+            Reply::Whole(reply(
                 200,
-                &json!({"aliases": home.history().aliases(&equipment, now)}),
-            )
+                &json!({"aliases": home.history_aliases(&equipment)}),
+            ))
         }
         ["history", id, alias] => series(home, id, &decode(alias), query, now),
-        _ => error(404, "Not found"),
+        _ => Reply::Whole(error(404, "Not found")),
+    }
+}
+
+impl HistoryTicket {
+    /// The whole answer as one response (the plain handler and the tests): the ring read, the body
+    /// written as text (no JSON tree, D140's rule). The host and the box send `stream`'s chunks
+    /// as they come instead, so the largest answers are never held whole.
+    pub fn response(self) -> Response {
+        Response {
+            status: 200,
+            body: Some(self.answer()),
+        }
     }
 }
 
@@ -43,9 +55,9 @@ fn equipment(home: &Home, id: &str) -> Option<Id> {
     home.equipments().get(id).map(|e| e.equipment.id)
 }
 
-fn series(home: &Home, id: &str, alias: &str, query: &str, now: u64) -> Response {
+fn series(home: &Home, id: &str, alias: &str, query: &str, now: u64) -> Reply {
     let Some(item) = home.equipments().get(id) else {
-        return error(404, "Equipment not found");
+        return Reply::Whole(error(404, "Equipment not found"));
     };
     let param = |name: &str| {
         query
@@ -60,7 +72,10 @@ fn series(home: &Home, id: &str, alias: &str, query: &str, now: u64) -> Response
         Some("1h") => Aggregation::Hour,
         Some("1d") => Aggregation::Day,
         Some(_) => {
-            return error(400, "Invalid aggregation. Must be: raw, 1h, 1d, or auto");
+            return Reply::Whole(error(
+                400,
+                "Invalid aggregation. Must be: raw, 1h, 1d, or auto",
+            ));
         }
     };
     let from = match param("from") {
@@ -72,44 +87,24 @@ fn series(home: &Home, id: &str, alias: &str, query: &str, now: u64) -> Response
         Some(text) => date(&text, now),
     };
     let (Some(from), Some(to)) = (from, to) else {
-        return error(400, "Invalid from or to");
+        return Reply::Whole(error(400, "Invalid from or to"));
     };
     // The binding gives the type and the category; an alias bound to nothing is a number.
     let binding = item.data_bindings.iter().find(|b| *b.alias == *alias);
     let data = binding.and_then(|b| home.devices.data_of(&b.device_data_id));
     let value_type = data.map_or(ValueType::Number, |(_, d)| d.value_type);
     let category = data.map(|(_, d)| d.category.to_string());
-    let (points, resolution) = home.history().query(
-        &item.equipment.id,
-        alias,
-        category.as_deref(),
-        (from, to),
-        aggregation,
-        now,
-    );
-    let points: Vec<Value> = points
-        .iter()
-        .map(|p| {
-            let mut point = Map::new();
-            point.insert("time".into(), json!(format_iso(p.time)));
-            point.insert("value".into(), json!(p.value));
-            if let Some(min) = p.min {
-                point.insert("min".into(), json!(min));
-            }
-            if let Some(max) = p.max {
-                point.insert("max".into(), json!(max));
-            }
-            Value::Object(point)
-        })
-        .collect();
-    let mut body = Map::new();
-    body.insert("points".into(), Value::Array(points));
-    body.insert("resolution".into(), json!(resolution.as_str()));
-    body.insert("dataType".into(), json!(value_type.as_str()));
-    if let Some(category) = category {
-        body.insert("category".into(), json!(category));
-    }
-    reply(200, &Value::Object(body))
+    let plan = home.history_plan(&item.equipment.id, alias, now);
+    Reply::HistoryRead(HistoryTicket::new(
+        plan,
+        Ask::Series {
+            from,
+            to,
+            aggregation,
+            data_type: value_type.as_str(),
+            category,
+        },
+    ))
 }
 
 /// Sowel's `parseFrom`: relative (`-30m`, `-24h`, `-7d`) or an ISO date; `None` for anything else.

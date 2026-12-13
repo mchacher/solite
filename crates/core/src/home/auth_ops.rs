@@ -518,6 +518,7 @@ impl Home {
         self.remove_users_file();
         self.remove_device_values_file();
         self.reset_energy();
+        self.reset_history();
         let keys: Vec<String> = self.settings.to_map().keys().cloned().collect();
         if !keys.is_empty() {
             self.settings = Settings::default();

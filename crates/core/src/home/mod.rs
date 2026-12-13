@@ -10,6 +10,7 @@ mod dashboard_ops;
 mod energy_ops;
 mod equipment_ops;
 pub mod events;
+mod history_ops;
 mod impact_ops;
 mod install_ops;
 mod modes_ops;
@@ -144,7 +145,8 @@ pub struct Home {
     /// (at most `MAX_EVENTS`).
     interest: Interest,
     events: EventQueue,
-    /// The 24 hours of numeric data (spec 067), in RAM, at most `MAX_HISTORY_SERIES` series.
+    /// The history (spec 116): the places of at most `MAX_HISTORY_SERIES` series with the hour in
+    /// progress, the closed hour; the rest is in `history.ring`.
     history: History,
     /// The clients of the WebSocket (spec 013): events are built for them only when one listens.
     live: LiveHandle,
@@ -701,7 +703,7 @@ impl Home {
                     });
                 }
             }
-            // The history (spec 067): a number of a recorded category, once a clock is set.
+            // The history (spec 116): a number of a recorded category, once a clock is set.
             if now >= CLOCK_SET_AFTER_MS
                 && data.value_type == ValueType::Number
                 && let Some(number) = data.value.as_f64()
@@ -712,13 +714,16 @@ impl Home {
                             && crate::history::recorded(&binding.alias, &data.category)
                         {
                             history.record(
-                                item.equipment.id,
+                                &item.equipment.id,
                                 &binding.alias,
                                 number,
                                 now,
-                                &|e, a| {
-                                    equipments.get_by_id(e).is_some_and(|s| {
-                                        s.data_bindings.iter().any(|b| b.alias == *a)
+                                &|hash, check| {
+                                    equipments.list().iter().any(|s| {
+                                        s.data_bindings.iter().any(|b| {
+                                            crate::history::hash_series(&s.equipment.id, &b.alias)
+                                                == (hash, check)
+                                        })
                                     })
                                 },
                             );

@@ -219,6 +219,32 @@ impl Read for ChunkReader<'_> {
     }
 }
 
+/// A history answer as a `Read`: the next chunk of about 2 KB is read from the ring (the home's
+/// lock is not held) each time the buffer is empty.
+struct HistoryReader {
+    stream: solite_core::history::query::HistoryStream,
+    buffer: Vec<u8>,
+    position: usize,
+}
+
+impl Read for HistoryReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        while self.position >= self.buffer.len() {
+            match self.stream.next_chunk() {
+                Some(chunk) => {
+                    self.buffer = chunk.into_bytes();
+                    self.position = 0;
+                }
+                None => return Ok(0),
+            }
+        }
+        let count = out.len().min(self.buffer.len() - self.position);
+        out[..count].copy_from_slice(&self.buffer[self.position..self.position + count]);
+        self.position += count;
+        Ok(count)
+    }
+}
+
 /// Reads one request, asks the core, answers. Runs in a worker thread: a client that stalls
 /// while sending its body holds this thread only.
 #[allow(clippy::too_many_arguments)]
@@ -365,6 +391,18 @@ fn answer(
             ChunkReader {
                 home,
                 cursor,
+                buffer: Vec::new(),
+                position: 0,
+            },
+            None,
+            None,
+        )),
+        // The history's ring is read with the home's lock let go, a chunk at a time (spec 116).
+        Reply::HistoryRead(ticket) => request.respond(tiny_http::Response::new(
+            tiny_http::StatusCode(200),
+            vec![content_type.clone()],
+            HistoryReader {
+                stream: ticket.stream(),
                 buffer: Vec::new(),
                 position: 0,
             },
@@ -557,6 +595,7 @@ fn answer_streamed(
         | Reply::ZoneOrder(_)
         | Reply::Hang(_)
         | Reply::RecipeWrite(_)
+        | Reply::HistoryRead(_)
         | Reply::Static(_) => solite_core::api::Response {
             status: 500,
             body: Some(r#"{"error":"Internal error"}"#.to_string()),
@@ -925,9 +964,16 @@ pub fn serve<T: RadioTransport>(
         println!("{}", static_files::missing_line(ui));
     }
     // A burst of the API's changes gives one write per file (spec 025 R3).
+    let ring_random = Arc::clone(&random);
     let mut saver = Saver::new(store, now_ms())
         .with_sink(show_on_stderr)
-        .with_definition_delay(DEFINITION_DELAY_MS);
+        .with_definition_delay(DEFINITION_DELAY_MS)
+        .with_random(move |bytes| {
+            ring_random
+                .lock()
+                .map_err(|_| "random source poisoned".to_string())?
+                .fill(bytes)
+        });
     let result = radio_loop(
         transport, label, port, verbose, data, stop, &home, &random, &mut saver, &health, &inbox,
         load,

@@ -39,6 +39,7 @@ mod ota;
 mod radio_engine;
 #[cfg(feature = "radio")]
 mod radio_uart;
+mod ring_file;
 #[cfg(feature = "radio")]
 mod saver_thread;
 #[cfg(feature = "scripts")]
@@ -495,6 +496,12 @@ fn safe_home(bare: bool) -> Option<std::sync::Arc<std::sync::Mutex<solite_core::
             // The installed script recipes are shown refused (`Safe mode: not loaded`), and the
             // uninstall stays the way out of one that breaks the engine (spec 042 R3.8).
             scripts::load_installed(&mut home);
+            // The history's directory, read once here (there is no saver in the safe mode): the
+            // three history routes serve what `history.ring` holds (spec 116 R3). This thread's
+            // stack is internal, as every flash call needs (D59).
+            if !bare {
+                home.history_read_directory(&storage::FatStorage::new());
+            }
             Arc::new(Mutex::new(home))
         },
     );

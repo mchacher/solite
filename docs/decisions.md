@@ -3533,3 +3533,112 @@ later.
   equipment"): "Set up" on the row does it.
 - **Checked by**: `ui/src/components/devices/DevicesPage.test.tsx` (the strip, the marks, "Set
   up", French), `ui/src/App.test.tsx` (the shortcut).
+
+## D145: A year of history in a file of the data partition: 32 series, 5-minute means for 7 days, one minimum, mean and maximum per day for 371 days (spec 116)
+
+- **Date**: 2026-12-13, decided in autonomy ("prends les meilleures décisions et avance en
+  autonomie"), after the spec review. It replaces D94 (the last 24 hours in RAM, 8 series of
+  half-hour means), which stays as written.
+- **Context**: the roadmap's row "A year of history on the box": for a month alone in an annex the
+  person must read back what happened, after a power cut too. The engine's worst case had 1,447
+  bytes left under its ceiling (D23, D129), so the history cannot live in RAM; the data partition
+  (5.9 MB) has the room, and the energy row will build on the same ring.
+- **Choice**:
+  - *What*: Sowel's default rule (`src/shared/history-defaults.ts`, `history::recorded`) for the
+    numeric data bound to an equipment, less the cumulative `energy` and `energy_total` (the
+    energy meters'). At most **32 series** (`MAX_SERIES`); a 33rd is not recorded (a `warn` line
+    once per run); a series whose binding is gone is freed when a place is wanted. A series is an
+    (equipment, alias), found by a 64-bit FNV-1a hash and a 16-bit check; two that collide are not
+    both recorded.
+  - *Cadence and retention*: the **5-minute mean for 7 days** and the **minimum, mean and maximum
+    of each UTC day for 371 days**, in `history.ring`, written once an hour (and once a day for the
+    day just closed).
+  - *Format*: one file of **1,130,496 bytes** (276 sectors of 4 KiB): a directory in two copies
+    (sectors 0 and 1: file id, sequence, 32 entries of equipment id, alias and first hour), 168
+    hour records (sector `2 + h % 168`, 32 cells of 12 `f32` means and a CRC), 53 pairs of day
+    sectors A and B (group `d / 7`, 7 records of 32 cells of min, mean, max and a CRC). Every
+    header and cell carries its CRC; every header the file id drawn when the file is made, so a
+    torn sector reads as no data and a file made again never shows an older one's. A day closes
+    from its 24 hour records read one at a time (the day's cells never held in RAM) and goes to the
+    other copy of its group, so a cut never loses a closed day.
+  - *The days*: the saver keeps the last closed day in RAM. On a quiet tick (no hour waiting, no
+    write failed) every day before today, back to 7 days, that is not closed yet is closed; the
+    first pass after the file is known is the catch-up of a box that was off at midnight. A day
+    with no hour record needs none, and a day whose hours a later week overwrote (a day 7 back
+    whose close kept failing) is left alone, since its record would be made of part of its hours.
+    Closing at hour 23's write alone (the first version) lost a day for good when no reading came
+    in that hour, which a sensor reporting hourly does; a failing close has its own retry (every
+    minute) and never holds the hour writes.
+  - *Writes*: whole 4 KiB sectors at aligned offsets only, through the kept-open file (D116's
+    argument: no directory or allocation-table write, never synced), by three new `Storage` calls
+    (`ring_size`, `ring_read`, `ring_write`), each read at most 8 KiB. About 26 writes a day; each
+    hour sector rewritten once a week, each day pair about 4 times a year per copy.
+  - *RAM*: one boxed array of 32 places of 64 bytes (2,048) and the closed hour (1,540), **3,588
+    bytes** in the home. The hour that ends waits in the closed hour until the saver writes it; one
+    that is not written by the end of the next hour is lost and logged.
+  - *Reading*: the three routes of spec 067 keep their paths and shapes. A series or a sparkline
+    answers `Reply::HistoryRead`: the route copies what it needs into a ticket, the home's lock is
+    released, the ticket reads the ring (only the cells of its place, at most 8 KiB a call; on the
+    box through the `impacts` thread, D128) and writes the answer as text a piece of about 2 KB at
+    a time (D140's rule: no JSON tree, and no whole body either).
+  - *The file's life*: made when missing or of another size (the free space read first; a making
+    that fails is tried again once a day), never made again for an I/O error (the handle is
+    reopened). A restore leaves it, the backup does not hold it, the factory reset removes it and
+    raises the history's generation so that nothing a save took before the reset is written after.
+  - *The making*: on the Mac `set_len`; on the box a seek past the end of the new file, then a
+    sync (`firmware/src/ring_file.rs`). Read in ESP-IDF 5.5.5 (`components/fatfs/vfs/vfs_fat.c`,
+    `src/ff.c`): `vfs_fat_lseek` calls `f_lseek`, which in write mode stretches the file's cluster
+    chain and its size and **writes none of the data sectors**, while `vfs_fat_ftruncate` extends a
+    file by writing zeros (`f_write_zero_mem`: the first version's ~25 s, an estimate from the slot
+    files' 132 sectors, would have outlasted the stop's 15 s wait for the saver, which then goes on
+    without its save). So the making takes milliseconds and the file's sectors hold whatever the
+    partition held: the file id in every header and the CRC of every cell make such a sector no
+    data (R2.2; tested with a ring made over another ring's sectors). The size is checked after the
+    seek, since `lseek` does not report a disk full (it clips the size), and a file that is not
+    `FILE_BYTES` is removed and the making retried after a day. The making's first write puts the new
+    directory in **both** copies (the same bytes, no buffer more): an older ring's copy B, valid and
+    of a higher sequence, would otherwise win over the new copy A and bring the old history back. **Not measured on the box** (no
+    flash session in this change): the first box session reads `history: ring made in <ms> ms`
+    (milliseconds expected); the fallback, if the seek turned out not to extend the file there, is
+    the making in steps of at most 16 sectors per saver tick, the directory written last.
+  - *Safe mode*: it starts no engine and no saver, so its home reads the ring's directory once at
+    start (`Home::history_read_directory`, in the thread that builds the home, whose stack allows
+    flash calls, D59) and the three routes serve what the file holds.
+  - *Memory*: the engine's worst case, with the 32 places and the closed hour full, the saver's
+    passes (a stop's write of the directory and two hours, 18.5 KB; a day's close with its hour,
+    14.7 KB, measured on the Mac with the test's placeholder home counted) and the largest answers
+    served, **all run with the four page clients and Sowel's full queue alive**, is **1,080,744
+    bytes, 600 bytes under the ceiling of 1,081,344, which is not raised** (the peak itself is
+    reached while the long lists stream, before any history pass, which with the largest history
+    answer sits about 33 KB under it; the 1,540 bytes over the first figure, 1,079,204, are the
+    closed hour, alive through that peak). As every figure of the worst case, the test counts one
+    transient at a time: on the box the saver's pass runs beside the HTTP workers, and a stop's
+    write or a day close (up to 18.5 KB) during the long lists' peak would pass the ceiling by about
+    18 KB. The convention predates this change (the saver's whole saves of the other files run on
+    the same thread beside the same workers); it is written here, not solved, and the roadmap's
+    inbox holds it. `MAX_SERIES` stays **32**. Serving the answers
+    whole did not fit (28 KB over): they are streamed, and the fixture's ballast for the short keys
+    became 1,792 bytes.
+- **Deviations from Sowel, written**: (1) `aggregation=raw` answers the 5-minute means (Sowel's raw
+  is every reading), a `raw` range over 48 hours is answered as `1h` and the body says so; (2) the
+  `min` and `max` of an hour or a day are those of the 5-minute means; (3) days are UTC, kept 371;
+  (4) numeric data only, Sowel's default rule with no per-binding `historize` choice, 32 series;
+  (5) an answer holds at most 600 points; (6) `status`, `retention`, `bindings`, the `PUT` flag
+  and the zone history are not served; (7) `aggregation=auto` is Sowel's `autoResolution` exactly
+  (the range in hours, not rounded: `raw` to 6 hours, `1h` to 168, else `1d`; for `power`, `raw` to
+  24 hours, else `1h`), the box's bounds only: a `power` `auto` over more than 7 days is `1h` as in
+  Sowel but holds the last 7 days of hours (the file keeps no more), and a `raw` over 48 hours is
+  `1h`; (8) the hour just taken by the saver is, for the milliseconds of its write, neither in RAM
+  nor in the file, so a query in that instant (the first making included) does not see it.
+- **Why**: a mean per 5 minutes for a week and a day's three figures for a year give the curves
+  Sowel's panel draws, in a ring the flash can take (about 1.1 MB, each sector rewritten at most
+  weekly); 7 days is Sowel's raw bucket's retention.
+- **Alternatives**: the history in RAM (no room, lost at a restart); a log file that grows (the
+  FAT's directory written at every append, D116); the history in the backup (a year's curves in a
+  file meant to move a home; left to the user's explicit need); a hash only, with no check, to find
+  a series (a collision would mix two series); 24 series (not needed: 32 fit).
+- **Checked by**: `crates/core/tests/history_ring.rs` (the format), `history_store.rs` (the rule,
+  a simulated week, the saver, a cut, a stop, a reset, a restore, the routes and their reads),
+  `history_collision.rs`, `history_logs.rs`, `memory_worst_case.rs` (the ceiling), `sowel_contract.rs`
+  (Sowel's `HistoryPoint` and `HistoryQueryResult`), `crates/host/src/store.rs` (the ring calls on a
+  file), `ui/src/components/history/` (the panel).

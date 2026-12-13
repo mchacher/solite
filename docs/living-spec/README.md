@@ -121,7 +121,9 @@ Each of the three programs starts and says which tool it is, with its version:
   sequence number and a check (CRC); the energy counters (`energy.json`, spec 096) are kept the
   same way in two slots of `energy.slots`, a file of 16 KB of its own, made at its first save and
   kept open, and the health days (`health.json`, spec 112, see "Shows its health over time") in two
-  slots of `health.slots`, 16 KB, the same way. A save rewrites only the sectors of the slot it writes, never
+  slots of `health.slots`, 16 KB, the same way. The history (spec 116, see "Keeps a year of history
+  of the numeric data") is one more kept-open file, `history.ring`, 1,130,496 bytes written in place
+  in whole sectors, once an hour and once a day (not a slot file), made at the first hour's write. A save rewrites only the sectors of the slot it writes, never
   the partition's directory or allocation table, so a power cut during it loses that save only
   (the other slot, the previous save, is read at the next start) and never another file; the
   names stay the names of that content, and the Mac host keeps them as files. A
@@ -975,7 +977,7 @@ and a person at the box confirms (decisions D47 to D49).
   saver), equipment, device (forgotten: it stays in the Zigbee network) and zone but the
   root (its name and description back to a first start's), the settings, every account
   (`users.json` removed and the devices' readings emptied: the slots of `device-values.json` on
-  the box, the file on the Mac) and every session, then answers 204; `auth.json` becomes `{"version":1}`. The API then answers 403 `Setup
+  the box, the file on the Mac), the history (its places and `history.ring`) and every session, then answers 204; `auth.json` becomes `{"version":1}`. The API then answers 403 `Setup
   required`. It keeps the Zigbee network and its keys (`zigbee.json`), the Wi-Fi settings and the
   network setting, so the deletion is partial: forgotten devices come back when they announce
   themselves during a pairing window.
@@ -1497,7 +1499,7 @@ token:
   `?wifi=true` (the box's hardware link travels with its Wi-Fi); a `link.json` over 256 bytes or with a value
   other than `auto`, `wifi` or `ethernet` is never a reason to fail: the export leaves it out (logged) and a restore
   ignores it (logged), with or without `?wifi=true`. The link with Sowel (`sowel.json`) is never in it: it follows its own rule at the
-  load (kept when its account still exists, dropped and logged otherwise). Never in it: `device-values.json` (a
+  load (kept when its account still exists, dropped and logged otherwise). Never in it: `history.ring` (a restore leaves the box's, so a home restored onto its own box keeps its curves; spec 116), `device-values.json` (a
   restore empties the readings of the home it replaces (their slots on the box, spec 089, and the
   file an older release may have left), so those readings are never applied over the restored
   home; a restore applied by an older release leaves it, harmless: the newer reading
@@ -2094,33 +2096,80 @@ setup: 200 `{"status": "ok", "uptime": {"ms": <n>, "human": "2h 50m"}}`, for an 
 before an order fails. A stranger (no token, a wrong one) gets neither `version` nor `mode`. The uptime is the time since the program started
 (the home is built at start; a restart of the box starts it again). Another method: 405. The route is served in safe mode.
 
-### Keeps the last 24 hours of the numeric data
+### Keeps a year of history of the numeric data
 
-The engine records, in RAM, the readings of the numeric data bound to an equipment whose alias is
-`setpoint` or `power` or whose category is `temperature`, `humidity`, `pressure`, `luminosity`,
-`power` or `current` (spec 067, decision D94): the mean of each half hour, 48 half hours (24
-hours) for each of at most 8 series, one per (equipment, alias), the first 8 to report. A
-ninth is not recorded; a series whose equipment or binding is gone is dropped when a place is
-wanted. Booleans, texts, `energy` (the Wh delta), `energy_total`, `power_factor`, `battery`, `voltage` and
-`shutter_position` are not recorded. Nothing is recorded before the clock is set. The history is lost at a restart.
-Three routes, Sowel's (`src/api/routes/history.ts`), behind the home's password:
+The engine records the readings of the numeric data bound to an equipment by **Sowel's default rule**
+(`src/shared/history-defaults.ts`, the function `history::recorded`; spec 116, decision D145): the
+category is one of `temperature`, `humidity`, `pressure`, `luminosity`, `power`, `voltage`,
+`current`, `shutter_position`, `battery` (and the outdoor, device, rain, wind, CO2, VOC and noise
+ones), or the alias is `setpoint` or `power`, and the alias is not one of Sowel's defaults OFF; the
+cumulative `energy` and `energy_total` are the energy meters' and are not recorded here. Booleans
+and texts are not recorded. A series is one (equipment, alias), as in Sowel: an equipment renamed
+or a binding's device changed keeps it. At most **32 series**; a 33rd is not recorded (`history: 32
+series taken, <equipment>/<alias> not recorded`, once per run); a series whose equipment or binding
+is gone is freed when a place is wanted. Nothing is recorded before the history is ready (the
+directory read, the clock set, the hour in progress loaded back); a reading that is not finite (as
+a 32-bit float too: 1e39 is not) is ignored.
 
-- `GET /api/v1/history/<equipmentId>`: `{"aliases": [...]}`, the aliases with data in the last 24
-  hours.
-- `GET /api/v1/history/sparkline/<equipmentId>/<alias>`: `{"values": [...]}`, the means of the
-  last 24 hours, the oldest first, at most 48.
+What is kept: the **mean of each 5 minutes for 7 days**, and a **minimum, mean and maximum per UTC
+day for 371 days**, across restarts, in `history.ring`, one file of 1,130,496 bytes (276 sectors of
+4 KiB) of the data partition: a directory (two copies, the series' equipment ids, aliases and first
+hours), 168 hour records of 32 cells (12 five-minute means each) and 53 pairs of day sectors (A and
+B, 7 days of 32 cells each). Every cell and header has its own CRC and the file its random id, so a
+sector torn by a power cut reads as no data and a file made again never shows an older one's. The
+history in RAM is one allocation of about 3.6 KB: the places (hash, first hour, the 12 means of the
+hour in progress) and the closed hour waiting to be written. The saver writes **once an hour**, at
+its first tick after the hour ends: the directory when a series came or went, then the hour; after
+the hour it closes the days: on a tick where no hour is waiting and no write failed, every day
+before today (back to 7 days) that is not closed yet has its 24 hour records read back place by
+place and its group written to the other copy (a day with no hour record needs none, a day whose
+hours a later week overwrote is left alone); the last closed day is kept in RAM and the first pass
+after the file is known is the catch-up of a box that was off at midnight, so a day is closed
+whether or not a reading came in its last hour. A close that fails is tried again every minute on
+its own and never holds the hour writes. A power cut loses the hour in progress and the closed hour not yet written, never
+a closed day; a stop that saves (restart, update, `saves flush`) writes both; a write that fails is
+logged (`history: cannot write hour <h>: <reason>`) and tried again at the next tick, a stop's
+failure is never the stop's error; `saves hold` holds the hourly write (a hold over an hour loses
+the hours after the first closed one, logged `history: hour <h> lost: <reason>`). The file is made
+when it is missing or has another size (extended to its size without writing its data, in
+milliseconds, `history: ring made in <ms> ms`: the file id and the CRCs make whatever the partition
+held in its sectors no data; the partition's free space is read first and a making that fails is
+tried again once a day) and never made again for an error of reading or writing: the handle is
+reopened. The file is **not in the backup**; a restore leaves it as it is; the factory reset
+empties the places, raises the history's generation (what the saver held before the reset is
+dropped) and removes the file.
+
+Three routes, Sowel's (`src/api/routes/history.ts`), behind the home's password, served in safe mode
+from what the file holds (the safe mode starts no saver: its home reads the file's directory once
+at start, on a thread allowed to touch the flash):
+
+- `GET /api/v1/history/<equipmentId>`: `{"aliases": [...]}`, the aliases of the equipment that have
+  a place in the store (read from RAM only).
+- `GET /api/v1/history/sparkline/<equipmentId>/<alias>`: `{"values": [...]}`, the means of the last
+  48 half hours, the oldest first, a half hour with no reading skipped.
 - `GET /api/v1/history/<equipmentId>/<alias>?from=-24h&to=&aggregation=auto`: `{"points": [{"time",
   "value"}...], "resolution", "dataType", "category"}`. `from` and `to` are ISO 8601 or relative
-  (`-30m`, `-24h`, `-7d`); `aggregation` is `raw`, `1h`, `1d` or `auto` (Sowel's rule: `raw` up to 6
-  hours, 24 for `power`, `1h` up to 7 days, else `1d`). `raw` is the half-hour mean, with
-  `"resolution": "raw"`; `1h` and `1d` add `min` and `max` (those of the half-hour means) to each
-  point and group by hour and by UTC day. An unknown equipment is 404 `Equipment not found`, a
-  bad `aggregation` or date 400, an alias with no series `{"points": [], ...}`. Sowel's `status`,
-  `retention`, `bindings`, the `PUT` flag and the zone sparkline are not served (404).
+  (`-30m`, `-24h`, `-7d`, `-365d`); `aggregation` is `raw`, `1h`, `1d` or `auto` (Sowel's
+  `autoResolution`, the range in hours not rounded: `raw` up to 6 hours, `1h` up to 7 days, else
+  `1d`; for `power`, `raw` up to 24 hours, else `1h` whatever the length, where the box holds hours
+  for the last 7 days only). `raw` is the 5-minute mean
+  (`"resolution": "raw"`, the last 7 days), a `raw` range over 48 hours is answered as `1h`
+  (`"resolution": "1h"`); `1h` (the last 7 days) and `1d` (today and the 370 days before it, UTC
+  days) carry `min` and `max` (those of the 5-minute means). At most 600 points. Points exist only
+  where data exists (not before a series' first hour, not past the retention). An unknown equipment
+  is 404 `Equipment not found`, a bad `aggregation` or date 400, an alias with no series
+  `{"points": [], ...}`. A missing or refused file answers the points RAM holds. Sowel's `status`,
+  `retention`, `bindings`, the `PUT` flag, the zone sparkline and Sowel's per-binding `historize`
+  choice are not served (404 or the default rule).
 
-The equipment's page shows, under the values of a sensor, a "Last 24 hours" line with the
-sparkline of each recorded measure. The history is counted in the memory budget's worst case
-(8 series full, 1.9 KB): see "Stays within a memory budget".
+A query reads the file with the home's lock released: the route copies from the home what it needs
+into a ticket, lets the home go, reads only the cells of its place (calls of at most 8 KiB, through
+the `impacts` thread on the box) and sends the answer as text, a piece of about 2 KB at a time, so
+no answer is held whole. The equipment's page shows the history panel (one row per recorded alias,
+a range of 6 h, 24 h, 7 d, 30 d or 1 year, a chart with the minimum to maximum band) and, in the
+Values card, the "Last 24 hours" line with the sparkline of each recorded measure. The history is
+counted in the memory budget's worst case (the 32 places and the closed hour full, the largest
+answers served): see "Stays within a memory budget".
 
 ### Shows its resources
 
@@ -3543,7 +3592,7 @@ and must leave 8 KB of that stack unused, the room for the TLS handshake the box
 recipes have a ceiling of their own, 732 KB for the scripts (the runtime's `SHARED_MEMORY_LIMIT`, 8 recipes of at most 224 KB each, their instances' bookkeeping and the heap's block headers included), counted beside the
 engine's in both the realistic home and the worst case. It stays
 under 1056 KB (1 MiB and the 32 KB of Sowel's live seat, D129) with every bound of the core at its maximum (64 devices of 8 data, 5 energy meters
-and `energy.json` at its largest, 32 zones, 64
+and `energy.json` at its largest, the history's 32 places and closed hour full, the saver's passes (a stop's write of the directory and two hours, a day's close) and the largest answers served, all with the clients alive (spec 116, about 3.6 KB in RAM, about 18 KB for a pass), 32 zones, 64
 equipments of 8 bindings and 8192 bytes of Sowel's optional equipment fields, 16 recipe instances of 16 lights and 16 buttons, 4 page live clients with
 full queues and Sowel's with its 32 KB queue full, the orders queues full). Both are checked by tests on the Mac, whose 64-bit figures
 are upper estimates of the ESP32's; a test fails when a bound is added to the core without being
@@ -3622,7 +3671,7 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 043 | A Restart button and route (`POST /api/v1/system/restart`, allowed in safe mode, refused during a probation, 501 on the host); the update's probation confirms an image only with its PSRAM and logs why it is not healthy; the OTA thread starts without PSRAM |
 | 044 | Tighter bounds: 8 data a device, 8 data and 8 order bindings an equipment, 20 log lines a recipe instance; a home stored with the old bounds is cut at load, logged once |
 | 046 | The native `motion-light` recipe removed: no recipe is built in, `motion-light` is Sowel's 1.1.2 as a script recipe (Sowel's id, info and validation texts, at most 4 instances since spec 053), the memory ceilings measure scripts, the Mac launchers pass `--recipe-script` |
-| 067 | The last 24 hours of the numeric data: 8 series of half-hour means in RAM, Sowel's three `/history` read routes, a sparkline on the equipment page |
+| 067 | The last 24 hours of the numeric data: 8 series of half-hour means in RAM, Sowel's three `/history` read routes, a sparkline on the equipment page (replaced by 116) |
 | 068 | Settings as Sowel's: two tabs (General, System), the version badge, the update pill and dot, the update overlay, the Resources as four bars, the Backup on its own page |
 | 073 | The menu, Administration and Settings as Sowel's v1.92.0: Home and Modes on top, Administration in captioned groups (Property, Connections, System), the Settings page and its tabs replaced by the pages Property, Sowel, Version, Resources and Backup, the update dot on Version and the Administration title, old `#/settings` links redirected |
 | 075 | The dashboard as Sowel's: the home page's grid of equipment and zone tiles with their controls, its edit mode, Sowel's `/dashboard/widgets` routes, the widgets in `dashboard-widgets.json` never held in RAM; the zone orders allowed while attached |

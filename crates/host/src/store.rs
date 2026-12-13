@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use solite_core::devices::{DeviceStore, DeviceWithDetails};
 use solite_core::engine::{self, Storage};
+use solite_core::history::ring::{MAX_RING_READ_BYTES, SECTOR as RING_SECTOR};
 use solite_core::home::Home;
 #[cfg(test)]
 use solite_core::recipes::RecipeInstance;
@@ -211,6 +212,91 @@ impl Storage for FileStore {
         names.retain(|name| !name.ends_with(".tmp") && !name.ends_with(".new"));
         names.sort();
         Ok(names)
+    }
+
+    fn ring_size(&self, name: &str) -> Result<Option<u64>, String> {
+        let path = self.dir.join(name);
+        match fs::metadata(&path) {
+            Ok(meta) => Ok(Some(meta.len())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{}: cannot read: {e}", path.display())),
+        }
+    }
+
+    fn ring_read(&self, name: &str, ranges: &[(u64, u32)]) -> Result<Option<Vec<u8>>, String> {
+        use std::io::{Read, Seek, SeekFrom};
+        let path = self.dir.join(name);
+        let total: u64 = ranges.iter().map(|r| u64::from(r.1)).sum();
+        if total > MAX_RING_READ_BYTES as u64 {
+            return Err(format!(
+                "{}: {total} bytes asked, over {MAX_RING_READ_BYTES}",
+                path.display()
+            ));
+        }
+        let mut file = match fs::File::open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("{}: cannot read: {e}", path.display())),
+        };
+        let cannot = |e: std::io::Error| format!("{}: cannot read: {e}", path.display());
+        let mut out = Vec::with_capacity(total as usize);
+        for (offset, length) in ranges {
+            file.seek(SeekFrom::Start(*offset)).map_err(cannot)?;
+            let at = out.len();
+            out.resize(at + *length as usize, 0);
+            file.read_exact(&mut out[at..]).map_err(cannot)?;
+        }
+        Ok(Some(out))
+    }
+
+    fn ring_write(
+        &self,
+        name: &str,
+        size: u64,
+        sectors: &[(u64, &[u8])],
+        make: bool,
+    ) -> Result<(), String> {
+        use std::io::{Seek, SeekFrom};
+        let path = self.dir.join(name);
+        let cannot = |e: std::io::Error| format!("{}: cannot write: {e}", path.display());
+        if sectors
+            .iter()
+            .any(|(offset, bytes)| bytes.len() != RING_SECTOR || offset % RING_SECTOR as u64 != 0)
+        {
+            return Err(format!(
+                "{}: a piece is not a whole aligned sector",
+                path.display()
+            ));
+        }
+        let mut file = if make {
+            // Refused when it exists; its size is set, the data reads as zeros.
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+                .map_err(cannot)?;
+            file.set_len(size).map_err(cannot)?;
+            file
+        } else {
+            match OpenOptions::new().read(true).write(true).open(&path) {
+                Ok(file) => file,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(engine::RING_MISSING.to_string());
+                }
+                Err(e) => return Err(cannot(e)),
+            }
+        };
+        let end = file.metadata().map_err(cannot)?.len();
+        for (offset, bytes) in sectors {
+            if offset + bytes.len() as u64 > end {
+                return Err(format!("{}: a sector is past the end", path.display()));
+            }
+            file.seek(SeekFrom::Start(*offset)).map_err(cannot)?;
+            file.write_all(bytes).map_err(cannot)?;
+        }
+        Ok(())
     }
 
     fn usage(&self) -> Result<(u64, Option<u64>), String> {
@@ -603,5 +689,57 @@ mod tests {
         store.save(&json()).unwrap();
         let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    const SECTOR: usize = 4096;
+    const RING: &str = "history.ring";
+
+    #[test]
+    fn the_ring_calls_work_on_a_plain_file() {
+        let dir = dir("ring");
+        let store = FileStore::new(&dir);
+        // Missing: no size, no bytes; a write without `make` is refused as missing.
+        assert_eq!(store.ring_size(RING).unwrap(), None);
+        assert_eq!(store.ring_read(RING, &[(0, 4)]).unwrap(), None);
+        let sector = vec![7u8; SECTOR];
+        assert_eq!(
+            store.ring_write(RING, 3 * SECTOR as u64, &[(0, &sector)], false),
+            Err(engine::RING_MISSING.to_string())
+        );
+        // Made: of the size asked, zeros, the pieces written.
+        store
+            .ring_write(RING, 3 * SECTOR as u64, &[(SECTOR as u64, &sector)], true)
+            .unwrap();
+        assert_eq!(store.ring_size(RING).unwrap(), Some(3 * SECTOR as u64));
+        let read = store
+            .ring_read(RING, &[(SECTOR as u64 + 1, 3), (0, 2)])
+            .unwrap()
+            .unwrap();
+        assert_eq!(read, [7, 7, 7, 0, 0], "bytes in the order of the ranges");
+        // Making a file that exists is refused.
+        assert!(
+            store
+                .ring_write(RING, 3 * SECTOR as u64, &[(0, &sector)], true)
+                .is_err()
+        );
+        // A piece that is not a whole aligned sector is refused.
+        assert!(
+            store
+                .ring_write(RING, 0, &[(0, &sector[..100])], false)
+                .is_err()
+        );
+        assert!(store.ring_write(RING, 0, &[(100, &sector)], false).is_err());
+        // A range past the end, and a call over 8 KiB, are errors.
+        assert!(
+            store
+                .ring_read(RING, &[(3 * SECTOR as u64 - 2, 8)])
+                .is_err()
+        );
+        assert!(store.ring_read(RING, &[(0, 8193)]).is_err());
+        assert!(
+            store
+                .ring_write(RING, 0, &[(3 * SECTOR as u64, &sector)], false)
+                .is_err()
+        );
     }
 }

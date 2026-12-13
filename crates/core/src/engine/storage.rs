@@ -30,6 +30,14 @@ pub const ENERGY_FILE: &str = "energy.json";
 /// at most `MAX_HEALTH_FILE_BYTES`, written once a day (and at a stop that saves); on the box kept
 /// in the A/B slots of `health.slots`. Not in the backup; a factory reset keeps it.
 pub const HEALTH_FILE: &str = "health.json";
+/// The history's ring (spec 116, D145): a file of `solite_core::history::ring::FILE_BYTES` bytes
+/// written in place, whole 4 KiB sectors, once an hour. Not a text file: the storage's `ring_*`
+/// calls, never `read` or `write`. Not in the backup; a restore leaves it; the factory reset
+/// removes it.
+pub const HISTORY_RING_FILE: &str = "history.ring";
+/// The error `ring_write` gives for a file that is missing (and not asked to be made): the core
+/// makes the file again.
+pub const RING_MISSING: &str = "ring file missing";
 /// The zones.
 pub const ZONES_FILE: &str = "zones.json";
 /// The equipments with their bindings.
@@ -174,6 +182,37 @@ pub trait Storage {
     fn list(&self, folder: &str) -> Result<Vec<String>, String> {
         let _ = folder;
         Ok(Vec::new())
+    }
+
+    // The history's ring (spec 116): a fixed-size file read by byte ranges and written by whole
+    // sectors. A storage that keeps none (the defaults) refuses.
+
+    /// The size of a ring file; `None` when it is missing.
+    fn ring_size(&self, name: &str) -> Result<Option<u64>, String> {
+        let _ = name;
+        Err("this storage keeps no ring file".to_string())
+    }
+
+    /// The bytes of several `(offset, length)` ranges of a ring file, concatenated in order, at
+    /// most `MAX_RING_READ_BYTES` in all; `None` when the file is missing; a range past the end is
+    /// an error. On the box this runs on a thread whose stack is in internal RAM (D59).
+    fn ring_read(&self, name: &str, ranges: &[(u64, u32)]) -> Result<Option<Vec<u8>>, String> {
+        let _ = (name, ranges);
+        Err("this storage keeps no ring file".to_string())
+    }
+
+    /// Writes whole sectors (each piece is 4096 bytes at an offset that is a multiple of it), in
+    /// order. `make`: makes the file of `size` bytes first (refused when it exists); otherwise a
+    /// missing file is refused with `RING_MISSING`. The file is never remade for an I/O error.
+    fn ring_write(
+        &self,
+        name: &str,
+        size: u64,
+        sectors: &[(u64, &[u8])],
+        make: bool,
+    ) -> Result<(), String> {
+        let _ = (name, size, sectors, make);
+        Err("this storage keeps no ring file".to_string())
     }
 
     /// What the files use and, when the platform knows it, the partition's size, in bytes.

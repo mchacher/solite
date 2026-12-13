@@ -42,7 +42,7 @@ const UNIONS: [(&str, &str); 10] = [
 ];
 
 /// The interfaces whose fields are taken from Sowel's `types.ts` (with those they extend).
-const INTERFACES: [&str; 24] = [
+const INTERFACES: [&str; 26] = [
     "ComputedDataEntry",
     "Device",
     "DeviceWithDetails",
@@ -59,6 +59,8 @@ const INTERFACES: [&str; 24] = [
     "EquipmentWithDetails",
     "DataBinding",
     "DataBindingWithValue",
+    "HistoryPoint",
+    "HistoryQueryResult",
     "OrderBinding",
     "OrderBindingWithDetails",
     "RecipeInfo",
@@ -727,6 +729,49 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
         ids[0]
     );
     let sensor = json(call(&mut home, "POST", "/api/v1/equipments", &body));
+    // Spec 116: a temperature read by the sensor is recorded, and the series route answers it in
+    // Sowel's `HistoryQueryResult` and `HistoryPoint` (`category` is added by Sowel's route, not by
+    // its type: left out here). The aggregated answers carry `min` and `max`.
+    home.history_set_ready(T0 + 1000, None);
+    let reading = solite_core::radio::MeasureEvent {
+        sender: solite_core::radio::Sender::Eui64(th),
+        endpoint: 1,
+        measures: vec![solite_core::radio::measures::Measure {
+            kind: "temperature",
+            value: solite_core::radio::measures::Value::Number(21.5),
+            unit: "°C",
+            device_value: None,
+        }],
+    };
+    home.measures(&reading, T0 + 1000, &mut counter())
+        .expect("a reading");
+    let sensor_id = sensor["id"].as_str().expect("an id").to_string();
+    for aggregation in ["raw", "1h"] {
+        let series = json(call(
+            &mut home,
+            "GET",
+            &format!("/api/v1/history/{sensor_id}/temperature?from=-6h&aggregation={aggregation}"),
+            "",
+        ));
+        let mut answer = series.clone();
+        answer
+            .as_object_mut()
+            .expect("an object")
+            .remove("category");
+        add("HistoryQueryResult", &answer);
+        let points = series["points"].as_array().expect("points");
+        assert!(!points.is_empty(), "{series}");
+        for point in points {
+            add("HistoryPoint", point);
+        }
+    }
+    let spark = json(call(
+        &mut home,
+        "GET",
+        &format!("/api/v1/history/sparkline/{sensor_id}/temperature"),
+        "",
+    ));
+    assert!(spark["values"].is_array(), "{spark}");
     let body = format!(
         r#"{{"name":"Meter","type":"energy_meter","zoneId":"{zone_id}","deviceIds":["{}"]}}"#,
         ids[2]

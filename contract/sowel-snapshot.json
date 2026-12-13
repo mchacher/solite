@@ -345,6 +345,17 @@
       "usualVehicleId",
       "zoneId"
     ],
+    "HistoryPoint": [
+      "max",
+      "min",
+      "time",
+      "value"
+    ],
+    "HistoryQueryResult": [
+      "dataType",
+      "points",
+      "resolution"
+    ],
     "Mode": [
       "activatedAt",
       "active",
