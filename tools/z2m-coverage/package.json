@@ -12,10 +12,10 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "zigbee-herdsman-converters": "26.135.0"
+    "zigbee-herdsman-converters": "26.139.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "prettier": "^3.10.1",
     "typescript": "^6.0.3"
   }
