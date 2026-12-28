@@ -3549,3 +3549,22 @@ later.
   higher audit level, or no audit of the development packages (the next real flaw of a build tool
   would pass unseen); an override of `domutils` alone (`css-select` 5 asks for version 3).
 - **Checked by**: `sh scripts/validate.sh --only audit`, and the interface's build and tests.
+
+## D148: A heater, a water heater or a water valve binds one output of a multi-output relay
+
+2026-12-28. On a relay whose orders are `state_l<n>` (D119), these three key-driven types bound both
+states and no order (issue 234).
+
+- **Decided**: a device with two on/off orders or more offers them as channels, with the switch's
+  picker (the first picked until another is); the plan takes the chosen order and the data of its
+  key, nothing of the other outputs, and the rest of the type's rules as before (water temperature,
+  power, battery, irrigation orders). A device with one output or none is bound by the key rules
+  alone. The missing bindings offered on an equipment's page are those of the output already bound;
+  with several outputs bound, none of an output's. The core is unchanged: its rules serve the
+  proposals, which never give these three types, and `POST /equipments` with `deviceIds` binds
+  everything, as Sowel's create.
+- **Why**: one radiator, one tank or one valve is wired to one output, and the other output is free
+  for another equipment.
+- **Alternatives**: Sowel's rule as it is (its heater takes every point of the device, its valve
+  is key-driven: both outputs end in one equipment); making the three types candidate-based (a water
+  heater made of a temperature sensor and a relay could no longer take the sensor).

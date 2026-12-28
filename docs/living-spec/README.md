@@ -1279,7 +1279,10 @@ enabled and disabled (see "Shows the home in the browser").
   `battery` and `generic` data and the orders `state`, `irrigation_duration`, `irrigation_interval`,
   `irrigation_capacity`, `total_number` and `auto_close_when_water_shortage`, aliased `status`,
   `duration`, `interval`, `capacity`, `cycles` and `autoCloseOnShortage` (no device of the box
-  produces the irrigation keys yet). Recognition never proposes these three: they are picked by
+  produces the irrigation keys yet). On a relay with several outputs, the interface's form binds one
+  output to each of these three: its order and the data of the same key, nothing of another
+  output, and the other data and orders above as for any device; two equipments can share the relay,
+  one per output. Recognition never proposes these three: they are picked by
   hand, and a plain relay is still proposed as a `light_onoff`. As in Sowel, a `weather`
   equipment and a `water_valve`'s bindings stay out of the room's figures, and a valve that is
   not `offline` counts in `waterValvesTotal` (and in `waterValvesOpen` when its binding aliased
@@ -2471,8 +2474,8 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   list saying devices can be added later from that page; devices ticked that give nothing the type
   uses still block "Create". Only what the type uses is bound, under Sowel's names
   (`state`, `brightness`, `position`, `battery`; `battery_2` for a second one), a selected device
-  that offers the type several channels (a two-output relay for a light, a switch, a pool pump or a
-  gate) shows Sowel's list "Pick the channel to bind", one radio button per channel with its keys,
+  that offers the type several channels (a two-output relay for a light, a switch, a pool pump, a
+  gate, a water heater, a heater or a water valve) shows Sowel's list "Pick the channel to bind", one radio button per channel with its keys,
   the first picked, and only the picked one is bound; one request per
   binding after the equipment's; if one is refused the equipment is deleted again and the form
   shows the text; edit the name and room; delete (confirmed). An equipment of a type the form does not
@@ -2504,7 +2507,9 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
     removes every binding, then writes what the type uses from the devices ticked (under Sowel's
     names, at most 8 of each kind), one request after the other. The first refusal stops it and
     shows the host's text; what was written so far stays (the bindings list shows it). "Save" stays
-    disabled with no device ticked or when the devices give nothing the type uses; for a type with
+    disabled with no device ticked or when the devices give nothing the type uses (a heater, water
+    heater or water valve holding both states of a two-output relay and no order is repaired here:
+    tick the relay, pick the channel, save); for a type with
     no binding rules (one of Sowel's ten others) it says "This type is completed binding by
     binding".
   - **Bindings**: closed at first, the total count; opened, the data bindings (alias, category,
@@ -2519,7 +2524,8 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
     host's refusal (the 17th binding, a device item gone) shows in the dialog, which stays open.
     When the devices bound give data or orders the type uses and the equipment does not bind
     (read only once the section is opened, one device after the other, a device that cannot be
-    read skipped), a banner "<n> new bindings available from its devices." has a "Review" button: a dialog lists
+    read skipped; for a device with several channels, only those of the channel already bound, and
+    none of a channel when several are bound), a banner "<n> new bindings available from its devices." has a "Review" button: a dialog lists
     them all ticked (alias, data or order, device, key), "Add <n>" writes the ticked ones one after
     the other, the first refusal stops it and shows its text, and what was written leaves the list.
     Removing a binding a recipe needs disables that recipe (the core's rule: a motion light whose

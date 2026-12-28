@@ -6,7 +6,8 @@
 // (the entries of those types), `resolveAlias`, `isRelevantData`, `isRelevantOrder`, `uniqueAlias` and
 // `computeBindingPlan` (candidate path for lights, switches, shutters, awnings, doors, gates, pool
 // pumps, pool covers and ventilations, legacy path for the rest). The water heater, the heater and the water valve are key-driven (the legacy path), as the
-// core's `rules.rs` carries them (spec 084). Changes: no contract, historize or skip
+// core's `rules.rs` carries them (spec 084), and bind one output of a multi-output relay (decision
+// D148). Changes: no contract, historize or skip
 // options (spec 094 adds the ventilation's roles `low` and `high`, Sowel's `vmcAlias`; spec 091 adds the door's end-state word aliased `state`, the gate's `command` aliases and
 // the pool aliases); the heater's `pilot_wire_mode` data, `set_pilot_wire_mode` order category and
 // `HEATER_CATEGORY_ALIASES` are not ported (a named deviation, no device produces them); the plan keeps at most 8 data
@@ -32,6 +33,7 @@ import {
 } from "../../api/equipments";
 import {
   CANDIDATE_BASED_TYPES,
+  ONE_OUTPUT_TYPES,
   THERMOSTAT_STATE_ALIAS,
   computeBindingCandidates,
   isDoorEndStateData,
@@ -482,8 +484,17 @@ function planAll(
       }
       continue;
     }
+    // Decision D148: on a relay with several outputs, a one-output type takes the chosen output's
+    // order and data, none of the other outputs', and everything else the rules give it.
+    const channels = ONE_OUTPUT_TYPES.has(equipmentType as EquipmentType)
+      ? computeBindingCandidates(equipmentType as EquipmentType, data, orders)
+      : [];
+    const output = channels.find((c) => c.id === candidateByDevice?.[device.id]) ?? channels[0];
+    const others = channels.filter((c) => c !== output);
+    const otherData = new Set(others.flatMap((c) => c.dataKeys));
+    const otherOrders = new Set(others.flatMap((c) => c.orderKeys));
     for (const d of data) {
-      if (!isRelevantData(d.category, equipmentType)) continue;
+      if (otherData.has(d.key) || !isRelevantData(d.category, equipmentType)) continue;
       push(
         "data",
         device.id,
@@ -492,7 +503,8 @@ function planAll(
       );
     }
     for (const o of orders) {
-      if (!isRelevantOrder(o.key, equipmentType)) continue;
+      if (otherOrders.has(o.key)) continue;
+      if (!output?.orderKeys.includes(o.key) && !isRelevantOrder(o.key, equipmentType)) continue;
       push(
         "order",
         device.id,
@@ -559,14 +571,37 @@ export function computeMissingBindings(
   dataBindings: readonly DataBindingWithValue[],
   orderBindings: readonly OrderBindingWithDetails[],
 ): PlannedBinding[] {
-  const all = planAll(devices, equipmentType, {
-    usedDataAliases: dataBindings.map((b) => b.alias),
-    usedOrderAliases: orderBindings.map((b) => b.alias),
-    skipSourceIds: new Set([
-      ...dataBindings.map((b) => b.deviceDataId),
-      ...orderBindings.map((b) => b.deviceOrderId),
-    ]),
-  });
+  const bound = new Set([
+    ...dataBindings.map((b) => b.deviceDataId),
+    ...orderBindings.map((b) => b.deviceOrderId),
+  ]);
+  // A device with several channels: the missing items are those of the channel already bound;
+  // with several bound, none of a channel's (which one the user means is not known).
+  const candidateByDevice: Record<string, string> = {};
+  const skip = new Set(bound);
+  for (const device of devices) {
+    const data = device.data ?? [];
+    const orders = device.orders ?? [];
+    const candidates = computeBindingCandidates(equipmentType as EquipmentType, data, orders);
+    if (candidates.length < 2) continue;
+    const items = candidates.map((c) => [
+      ...data.filter((d) => c.dataKeys.includes(d.key)).map((d) => d.id),
+      ...orders.filter((o) => c.orderKeys.includes(o.key)).map((o) => o.id),
+    ]);
+    const used = candidates.filter((_, i) => items[i].some((id) => bound.has(id)));
+    if (used.length === 1) candidateByDevice[device.id] = used[0].id;
+    if (used.length > 1) for (const id of items.flat()) skip.add(id);
+  }
+  const all = planAll(
+    devices,
+    equipmentType,
+    {
+      usedDataAliases: dataBindings.map((b) => b.alias),
+      usedOrderAliases: orderBindings.map((b) => b.alias),
+      skipSourceIds: skip,
+    },
+    candidateByDevice,
+  );
   return [
     ...all
       .filter((b) => b.kind === "data")
