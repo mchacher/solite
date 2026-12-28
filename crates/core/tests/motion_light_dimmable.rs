@@ -1,7 +1,8 @@
-//! `motion-light-dimmable`, Sowel's recipe 1.0.2 as the script `recipes/scripts/motion-light-dimmable.js`
+//! `motion-light-dimmable`, Sowel's recipe 1.0.4 as the script `recipes/scripts/motion-light-dimmable.js`
 //! (spec 054): its info (pinned from Sowel's source), Sowel's validation texts, the brightness
 //! of the time slot (read in the home's time zone, `api.now().localTime`), the off timer, the
-//! manual brightness override, and the memory of 4 instances.
+//! manual brightness override, the recipe's own orders and the safety auto-off (issue 257), and
+//! the memory of 4 instances.
 //!
 //! These tests need the `script-recipes` feature (the host program turns it on, so
 //! `cargo test --workspace` runs them).
@@ -445,6 +446,218 @@ fn a_press_of_a_button_switches_the_lamp_off_in_override_and_the_next_one_on() {
         .report(&action(0x70, solite_core::radio::zcl::Action::Toggle));
     assert_eq!(w.sent(), vec![Command::On, Command::MoveToLevel(80)]);
     assert!(w.state(&id).get("overrideMode").is_none());
+}
+
+// ---- The recipe's own orders are nobody at the switch (issue 257, Sowel's 1.0.3 and 1.0.4) ----
+
+const IGNORING: &str = "Motion detected but override mode active — ignoring";
+const FAILSAFE: &str = "Failsafe: lights forced off after 5min max on duration";
+const SECOND_PIR: u8 = 0x62;
+
+impl World {
+    fn lux(&mut self, value: f64) {
+        self.rig.report(&luminosity(PIR, value));
+    }
+
+    fn in_override(&mut self, id: &str) -> bool {
+        self.state(id).get("overrideMode").is_some()
+    }
+
+    fn logged(&mut self, id: &str, message: &str) -> usize {
+        let messages = self.rig.messages(id);
+        messages.iter().filter(|m| *m == message).count()
+    }
+
+    /// Lit by motion, then forced off by the 5 min failsafe with the sensor stuck on motion.
+    fn cut_by_the_failsafe(&mut self, id: &str) {
+        self.sent();
+        self.motion(true);
+        self.lamp(true);
+        assert_eq!(self.sent(), vec![Command::On]);
+        self.rig.advance(5 * MINUTE);
+        assert_eq!(self.sent(), vec![Command::Off]);
+        assert_eq!(self.logged(id, FAILSAFE), 1);
+    }
+}
+
+#[test]
+fn a_zone_change_before_the_echo_of_the_recipes_own_on_is_not_a_manual_off() {
+    let mut w = World::new(T0);
+    let id = w.start(json!({}));
+    w.sent();
+    w.motion(true);
+    w.rig.advance(100);
+    w.lux(30.0);
+    assert!(!w.in_override(&id), "{}", w.log(&id));
+    w.lamp(true);
+    w.lux(31.0);
+    assert!(!w.in_override(&id), "{}", w.log(&id));
+    assert_eq!(w.sent(), vec![Command::On]);
+}
+
+#[test]
+fn a_switch_off_by_hand_just_after_the_echo_is_still_an_override() {
+    let mut w = World::new(T0);
+    let id = w.start(json!({}));
+    w.motion(true);
+    w.lamp(true);
+    w.rig.advance(SECOND);
+    w.lamp(false);
+    assert!(w.in_override(&id), "{}", w.log(&id));
+}
+
+#[test]
+fn a_lamp_that_never_echoes_is_waited_for_5_s_at_most() {
+    let mut w = World::new(T0);
+    let id = w.start(json!({}));
+    w.motion(true);
+    w.rig.advance(4_999);
+    w.lux(30.0);
+    assert!(!w.in_override(&id), "{}", w.log(&id));
+    w.rig.advance(1);
+    w.lux(31.0);
+    assert!(w.in_override(&id), "{}", w.log(&id));
+}
+
+#[test]
+fn the_levels_of_the_recipes_own_switch_off_are_not_a_manual_change() {
+    let mut w = World::new(T0);
+    let id = w.start(json!({"brightness": 200, "luxThreshold": 50}));
+    w.lux(40.0);
+    w.motion(true);
+    w.lamp(true);
+    w.rig.advance(MINUTE);
+    w.sent();
+    w.lux(90.0);
+    assert_eq!(w.sent(), vec![Command::Off]);
+    // The lamp fades out, still on.
+    w.rig.advance(300);
+    w.rig.report(&brightness_report(120.0));
+    assert!(!w.in_override(&id), "{}", w.log(&id));
+    w.lamp(false);
+    assert!(!w.in_override(&id), "{}", w.log(&id));
+}
+
+#[test]
+fn the_override_line_is_logged_once_per_override() {
+    let mut w = World::new(T0);
+    let id = w.start(json!({}));
+    for round in 1..=2 {
+        w.motion(true);
+        w.lamp(true);
+        w.rig.advance(10 * SECOND);
+        w.lamp(false);
+        assert!(w.in_override(&id));
+        for i in 0..4 {
+            w.lux(f64::from(30 + 10 * round + i));
+        }
+        assert_eq!(w.logged(&id, IGNORING), round as usize, "{}", w.log(&id));
+        w.motion(false);
+        w.rig.advance(20 * SECOND);
+        assert!(!w.in_override(&id));
+    }
+}
+
+#[test]
+fn after_the_failsafe_a_sensor_stuck_on_motion_does_not_switch_the_lamp_on_again() {
+    let mut w = World::new(T0);
+    let id = w.start(json!({"maxOnDuration": "5m"}));
+    w.cut_by_the_failsafe(&id);
+    // The echo of the failsafe's own off, then a zone change at once and one much later.
+    w.lamp(false);
+    w.lux(30.0);
+    assert_eq!(w.sent(), vec![], "{}", w.log(&id));
+    w.rig.advance(MINUTE);
+    w.motion(true);
+    w.lux(31.0);
+    assert_eq!(w.sent(), vec![], "{}", w.log(&id));
+    // The zone still, then motion: a new presence.
+    w.motion(false);
+    w.motion(true);
+    assert_eq!(w.sent(), vec![Command::On]);
+}
+
+#[test]
+fn after_the_failsafe_another_sensor_that_sees_somebody_switches_the_lamp_on() {
+    let mut w = World::new(T0);
+    let sensor = w.rig.motion_sensor(SECOND_PIR);
+    let zone = w.g.zone.clone();
+    w.rig
+        .equipment("Second motion", "sensor", &zone, &[&sensor]);
+    w.rig.report(&motion(SECOND_PIR, false));
+    let id = w.start(json!({"maxOnDuration": "5m"}));
+    w.cut_by_the_failsafe(&id);
+    w.lamp(false);
+    w.rig.advance(MINUTE);
+    w.rig.report(&motion(SECOND_PIR, true));
+    assert_eq!(w.sent(), vec![Command::On], "{}", w.log(&id));
+}
+
+#[test]
+fn after_the_failsafe_a_button_press_gives_the_lamp_back_to_the_recipe() {
+    let mut w = World::new(T0);
+    let button = w.button.clone();
+    let id = w.start(json!({"maxOnDuration": "5m", "buttons": [button], "luxThreshold": 50}));
+    w.cut_by_the_failsafe(&id);
+    w.lamp(false);
+    w.rig.advance(MINUTE);
+    w.rig
+        .report(&action(0x70, solite_core::radio::zcl::Action::Toggle));
+    assert_eq!(w.sent(), vec![Command::On], "{}", w.log(&id));
+    w.lamp(true);
+    // Bright, then dark again with the motion still on: the recipe switches it on by itself.
+    w.lux(90.0);
+    assert_eq!(w.sent(), vec![Command::Off]);
+    w.lamp(false);
+    w.rig.advance(10 * SECOND);
+    w.lux(30.0);
+    assert_eq!(w.sent(), vec![Command::On], "{}", w.log(&id));
+}
+
+#[test]
+fn an_old_off_or_the_end_of_motion_before_the_echo_leaves_the_countdown_running() {
+    let mut w = World::new(T0);
+    let id = w.start(json!({}));
+    w.motion(true);
+    w.lamp(false);
+    assert!(!w.in_override(&id), "{}", w.log(&id));
+    w.motion(false);
+    w.lamp(true);
+    w.sent();
+    w.rig.advance(20 * SECOND);
+    assert_eq!(w.sent(), vec![Command::Off], "{}", w.log(&id));
+}
+
+#[test]
+fn a_lamp_switched_on_by_hand_during_motion_gets_the_failsafe() {
+    let mut w = World::new(T0);
+    let id = w.start(json!({"maxOnDuration": "5m", "luxThreshold": 50}));
+    w.lux(52.0);
+    w.motion(true);
+    w.sent();
+    w.lamp(true);
+    w.rig.advance(5 * MINUTE);
+    assert_eq!(w.sent(), vec![Command::Off], "{}", w.log(&id));
+    assert_eq!(w.logged(&id, FAILSAFE), 1);
+}
+
+#[test]
+fn each_motion_report_postpones_the_failsafe() {
+    let mut w = World::new(T0);
+    let id = w.start(json!({"maxOnDuration": "5m"}));
+    w.sent();
+    w.motion(true);
+    w.lamp(true);
+    w.sent();
+    // The zone does not change: only the sensor's own reports say somebody is there.
+    for _ in 0..3 {
+        w.rig.advance(4 * MINUTE);
+        w.motion(true);
+    }
+    assert_eq!(w.logged(&id, FAILSAFE), 0, "{}", w.log(&id));
+    w.rig.advance(5 * MINUTE);
+    assert_eq!(w.sent(), vec![Command::Off]);
+    assert_eq!(w.logged(&id, FAILSAFE), 1);
 }
 
 // ---- limits ----

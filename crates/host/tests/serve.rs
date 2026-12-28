@@ -1496,7 +1496,7 @@ fn a_motion_light_instance_switches_the_garage_light_and_runs_again_after_a_rest
         .expect("the start line of the script");
     assert!(
         line.starts_with(&format!(
-            "recipes: script motion-light 1.1.2 from {MOTION_LIGHT_SCRIPT} ("
+            "recipes: script motion-light 1.1.4 from {MOTION_LIGHT_SCRIPT} ("
         )) && line.ends_with(" KB in its runtime)"),
         "{line}"
     );

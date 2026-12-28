@@ -3846,3 +3846,20 @@ states and no order (issue 234).
 - **Checked by**: `crates/core/tests/on_off_names.rs`, `crates/core/tests/zone_orders.rs`,
   `ui/src/components/equipments/bindingUtils.test.ts`,
   `ui/src/components/equipments/AddBindingModal.test.tsx`, `crates/host/tests/release_workflow.rs`.
+
+## D159: A script is told whether a motion sensor saw motion before its report
+
+- **Date**: 2026-12-28 (issue #257).
+- **Context**: Sowel's `motion-light` 1.1.3 leaves the lights off after its safety auto-off while a
+  sensor is stuck on motion, and switches them on again when a sensor goes from still to motion. It
+  reads `previous` of Sowel's `device.data.updated`, which Solite's scripts did not get.
+- **Decided**: the event keeps whether the previous value said motion, by the rule of the zone's
+  aggregate, and `onMotionReport` gives it as its third argument (`null` when the data had no value).
+  A script on a box that does not give it reads `undefined`: the lights then wait for the zone to be
+  still or for a button.
+- **Alternatives**: the whole previous value in the event (6.5 KB more at the engine's worst case,
+  which has 600 bytes left under its ceiling); the script remembers what each sensor said (it knows the equipment only, and one
+  equipment can hold two sensors: a stuck one would pass for somebody); the sensor's id as an
+  argument (the script would still not know a sensor silent since its start).
+- **Checked by**: `crates/core/tests/events.rs`, `crates/core/tests/motion_light.rs`,
+  `crates/core/tests/motion_light_dimmable.rs`, `crates/core/tests/shim_golden.rs`.

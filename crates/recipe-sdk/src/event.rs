@@ -58,11 +58,14 @@ pub enum Event {
         alias: String,
         value: EventValue,
     },
-    /// `device.data.updated`: a device data was updated (changed or not).
+    /// `device.data.updated`: a device data was updated (changed or not); `was_active`: whether its
+    /// value before said motion (`None` when it had none).
     Device {
         device: String,
         key: String,
         value: EventValue,
+        #[serde(rename = "wasActive")]
+        was_active: Option<bool>,
     },
 }
 

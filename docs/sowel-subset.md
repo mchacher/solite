@@ -554,8 +554,9 @@ test reads), each kept by D75 or D74:
   when installed; never `store` or `install`, reserved since spec 042 when the store routes sat
   under `/recipes`; the draft has none) and an optional `version` (shown in the start line only;
   `x.y.z` and the signed header's when installed, spec 042); `onMotionReport(fn)`, called
-  with the value and the equipment's id on every motion report of a motion sensor of the zone, so
-  that a safety auto-off can be reset by fresh motion; `cancel(id)` for the timers;
+  with the value, the equipment's id and whether the sensor said motion before (`null` when it
+  had no value; what Sowel's `previous` says, D159) on every motion report of a motion sensor of the zone, so that a safety
+  auto-off can be reset by fresh motion; `cancel(id)` for the timers;
   `console.log` as `log`; `validate(params, home)` with a second argument, `home.equipment(id)` giving
   the `name`, `type`, `zoneId` (Sowel's `Equipment` fields), `orders` and `data` of an equipment
   named in the params, and `home.zone(id)` giving `{ id }` for a zone named in the params that

@@ -272,7 +272,7 @@ pub fn install_motion_light_as(
     home.load_installed_script_recipe(
         runners,
         &text,
-        solite_core::update::Version::new(1, 1, 2),
+        solite_core::update::Version::new(1, 1, 4),
         std::sync::Arc::new(solite_core::recipes::script::SystemRuntimes),
         clock,
     )

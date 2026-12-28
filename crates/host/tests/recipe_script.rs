@@ -210,7 +210,7 @@ fn a_valid_script_is_loaded_before_serving_and_its_line_is_printed_once_each() {
     assert_eq!(scripts.len(), 2, "{shown:?}");
     assert!(
         scripts[0].starts_with(&format!(
-            "recipes: script motion-light 1.1.2 from {MOTION_LIGHT_SCRIPT} ("
+            "recipes: script motion-light 1.1.4 from {MOTION_LIGHT_SCRIPT} ("
         )),
         "{}",
         scripts[0]

@@ -200,6 +200,7 @@ fn device_event() -> Event {
         device: "0x01".into(),
         key: "occupancy".into(),
         value: EventValue::Bool(true),
+        was_active: Some(false),
     }
 }
 
@@ -888,7 +889,7 @@ fn special_cases(cases: &mut Vec<Case>) {
     ));
     cases.push(case(
         "zone/motion_reports_per_sensor",
-        "api.onMotionReport(function (v, id) { api.log('report ' + show(v) + ' ' + id + ' ' + arguments.length); });
+        "api.onMotionReport(function (v, id, was) { api.log('report ' + show(v) + ' ' + id + ' ' + show(was) + ' ' + arguments.length); });
     api.onMotionReport(function (v, id) { api.log('second ' + show(v)); });",
         vec![
             start(0),
@@ -900,6 +901,7 @@ fn special_cases(cases: &mut Vec<Case>) {
                         device: "0x01".into(),
                         key: "occupancy".into(),
                         value: EventValue::Bool(false),
+                        was_active: Some(true),
                     },
                 ),
                 1100,
@@ -911,6 +913,7 @@ fn special_cases(cases: &mut Vec<Case>) {
                         device: "0x99".into(),
                         key: "occupancy".into(),
                         value: EventValue::Bool(false),
+                        was_active: Some(true),
                     },
                 ),
                 1200,
