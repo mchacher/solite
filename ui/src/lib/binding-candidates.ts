@@ -5,7 +5,7 @@
 // output (`ONE_OUTPUT_TYPES`, decision D148); the three energy meters and the
 // appliance (spec 091) have Sowel's single "all" candidate, and are key-driven in the plan. Cut:
 // every type but `light_onoff`, `light_dimmable`, `light_color`, `switch` and `shutter`; the
-// metering attach of a single-channel switch; the
+// metering attach of a single-channel switch (the contract's own readings, added by the plan); the
 // `shutter_*` key convention (no Solite device has it: only Sowel's category fallback stays); the
 // solar rules, and the LoRa `RS*` reed rows and `contact_window` rows of the gate (spec 091 adds
 // the awning, the door, the gate, the pool pump and the pool cover: the pump as `light_onoff`; the
@@ -45,10 +45,11 @@ const DOOR_END_STATE_WORDS = new Set(["CLOSED", "OPENING", "CLOSING", "FAULT"]);
 
 /**
  * Sowel's spec 190: whether a reading is a door's end state (OPEN / CLOSED / OPENING / CLOSING /
- * FAULT). Its enum speaks one of the words a command never uses; or, when it declares no enum, it
+ * FAULT). It has the category `opening_state`; or its enum speaks one of the words a command never uses; or, when it declares no enum, it
  * carries the move order's own key.
  */
 export function isDoorEndStateData(data: CandidateData, moveOrderKeys: readonly string[]): boolean {
+  if (data.category === "opening_state") return true;
   if (data.category === "shutter_position") return false;
   if (data.enumValues && data.enumValues.length > 0) {
     return data.enumValues.some(
@@ -150,7 +151,10 @@ export function computeBindingCandidates(
           if (bd) dataKeys.push(bd.key);
         }
         if (equipmentType === "light_color") {
-          for (const ct of colorTempOrders) orderKeys.push(ct.key);
+          for (const ct of colorTempOrders) {
+            orderKeys.push(ct.key);
+            if (deviceData.some((d) => d.key === ct.key)) dataKeys.push(ct.key);
+          }
           for (const c of colorOrders) orderKeys.push(c.key);
         }
         candidates.push({ id: o.key, label: o.key, dataKeys, orderKeys });

@@ -90,10 +90,10 @@ fn a_valve_with_irrigation_duration_and_current_status_gets_duration_and_status(
 #[test]
 fn a_temperature_reading_is_not_relevant_to_a_water_valve() {
     let kind = EquipmentType::WaterValve;
-    for category in ["light_state", "battery", "generic"] {
+    for category in ["light_state", "battery", "power", "energy", "generic"] {
         assert!(relevant_data(kind, category), "{category}");
     }
-    for category in ["temperature", "power", "energy", "water_leak", "motion"] {
+    for category in ["temperature", "voltage", "water_leak", "motion"] {
         assert!(!relevant_data(kind, category), "{category}");
     }
 }
@@ -184,11 +184,12 @@ fn the_three_meters_bind_power_and_energy_and_no_order() {
 }
 
 #[test]
-fn an_appliance_binds_generic_and_energy_but_not_power_and_no_order() {
+fn an_appliance_binds_generic_power_and_energy_and_no_order() {
     let kind = EquipmentType::Appliance;
     assert!(relevant_data(kind, "generic"));
     assert!(relevant_data(kind, "energy"));
-    assert!(!relevant_data(kind, "power"));
+    assert!(relevant_data(kind, "power"));
+    assert!(!relevant_data(kind, "voltage"));
     for key in ["state", "on", "R1", "position"] {
         assert!(!relevant_order(kind, key), "{key}");
     }
@@ -270,14 +271,13 @@ fn a_pool_cover_reads_a_position_and_takes_a_shutters_orders() {
 }
 
 #[test]
-fn a_vmc_has_rules_but_no_relevant_data_or_order_it_is_candidate_based_as_sowels() {
+fn a_vmc_has_no_relevant_order_and_its_relays_are_told_by_their_channel() {
     let kind = EquipmentType::Vmc;
     assert!(has_rules(kind));
     for category in [
         "light_state",
         "generic",
-        "power",
-        "energy",
+        "voltage",
         "temperature",
         "humidity",
         "shutter_position",

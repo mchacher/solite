@@ -20,7 +20,8 @@ pub struct Role {
     /// The device keys that say the role when the category does not, and those of the orders a
     /// type that is not bound by channel takes.
     pub keys: &'static [&'static str],
-    /// The reading keeps its device's key as alias. It is the device's, not a channel's.
+    /// The reading keeps its device's key as alias. It is the whole device's, not a channel's: one
+    /// output of a relay that has several does not take it (`propose::plan`).
     pub own_key: bool,
 }
 
@@ -106,16 +107,29 @@ const MOVE: Role = role("state", &[], &["shutter_move"]);
 const BATTERY: Role = role("battery", &["battery"], &[]);
 const POWER: Role = reading("power", &["power"]);
 const ENERGY: Role = reading("energy", &["energy"]);
-const METER: &[Role] = &[POWER, ENERGY];
+/// The battery of a device whose type did not bind it: under the device's own key.
+const OWN_BATTERY: Role = reading("battery", &["battery"]);
+/// The meters whose page draws the mains' voltage and current.
+const HOUSE_METER: &[Role] = &[
+    POWER,
+    ENERGY,
+    reading("voltage", &["voltage"]),
+    reading("current", &["current"]),
+];
 
 /// The contracts, in the order the equipment form lists the types.
 pub const CONTRACTS: [Contract; 21] = [
-    contract(LightOnoff, Source::Channel, Besides::None, &[ON_OFF]),
+    contract(
+        LightOnoff,
+        Source::Channel,
+        Besides::None,
+        &[ON_OFF, POWER, ENERGY],
+    ),
     contract(
         LightDimmable,
         Source::Channel,
         Besides::None,
-        &[ON_OFF, BRIGHTNESS],
+        &[ON_OFF, BRIGHTNESS, POWER, ENERGY],
     ),
     contract(
         LightColor,
@@ -126,9 +140,16 @@ pub const CONTRACTS: [Contract; 21] = [
             BRIGHTNESS,
             role("color", &["light_color"], &["set_color"]),
             role("color_temp", &["light_color_temp"], &["set_color_temp"]),
+            POWER,
+            ENERGY,
         ],
     ),
-    contract(Shutter, Source::Channel, Besides::None, &[MOVE, POSITION]),
+    contract(
+        Shutter,
+        Source::Channel,
+        Besides::None,
+        &[MOVE, POSITION, OWN_BATTERY],
+    ),
     contract(
         Sensor,
         Source::Device,
@@ -148,7 +169,12 @@ pub const CONTRACTS: [Contract; 21] = [
             BATTERY,
         ],
     ),
-    contract(Switch, Source::Channel, Besides::None, &[ON_OFF]),
+    contract(
+        Switch,
+        Source::Channel,
+        Besides::None,
+        &[ON_OFF, POWER, ENERGY],
+    ),
     contract(
         Thermostat,
         Source::Device,
@@ -163,6 +189,9 @@ pub const CONTRACTS: [Contract; 21] = [
                 &["operation_mode"],
                 &["set_operation_mode"],
             ),
+            reading("humidity", &["humidity"]),
+            ENERGY,
+            OWN_BATTERY,
         ],
     ),
     contract(
@@ -182,7 +211,12 @@ pub const CONTRACTS: [Contract; 21] = [
             ENERGY,
         ],
     ),
-    contract(Heater, Source::Output, Besides::Readings, &[ON_OFF]),
+    contract(
+        Heater,
+        Source::Output,
+        Besides::Readings,
+        &[ON_OFF, POWER, ENERGY],
+    ),
     contract(
         WaterValve,
         Source::Output,
@@ -190,6 +224,8 @@ pub const CONTRACTS: [Contract; 21] = [
         &[
             ON_OFF,
             BATTERY,
+            POWER,
+            ENERGY,
             // No device of the box gives these keys yet.
             keyed("status", &["current_device_status"]),
             keyed("duration", &["irrigation_duration"]),
@@ -199,17 +235,35 @@ pub const CONTRACTS: [Contract; 21] = [
             keyed("autoCloseOnShortage", &["auto_close_when_water_shortage"]),
         ],
     ),
-    contract(EnergyMeter, Source::Device, Besides::None, METER),
-    contract(MainEnergyMeter, Source::Device, Besides::None, METER),
-    contract(EnergyProductionMeter, Source::Device, Besides::None, METER),
-    contract(Appliance, Source::Device, Besides::Readings, &[ENERGY]),
-    contract(Awning, Source::Channel, Besides::None, &[MOVE, POSITION]),
-    // The end state of a door is a word without a category of its own.
+    contract(EnergyMeter, Source::Device, Besides::None, &[POWER, ENERGY]),
+    contract(MainEnergyMeter, Source::Device, Besides::None, HOUSE_METER),
+    contract(
+        EnergyProductionMeter,
+        Source::Device,
+        Besides::None,
+        HOUSE_METER,
+    ),
+    contract(
+        Appliance,
+        Source::Device,
+        Besides::Readings,
+        &[POWER, ENERGY],
+    ),
+    contract(
+        Awning,
+        Source::Channel,
+        Besides::None,
+        &[MOVE, POSITION, OWN_BATTERY],
+    ),
+    // The end state of a door is a word: `generic`, or Sowel's `opening_state`.
     contract(
         Door,
         Source::Channel,
         Besides::None,
-        &[role("state", &["generic"], &["shutter_move"]), POSITION],
+        &[
+            role("state", &["generic", "opening_state"], &["shutter_move"]),
+            POSITION,
+        ],
     ),
     contract(
         Gate,
@@ -227,7 +281,12 @@ pub const CONTRACTS: [Contract; 21] = [
             reading("contact", &["contact_door"]),
         ],
     ),
-    contract(PoolPump, Source::Channel, Besides::None, &[ON_OFF]),
+    contract(
+        PoolPump,
+        Source::Channel,
+        Besides::None,
+        &[ON_OFF, POWER, ENERGY],
+    ),
     // On the box a pool cover is a shutter device: its orders are a shutter's.
     contract(PoolCover, Source::Channel, Besides::None, &[MOVE, POSITION]),
     // The device's first two on/off orders, by key (`rules::vmc_roles`): no category tells them apart.
@@ -235,7 +294,7 @@ pub const CONTRACTS: [Contract; 21] = [
         Vmc,
         Source::Channel,
         Besides::None,
-        &[role("low", &[], &[]), role("high", &[], &[])],
+        &[role("low", &[], &[]), role("high", &[], &[]), POWER, ENERGY],
     ),
 ];
 

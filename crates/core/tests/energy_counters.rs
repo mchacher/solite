@@ -597,6 +597,38 @@ fn a_main_meter_takes_the_place_of_the_last_plain_meter() {
     assert_eq!(bench.values(&all[4]), None, "its counters are dropped");
 }
 
+/// Spec 127 (D161): a plug comes with its energy, a meter is made on purpose.
+#[test]
+fn a_meter_takes_the_place_of_the_last_plug_never_of_another_meter_nor_the_reverse() {
+    for kind in [
+        "energy_meter",
+        "energy_production_meter",
+        "main_energy_meter",
+    ] {
+        let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6, 7], at("2026-12-01T10:00"));
+        let mut all = Vec::new();
+        for (last, kind) in [
+            (1, "switch"),
+            (2, "light_onoff"),
+            (3, "water_heater"),
+            (4, "energy_meter"),
+            (5, "energy_meter"),
+        ] {
+            bench.report(at("2026-12-01T10:00"), last, 5.000);
+            all.push(bench.meter(&format!("Way {last}"), kind, last));
+        }
+        assert_eq!(bench.tracked(), all);
+        bench.report(at("2026-12-01T10:00"), 6, 5.000);
+        let made = bench.meter("Way meter", kind, 6);
+        let wanted = [&all[0], &all[2], &all[3], &all[4], &made].map(String::clone);
+        assert_eq!(bench.tracked(), wanted, "{kind}: the light gives its place");
+        // One more plug finds no place, whatever holds them.
+        bench.report(at("2026-12-01T10:00"), 7, 5.000);
+        bench.meter("Way plug", "switch", 7);
+        assert_eq!(bench.tracked(), wanted, "{kind}");
+    }
+}
+
 #[test]
 fn a_main_meter_never_takes_the_place_of_a_production_meter() {
     let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6], at("2026-12-01T10:00"));

@@ -29,9 +29,13 @@ pub fn one_output(kind: EquipmentType) -> bool {
     contracts::of(kind).is_some_and(|c| c.source == Source::Output)
 }
 
-/// Whether a reading is a door's end state: it carries the move order's own key.
+/// Whether a reading is a door's end state: by its category, or it carries the move order's own key.
 pub fn is_door_end_state(data: &DeviceData, move_order_keys: &[&str]) -> bool {
-    data.category != "shutter_position" && move_order_keys.contains(&&*data.key)
+    match &*data.category {
+        "opening_state" => true,
+        "shutter_position" => false,
+        _ => move_order_keys.contains(&&*data.key),
+    }
 }
 
 /// The data of a key, as the device holds it.
@@ -80,7 +84,7 @@ pub fn candidates<'a>(
         }
         EquipmentType::LightDimmable | EquipmentType::LightColor => {
             // An on/off order, with the brightness orders and the data of the same keys, and for a
-            // colour light the colour temperature and colour orders (their data are not taken).
+            // colour light the colour temperature (its data too) and colour orders.
             let is_temp =
                 |key: &str| key.contains("color_temp") || key.contains("color_temperature");
             let mut channels = on_off_channels(data, orders);
@@ -90,13 +94,14 @@ pub fn candidates<'a>(
                     channel.data_keys.extend(data_key(data, &order.key));
                 }
                 if kind == EquipmentType::LightColor {
-                    let temperature = orders.iter().filter(|o| is_temp(&o.key));
+                    for order in orders.iter().filter(|o| is_temp(&o.key)) {
+                        channel.order_keys.push(&order.key);
+                        channel.data_keys.extend(data_key(data, &order.key));
+                    }
                     let colour = orders.iter().filter(|o| {
                         o.key == "color" || (o.key.contains("color_") && !is_temp(&o.key))
                     });
-                    channel
-                        .order_keys
-                        .extend(temperature.chain(colour).map(|o| &*o.key));
+                    channel.order_keys.extend(colour.map(|o| &*o.key));
                 }
             }
             channels

@@ -12,7 +12,9 @@
   readings of the contract (`own_key`) when the device has one channel, and leaves them out of a
   one-output type when it has several.
 - `energy/mod.rs`: `reconcile` picks the meter that gives its place by the type (`gives_way`).
-- `ui/src/lib/opening-state.ts` (new): the state of a gate or a cover under both names.
+- `gate-state.ts` reads a gate's state under both names; the end-state word of a door is also told by the
+  category `opening_state`, in the core and in the interface. Nothing else reads these categories: a pool cover is
+  drawn from its position.
 - `crates/core/tests/sowel_contract.rs`, `category_table/mod.rs`: Sowel's `equipment-contracts.ts` is read as
   its category table is, and kept in the snapshot (`contracts`, absent from a Sowel that has none).
 - No new route, no dependency, no stored field.

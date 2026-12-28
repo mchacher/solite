@@ -28,6 +28,13 @@ pub fn relevant_data(kind: EquipmentType, category: &str) -> bool {
         || roles(kind).iter().any(|r| r.data.contains(&category))
 }
 
+/// Whether a type binds this category as a reading of the whole device, under the device's own key.
+pub fn own_reading(kind: EquipmentType, category: &str) -> bool {
+    roles(kind)
+        .iter()
+        .any(|r| r.own_key && r.data.contains(&category))
+}
+
 /// The order keys a type may bind (a thermostat binds every order its device has).
 pub fn relevant_order(kind: EquipmentType, key: &str) -> bool {
     takes(kind, |e| e == Besides::All) || roles(kind).iter().any(|r| r.keys.contains(&key))

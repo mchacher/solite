@@ -12,7 +12,7 @@ export interface ContractRole {
   orders?: readonly string[];
   /** The device keys that say the role when the category does not. */
   keys?: readonly string[];
-  /** The reading keeps its device's key as alias. It is the device's, not a channel's. */
+  /** The reading keeps its device's key as alias. It is the whole device's, not a channel's. */
   ownKey?: true;
 }
 
@@ -49,6 +49,11 @@ export function isRelevantData(category: string, type: string): boolean {
   const contract = contractOf(type);
   if (category === "generic" && contract?.besides) return true;
   return contract?.roles.some((r) => r.data?.includes(category)) ?? false;
+}
+
+/** Whether a type binds this category as a reading of the whole device, under the device's key. */
+export function isOwnReading(category: string, type: string): boolean {
+  return contractOf(type)?.roles.some((r) => r.ownKey && r.data?.includes(category)) ?? false;
 }
 
 /** Whether a type may bind the order of this key. */

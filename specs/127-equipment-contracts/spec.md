@@ -82,7 +82,7 @@ and a water heater is the only one that changes.
 
 1. A reading keeps its device's key as alias, as Sowel.
 2. On a relay with several outputs, the power and energy count all of them. No equipment on one output
-   takes them; a ventilation that holds both outputs does.
+   takes them; a ventilation that holds both outputs does. Sowel's spec gives them to the first equipment.
 3. An existing equipment changes only when its owner accepts the missing bindings on its page.
 4. A light with a power of its own does not count twice: the energy page counts meters by equipment, as
    before.
@@ -99,9 +99,9 @@ thermostat counted. Between the types that could already be counted, nothing cha
 
 ### R5: `opening_state` is understood
 
-The interface reads the state of a gate and of a pool cover under the category of today or under
-`opening_state`, and compares its words without case. A door's end-state word may carry the category
-too.
+The interface reads the state of a gate under the category of today or under `opening_state`, and
+compares its words without case. A door's end-state word may carry the category too, on both sides. The
+state of a pool cover is read by no screen: they draw it from the position.
 
 ### R6: held to Sowel
 
@@ -127,6 +127,6 @@ box does not have, and one that differs, is a row of `docs/sowel-subset.md` with
 - [x] AC3: every binding planned before R3 is still planned after it, under the same alias.
 - [x] AC4: a relay with two outputs gives its power to no single-output equipment, on both sides.
 - [x] AC5: a sixth meter takes the place of a plug, never the reverse.
-- [x] AC6: a gate and a pool cover are drawn the same with `opening_state` as with the names of today.
+- [x] AC6: a gate reads the same with `opening_state` as with `gate_state`, and a door binds its word under both.
 - [x] AC7: a category changed in a contract makes the contract test fail.
 - [x] AC8: the firmware and the interface stay within their budgets; the figures are in the plan.

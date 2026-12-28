@@ -1088,9 +1088,12 @@ this hour, today, this month and this year, in Sowel's names, kept across a rest
   one is free, the equipments that qualify and have none take it in the equipments' order
   (creation order). When the 5 are taken, a sixth is not tracked and the box logs `energy:
   <name>: not counted, 5 meters already counted` once per change of the equipments that leaves it
-  out; except a `main_energy_meter`, which takes the place of the meter that took its place last
-  among those that are neither a main nor a production meter (`energy: <name> counted in place of
-  <other>`; the other's counters are dropped, and it takes a free place later at 0). When every
+  out, with two exceptions (`energy: <name> counted in place of <other>`; the other's counters are
+  dropped, and it takes a free place later at 0). An `energy_meter`, a `main_energy_meter` or an
+  `energy_production_meter` takes the place of the last counted among the lights, `switch`, `heater`,
+  `water_valve`, `pool_pump`, `vmc` and `thermostat`, which come with an `energy` because their device
+  measures it. With none of these, a `main_energy_meter` takes the place of the meter that took its
+  place last among those that are neither a main nor a production meter. When every
   place holds a main or a production meter, a new main meter is not counted. The places are
   checked at the start, after every change of the equipments (created, updated, deleted, a binding
   added or removed), after a device is deleted, and when a device gets its first `energy_total`
@@ -1251,7 +1254,14 @@ enabled and disabled (see "Shows the home in the browser").
   two-output relay gives both; two separate relays give, in the interface, `low` and `low_2` (the second renamed
   `high` by hand), and through the API `low` and the second's own key (`state`), a taken role
   falling back to the key as in Sowel). Recognition never proposes it. The three energy meters bind the `power` and
-  `energy` data and no order; the `appliance` binds `generic` and `energy` data and no order. A
+  `energy` data and no order, the main and the production one the `voltage` and `current` too; the
+  `appliance` binds `generic`, `power` and `energy` data and no order. A new light, `switch`, `heater`,
+  `water_valve`, `pool_pump` or `vmc` binds the `power` and `energy` its device measures, a
+  `thermostat` its `energy`, `humidity` and `battery`, a `shutter` and an `awning` their `battery`, each
+  under the device's key. A relay with several outputs measures them together: its power and energy go
+  to no equipment on one output, only to a `vmc` that holds both. An equipment that exists keeps its
+  bindings; its page offers those it misses. The `voltage` and `current` of the other types are added
+  by hand. A
   second `main_energy_meter` is refused on create `409 A main energy meter already exists`, a
   second `energy_production_meter` `409 A production energy meter already exists`; a `PUT` that
   changes an equipment to one of them is allowed even when one exists, as Sowel's; the
@@ -1281,15 +1291,14 @@ enabled and disabled (see "Shows the home in the browser").
   position above 0), rolled up into the parent zones; its position is not a shutter's, and the
   awnings, the pool covers and the pool pumps are in no shutter or light count. The `water_heater` binds `state` (its relay's), `power`, `energy` (the Wh since the previous report, as in Sowel) and its water temperature, aliased
   `water_temperature` (its category is `temperature_water`, which keeps it out of the room's average); the `heater` binds its relay
-  (data `light_state` and `generic`, the order `state`), relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
+  (data `light_state` and `generic`, the order `state`) and its power and energy, relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
   `battery` and `generic` data and the orders `state`, `irrigation_duration`, `irrigation_interval`,
   `irrigation_capacity`, `total_number` and `auto_close_when_water_shortage`, aliased `status`,
   `duration`, `interval`, `capacity`, `cycles` and `autoCloseOnShortage` (no device of the box
   produces the irrigation keys yet). On a relay with several outputs, the interface's form binds one
   output to each of these three: its order and the data of the same key, nothing of another
-  output, and the other data and orders above as for any device, except for a `water_heater`, which
-  takes its output's order and data alone (the module's power, energy and temperature count both
-  outputs); two equipments can share the relay, one per output. Recognition proposes a `water_valve` for a device with an irrigation or flow key; a
+  output, nor the module's power and energy, which count both, and the other data and orders above as
+  for any device, except for a `water_heater`, which takes its output's order and data alone; two equipments can share the relay, one per output. Recognition proposes a `water_valve` for a device with an irrigation or flow key; a
   `heater` and a `water_heater` are choices of a relay. As in Sowel, a `weather`
   equipment and a `water_valve`'s bindings stay out of the room's figures, and a valve that is
   not `offline` counts in `waterValvesTotal` (and in `waterValvesOpen` when its binding aliased
@@ -1375,15 +1384,16 @@ enabled and disabled (see "Shows the home in the browser").
   order they may bind (on a relay with several outputs, a heater, a water heater and a valve: those
   of one output, see above). One file of examples,
   `crates/core/tests/fixtures/binding-plans.json`, holds the two together: a rule changed on one
-  side only fails a test.
+  side only fails a test. What each type binds, and under which name, is one table of the core
+  (`equipments::contracts`), which the interface loads; the contract test compares it with Sowel's.
   The type is the first that fits, in Sowel's order: `thermostat` (a setpoint), `water_valve` (a
   data or order key `flow`, `irrigation_capacity`, `irrigation_duration` or
   `irrigation_interval`), `shutter`, `light_color` (an on/off order and a colour data or order),
   `light_dimmable` (an on/off order and a brightness), `switch` (on/off only: a relay, a plug, the
   ZBMINIR2; nothing says it is a light), `button`, `sensor` (a measure of Sowel's sensor
   categories), or none (battery only). A colour bulb (cluster `0x0300`) is `light_color` with
-  `state` and `brightness` bound both ways and the orders `color_temp` and `color`; its colour and
-  colour temperature readings are not bound. Bindings are under Sowel's
+  `state`, `brightness` and `color_temp` bound both ways and the order `color`; its colour reading is
+  not bound. Bindings are under Sowel's
   aliases, `state_2` for a second `state`, at most 8 of each kind. A relay with two outputs or more
   is proposed as one `switch` per output, each bound to its output's `state_l<n>` data and order
   under `state` and named `<device name> L<n>`: the answer is the first one, with a field `more`

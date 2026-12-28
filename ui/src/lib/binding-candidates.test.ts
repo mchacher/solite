@@ -26,14 +26,14 @@ describe("computeBindingCandidates", () => {
     expect(candidate.dataKeys).toEqual(["state", "brightness"]);
   });
 
-  it("gives a colour bulb one candidate for light_color, with its colour temperature order", () => {
+  it("gives a colour bulb one candidate for light_color, with its colour temperature", () => {
     const [data, orders] = of(fixtures.colorBulb());
     const candidates = computeBindingCandidates("light_color", data, orders);
     expect(candidates).toEqual([
       {
         id: "state",
         label: "state",
-        dataKeys: ["state", "brightness"],
+        dataKeys: ["state", "brightness", "color_temp"],
         orderKeys: ["state", "brightness", "color_temp"],
       },
     ]);

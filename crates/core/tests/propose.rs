@@ -6,6 +6,7 @@ mod support;
 
 use serde_json::{Value, json};
 use solite_core::devices::{DeviceWithDetails, parse_list};
+use solite_core::equipments::propose::plan;
 use solite_core::equipments::{EquipmentType, Proposal, propose};
 use support::*;
 
@@ -146,8 +147,7 @@ fn a_colour_bulb_is_light_color_with_sowels_aliases() {
     );
     let p = proposal(&device);
     assert_eq!(p.kind, EquipmentType::LightColor);
-    // The colour temperature is commanded, not read, as the form plans it (spec 123).
-    assert_eq!(aliases(&p.data), ["state", "brightness"]);
+    assert_eq!(aliases(&p.data), ["state", "brightness", "color_temp"]);
     assert_eq!(aliases(&p.orders), ["state", "brightness", "color_temp"]);
     // A colour order alone, with no colour data, is enough; its key is renamed by its category.
     let device = synthetic(
@@ -269,7 +269,7 @@ fn an_alias_past_32_characters_is_left_out() {
 }
 
 #[test]
-fn a_paired_colour_bulb_is_a_light_color_with_two_data_and_four_orders() {
+fn a_paired_colour_bulb_is_a_light_color_with_three_data_and_four_orders() {
     // The registry's own device for the clusters 0x0006, 0x0008 and 0x0300 (spec 031).
     let mut rig = Rig::new();
     let e = eui(0x7D);
@@ -285,7 +285,7 @@ fn a_paired_colour_bulb_is_a_light_color_with_two_data_and_four_orders() {
     let device = held(&rig, &rig.device(0x7D));
     let p = proposal(&device);
     assert_eq!(p.kind, EquipmentType::LightColor);
-    assert_eq!(aliases(&p.data), ["state", "brightness"]);
+    assert_eq!(aliases(&p.data), ["state", "brightness", "color_temp"]);
     assert_eq!(
         aliases(&p.orders),
         ["state", "brightness", "color_temp", "color"]
@@ -295,22 +295,87 @@ fn a_paired_colour_bulb_is_a_light_color_with_two_data_and_four_orders() {
 #[test]
 fn a_plain_relay_and_a_metering_plug_are_switches_never_lights() {
     // Spec 118 (#233): nothing says they are lights.
-    for (n, data) in [
-        (1, vec![ON_OFF_DATA]),
+    for (n, data, read) in [
+        (1, vec![ON_OFF_DATA], vec!["state"]),
         (
             2,
             vec![
                 ON_OFF_DATA,
                 ("power", "power", "number"),
                 ("energy", "energy", "number"),
+                ("voltage", "voltage", "number"),
             ],
+            // Spec 127: its power and energy too.
+            vec!["state", "power", "energy"],
         ),
     ] {
         let p = proposal(&synthetic(n, &data, &[ON_OFF_ORDER]));
         assert_eq!(p.kind, EquipmentType::Switch, "device {n}");
-        assert_eq!(aliases(&p.data), ["state"]);
+        assert_eq!(aliases(&p.data), read);
         assert_eq!(aliases(&p.orders), ["state"]);
     }
+}
+
+/// Spec 127 (D161): a relay with several outputs measures them together.
+#[test]
+fn the_power_of_a_relay_with_two_outputs_goes_to_no_single_output() {
+    let mut data = DUO_DATA.to_vec();
+    data.extend([
+        ("power", "power", "number"),
+        ("energy", "energy", "number"),
+        ("battery", "battery", "number"),
+    ]);
+    let device = synthetic(60, &data, &DUO_ORDERS);
+    for kind in [
+        EquipmentType::LightOnoff,
+        EquipmentType::LightDimmable,
+        EquipmentType::LightColor,
+        EquipmentType::Switch,
+        EquipmentType::PoolPump,
+        EquipmentType::Heater,
+        EquipmentType::WaterHeater,
+    ] {
+        let p = plan(&device, kind, Some("state_l2"));
+        assert_eq!(aliases(&p.data), ["state"], "{kind:?}");
+    }
+    // The battery is the module's, the whole of it.
+    let p = plan(&device, EquipmentType::WaterValve, None);
+    assert_eq!(aliases(&p.data), ["state", "battery"]);
+    // A ventilation holds both outputs.
+    let p = plan(&device, EquipmentType::Vmc, None);
+    assert_eq!(aliases(&p.data), ["low", "high", "power", "energy"]);
+}
+
+#[test]
+fn the_whole_devices_readings_need_a_channel_first() {
+    // A meter without a command is no light, no plug and no shutter, whatever it measures.
+    let device = synthetic(
+        61,
+        &[
+            ("power", "power", "number"),
+            ("battery", "battery", "number"),
+        ],
+        &[],
+    );
+    for kind in [EquipmentType::Switch, EquipmentType::Shutter] {
+        assert!(plan(&device, kind, None).data.is_empty(), "{kind:?}");
+    }
+}
+
+/// Spec 127 (R5): Sowel's category says the word, whatever its key.
+#[test]
+fn a_door_binds_its_word_by_the_category_opening_state() {
+    let device = synthetic(
+        62,
+        &[
+            ("position", "shutter_position", "number"),
+            ("door", "opening_state", "text"),
+            ("other", "generic", "text"),
+        ],
+        &[("move", Some("shutter_move"), "text")],
+    );
+    let p = plan(&device, EquipmentType::Door, None);
+    assert_eq!(aliases(&p.data), ["position", "state"]);
 }
 
 #[test]
@@ -518,7 +583,7 @@ fn a_duo_with_a_brightness_is_proposed_once_as_the_forms_first_candidate() {
 }
 
 #[test]
-fn a_duo_with_a_colour_is_proposed_once_with_the_colour_orders_and_no_colour_data() {
+fn a_duo_with_a_colour_is_proposed_once_with_the_colour_orders_and_no_colour_reading() {
     let mut data = DUO_DATA.to_vec();
     data.extend([
         ("brightness", "light_brightness", "number"),
@@ -540,7 +605,7 @@ fn a_duo_with_a_colour_is_proposed_once_with_the_colour_orders_and_no_colour_dat
         aliases(&p.orders),
         ["state", "brightness", "color_temp", "color"]
     );
-    assert_eq!(aliases(&p.data), ["state", "brightness"]);
+    assert_eq!(aliases(&p.data), ["state", "brightness", "color_temp"]);
 }
 
 #[test]

@@ -231,12 +231,34 @@ fn name_of(equipments: &Equipments, id: &Id) -> String {
 
 /// A main or a production meter: never displaced by a main meter (R1.2).
 fn is_main_or_production(equipments: &Equipments, id: &Id) -> bool {
-    equipments.get_by_id(id).is_some_and(|e| {
-        matches!(
-            e.equipment.kind,
-            EquipmentType::MainEnergyMeter | EquipmentType::EnergyProductionMeter
+    matches!(
+        kind_of(equipments, id),
+        Some(EquipmentType::MainEnergyMeter | EquipmentType::EnergyProductionMeter)
+    )
+}
+
+fn kind_of(equipments: &Equipments, id: &Id) -> Option<EquipmentType> {
+    equipments.get_by_id(id).map(|e| e.equipment.kind)
+}
+
+/// Whether an equipment gives its place to a meter that finds none: what comes with an `energy`
+/// because its device measures it, not because its owner made a meter (spec 127, D161).
+fn gives_way(kind: Option<EquipmentType>) -> bool {
+    use EquipmentType::*;
+    matches!(
+        kind,
+        Some(
+            LightOnoff
+                | LightDimmable
+                | LightColor
+                | Switch
+                | Heater
+                | WaterValve
+                | PoolPump
+                | Vmc
+                | Thermostat
         )
-    })
+    )
 }
 
 /// The tracked meters and what is known about the writing and the sending of their counters.
@@ -351,16 +373,16 @@ impl Meters {
             }
             let name = name_of(equipments, &c.equipment);
             if self.list.len() >= MAX_ENERGY_METERS {
-                let main = equipments
-                    .get_by_id(&c.equipment)
-                    .is_some_and(|e| e.equipment.kind == EquipmentType::MainEnergyMeter);
-                let victim = main
-                    .then(|| {
-                        self.list
-                            .iter()
-                            .rposition(|m| !is_main_or_production(equipments, &m.equipment))
-                    })
-                    .flatten();
+                let last = |gives: &dyn Fn(&Meter) -> bool| self.list.iter().rposition(gives);
+                let plain = |m: &Meter| gives_way(kind_of(equipments, &m.equipment));
+                let victim = match kind_of(equipments, &c.equipment) {
+                    Some(EquipmentType::EnergyMeter | EquipmentType::EnergyProductionMeter) => {
+                        last(&plain)
+                    }
+                    Some(EquipmentType::MainEnergyMeter) => last(&plain)
+                        .or_else(|| last(&|m| !is_main_or_production(equipments, &m.equipment))),
+                    _ => None,
+                };
                 let Some(victim) = victim else {
                     if !self.refused.contains(&c.equipment) {
                         log::info!(

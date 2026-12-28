@@ -146,6 +146,8 @@ while IFS= read -r f; do
       rule "rust" none normal yes ;;
     crates/*) rule "rust" none normal no ;;
     ui/*.test.ts | ui/*.test.tsx | ui/src/test/* | ui/vitest.config.* | ui/eslint.config.*) rule "ui" none normal no ;;
+    # Written by the core's binding_plans.rs, which holds it to its table (spec 127).
+    ui/src/lib/equipment-contracts.json) rule "rust ui firmware" radio normal no ;;
     ui/*) rule "ui firmware" radio normal no ;;
     tools/*) rule "ui" none normal no ;;
     scripts/box.sh | scripts/box-session.sh | scripts/demo-garage.sh | scripts/measure-api.sh) rule "rust" none normal yes ;;

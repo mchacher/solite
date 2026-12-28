@@ -3850,3 +3850,25 @@ states and no order (issue 234).
   route that serves it (a request before every form).
 - **Checked by**: `crates/core/tests/binding_plans.rs`, `crates/core/tests/rules.rs`,
   `ui/src/lib/binding-plans.test.ts`.
+
+## D161: A new equipment binds the readings of its device that count it alone, and a meter keeps its place
+
+- **Date**: 2026-12-28 (spec 127; Sowel's spec 271, FR2), decided in autonomy.
+- **Context**: a plug or a light on a metering relay did not show its power, a shutter not its battery.
+  Sowel binds them on new equipments. The box has bounds Sowel has not: 5 energy meters (D121) and 32
+  history series (D145).
+- **Decided**: the contracts have these readings (the table is in spec 127, R3). An equipment that exists
+  changes only when its owner accepts the missing bindings. On a relay with several outputs, the
+  power and energy of the whole module go to no equipment on one output; a ventilation on both outputs
+  has them. `voltage` and `current` are bound on the main
+  and the production meter only, whose number is one each. A meter made on purpose that finds no
+  place takes that of the last light, relay, pump, ventilation, valve or thermostat counted; the types that
+  could already be counted by a rule keep the order of D121.
+- **Alternatives**: `voltage` and `current` on every type, as Sowel (two more series for each plug, and the
+  33rd is not recorded); no `energy` on the relays (the figure Sowel shows for them, missing); the readings given
+  to the first equipment of the relay (each output would show the watts of both).
+- **Compatibility**: the categories sent are known to every Sowel that attaches a box. `gate_state` and
+  `cover_state` are still sent, and `opening_state` is read: a box and the interface in a browser's cache
+  can be one version apart.
+- **Checked by**: `crates/core/tests/{binding_plans,propose,energy_counters,sowel_contract}.rs`,
+  `ui/src/components/equipments/bindingUtils.test.ts`, `ui/src/components/dashboard/gate-state.test.ts`.

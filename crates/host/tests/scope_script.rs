@@ -174,6 +174,15 @@ fn the_binding_plans_shared_with_the_interface_run_both_sides() {
     );
 }
 
+/// The interface's table is the core's (spec 127): the Rust test that compares them runs too.
+#[test]
+fn the_contracts_the_interface_loads_run_the_core_too() {
+    assert_eq!(
+        scope(&["ui/src/lib/equipment-contracts.json"]),
+        expect("rust ui firmware", "normal", "radio", "no")
+    );
+}
+
 #[test]
 fn a_test_of_the_simulator_runs_the_rust_group_only() {
     assert_eq!(

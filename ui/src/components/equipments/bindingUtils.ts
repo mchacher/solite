@@ -29,7 +29,12 @@ import {
   computeBindingCandidates,
   isDoorEndStateData,
 } from "../../lib/binding-candidates";
-import { isRelevantData, isRelevantOrder, resolveAlias } from "../../lib/equipment-contracts";
+import {
+  isOwnReading,
+  isRelevantData,
+  isRelevantOrder,
+  resolveAlias,
+} from "../../lib/equipment-contracts";
 
 interface MinimalOrderBinding {
   alias: string;
@@ -203,6 +208,11 @@ function planAll(
         candidates.find((c) => c.id === candidateByDevice?.[device.id]) ?? candidates[0];
       if (!chosen) continue;
       const allowedData = new Set(chosen.dataKeys);
+      // The readings of the whole device (its power, its battery): not on a device with several
+      // channels, which counts them together (decision D161).
+      if (candidates.length === 1) {
+        for (const d of data) if (isOwnReading(d.category, equipmentType)) allowedData.add(d.key);
+      }
       const allowedOrders = new Set(chosen.orderKeys);
       // Sowel's spec 153: a ventilation's two on/off channels are the roles `low` (the first key,
       // sorted) and `high` (the second); the data of the same key take the same alias. Two plain
@@ -255,6 +265,7 @@ function planAll(
     for (const d of data) {
       if (otherData.has(d.key) || !isRelevantData(d.category, equipmentType)) continue;
       if (alone && !alone.dataKeys.includes(d.key)) continue;
+      if (others.length > 0 && isOwnReading(d.category, equipmentType)) continue;
       push("data", device.id, d, resolveAlias(d.key, equipmentType, "data", d.category, d.type));
     }
     for (const o of orders) {

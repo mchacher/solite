@@ -40,6 +40,7 @@ export type DataCategory =
   | "action"
   | "gate_state"
   | "cover_state"
+  | "opening_state"
   | "runtime_daily"
   | "weather_condition"
   | "uv"

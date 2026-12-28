@@ -120,9 +120,12 @@ fn push(bindings: &mut Vec<(Id, Alias)>, id: Id, base: &str) {
 
 /// The bindings of a device for one type on one of its channels (`candidates`; the first when
 /// `channel` is `None` or unknown), as `planAll` of the interface:
-/// - a candidate-based type takes the data and orders of the channel, nothing without one;
+/// - a candidate-based type takes the data and orders of the channel, nothing without one, and the
+///   readings of the whole device its contract has (its power, its battery);
 /// - any other type takes what its rules allow (`rules`); a one-output type on several outputs
 ///   takes none of the other outputs', and a water heater its output's alone.
+///
+/// A device with several channels counts them together: no equipment takes its readings (D161).
 pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&str>) -> Proposal {
     let by_channel = candidates::candidate_based(kind);
     let mut others = if by_channel || candidates::one_output(kind) {
@@ -134,6 +137,8 @@ pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&st
         let chosen = others.iter().position(|c| Some(c.id) == channel);
         others.remove(chosen.unwrap_or(0))
     });
+    let shared = !others.is_empty();
+    let channel_found = output.is_some();
     if by_channel {
         others.clear();
     }
@@ -150,11 +155,13 @@ pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&st
 
     let mut data: Vec<(Id, Alias)> = Vec::new();
     for item in &device.data {
+        let own = rules::own_reading(kind, &item.category);
         let taken = if by_channel {
-            in_data(&item.key)
+            in_data(&item.key) || (channel_found && !shared && own)
         } else {
             !others.iter().any(|c| c.data_keys.contains(&&*item.key))
                 && (!alone || in_data(&item.key))
+                && !(shared && own)
                 && rules::relevant_data(kind, &item.category)
         };
         if !taken {
