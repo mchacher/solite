@@ -1,20 +1,23 @@
 //! The examples the core and the interface share (spec 123 R1), in `fixtures/binding-plans.json`:
 //! - `devices`: every device of `scenarios/` as the box holds it once paired, and hand-made ones
 //!   for the cases no scenario has;
-//! - `rules`: for each type with rules, what it may bind and the aliases;
+//! - `rules`: for each type with a contract, the alias of each data and order a device of the box
+//!   can have, whether the type binds it or the person adds it by hand;
 //! - `plans`: for each device, type and channel, the bindings as `[key, alias]`.
 //!
-//! `ui/src/lib/binding-plans.test.ts` reads the same file. It is written only with
-//! `SOLITE_WRITE_FIXTURES=1`, and compared otherwise.
+//! `ui/src/lib/binding-plans.test.ts` reads the same file. The contracts themselves
+//! (`equipments/contracts.rs`) are in `ui/src/lib/equipment-contracts.json`, which the interface
+//! loads. Both are written only with `SOLITE_WRITE_FIXTURES=1`, and compared otherwise.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use solite_core::devices::{
-    DeviceData, DeviceOrder, DeviceWithDetails, Devices, Id, ValueType, parse_list,
+    DeviceData, DeviceOrder, DeviceWithDetails, Devices, Id, ValueType, catalog, parse_list,
 };
-use solite_core::equipments::candidates::{candidate_based, candidates, one_output};
+use solite_core::equipments::candidates::candidates;
+use solite_core::equipments::contracts::{Besides, CONTRACTS, Role, Source, USUAL_NAMES};
 use solite_core::equipments::propose::plan;
 use solite_core::equipments::rules::{self, Side};
 use solite_core::equipments::{Alias, EquipmentType};
@@ -32,24 +35,13 @@ struct Fixture {
     plans: Vec<Plan>,
 }
 
-/// What one type may bind, over every word of `rules.rs` taken as a category and as a key.
+/// The alias each data and order of the catalogue takes on one type, by its key.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct Rule {
     #[serde(rename = "type")]
     kind: String,
-    candidate_based: bool,
-    one_output: bool,
-    /// The data categories it may bind.
-    data: BTreeSet<String>,
-    /// The order keys it may bind; `*` for every key.
-    orders: BTreeSet<String>,
-    /// The alias a data category gives, and the one that differs for a boolean.
-    data_aliases: BTreeMap<String, String>,
-    boolean_aliases: BTreeMap<String, String>,
-    order_aliases: BTreeMap<String, String>,
-    /// The alias a key gives when it has no category.
-    key_aliases: BTreeMap<String, String>,
+    data: BTreeMap<String, String>,
+    orders: BTreeMap<String, String>,
 }
 
 /// The bindings of one device for one type, on one channel when there are several.
@@ -387,61 +379,19 @@ fn types_with_rules() -> impl Iterator<Item = EquipmentType> {
         .filter(|kind| rules::has_rules(*kind))
 }
 
-/// Every word `rules.rs` writes between quotes: a category, key or alias added there is probed.
-fn words() -> BTreeSet<&'static str> {
-    include_str!("../src/equipments/rules.rs")
-        .split('"')
-        .skip(1)
-        .step_by(2)
-        .filter(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
-        .collect()
-}
-
 fn rule(kind: EquipmentType) -> Rule {
-    // A key no table knows.
-    const PROBE: &str = "~probe";
-    let words = words();
-    let owned = |w: &str| w.to_string();
-    let aliases = |key_is_word: bool, side: Side, value: ValueType| {
-        words
-            .iter()
-            .filter_map(|word| {
-                let (key, category) = if key_is_word {
-                    (*word, None)
-                } else {
-                    (PROBE, Some(*word))
-                };
-                let alias = rules::resolve_alias(key, kind, side, category, value);
-                (alias != key).then(|| (owned(word), alias))
-            })
-            .collect::<BTreeMap<_, _>>()
-    };
-    let data_aliases = aliases(false, Side::Data, ValueType::Text);
-    let mut boolean_aliases = aliases(false, Side::Data, ValueType::Boolean);
-    boolean_aliases.retain(|word, alias| data_aliases.get(word) != Some(alias));
-    let orders = if rules::relevant_order(kind, PROBE) {
-        BTreeSet::from([owned("*")])
-    } else {
-        words
-            .iter()
-            .filter(|w| rules::relevant_order(kind, w))
-            .map(|w| owned(w))
-            .collect()
+    let alias = |side: Side, key: &str, category: &str, value: ValueType| {
+        let alias = rules::resolve_alias(key, kind, side, Some(category), value);
+        (format!("{key} ({category})"), alias)
     };
     Rule {
-        kind: owned(kind.as_str()),
-        candidate_based: candidate_based(kind),
-        one_output: one_output(kind),
-        data: words
-            .iter()
-            .filter(|w| rules::relevant_data(kind, w))
-            .map(|w| owned(w))
+        kind: kind.as_str().to_string(),
+        data: catalog::all_data()
+            .map(|d| alias(Side::Data, d.key, d.category, d.value_type))
             .collect(),
-        orders,
-        data_aliases,
-        boolean_aliases,
-        order_aliases: aliases(false, Side::Order, ValueType::Text),
-        key_aliases: aliases(true, Side::Data, ValueType::Text),
+        orders: catalog::all_orders()
+            .map(|o| alias(Side::Order, o.key, o.category, o.value_type))
+            .collect(),
     }
 }
 
@@ -581,6 +531,69 @@ fn differences<T: Serialize>(built: &[T], held: &[T], label: fn(&T) -> String) -
     found
 }
 
+/// The contracts as the interface loads them: what is empty is left out, one type per line.
+fn contracts_json() -> String {
+    let role = |r: &Role| {
+        let mut out = serde_json::json!({"role": r.role});
+        for (name, list) in [("data", r.data), ("orders", r.orders), ("keys", r.keys)] {
+            if !list.is_empty() {
+                out[name] = serde_json::json!(list);
+            }
+        }
+        if r.own_key {
+            out["ownKey"] = true.into();
+        }
+        out
+    };
+    let types: Vec<String> = CONTRACTS
+        .iter()
+        .map(|c| {
+            let source = match c.source {
+                Source::Device => "device",
+                Source::Output => "output",
+                Source::Channel => "channel",
+            };
+            let mut out = serde_json::json!({
+                "source": source,
+                "roles": c.roles.iter().map(role).collect::<Vec<_>>(),
+            });
+            match c.besides {
+                Besides::None => {}
+                Besides::Readings => out["besides"] = "readings".into(),
+                Besides::All => out["besides"] = "all".into(),
+            }
+            format!("\"{}\": {out}", c.kind.as_str())
+        })
+        .collect();
+    let names: BTreeMap<&str, &str> = USUAL_NAMES.into_iter().collect();
+    format!(
+        "{{\n\"names\": {},\n\"types\": {{\n{}\n}}\n}}\n",
+        serde_json::to_string(&names).unwrap(),
+        types.join(",\n")
+    )
+}
+
+/// Writes the file when asked, never green while writing: a variable left in a shell would hide a
+/// difference.
+fn write_when_asked(file: &Path, text: &str) {
+    if std::env::var("SOLITE_WRITE_FIXTURES").is_ok_and(|v| v == "1") {
+        std::fs::write(file, text).unwrap();
+        panic!("the file is written: run again without SOLITE_WRITE_FIXTURES");
+    }
+}
+
+#[test]
+fn the_interface_loads_the_contracts_of_the_core() {
+    let file = repository().join("ui/src/lib/equipment-contracts.json");
+    let built = contracts_json();
+    write_when_asked(&file, &built);
+    let held = std::fs::read_to_string(&file).unwrap_or_default();
+    for (built, held) in built.lines().zip(held.lines()) {
+        assert_eq!(built, held, "SOLITE_WRITE_FIXTURES=1 writes the file again");
+    }
+    assert_eq!(built, held, "SOLITE_WRITE_FIXTURES=1 writes the file again");
+}
+
 #[test]
 fn the_examples_are_those_of_the_shared_file() {
     let mut devices = from_scenarios();
@@ -601,11 +614,7 @@ fn the_examples_are_those_of_the_shared_file() {
         );
     }
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binding-plans.json");
-    if std::env::var("SOLITE_WRITE_FIXTURES").is_ok_and(|v| v == "1") {
-        std::fs::write(&file, written(&built)).unwrap();
-        // Never green while writing: a variable left in a shell would hide a difference.
-        panic!("the file is written: run again without SOLITE_WRITE_FIXTURES");
-    }
+    write_when_asked(&file, &written(&built));
     let held: Fixture = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     let mut found = differences(&built.devices, &held.devices, |d| {
         format!("device {}", d.name)

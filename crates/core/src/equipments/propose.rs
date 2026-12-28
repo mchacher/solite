@@ -9,23 +9,6 @@ use super::rules::{self, Side};
 use super::{Alias, EquipmentType, MAX_BINDINGS};
 use crate::devices::{DeviceWithDetails, Id};
 
-/// Sowel's sensor data categories (`RELEVANT_DATA.sensor` without `battery`): a device that
-/// reads one of them is proposed as a sensor.
-const SENSOR_CATEGORIES: [&str; 12] = [
-    "temperature",
-    "humidity",
-    "pressure",
-    "luminosity",
-    "co2",
-    "voc",
-    "noise",
-    "motion",
-    "contact_door",
-    "contact_window",
-    "water_leak",
-    "smoke",
-];
-
 /// An equipment type and the bindings to make for a device: at most `MAX_BINDINGS` of each kind,
 /// each as the id of the device's data (or order) and its alias.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,10 +80,15 @@ fn kind_of(device: &DeviceWithDetails) -> Option<EquipmentType> {
     if data_has(&["action"]) {
         return Some(EquipmentType::Button);
     }
-    if data_has(&SENSOR_CATEGORIES) {
-        return Some(EquipmentType::Sensor);
-    }
-    None
+    // What a sensor reads, a battery alone being no sensor.
+    let reads = |category: &str| {
+        category != "battery" && rules::relevant_data(EquipmentType::Sensor, category)
+    };
+    device
+        .data
+        .iter()
+        .any(|d| reads(&d.category))
+        .then_some(EquipmentType::Sensor)
 }
 
 /// Whether a proposal has a binding: a device its type can take nothing from (a shutter that tells

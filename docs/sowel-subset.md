@@ -245,8 +245,9 @@ interface's files).
 
 ## Equipment types with behaviour
 
-The types with Sowel's binding rules (`equipments::rules` in the core, `bindingUtils.ts` in the
-interface, held together by `crates/core/tests/fixtures/binding-plans.json`); the other ten are
+The types with Sowel's binding rules: each has a contract in the core's table
+(`equipments::contracts`), which the interface loads as `ui/src/lib/equipment-contracts.json` (spec
+127); `crates/core/tests/fixtures/binding-plans.json` holds the two plans together. The other ten are
 accepted, stored and served, without rules. Recognition proposes the first eight; the other thirteen are picked by hand
 (D112, D118, D120).
 
@@ -269,9 +270,9 @@ accepted, stored and served, without rules. Recognition proposes the first eight
 | `awning` | An awning on a shutter device: a position and the shutter's three orders; its tile says deployed and retracted (OPEN retracts, CLOSE extends); out of the shutter counts (spec 091) |
 | `door` | A garage door or a motorised door: a position or a word and the shutter's orders; the zone counts it (`doorsTotal`, `doorsOpen`, from the word `OPEN`, `CLOSED`, `OPENING`, `CLOSING`, `FAULT`, else the position); its position is not a shutter's (spec 091) |
 | `gate` | A gate on a relay and a contact: its trigger is bound as `command`, the contact as `contact_door`; its first data binding is the virtual `state` (spec 091) |
-| `pool_pump` | A pool pump on a relay: on/off, its relay's `R1` to `R4` keep their key as alias; out of the light counts (spec 091) |
+| `pool_pump` | A pool pump on a relay: on/off; out of the light counts (spec 091) |
 | `pool_cover` | A pool cover on a shutter device: a position, the shutter's orders; its first data binding is the virtual `cover_state`; out of the shutter counts (spec 091) |
-| `vmc` | A two-speed ventilation on one or two on/off relays bound as `low` (required) and `high` (optional): its speed is off, V1 or V2, set by the logical order `speed` (below); candidate-based, so it has no `relevant_data` or `relevant_order` entry, as Sowel; picked by hand (spec 094, D120) |
+| `vmc` | A two-speed ventilation on one or two on/off relays bound as `low` (required) and `high` (optional): its speed is off, V1 or V2, set by the logical order `speed` (below); candidate-based, its two roles are told by the order of the relays' keys, not by a category, as Sowel; picked by hand (spec 094, D120) |
 | `appliance` | A washing machine or a dryer on a plug: it binds `generic` and `energy`, no order; its tile shows its power and its state, on or off from the power; the job phase, progress and remaining time are not ported (spec 091) |
 
 ### Virtual data bindings

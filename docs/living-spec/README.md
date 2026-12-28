@@ -1259,11 +1259,10 @@ enabled and disabled (see "Shows the home in the browser").
   of the energy family and the five below): they are picked by hand, and a metering plug is
   proposed as a `switch`. The `awning`, the `door` and the `pool_cover` bind a position (the
   `door` also a `generic` reading, its end-state word) and the shutter's orders (`position`,
-  `state`, `target_position`; the cover also the `shutter*` keys); the `gate` binds its trigger
+  `state`); the `gate` binds its trigger
   (`R1` to `R4`, `command`, `gate_trigger`, or an on/off relay order) under the alias `command` and
-  a `contact_door` or `generic` reading; the `pool_pump` binds its relay (data `light_state` and
-  `generic`, orders `state`, `on`, `R1` to `R4`, `power1` to `power4`, an `R1` keeping its key as
-  alias). `POST /api/v1/equipments` with `deviceIds` binds a gate's orders under `command` (the
+  a `contact_door` or `generic` reading; the `pool_pump` binds its relay (the order `state` and the
+  data of the same key). `POST /api/v1/equipments` with `deviceIds` binds a gate's orders under `command` (the
   first; the next keep their key, a key already taken is skipped). A gate's first data binding is
   a **virtual** `state` (id `virtual:gate_state:<id>`, category `gate_state`, type `enum`, empty
   `deviceId` and `deviceDataId`): `open` as soon as one `contact_door` reading is `false`,
@@ -1280,11 +1279,9 @@ enabled and disabled (see "Shows the home in the browser").
   not `offline` counts in `doorsTotal` (and in `doorsOpen` unless its state is `closed` or
   `unknown`: its word `OPEN`, `CLOSED`, `OPENING`, `CLOSING` or `FAULT` in any case, else its
   position above 0), rolled up into the parent zones; its position is not a shutter's, and the
-  awnings, the pool covers and the pool pumps are in no shutter or light count. The `water_heater` binds `state` (its relay's
-  `state`, `on`, `R1` to `R4` orders), `power`, `energy` (the Wh since the previous report, as in Sowel) and its water temperature, aliased
+  awnings, the pool covers and the pool pumps are in no shutter or light count. The `water_heater` binds `state` (its relay's), `power`, `energy` (the Wh since the previous report, as in Sowel) and its water temperature, aliased
   `water_temperature` (its category is `temperature_water`, which keeps it out of the room's average); the `heater` binds its relay
-  (data `light_state` and `generic`, orders `state`, `on`, `R1` to `R4`, the channels aliased
-  `state`), relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
+  (data `light_state` and `generic`, the order `state`), relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
   `battery` and `generic` data and the orders `state`, `irrigation_duration`, `irrigation_interval`,
   `irrigation_capacity`, `total_number` and `auto_close_when_water_shortage`, aliased `status`,
   `duration`, `interval`, `capacity`, `cycles` and `autoCloseOnShortage` (no device of the box

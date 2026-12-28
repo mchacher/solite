@@ -3834,3 +3834,19 @@ states and no order (issue 234).
   argument (the script would still not know a sensor silent since its start).
 - **Checked by**: `crates/core/tests/events.rs`, `crates/core/tests/motion_light.rs`,
   `crates/core/tests/motion_light_dimmable.rs`, `crates/core/tests/shim_golden.rs`.
+
+## D160: One table of contracts in the core, which the interface loads (amends D155)
+
+- **Date**: 2026-12-28 (spec 127; Sowel's spec 271), decided in autonomy.
+- **Context**: what a type binds, and under which alias, was spread over seven tables in two
+  languages. D155 held their results together with examples; nothing compared the tables with Sowel's.
+- **Decided**: `crates/core/src/equipments/contracts.rs` is the one table; `rules.rs`, `candidates.rs`
+  and `propose.rs` read it. A core test writes it as `ui/src/lib/equipment-contracts.json` and fails
+  when the two differ. The plan itself stays written twice, as D155. The table has what a device of the
+  box can give: the keys and categories copied from Sowel that no device of the box has (`R1` to `R4`
+  elsewhere than on a gate, `power1`, `shutter1_state`, the `pool_*` categories...) are gone.
+- **Alternatives**: Sowel's table copied whole, with its presence and naming marks (nothing on the
+  box reads them); the table in JSON, parsed by the core (memory at each read, or a build step); a
+  route that serves it (a request before every form).
+- **Checked by**: `crates/core/tests/binding_plans.rs`, `crates/core/tests/rules.rs`,
+  `ui/src/lib/binding-plans.test.ts`.

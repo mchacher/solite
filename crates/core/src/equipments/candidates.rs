@@ -7,6 +7,7 @@
 //! Built on demand from a device's data and orders, never kept: at most one channel per order.
 
 use super::EquipmentType;
+use super::contracts::{self, Source};
 use super::rules;
 use crate::devices::{DeviceData, DeviceOrder};
 
@@ -18,31 +19,14 @@ pub struct Candidate<'a> {
     pub order_keys: Vec<&'a str>,
 }
 
-/// The types whose bindings are those of one channel (`CANDIDATE_BASED_TYPES`).
+/// Whether the bindings of a type are those of one channel.
 pub fn candidate_based(kind: EquipmentType) -> bool {
-    matches!(
-        kind,
-        EquipmentType::LightOnoff
-            | EquipmentType::LightDimmable
-            | EquipmentType::LightColor
-            | EquipmentType::Switch
-            | EquipmentType::Shutter
-            | EquipmentType::PoolPump
-            | EquipmentType::Awning
-            | EquipmentType::Door
-            | EquipmentType::PoolCover
-            | EquipmentType::Gate
-            | EquipmentType::Vmc
-    )
+    contracts::of(kind).is_some_and(|c| c.source == Source::Channel)
 }
 
-/// The key-driven types that bind one output of a multi-output relay (`ONE_OUTPUT_TYPES`,
-/// decision D148).
+/// Whether a key-driven type binds one output of a multi-output relay (decision D148).
 pub fn one_output(kind: EquipmentType) -> bool {
-    matches!(
-        kind,
-        EquipmentType::Heater | EquipmentType::WaterHeater | EquipmentType::WaterValve
-    )
+    contracts::of(kind).is_some_and(|c| c.source == Source::Output)
 }
 
 /// Whether a reading is a door's end state: it carries the move order's own key.
@@ -71,10 +55,7 @@ fn on_off_channels<'a>(data: &'a [DeviceData], orders: &'a [DeviceOrder]) -> Vec
 /// An order that can trigger a gate (Sowel's `isGateTriggerOrder`).
 fn is_gate_trigger(order: &DeviceOrder) -> bool {
     rules::is_on_off_order(order)
-        || matches!(
-            &*order.key,
-            "R1" | "R2" | "R3" | "R4" | "command" | "gate_trigger"
-        )
+        || rules::relevant_order(EquipmentType::Gate, &order.key)
         || order.category.as_deref() == Some("gate_trigger")
 }
 

@@ -1,0 +1,132 @@
+# Spec 127: one contract per equipment type
+
+## Context
+
+Sowel's spec 271 writes once, in one table, what each equipment type binds and under which name
+(`src/shared/equipment-contracts.ts`), then merges categories that said the same thing under two
+names. The maintainer asked for the same in Solite.
+
+In Solite the answer is spread over tables in two languages: four functions of
+`equipments/rules.rs`, a list in `propose.rs`, two in `candidates.rs`, and as many in the
+interface (`bindingUtils.ts`, `binding-candidates.ts`, `equipment-type-meta.tsx`). Spec 123 holds the
+two sides together with one file of examples; the tables themselves stay double, and nothing compares
+them with Sowel's.
+
+## Goals
+
+1. One table of contracts, in the core. The interface loads it, it does not copy it.
+2. The contract test compares it with Sowel's.
+3. A new equipment gets the readings that are useful on its type and that a device of the box gives.
+4. The box understands the name `opening_state` before anything sends it.
+
+## Out of scope
+
+- A new equipment type (the maintainer's rule). The Sowel types left out are in
+  `docs/sowel-subset.md`.
+- Writing the new names. The on/off names (`on_off_state`, `toggle_power`) are written by the second
+  part of issue #237 (draft pull request #256). `opening_state` is written by a branch stacked on
+  this one, to merge one release after it.
+- Any change to an existing equipment: no binding is added, renamed or removed, no stored file changes.
+- Asking the owner which reading to bind (Sowel's `by-hand` roles that the box has no device for).
+
+## Compatibility
+
+This is the first concern of the change. A box and its Sowel are updated on different days, and a box
+can go back one firmware version.
+
+| Case | What happens |
+| ---- | ------------ |
+| Aliases | Unchanged, on every type. They are in the recipes, the modes and the history |
+| Files of the box (`equipments.json`, `devices.json`, backups) | Same shape, same values, byte for byte for an existing home |
+| Back to the previous firmware | It reads the files as they are. The bindings a new equipment gained are ordinary ones: it shows them |
+| JSON of the API and of `/ws` | Unchanged. No new category is sent |
+| An older Sowel, this box | The new bindings use the categories `power`, `energy`, `battery`, `humidity` and `light_color_temp`, which every Sowel that attaches a box knows |
+| A Sowel with the merged categories, this box | It receives the names of before and translates them |
+| `opening_state` | Read by the interface as the state of a gate or a cover; never sent, never stored |
+
+The virtual `state` of a gate and `cover_state` of a pool cover have no device behind them. Sowel's
+mirror skips a binding without a `deviceId` and derives its own, so these two categories never
+reach a Sowel, whatever they are called. The other names Sowel merges (`pool_*`, `*_battery_level`,
+`*_session_energy`, `*_wake`) are given by no device of the box and stored nowhere: there is nothing to
+translate. The on/off names have been read since spec 121.
+
+## Requirements
+
+### R1: the table
+
+`crates/core/src/equipments/contracts.rs` holds the twenty-one types with rules. Each has its roles
+(alias, categories of the readings and of the orders, the keys that say the role when the category
+does not), what it takes besides them, and which part of a device it takes: the whole, one output of a
+relay, one channel. The binding plan, the recognition and the form all read it.
+
+A test writes it as `ui/src/lib/equipment-contracts.json` and fails when the two differ.
+
+### R2: nothing moves when the table arrives
+
+The plans of spec 123 (every example device, type and channel) are taken before the change and
+compared after it. The keys that no device of the box has ever given leave with the old tables (`R1` to
+`R4` elsewhere than on a gate, `on`, `power1` to `power4`, `shutter1_*`, `target_position`,
+`valve_toggle`, the `pool_*` categories): an example made by hand with such keys on a thermostat, a heater
+and a water heater is the only one that changes.
+
+### R3: what a new equipment gains
+
+| Types | Added |
+| ----- | ----- |
+| The three lights, `switch`, `heater`, `water_valve`, `pool_pump`, `vmc` | `power`, `energy` |
+| `thermostat` | `energy`, `humidity`, `battery` |
+| `shutter`, `awning` | `battery` |
+| `appliance` | `power` |
+| `light_color` | the colour temperature's reading, whose order was already bound |
+| `main_energy_meter`, `energy_production_meter` | `voltage`, `current` |
+
+1. A reading keeps its device's key as alias, as Sowel.
+2. On a relay with several outputs, the power and energy count all of them. No equipment on one output
+   takes them; a ventilation that holds both outputs does.
+3. An existing equipment changes only when its owner accepts the missing bindings on its page.
+4. A light with a power of its own does not count twice: the energy page counts meters by equipment, as
+   before.
+
+`voltage` and `current` stay by hand on the other types. The box records 32 series in all (D145): two
+more on each plug would push out a temperature. Sowel has no such bound.
+
+### R4: a meter keeps its place
+
+The box counts the energy of 5 equipments (D121). Now that a plug and a light come with `energy`, five of
+them could take every place before the meter of the house is made. An energy meter, a main meter or a
+production meter that finds no place takes the one of the last light, relay, pump, ventilation or
+thermostat counted. Between the types that could already be counted, nothing changes.
+
+### R5: `opening_state` is understood
+
+The interface reads the state of a gate and of a pool cover under the category of today or under
+`opening_state`, and compares its words without case. A door's end-state word may carry the category
+too.
+
+### R6: held to Sowel
+
+`tests/sowel_contract.rs` compares each role with Sowel's role of the same type and name: the categories
+it reads and accepts must be Sowel's, once the former names are translated. A role of Sowel's that the
+box does not have, and one that differs, is a row of `docs/sowel-subset.md` with its reason.
+
+## Living spec delta
+
+### docs/living-spec/README.md
+
+- Changed: what each type binds, in the equipments paragraph; the 5 energy places; the form's rules
+  come from the core's table.
+
+### No longer true
+
+- `docs/architecture.md`, `docs/design-system.md`, `docs/sowel-subset.md`: where the binding rules live.
+
+## Acceptance criteria
+
+- [x] AC1: the table is the only one; the interface's file is equal to it, by a test.
+- [x] AC2: the plans of before and after the table are equal, the three lines of R2 excepted.
+- [x] AC3: every binding planned before R3 is still planned after it, under the same alias.
+- [x] AC4: a relay with two outputs gives its power to no single-output equipment, on both sides.
+- [x] AC5: a sixth meter takes the place of a plug, never the reverse.
+- [x] AC6: a gate and a pool cover are drawn the same with `opening_state` as with the names of today.
+- [x] AC7: a category changed in a contract makes the contract test fail.
+- [x] AC8: the firmware and the interface stay within their budgets; the figures are in the plan.

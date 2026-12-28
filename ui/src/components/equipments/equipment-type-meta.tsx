@@ -34,38 +34,13 @@ import {
   computeBindingCandidates,
   isThermostatDevice,
 } from "../../lib/binding-candidates";
+import { CONTRACT_TYPES, isRelevantData } from "../../lib/equipment-contracts";
 
-/** The equipment types the form offers: the twenty-one that have Sowel's binding rules. */
-export const SOLITE_EQUIPMENT_TYPES: EquipmentType[] = [
-  "light_onoff",
-  "light_dimmable",
-  "light_color",
-  "shutter",
-  "sensor",
-  "switch",
-  "thermostat",
-  "button",
-  "water_heater",
-  "heater",
-  "water_valve",
-  "energy_meter",
-  "main_energy_meter",
-  "energy_production_meter",
-  "appliance",
-  "awning",
-  "door",
-  "gate",
-  "pool_pump",
-  "pool_cover",
-  "vmc",
-];
+/** The equipment types the form offers: the twenty-one that have a contract. */
+export const SOLITE_EQUIPMENT_TYPES = CONTRACT_TYPES;
 
-export const EQUIPMENT_TYPE_CATEGORIES: Partial<Record<EquipmentType, DataCategory[]>> = {
-  light_onoff: ["light_state"],
-  light_dimmable: ["light_state", "light_brightness"],
-  light_color: ["light_state", "light_brightness", "light_color"],
-  shutter: ["shutter_position"],
-  switch: ["light_state"],
+/** What a device must read to fit a type that is not bound by channel (Sowel's `offeredFor`). */
+const OFFERED_FOR: Partial<Record<EquipmentType, DataCategory[]>> = {
   // Spec 135 in Sowel: the on/off relay is the discriminator, the water temperature an extra.
   water_heater: ["light_state"],
   // Sowel's list without `pilot_wire_mode` (spec 084: the pilot wire is not ported).
@@ -77,25 +52,7 @@ export const EQUIPMENT_TYPE_CATEGORIES: Partial<Record<EquipmentType, DataCatego
   energy_meter: ["energy", "power"],
   main_energy_meter: ["energy"],
   energy_production_meter: ["energy", "power"],
-  sensor: [
-    "temperature",
-    "humidity",
-    "pressure",
-    "luminosity",
-    "co2",
-    "voc",
-    "noise",
-    "motion",
-    "contact_door",
-    "contact_window",
-    "water_leak",
-    "smoke",
-  ],
   button: ["action"],
-  // The awning, door, pool pump and pool cover are candidate-based here (`isCompatible`); the gate
-  // is candidate-based in Sowel (spec 150), with no entry.
-  // Sowel matches a thermostat by its contract (spec 177 in Sowel): see `isCompatible`.
-  thermostat: ["setpoint"],
 };
 
 export const TYPE_ICONS: Partial<Record<EquipmentType, React.ReactNode>> = {
@@ -139,7 +96,9 @@ export function isCompatible(type: EquipmentType, device: DeviceWithData): boole
   if (CANDIDATE_BASED_TYPES.has(type))
     return computeBindingCandidates(type, data, orders).length > 0;
   if (type === "thermostat") return isThermostatDevice(data, orders);
-  const categories = EQUIPMENT_TYPE_CATEGORIES[type];
-  if (!categories || categories.length === 0) return true;
-  return data.some((d) => categories.includes(d.category));
+  // A battery alone is no sensor.
+  if (type === "sensor")
+    return data.some((d) => d.category !== "battery" && isRelevantData(d.category, type));
+  const categories = OFFERED_FOR[type];
+  return !categories || data.some((d) => categories.includes(d.category));
 }

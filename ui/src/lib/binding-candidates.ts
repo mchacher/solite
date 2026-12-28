@@ -14,6 +14,7 @@
 // input types, as in Sowel. The core ports this module (`equipments/candidates.rs`, spec 123); the
 // examples of `crates/core/tests/fixtures/binding-plans.json` hold the two together.
 import type { DataCategory, DataType, EquipmentType, OrderCategory } from "../types";
+import { isRelevantOrder, typesFrom } from "./equipment-contracts";
 
 /** Structural subset of a device data this module needs. */
 export interface CandidateData {
@@ -57,31 +58,15 @@ export function isDoorEndStateData(data: CandidateData, moveOrderKeys: readonly 
   return moveOrderKeys.includes(data.key);
 }
 
-/** The types whose compatibility and binding follow the candidates (Sowel's list, cut to the ones the box serves). */
-export const CANDIDATE_BASED_TYPES: ReadonlySet<EquipmentType> = new Set<EquipmentType>([
-  "light_onoff",
-  "light_dimmable",
-  "light_color",
-  "switch",
-  "shutter",
-  "pool_pump",
-  "awning",
-  "door",
-  "pool_cover",
-  "gate",
-  "vmc",
-]);
+/** The types whose compatibility and binding follow the candidates. */
+export const CANDIDATE_BASED_TYPES = typesFrom("channel");
 
 /**
  * The key-driven types that bind one output of a multi-output relay (decision D148): their
  * candidates are its on/off channels, as a switch's. A device with one channel or none has no
  * candidate, and fits them by its data, not by its channels.
  */
-export const ONE_OUTPUT_TYPES: ReadonlySet<EquipmentType> = new Set<EquipmentType>([
-  "heater",
-  "water_heater",
-  "water_valve",
-]);
+export const ONE_OUTPUT_TYPES = typesFrom("output");
 
 /** One candidate per on/off command channel, with the data of the same key. */
 function onOffChannels(
@@ -117,13 +102,9 @@ export function isOnOffOrder(order: CandidateOrder): boolean {
   );
 }
 
-/** An order that can trigger a gate (Sowel's `isGateTriggerOrder`): an on/off channel, `R1`..`R4`, `command`, `gate_trigger`. */
-function isGateTriggerOrder(order: CandidateOrder): boolean {
-  if (isOnOffOrder(order)) return true;
-  if (/^R[1-4]$/.test(order.key)) return true;
-  if (order.key === "command" || order.key === "gate_trigger") return true;
-  return order.category === "gate_trigger";
-}
+/** An order that can trigger a gate (Sowel's `isGateTriggerOrder`): an on/off channel, or a key or the category of its command. */
+const isGateTriggerOrder = (order: CandidateOrder): boolean =>
+  isOnOffOrder(order) || isRelevantOrder(order.key, "gate") || order.category === "gate_trigger";
 
 /**
  * The candidates of a device for an equipment type: empty for a type that is neither
@@ -252,9 +233,6 @@ export function computeBindingCandidates(
       return [];
   }
 }
-
-/** A thermostat's boolean run state is bound under this alias (Sowel's `THERMOSTAT_STATE_ALIAS`). */
-export const THERMOSTAT_STATE_ALIAS = "state";
 
 /** Sowel's thermostat identity: a `setpoint` data or a `set_setpoint` order. */
 export function isThermostatDevice(
