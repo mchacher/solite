@@ -824,6 +824,34 @@ fn the_rooms_heating_switches_a_thermostats_own_on_off_bound_under_power() {
     }
 }
 
+/// Spec 126: the relay of a plug bound by hand under `power` beside a thermostat is the plug's: the
+/// room's heating never cuts it.
+#[test]
+fn the_rooms_heating_leaves_a_plugs_relay_bound_under_power_alone() {
+    for key in ["allThermostatsPowerOn", "allThermostatsPowerOff"] {
+        let mut rig = Rig::new();
+        let zone = rig.zone("Salon");
+        let thm = cluster_device(&mut rig, 0x74, "THM01", 0x0201);
+        let equipment = rig.equipment("Heating", "thermostat", &zone, &[&thm]);
+        let relay = rig.relay(0x75);
+        let (_, body) = rig.get(&format!("/api/v1/devices/{relay}"));
+        let order = body["orders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["category"] == "toggle_power")
+            .unwrap();
+        let (status, body) = rig.post(
+            &format!("/api/v1/equipments/{equipment}/order-bindings"),
+            json!({ "deviceOrderId": order["id"], "alias": "power" }),
+        );
+        assert_eq!(status, 201, "{body}");
+        let (answer, sent) = send(rig, &zone, key, "", Radio4::Answers);
+        assert_eq!(answer, counts(0, 0), "{key}");
+        assert!(sent.is_empty(), "{key}");
+    }
+}
+
 /// Spec 126: the same orders on a home written before it, from its files and from its backup.
 #[test]
 fn the_rooms_orders_reach_the_same_equipments_in_a_home_stored_before() {

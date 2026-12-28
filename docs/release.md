@@ -140,10 +140,11 @@ So 0.15.0 is tagged before the change that writes them is merged; a 0.15.0 tagge
 its tree is refused.
 
 **What the user of a box on 0.14.x does.** The Version page shows the new version greyed, with no
-update button, and "This version cannot be installed directly from this one", with a link to its
-notes. They install 0.15.0 first: download `solite-0.15.0.sup` from the `v0.15.0` release page on
+update button, and a link to its notes ("This version cannot be installed directly from this one" is
+the tooltip only, which a phone does not show). They install 0.15.0 first: download `solite-0.15.0.sup` from the `v0.15.0` release page on
 GitHub, then choose it in the Updates card of the Version page. Once on 0.15.0, the button offers
-the latest release. The release notes of the first release with a minimum say so. A `.sup` carries
+the latest release. `scripts/release.sh` writes these steps at the top of the notes of every release
+that has a minimum. A `.sup` carries
 no minimum: a later one uploaded by hand on 0.14.x is installed, with no way back.
 
 **Removing the file**: in the pull request of a release, once every box in use runs 0.15.0 or later.

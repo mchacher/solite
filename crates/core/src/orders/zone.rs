@@ -189,8 +189,8 @@ pub struct ZoneOrderTicket {
 
 /// Whether an on/off order of a thermostat equipment is the thermostat's own, the one the room's
 /// heating on / off reaches: the order of a thermostat device (Sowel hides the relay of a plug
-/// beside it), under `power`. A binding made while an on/off had another name is under `state`,
-/// and stays out of reach as it was (spec 126).
+/// beside it), under `power`. A binding made while an on/off had another name is under `state`, the
+/// alias suggested then, and stays out of reach as it was (spec 126).
 fn thermostat_switch(device: &DeviceWithDetails, alias: &str) -> bool {
     alias == "power" && rules::is_thermostat_device(&device.data, &device.orders)
 }

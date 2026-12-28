@@ -581,10 +581,12 @@ fn the_sign_step_passes_release_min_version_to_the_script_when_the_file_is_there
     assert!(!signing_script().contains("${{"));
 }
 
-/// The committed minimum, while there is one, is a version: 0.15.0, the last release that reads
-/// both the former and the current on/off names (D158).
+/// The committed minimum, while there is one, is 0.15.0, the first release that reads both the
+/// former and the current on/off names (D158). The file is removed once no box needs it.
 #[test]
 fn the_committed_minimum_version_is_that_of_d158() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../release/min-version");
-    assert_eq!(read(path), "0.15.0\n");
+    if fs::exists(path).unwrap() {
+        assert_eq!(read(path), "0.15.0\n");
+    }
 }

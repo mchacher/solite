@@ -3361,7 +3361,8 @@ The steps a maintainer follows are in `docs/release.md` (the `/solite-release` s
    "size", "sha256" (of the `.sup`), "url"}}`, two spaces of indent. Solite's own JSON, not
    Sowel's (decision D63). A running box reads it (see "Updates itself from a signed file", "From a
    release"). The release workflow writes the committed `release/min-version` as `minVersion` when
-   the file is there (`docs/release.md`); a `.sup` chosen by hand carries no minimum.
+   the file is there (`docs/release.md`), and the notes then start with the steps for an older box
+   (install the minimum first); a `.sup` chosen by hand carries no minimum.
 6. **Install** from the version badge of the Version page (Update to x.y.z), or a `.sup` chosen in its
    Updates card (see "Shows the home in the browser"),
    or `POST` the `.sup` to `/api/v1/system/update` with the token. A box never flashed with Solite

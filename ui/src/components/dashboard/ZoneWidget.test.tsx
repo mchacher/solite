@@ -178,6 +178,16 @@ describe("the heating tile", () => {
     expect(screen.queryByTitle("Turn off")).toBeNull();
   });
 
+  it("offers no Turn on for a plug's relay bound by hand under power: the zone does not reach it", () => {
+    const th = thermostat("a", "A", "z");
+    th.orderBindings.push(
+      orderBinding("a", "power", "boolean", { category: "toggle_power", deviceId: "plug" }),
+    );
+    show("heating", [th]);
+    expect(screen.queryByTitle("Turn on")).toBeNull();
+    expect(screen.queryByTitle("Turn off")).toBeNull();
+  });
+
   it("the setpoint stepper sends the zone's setpoint once", async () => {
     vi.useFakeTimers();
     const api = mockApi(orderRoutes(["allThermostatsSetpoint"]));

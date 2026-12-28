@@ -3830,15 +3830,17 @@ states and no order (issue 234).
   `on_off_state` and has no setpoint) bound on a thermostat is `state`, not `power`. The room's
   heating on / off reaches a `toggle_power` order of a thermostat device bound under `power`.
 - **A thermostat's reading**: `on_off_state` is bound on a thermostat from a thermostat device only,
-  under `state` (Sowel's `bindsOnOffOf`), so that its buttons can turn it off.
+  under `state` (Sowel's `bindsOnOffOf`), so that its buttons can turn it off. A thermostat that
+  exists and whose own device has an on/off is offered that reading as a missing binding.
 - **The way back**: the manifest of every release holding this has `minVersion` 0.15.0, from the
   committed `release/min-version`, which the release workflow passes to `release.sh`: a box on
-  0.14.x installs 0.15.0 first (its `.sup`, by the Updates card), and a box that goes back lands on
-  a firmware that reads these names. A `.sup` uploaded by hand has no such guard.
+  0.14.x installs 0.15.0 first (its `.sup`, by the Updates card, as the top of the notes says),
+  and a box that goes back lands on a firmware that reads these names. A `.sup` uploaded by hand has no such guard.
 - **Differs from Sowel**: Sowel goes by the category alone, after hiding the relay's category when a
   thermostat device is bound beside it; a relay alone on a thermostat is reached there, and not on
-  the box, whose equipments keep their behaviour. An on/off bound before this release is under
-  `state` and stays out of reach, as it was.
+  the box, whose equipments keep their behaviour. A thermostat's own on/off bound before this release
+  is under `state`, the alias suggested then, and stays out of reach, as it was; one its owner named
+  `power` by hand is now reached.
 - **Alternatives**: both parts in one release (no way back); hiding the relay's category as Sowel's
   `withoutPlugRelay` does (a second view of the same order, for the one rule that needs it).
 - **Checked by**: `crates/core/tests/on_off_names.rs`, `crates/core/tests/zone_orders.rs`,
