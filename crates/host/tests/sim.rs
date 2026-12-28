@@ -295,7 +295,7 @@ fn the_firmwares_scenario_with_its_home_ends_with_every_device_reported() {
                 &port.to_string(),
                 "--verbose",
                 "--speed",
-                "100",
+                "10",
                 "--recipe-script",
                 "../../recipes/scripts/motion-light.js",
                 "--data",
@@ -314,7 +314,11 @@ fn the_firmwares_scenario_with_its_home_ends_with_every_device_reported() {
             }
         }
     });
-    // 120 s of scenario time at speed 100: about 1.2 s. Every device (0x00124B00123456<NN>, NN
+    // Speed 10, not 100: each sensor reports its measure once, and past 16 callbacks waiting the
+    // radio drops the oldest. At 100, a busy machine that holds the program for 0.8 s plays 80 s of
+    // the scenario at once and loses devices for good; at 10 it is seven seconds in all and a
+    // freeze of 2.5 s loses none.
+    // Every device (0x00124B00123456<NN>, NN
     // from 00 to 31 hexadecimal) must show a measure, and a light order must have been sent: the
     // motion sensors' alarms make `motion-light` switch the lights on, and the scenario reports
     // each light `on` once, so a light that shows `on` twice was switched by an order (the
