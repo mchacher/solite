@@ -5,7 +5,7 @@
   ],
   "events": [
     { "at": "2s", "device": "bulb", "do": "join" },
-    { "at": "20s", "device": "bulb", "do": "report", "light_state": "on", "color_temp": 370 },
+    { "at": "20s", "device": "bulb", "do": "report", "on_off_state": "on", "color_temp": 370 },
     { "at": "25s", "device": "bulb", "do": "report", "color": { "x": 0.3127, "y": 0.329 } }
   ]
 }

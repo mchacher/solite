@@ -98,7 +98,7 @@ fn old_plug(last: u8) -> Devices {
         format!("{prefix:02x}{last:02x}{j:02x}00-0000-4000-8000-000000000000")
     };
     let data: Vec<Json> = [
-        ("state", "light_state", "boolean", json!(true), None),
+        ("state", "on_off_state", "boolean", json!(true), None),
         ("energy", "energy", "number", json!(12.34), Some("kWh")),
     ]
     .iter()

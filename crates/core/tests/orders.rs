@@ -1364,7 +1364,7 @@ fn a_colour_order_is_sent_to_a_bulb_that_is_off_and_the_simulated_bulb_applies_i
         "{measures:?}"
     );
     assert!(
-        measures.contains(&("light_state", Measured::Bool(false))),
+        measures.contains(&("on_off_state", Measured::Bool(false))),
         "{measures:?}"
     );
 }

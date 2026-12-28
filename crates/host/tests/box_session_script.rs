@@ -2692,7 +2692,7 @@ fn script_fake(
                 (
                     200,
                     format!(
-                        r#"{{"id":"L1","dataBindings":[{{"alias":"state","category":"light_state","value":{value}}}]}}"#
+                        r#"{{"id":"L1","dataBindings":[{{"alias":"state","category":"on_off_state","value":{value}}}]}}"#
                     ),
                 )
             }

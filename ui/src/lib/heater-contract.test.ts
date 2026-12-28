@@ -25,8 +25,8 @@ describe("resolveHeaterState, the relay wiring", () => {
     expect(relayMode(1)).toBeNull();
   });
 
-  it("finds the reading by the alias state or the category light_state", () => {
-    expect(resolveHeaterState([{ alias: "R1", category: "light_state", value: true }]).mode).toBe(
+  it("finds the reading by the alias state or the category on_off_state", () => {
+    expect(resolveHeaterState([{ alias: "R1", category: "on_off_state", value: true }]).mode).toBe(
       "eco",
     );
     expect(
@@ -45,7 +45,7 @@ describe("resolveHeaterState, the relay wiring", () => {
 describe("heaterModeOrder", () => {
   it("sends the relay's on for eco and off for comfort, in the spelling of its enum", () => {
     const orders = [
-      { alias: "state", category: "light_toggle" as const, enumValues: ["on", "off"] },
+      { alias: "state", category: "toggle_power" as const, enumValues: ["on", "off"] },
     ];
     expect(heaterModeOrder(orders, "eco")).toEqual({ alias: "state", value: "on" });
     expect(heaterModeOrder(orders, "comfort")).toEqual({ alias: "state", value: "off" });

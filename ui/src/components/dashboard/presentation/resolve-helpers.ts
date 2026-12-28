@@ -41,7 +41,7 @@ export function toggleValues(binding: OrderBindingWithDetails): {
 }
 
 /**
- * Relay-style state from the canonical `light_state` data binding (category-first, `state` alias
+ * Relay-style state from the canonical `on_off_state` data binding (category-first, `state` alias
  * fallback, spec 110): on, off, or `null` when there is no reading.
  */
 export function relayStateOf(equipment: EquipmentWithDetails): boolean | null {

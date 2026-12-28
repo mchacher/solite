@@ -253,10 +253,10 @@ export function light(
     deviceName: "Relay",
     key: "state",
     type: "enum",
-    category: "light_toggle",
+    category: "toggle_power",
   };
   return equipment(id, name, "light_onoff", zoneId, {
-    dataBindings: [dataBinding("state", "light_state", on, { equipmentId: id })],
+    dataBindings: [dataBinding("state", "on_off_state", on, { equipmentId: id })],
     orderBindings: [order],
     ...extra,
   });
@@ -519,10 +519,10 @@ export function recipeInstance(
 
 /** Solite's real device shapes (`catalog.rs`), as the interface reads them. */
 export const fixtures = {
-  /** The relay: data `state` (light_state), order `state` (light_toggle). */
+  /** The relay: data `state` (on_off_state), order `state` (toggle_power). */
   zbminir2: (id = "zb") =>
-    deviceWithData(id, "ZBMINIR2", [["state", "light_state", "boolean"]], {}, [
-      { key: "state", category: "light_toggle" },
+    deviceWithData(id, "ZBMINIR2", [["state", "on_off_state", "boolean"]], {}, [
+      { key: "state", category: "toggle_power" },
     ]),
   th01: (id = "th") =>
     deviceWithData(id, "TH01", [
@@ -543,12 +543,12 @@ export const fixtures = {
       id,
       "Bulb",
       [
-        ["state", "light_state", "boolean"],
+        ["state", "on_off_state", "boolean"],
         ["brightness", "light_brightness"],
       ],
       {},
       [
-        { key: "state", category: "light_toggle" },
+        { key: "state", category: "toggle_power" },
         { key: "brightness", category: "set_brightness", type: "number" },
       ],
     ),
@@ -558,13 +558,13 @@ export const fixtures = {
       id,
       "Colour bulb",
       [
-        ["state", "light_state", "boolean"],
+        ["state", "on_off_state", "boolean"],
         ["brightness", "light_brightness"],
         ["color_temp", "light_color_temp"],
       ],
       {},
       [
-        { key: "state", category: "light_toggle" },
+        { key: "state", category: "toggle_power" },
         { key: "brightness", category: "set_brightness", type: "number" },
         { key: "color_temp", category: "set_color_temp", type: "number" },
       ],

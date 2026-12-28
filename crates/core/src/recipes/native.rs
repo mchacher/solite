@@ -205,7 +205,7 @@ impl Host for NativeHost<'_> {
 
     fn light_on(&self, equipment: &str) -> Option<EventValue> {
         let item = self.home.equipments().get(equipment)?;
-        light_modules::light_state(&self.home.devices, item).map(|v| EventValue::from_json(&v))
+        light_modules::on_off_state(&self.home.devices, item).map(|v| EventValue::from_json(&v))
     }
 
     fn light_sends(

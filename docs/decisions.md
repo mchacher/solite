@@ -3817,3 +3817,30 @@ states and no order (issue 234).
   a registry of roles (a layer for no caller, refused by Sowel too).
 - **Checked by**: `ui/src/lib/binding-lookup.test.ts`,
   `ui/src/components/dashboard/EquipmentWidget.test.tsx`.
+
+## D158: The box writes Sowel's on/off names, in the release after the one that reads them (follows D153)
+
+- **Date**: 2026-12-28 (second part of issue #237).
+- **Context**: D153 made the box read `on_off_state` and `toggle_power`. A relay's order now takes the
+  name the room's heating on / off and a thermostat's `power` alias go by.
+- **Decided**: the box writes, serves and uses Sowel's names; `light_state` and `light_toggle` are
+  read from `devices.json` only (a restored backup goes through it). It goes in its own release, the
+  one after spec 121's (after 0.15.0): a box can go back to its previous firmware, which must read
+  what this one writes. As Sowel's `plugRelayAlias`, the on/off of a relay (a device that reads
+  `on_off_state` and has no setpoint) bound on a thermostat is `state`, not `power`. The room's
+  heating on / off reaches a `toggle_power` order of a thermostat device bound under `power`.
+- **A thermostat's reading**: `on_off_state` is bound on a thermostat from a thermostat device only,
+  under `state` (Sowel's `bindsOnOffOf`), so that its buttons can turn it off.
+- **The way back**: the manifest of every release holding this has `minVersion` 0.15.0, from the
+  committed `release/min-version`, which the release workflow passes to `release.sh`: a box on
+  0.14.x installs 0.15.0 first (its `.sup`, by the Updates card), and a box that goes back lands on
+  a firmware that reads these names. A `.sup` uploaded by hand has no such guard.
+- **Differs from Sowel**: Sowel goes by the category alone, after hiding the relay's category when a
+  thermostat device is bound beside it; a relay alone on a thermostat is reached there, and not on
+  the box, whose equipments keep their behaviour. An on/off bound before this release is under
+  `state` and stays out of reach, as it was.
+- **Alternatives**: both parts in one release (no way back); hiding the relay's category as Sowel's
+  `withoutPlugRelay` does (a second view of the same order, for the one rule that needs it).
+- **Checked by**: `crates/core/tests/on_off_names.rs`, `crates/core/tests/zone_orders.rs`,
+  `ui/src/components/equipments/bindingUtils.test.ts`,
+  `ui/src/components/equipments/AddBindingModal.test.tsx`, `crates/host/tests/release_workflow.rs`.

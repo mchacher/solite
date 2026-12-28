@@ -121,7 +121,7 @@ fn a_relay_has_the_boolean_state_data_without_unit_and_the_toggle_order() {
             "deviceId": "01010101-0101-4101-8101-010101010101",
             "key": "state",
             "type": "boolean",
-            "category": "light_state",
+            "category": "on_off_state",
             "value": null,
             "lastUpdated": null
         }])
@@ -133,7 +133,7 @@ fn a_relay_has_the_boolean_state_data_without_unit_and_the_toggle_order() {
             "deviceId": "01010101-0101-4101-8101-010101010101",
             "key": "state",
             "type": "boolean",
-            "category": "light_toggle",
+            "category": "toggle_power",
             "valueOn": "ON",
             "valueOff": "OFF"
         }])
@@ -166,22 +166,22 @@ fn a_two_output_relay_serialises_as_a_mini_duo_paired_through_zigbee2mqtt() {
         devices.apply(&event, T0, &mut random).unwrap();
     }
     let actual = serde_json::to_value(&devices.list()[0]).unwrap();
-    // Sowel's Zigbee2MQTT plugin: `state_l1` and `state_l2`, each a boolean `light_state` data
-    // and a `light_toggle` order with ON / OFF (its test "treats endpoint-suffixed binary
+    // Sowel's Zigbee2MQTT plugin: `state_l1` and `state_l2`, each a boolean `on_off_state` data
+    // and a `toggle_power` order with ON / OFF (its test "treats endpoint-suffixed binary
     // `state_lN` channels as relays"). Ids: the device 1, then each output's data and order.
     let device = "01010101-0101-4101-8101-010101010101";
     let data = |n: u8, key: &str| {
         let id = uuid(n);
         json!({
             "id": id, "deviceId": device, "key": key, "type": "boolean",
-            "category": "light_state", "value": null, "lastUpdated": null
+            "category": "on_off_state", "value": null, "lastUpdated": null
         })
     };
     let order = |n: u8, key: &str| {
         let id = uuid(n);
         json!({
             "id": id, "deviceId": device, "key": key, "type": "boolean",
-            "category": "light_toggle", "valueOn": "ON", "valueOff": "OFF"
+            "category": "toggle_power", "valueOn": "ON", "valueOff": "OFF"
         })
     };
     assert_eq!(actual["model"], "MINI-ZB2GS");
@@ -380,7 +380,7 @@ fn an_equipment_with_details_serialises_as_sowels_equipment_with_details() {
                 "deviceName": "ZBMINIR2 567a",
                 "key": "state",
                 "type": "boolean",
-                "category": "light_state",
+                "category": "on_off_state",
                 "value": true,
                 "lastUpdated": "2026-11-21T09:12:05.120Z",
                 "lastChanged": "2026-11-21T09:12:05.120Z",
@@ -395,7 +395,7 @@ fn an_equipment_with_details_serialises_as_sowels_equipment_with_details() {
                 "deviceName": "ZBMINIR2 567a",
                 "key": "state",
                 "type": "boolean",
-                "category": "light_toggle"
+                "category": "toggle_power"
             }],
             "status": "online"
         })
@@ -513,11 +513,11 @@ fn an_unavailable_equipment_serialises_the_two_maps_of_sowels_type() {
     let zone = &all[uuid(9)];
     assert_eq!(
         zone["unavailableEquipmentsByCategory"],
-        json!({"light_state": 1})
+        json!({"on_off_state": 1})
     );
     assert_eq!(
         zone["unavailableEquipmentNamesByCategory"],
-        json!({"light_state": ["Light"]})
+        json!({"on_off_state": ["Light"]})
     );
 }
 

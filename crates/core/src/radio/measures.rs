@@ -194,12 +194,12 @@ pub struct Measure {
 }
 
 impl fmt::Display for Measure {
-    /// `temperature 19.52 °C`, `light_state on`, `motion true`: trailing zeros are dropped.
+    /// `temperature 19.52 °C`, `on_off_state on`, `motion true`: trailing zeros are dropped.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} ", self.kind)?;
         match self.value {
             Value::Number(number) => write!(f, "{number}")?,
-            Value::Bool(on) if self.kind == "light_state" => {
+            Value::Bool(on) if self.kind == "on_off_state" => {
                 write!(f, "{}", if on { "on" } else { "off" })?;
             }
             Value::Bool(on) => write!(f, "{on}")?,
@@ -288,7 +288,7 @@ pub fn decode(cluster: u16, attribute: u16, data_type: u8, bytes: &[u8]) -> Opti
             number("luminosity", lux, "lx")
         }
         (CLUSTER_OCCUPANCY, 0x0000, TYPE_BITMAP8) => flag("motion", u8_value()? & 1 != 0),
-        (CLUSTER_ON_OFF, 0x0000, TYPE_BOOLEAN) => flag("light_state", u8_value()? != 0),
+        (CLUSTER_ON_OFF, 0x0000, TYPE_BOOLEAN) => flag("on_off_state", u8_value()? != 0),
         // Hidden kinds (not in `MeasureEvent::lines`), read by the model's reading only (spec 097).
         (CLUSTER_ON_OFF, ATTR_CLICKS, TYPE_UINT8) => number("clicks", f64::from(u8_value()?), ""),
         (CLUSTER_MULTISTATE, ATTR_PRESENT_VALUE, TYPE_UINT16) => {
@@ -595,7 +595,7 @@ pub const REPORTING: [ReportingCluster; 13] = [
     },
     ReportingCluster {
         cluster: CLUSTER_ON_OFF,
-        name: "light_state",
+        name: "on_off_state",
         attributes: &[record(0x0000, TYPE_BOOLEAN, 0, 3600, None)],
     },
     ReportingCluster {

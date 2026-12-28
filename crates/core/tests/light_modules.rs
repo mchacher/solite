@@ -65,9 +65,9 @@ fn module(n: u8) -> Module {
 
 fn device(m: &Module) -> Value {
     let mut data = vec![if m.silent {
-        ("state", "light_state", "boolean", Value::Null, None)
+        ("state", "on_off_state", "boolean", Value::Null, None)
     } else {
-        ("state", "light_state", "boolean", json!(m.on), Some(T0))
+        ("state", "on_off_state", "boolean", json!(m.on), Some(T0))
     }];
     if m.measures {
         data.push(("power", "power", "number", json!(3), Some(T0)));
@@ -82,7 +82,7 @@ fn device(m: &Module) -> Value {
             "category": category,
         })
     };
-    let mut orders = vec![order(0, "state", "light_toggle", m.toggle)];
+    let mut orders = vec![order(0, "state", "toggle_power", m.toggle)];
     if let Some((min, max)) = m.dims {
         let mut brightness = order(1, "brightness", "set_brightness", "number");
         brightness["min"] = json!(min);

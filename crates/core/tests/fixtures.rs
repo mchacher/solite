@@ -81,13 +81,13 @@ fn scenario() -> String {
     for i in 34..50u8 {
         events.push(
             json!({"at": format!("{}s", 90 + u32::from(i - 34)), "device": format!("light{i}"),
-            "do": "report", "light_state": "on"}),
+            "do": "report", "on_off_state": "on"}),
         );
     }
     for i in 34..38u8 {
         events.push(
             json!({"at": format!("{}s", 110 + u32::from(i - 34)), "device": format!("light{i}"),
-            "do": "report", "light_state": "off"}),
+            "do": "report", "on_off_state": "off"}),
         );
     }
     let scenario = json!({

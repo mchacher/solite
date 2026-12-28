@@ -133,14 +133,24 @@ jobs:
           SOLITE_UPDATE_KEY: ${{ secrets.SOLITE_UPDATE_KEY }}
           SOLITE_UPDATE_KEY_PREVIOUS: ${{ secrets.SOLITE_UPDATE_KEY_PREVIOUS }}
         run: |
+          # The lowest version a box may update from (docs/release.md), committed while it applies.
+          set --
+          if [ -f release/min-version ]; then
+            min_version=$(cat release/min-version)
+            if [ -z "$min_version" ]; then
+              echo "::error::release/min-version is empty: write the version or remove the file (see docs/release.md)"
+              exit 1
+            fi
+            set -- --min-version "$min_version"
+          fi
           if [ -f release/update-key.bridge ]; then
             # A bridging release: the old key signs, the new one is checked against the public key.
             sh scripts/release.sh "${GITHUB_REF_NAME#v}" --key-env SOLITE_UPDATE_KEY_PREVIOUS \
               --next-key-env SOLITE_UPDATE_KEY \
-              --prebuilt "$RUNNER_TEMP/firmware" --out "$RUNNER_TEMP/release"
+              --prebuilt "$RUNNER_TEMP/firmware" --out "$RUNNER_TEMP/release" "$@"
           else
             sh scripts/release.sh "${GITHUB_REF_NAME#v}" --key-env SOLITE_UPDATE_KEY \
-              --prebuilt "$RUNNER_TEMP/firmware" --out "$RUNNER_TEMP/release"
+              --prebuilt "$RUNNER_TEMP/firmware" --out "$RUNNER_TEMP/release" "$@"
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

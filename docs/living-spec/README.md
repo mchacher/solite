@@ -535,18 +535,18 @@ Lumi's structure (the battery voltage of Aqara devices, tag 0x01 of Basic 0xFF01
 0xFCC0 0x00F7, with or without Lumi's manufacturer code 0x115F, shown `0x00158D0001234567 voltage
 2.95 V`; any other manufacturer-specific frame is ignored), and named as
 in Sowel: `temperature` (°C), `humidity` (%), `pressure` (hPa), `luminosity` (lx), `motion`,
-`light_state`, `light_brightness` (%), `light_color_temp` (mired), the parts of a colour
+`on_off_state`, `light_brightness` (%), `light_color_temp` (mired), the parts of a colour
 `color_x`, `color_y` (0 to 1, four decimals), `color_hue` (°), `color_saturation` (%), `battery`
 (%), `voltage` (V, a battery's), `mains_voltage` (V, 1 decimal), `power_factor` (−1 to 1, 2
 decimals), `energy_total` (kWh, 3 decimals), and `alarm`, `tamper` (IAS zone notifications, sent by enrolled alarm
-devices), and `action` (a remote's On/Off, Level and Scenes commands, shown `action toggle`; its output clusters are bound and the `reporting:` line lists it as `action`); booleans are shown `motion true`, `light_state on`. A colour bulb's reporting is set up
+devices), and `action` (a remote's On/Off, Level and Scenes commands, shown `action toggle`; its output clusters are bound and the `reporting:` line lists it as `action`); booleans are shown `motion true`, `on_off_state on`. A colour bulb's reporting is set up
 for its colour temperature and X/Y (`light_color` in the `reporting:` line). The banner and the radio's lines come first, as with `--pair`.
 Invalid values and
 implausible ones (temperature outside −50 to 150 °C, humidity outside 0 to 100 %, a colour
 temperature of 0 or above 1000 mireds, X or Y above `0xFEFF`, a hue or saturation of 255, a mains
 voltage of 0xFFFF or above 500 V, a power factor of 0x80 or beyond ±100) are not shown.
 `--listen` shows what the radio reads, before the model's reading: an Aqara door sensor
-shows `light_state on` when it opens, and its device data (below) say `contact false`; the click
+shows `on_off_state on` when it opens, and its device data (below) say `contact false`; the click
 count and the multistate value of an Aqara mini switch and the raw illuminance of an Aqara motion
 sensor are read but not shown.
 A device is shown by its 64-bit address, or by its network address when the radio does not know
@@ -575,7 +575,7 @@ equipment's data), so a device heard during the wait shows the real date and sta
 
 Its data (`DeviceData`), one per measure, are named as Sowel's Zigbee2MQTT plugin names them:
 `temperature` (°C), `humidity` (%), `pressure` (hPa), `illuminance` (luminosity, lx), `occupancy`
-(motion), `state` (light_state), `brightness` (0 to 254), `color_temp` (light_color_temp, mired),
+(motion), `state` (on_off_state), `brightness` (0 to 254), `color_temp` (light_color_temp, mired),
 `color` (light_color, type `json`), `battery` (%), `voltage` (mV, a battery's; V, the mains', see
 below), and for a metering plug `power` (W, Electrical Measurement `0x0B04` ActivePower, else
 Metering `0x0702` InstantaneousDemand; one `power` when a device has both), `energy` (Wh used since
@@ -586,7 +586,7 @@ unit); each with its last `value` and `lastUpdated`. Sowel's names (its Zigbee2M
 `energy` has the category `energy`, `energy_total` and `power_factor` `generic`.
 
 A relay with two outputs or more (see "Pairs a device") has, for the output on endpoint
-`n`, the data `state_l<n>` (light_state) and the order `state_l<n>` (light_toggle, `ON` / `OFF`)
+`n`, the data `state_l<n>` (on_off_state) and the order `state_l<n>` (toggle_power, `ON` / `OFF`)
 instead of `state`, as Sowel's Zigbee2MQTT plugin names a Sonoff MINI DUO's two outputs
 (`state_l1`, `state_l2`); they come before its other data under the bound of 8; each output's
 reports set its own data and each order goes to its own endpoint, and the device's kept endpoint
@@ -638,7 +638,7 @@ change of 0.1 °C for the second. `color` is Zigbee2MQTT's colour object, at mos
 and `saturation` (0 to 100): the colour measures of one message replace their fields once (one
 `device.data.updated`), and a message carrying X/Y and no hue/saturation drops hue and saturation
 (and the reverse), so the object never mixes two colours. Its orders (`DeviceOrder`): `state`
-(light_toggle, `ON` / `OFF`) for an on/off device, `brightness` (set_brightness, 0 to 254) for a
+(toggle_power, `ON` / `OFF`) for an on/off device, `brightness` (set_brightness, 0 to 254) for a
 dimmable one, `color_temp` (set_color_temp, 150 to 500) and `color` (set_color, type `json`) for a
 colour one (every device with the colour cluster, a tunable white bulb included), and for a
 shutter `state` (shutter_move, type `text`: `OPEN`, `CLOSE` or `STOP`, any case; anything else is
@@ -666,8 +666,10 @@ it adds the table's data next to the old ones: a door sensor kept as a light the
 `contact`, both following its reports, and is proposed as a switch while its order is there: delete
 it and pair it again).
 
-A `devices.json` that holds Sowel's names of the on/off reading and order (`on_off_state`,
-`toggle_power`) is read with the box's (`light_state`, `light_toggle`), which it writes and serves.
+The on/off reading of a device is `on_off_state` and the order that switches it `toggle_power`,
+Sowel's names since its 1.109.0, for a lamp, a plug, a valve or a pump alike. A `devices.json`, or a
+restored backup, that holds the former names (`light_state`, `light_toggle`) is read with these, and
+is written with them from then on.
 
 The host keeps them in `devices.json` in its data folder (owner-only): a device paired, renamed
 or deleted is written within 2 seconds under `--serve` (a burst of changes gives one write) and at
@@ -991,6 +993,10 @@ A box becomes an annex of a Sowel: the box stays the owner of its annex and its 
 same attached or not; Sowel shows and operates it (decision D125, which replaces D91's read-only
 part). The box needs to know nothing of Sowel but the pairing.
 
+The box's on/off reading and order are `on_off_state` and `toggle_power`. A Sowel older than 1.109.0
+does not know these names: it does not count the box's lamps as lights and its "all lights" skips
+them (a known limit).
+
 - **The pairing code**: `POST /api/v1/system/sowel/pairing-code` (Solite's, behind the gate, an
   empty body or `{}`) answers 201 `{code, expiresAt}`: 6 digits, valid 5 minutes, one at a time (a
   new code replaces the old one), kept in RAM only. 409 `Already attached to Sowel` while attached.
@@ -1261,7 +1267,7 @@ enabled and disabled (see "Shows the home in the browser").
   `door` also a `generic` reading, its end-state word) and the shutter's orders (`position`,
   `state`, `target_position`; the cover also the `shutter*` keys); the `gate` binds its trigger
   (`R1` to `R4`, `command`, `gate_trigger`, or an on/off relay order) under the alias `command` and
-  a `contact_door` or `generic` reading; the `pool_pump` binds its relay (data `light_state` and
+  a `contact_door` or `generic` reading; the `pool_pump` binds its relay (data `on_off_state` and
   `generic`, orders `state`, `on`, `R1` to `R4`, `power1` to `power4`, an `R1` keeping its key as
   alias). `POST /api/v1/equipments` with `deviceIds` binds a gate's orders under `command` (the
   first; the next keep their key, a key already taken is skipped). A gate's first data binding is
@@ -1283,7 +1289,7 @@ enabled and disabled (see "Shows the home in the browser").
   awnings, the pool covers and the pool pumps are in no shutter or light count. The `water_heater` binds `state` (its relay's
   `state`, `on`, `R1` to `R4` orders), `power`, `energy` (the Wh since the previous report, as in Sowel) and its water temperature, aliased
   `water_temperature` (its category is `temperature_water`, which keeps it out of the room's average); the `heater` binds its relay
-  (data `light_state` and `generic`, orders `state`, `on`, `R1` to `R4`, the channels aliased
+  (data `on_off_state` and `generic`, orders `state`, `on`, `R1` to `R4`, the channels aliased
   `state`), relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
   `battery` and `generic` data and the orders `state`, `irrigation_duration`, `irrigation_interval`,
   `irrigation_capacity`, `total_number` and `auto_close_when_water_shortage`, aliased `status`,
@@ -1341,12 +1347,11 @@ enabled and disabled (see "Shows the home in the browser").
   `Equipment fields too large (1024 bytes each, 8192 in all)`; at load, a field of the wrong shape
   or past a bound is dropped with a warning.
 - **A light on several modules is one light** (spec 122, Sowel's rule). A module of a
-  `light_onoff`, `light_dimmable` or `light_color` equipment is a device's `light_toggle` /
-  `toggle_power` order (the button) or its numeric `set_brightness` one (the slider), one per alias.
+  `light_onoff`, `light_dimmable` or `light_color` equipment is a device's `toggle_power` order (the button) or its numeric `set_brightness` one (the slider), one per alias.
   With two modules or more, the light is on when one of them is, on every surface (page, row, tile,
   sheet, phone, the zone's card on the dashboard) and in a recipe's `get(slot, "state")`; a module's
   reading is the data of the same device and key as its order, else that device's only
-  `light_state`; an offline module's reading is left out unless all are offline; when none of those
+  `on_off_state`; an offline module's reading is left out unless all are offline; when none of those
   says on or off the light is unknown (a dash, `null` in a recipe). The room's own count,
   `lightsOn`, also counts a light whose only module on is offline, as in Sowel. One press, or a recipe's
   `order(slot, "state", "ON" | "OFF")`, sends the same target to every module, the first one first
@@ -1387,7 +1392,11 @@ enabled and disabled (see "Shows the home in the browser").
   categories), or none (battery only). A colour bulb (cluster `0x0300`) is `light_color` with
   `state` and `brightness` bound both ways and the orders `color_temp` and `color`; its colour and
   colour temperature readings are not bound. Bindings are under Sowel's
-  aliases, `state_2` for a second `state`, at most 8 of each kind. A relay with two outputs or more
+  aliases, `state_2` for a second `state`, at most 8 of each kind. On a thermostat, a thermostat
+  device's `toggle_power` order is `power`, and that of a relay (it reads `on_off_state` and has no
+  setpoint: a plug's) `state`. A thermostat's `on_off_state` reading is bound from a thermostat
+  device only, under `state`: its tile, its sheet and the room's heating then offer "Turn off" while
+  it is on. A relay with two outputs or more
   is proposed as one `switch` per output, each bound to its output's `state_l<n>` data and order
   under `state` and named `<device name> L<n>`: the answer is the first one, with a field `more`
   listing the others (absent for any other device); one with a brightness or a colour is proposed
@@ -1450,15 +1459,18 @@ enabled and disabled (see "Shows the home in the browser").
 - **Zone orders** (spec 072): `POST /api/v1/zones/:id/orders/:orderKey {"value"?: ...}` sends one
   order to every enabled equipment of the zone and of the zones under it, as Sowel's
   `executeZoneOrder`, and answers 200 `{"executed": n, "errors": n}`. The keys and what they send:
-  `allLightsOn` / `allLightsOff` (lights; `ON` / `OFF` on every `light_toggle` binding),
+  `allLightsOn` / `allLightsOff` (lights; `ON` / `OFF` on every `toggle_power` binding),
   `allLightsBrightness` (dimmable and colour lights; `set_brightness`, the value from the body,
   to every dimmer of a light, each at its share: see "A light on several modules is one light"),
   `allShuttersOpen` / `allShuttersStop` / `allShuttersClose` (shutters; the first `shutter_move`;
   `OPEN`, `STOP`, `CLOSE`), `allAwningsRetract` / `allAwningsStop` / `allAwningsExtend` (awnings; the
   same `shutter_move` and values: an awning is no shutter and a shutter no awning) and
   `allThermostatsSetpoint` (thermostats; `set_setpoint`, the value from
-  the body); `allThermostatsPowerOn|Off` is accepted and reaches nothing (`executed: 0`), the
-  thermostat having no power order; `allHeatersMode` is
+  the body); `allThermostatsPowerOn|Off` (thermostats; `true` / `false`) reaches a thermostat's own
+  on/off only, the `toggle_power` order of a thermostat device (one with a setpoint) bound under
+  `power`: the relay of a plug bound beside it is under `state` and is left alone, and a zone with
+  no such thermostat answers `executed: 0` (none of the models of the table has an on/off; a
+  thermostat with the On/Off cluster has one); `allHeatersMode` is
   accepted and reaches nothing either, though the box has heaters: a heater's order comes from its
   wiring, which the box does not carry for zone orders.
   Checks, in order: 404 `Zone not found`, 400 `Invalid zone order key: <key>`, 400 `Zone order
@@ -1669,8 +1681,7 @@ Sowel does not have; a data or order category of the catalogue whose type, unit,
 or way of counting is not Sowel's (a unit kept apart is listed under **Meaning deviations**); a data
 or order category, data type, status, power source, family, event, settings key, route or JSON
 field of a device, zone, aggregation, equipment, binding or recipe that Sowel does not have and
-that `docs/sowel-subset.md` does not list as a deviation or a former name (`light_state` and
-`light_toggle`, issue #237); a deviation row that is stale or whose
+that `docs/sowel-subset.md` does not list as a deviation or a former name; a deviation row that is stale or whose
 decision does not exist; a table of `docs/sowel-subset.md` that differs from the code. The
 interfaces checked include `ComputedDataEntry` (the energy counters' `computedData`, spec 096). Its last
 line: `sowel contract: OK (...)`, naming what it was checked against.
@@ -2434,7 +2445,8 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   driving it as a pill. A zone tile covers the zone and its sub-zones: lights (how many on, all
   on, all off, the brightness when every light dims), shutters (how many open and their mean
   position, open and close all, stop when every one can), heating (mean temperature, on and off
-  when a thermostat of the zone has an order of category `toggle_power`, the setpoint stepper),
+  when a thermostat of the zone has its own on/off, a `toggle_power` order under `power`, the
+  setpoint stepper),
   sensors (a smoke then a leak alert first, in red, on the tile, the phone's card and its sheet;
   then the mean temperature and humidity; an offline sensor is left out); "No equipment" when the zone has none of
   the family. An equipment offline keeps its last values, as in Sowel. On a phone, Sowel's cards: a tap
@@ -2867,12 +2879,12 @@ pairing is open) and `report` (measures by Sowel category, allowed per kind), at
 | ---- | ------------- | ----- |
 | `temperature-humidity` | eWeLink TH01 (Sonoff SNZB-02) | temperature, humidity, battery; asleep except 10 s after joining or reporting |
 | `motion` | eWeLink MS01 (Sonoff SNZB-03) | enrolled at pairing; then `alarm true` on motion, and `alarm false` 60 s of scenario time later |
-| `relay` | SONOFF ZBMINIR2 | `light_state on` / `off` after an On, Off or Toggle command |
-| `color-light` | TEST CLR01 (synthetic colour bulb, mains) | `light_state`, `light_brightness`, `light_color_temp`, `color_x`/`color_y` (and `color_hue`/`color_saturation` when read) after its commands (on/off, level, colour temperature, XY, hue and saturation, applied even when off); a report takes `light_state`, `color_temp` (150 to 500) and `color` (`{"x", "y"}`, 0 to 1, one message) |
+| `relay` | SONOFF ZBMINIR2 | `on_off_state on` / `off` after an On, Off or Toggle command |
+| `color-light` | TEST CLR01 (synthetic colour bulb, mains) | `on_off_state`, `light_brightness`, `light_color_temp`, `color_x`/`color_y` (and `color_hue`/`color_saturation` when read) after its commands (on/off, level, colour temperature, XY, hue and saturation, applied even when off); a report takes `on_off_state`, `color_temp` (150 to 500) and `color` (`{"x", "y"}`, 0 to 1, one message) |
 | `button` | TEST BTN01 (synthetic remote, battery, output clusters On/Off and Level) | once bound, the command a report's `action` names (`on`, `off`, `toggle`, `brightness_move_up`, `brightness_move_down`), the same one twice if the scenario says so |
 | `shutter` | TEST SHT01 (synthetic shutter, mains) | answers Up, Down, Stop and Go To Lift Percentage by moving 10 points a second towards its target (1 s of scenario time, shortened by `--speed`), reporting each step; starts closed; a report takes `position` (0 to 100, 100 open) and puts it there at once |
 | `thermostat` | TEST THM01 (synthetic thermostat, mains) | answers the read of its temperature and setpoint and the Write Attributes of the setpoint (the write is answered, then reported); a report takes `temperature` (the measured one) and `setpoint` (5 to 30 °C) |
-| `relay-duo` | SONOFF MINI-ZB2GS (Sonoff MINI DUO, two outputs on endpoints 1 and 2) | light_state on / off of the output an On, Off or Toggle was sent to, from its endpoint; a report takes light_state and endpoint (1 or 2, 1 by default) |
+| `relay-duo` | SONOFF MINI-ZB2GS (Sonoff MINI DUO, two outputs on endpoints 1 and 2) | on_off_state on / off of the output an On, Off or Toggle was sent to, from its endpoint; a report takes on_off_state and endpoint (1 or 2, 1 by default) |
 | `lumi-weather` | LUMI lumi.weather (Aqara WSDCGQ11LM) | temperature, humidity and pressure reports; `battery` is in millivolts and goes as Lumi's structure (Basic 0xFF01, frame control 0x1C, code 0x115F, the tags of a real sensor); refuses a Bind and a Configure Reporting (counted, none is sent by the host) |
 | `lumi-contact` | LUMI lumi.sensor_magnet.aq2 (Aqara MCCGQ11LM) | `contact` as an On/Off report (0 closed, 1 open); `battery` in millivolts as above |
 | `lumi-motion` | LUMI lumi.sensor_motion.aq2 (Aqara RTCGQ11LM) | `motion` as an Occupancy report with the bit set (never "no motion": only `true` is allowed), `illuminance` (lux as it is) as an Illuminance report; `battery` in millivolts |
@@ -2881,7 +2893,7 @@ pairing is open) and `report` (measures by Sowel category, allowed per kind), at
 | `radiator-valve` | Schneider Electric iTRV (Wiser valve, mains) | the thermostat's frames and writes; `battery` in millivolts as a Power Configuration voltage (100 mV), refusing the percentage in its Configure Reporting |
 | `odace-dimmer` | Schneider Electric NHPB/UNIDIM/1 | lists endpoints 21 then 3; the dimmer's answers come from endpoint 3 |
 | `legrand-shutter` | Legrand ` Shutter switch with neutral` and 3 NULs | the shutter's moves; refuses the Window Covering Configure Reporting without Legrand's code 0x1021, accepts it with the code |
-| `plug` | TEST PLG01 (synthetic metering plug, mains) | `light_state` after its commands; answers the reads of the scale (power and voltage divisor 10, current and energy divisor 1000, multipliers 1); a report takes `light_state`, `power` (W), `current` (A), `voltage` (V, 0 to 500), `power_factor` (−1 to 1) and `energy` (kWh, the counter) |
+| `plug` | TEST PLG01 (synthetic metering plug, mains) | `on_off_state` after its commands; answers the reads of the scale (power and voltage divisor 10, current and energy divisor 1000, multipliers 1); a report takes `on_off_state`, `power` (W), `current` (A), `voltage` (V, 0 to 500), `power_factor` (−1 to 1) and `energy` (kWh, the counter) |
 
 The simulated radio keeps its network and its devices in `solite-data/sim/` (or `--data`),
 apart from the real dongle's backup, so a second run resumes. Shipped scenarios:
@@ -3348,7 +3360,8 @@ The steps a maintainer follows are in `docs/release.md` (the `/solite-release` s
    (null, or `x.y.z`: a box below it goes through an intermediate release), "image": {"name",
    "size", "sha256" (of the `.sup`), "url"}}`, two spaces of indent. Solite's own JSON, not
    Sowel's (decision D63). A running box reads it (see "Updates itself from a signed file", "From a
-   release").
+   release"). The release workflow writes the committed `release/min-version` as `minVersion` when
+   the file is there (`docs/release.md`); a `.sup` chosen by hand carries no minimum.
 6. **Install** from the version badge of the Version page (Update to x.y.z), or a `.sup` chosen in its
    Updates card (see "Shows the home in the browser"),
    or `POST` the `.sup` to `/api/v1/system/update` with the token. A box never flashed with Solite

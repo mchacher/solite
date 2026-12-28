@@ -16,10 +16,7 @@ const LAMP_ORDERS: [&str; 3] = ["set_brightness", "set_color", "set_color_temp"]
 const METERING: [&str; 4] = ["power", "energy", "voltage", "current"];
 
 fn is_toggle(order: &DeviceOrder) -> bool {
-    matches!(
-        order.category.as_deref(),
-        Some("light_toggle" | "toggle_power")
-    )
+    order.category.as_deref() == Some("toggle_power")
 }
 
 fn is_dimmer(order: &DeviceOrder) -> bool {
@@ -203,9 +200,9 @@ fn says(value: &Value) -> Option<bool> {
 
 /// What a light on several modules says: on when one module is on, `Null` when none of them says on
 /// or off. A module's reading is the data binding of the same device and key as its order, else the
-/// only `light_state` binding of that device. An offline module's reading is left out, unless every
+/// only `on_off_state` binding of that device. An offline module's reading is left out, unless every
 /// module is offline. `None` below two modules, or when no reading is bound.
-pub fn light_state(devices: &Devices, item: &StoredEquipment) -> Option<Value> {
+pub fn on_off_state(devices: &Devices, item: &StoredEquipment) -> Option<Value> {
     let modules = modules(devices, item, is_toggle);
     let gone = |m: &Module| m.device.status == DeviceStatus::Offline;
     let all_gone = modules.iter().all(gone);
@@ -221,7 +218,7 @@ pub fn light_state(devices: &Devices, item: &StoredEquipment) -> Option<Value> {
             .find(|(_, data)| data.key == module.order.key)
             .or_else(|| {
                 let mut states =
-                    own().filter(|(b, data)| item.category_of(b, data) == "light_state");
+                    own().filter(|(b, data)| item.category_of(b, data) == "on_off_state");
                 let first = states.next();
                 first.filter(|_| states.next().is_none())
             });

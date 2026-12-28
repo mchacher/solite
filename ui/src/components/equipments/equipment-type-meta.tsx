@@ -61,17 +61,17 @@ export const SOLITE_EQUIPMENT_TYPES: EquipmentType[] = [
 ];
 
 export const EQUIPMENT_TYPE_CATEGORIES: Partial<Record<EquipmentType, DataCategory[]>> = {
-  light_onoff: ["light_state"],
-  light_dimmable: ["light_state", "light_brightness"],
-  light_color: ["light_state", "light_brightness", "light_color"],
+  light_onoff: ["on_off_state"],
+  light_dimmable: ["on_off_state", "light_brightness"],
+  light_color: ["on_off_state", "light_brightness", "light_color"],
   shutter: ["shutter_position"],
-  switch: ["light_state"],
+  switch: ["on_off_state"],
   // Spec 135 in Sowel: the on/off relay is the discriminator, the water temperature an extra.
-  water_heater: ["light_state"],
+  water_heater: ["on_off_state"],
   // Sowel's list without `pilot_wire_mode` (spec 084: the pilot wire is not ported).
-  heater: ["generic", "light_state"],
-  // Sowel matches a valve by vendor keys (flow, irrigation); Solite's relay gives `light_state`.
-  water_valve: ["light_state"],
+  heater: ["generic", "on_off_state"],
+  // Sowel matches a valve by vendor keys (flow, irrigation); Solite's relay gives `on_off_state`.
+  water_valve: ["on_off_state"],
   // Sowel's list: the main meter is matched by its energy alone (an appliance has no entry:
   // any device fits it).
   energy_meter: ["energy", "power"],

@@ -115,8 +115,8 @@ struct RawEvent {
     battery: Option<Value>,
     motion: Option<Value>,
     contact: Option<Value>,
-    light_state: Option<Value>,
-    /// The output a `light_state` is for, `relay-duo` only (spec 093).
+    on_off_state: Option<Value>,
+    /// The output a `on_off_state` is for, `relay-duo` only (spec 093).
     endpoint: Option<Value>,
     color_temp: Option<Value>,
     color: Option<Value>,
@@ -334,12 +334,12 @@ fn allows(kind: Kind, field: &str) -> bool {
         Kind::TemperatureHumidity => matches!(field, "temperature" | "humidity" | "battery"),
         Kind::Motion => matches!(field, "motion" | "battery"),
         Kind::Contact => matches!(field, "contact" | "battery"),
-        Kind::Relay | Kind::Dimmer | Kind::RelayDuo => field == "light_state",
+        Kind::Relay | Kind::Dimmer | Kind::RelayDuo => field == "on_off_state",
         Kind::Plug => matches!(
             field,
-            "light_state" | "power" | "current" | "energy" | "voltage" | "power_factor"
+            "on_off_state" | "power" | "current" | "energy" | "voltage" | "power_factor"
         ),
-        Kind::ColorLight => matches!(field, "light_state" | "color_temp" | "color"),
+        Kind::ColorLight => matches!(field, "on_off_state" | "color_temp" | "color"),
         Kind::Button => field == "action",
         Kind::Shutter => field == "position",
         Kind::Thermostat => matches!(field, "temperature" | "setpoint"),
@@ -351,7 +351,7 @@ fn allows(kind: Kind, field: &str) -> bool {
         Kind::LumiLeak => matches!(field, "water_leak" | "battery"),
         Kind::LumiButton => matches!(field, "action" | "battery"),
         Kind::RadiatorValve => matches!(field, "temperature" | "setpoint" | "battery"),
-        Kind::OdaceDimmer => field == "light_state",
+        Kind::OdaceDimmer => field == "on_off_state",
         Kind::LegrandShutter => field == "position",
     }
 }
@@ -403,7 +403,7 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
         ("battery", spec.battery),
         ("motion", spec.motion),
         ("contact", spec.contact),
-        ("light_state", spec.light_state),
+        ("on_off_state", spec.on_off_state),
         ("color_temp", spec.color_temp),
         ("color", spec.color),
         ("action", spec.press),
@@ -599,7 +599,7 @@ fn event_of(value: Value, i: usize, devices: &[DeviceSpec]) -> Result<Event, Str
                         report.power_factor = Some(number_in(&value, -1.0, 1.0, &path)?);
                     }
                     _ => {
-                        report.light_state = Some(match value.as_str() {
+                        report.on_off_state = Some(match value.as_str() {
                             Some("on") => true,
                             Some("off") => false,
                             _ => return Err(format!("{path}: must be \"on\" or \"off\"")),

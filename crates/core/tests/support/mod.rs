@@ -302,7 +302,7 @@ impl Rig {
         self.device(last)
     }
 
-    /// A relay: the boolean `state` (a `light_state`) and its order; mains powered.
+    /// A relay: the boolean `state` (a `on_off_state`) and its order; mains powered.
     pub fn relay(&mut self, last: u8) -> String {
         let e = eui(last);
         self.home.devices.announced(e, 0x8C, self.now);
@@ -411,7 +411,7 @@ pub fn motion(last: u8, on: bool) -> MeasureEvent {
 }
 
 pub fn state(last: u8, on: bool) -> MeasureEvent {
-    event(last, "light_state", Value::Bool(on), "")
+    event(last, "on_off_state", Value::Bool(on), "")
 }
 
 /// A device written as JSON, mains powered unless `battery`, last seen at `T0`, with data given

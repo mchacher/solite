@@ -41,7 +41,7 @@ The categories the device catalog gives a device's data (Sowel's `DataCategory`)
 | `contact_door` | IAS contact zones, and the On/Off attribute of an Aqara door sensor (table of known models) (Sowel's Zigbee2MQTT plugin gives `contact` this category) |
 | `water_leak` | IAS water leak zones |
 | `smoke` | IAS fire zones |
-| `light_state` | On/off cluster (0x0006) |
+| `on_off_state` | On/off cluster (0x0006) |
 | `light_brightness` | Level cluster (0x0008) |
 | `light_color_temp` | Color Control cluster (0x0300), colour temperature in mireds |
 | `light_color` | Color Control cluster (0x0300), the `color` object (type `json`) |
@@ -77,7 +77,7 @@ The categories of a device's orders (Sowel's `OrderCategory`).
 
 | Category | Why |
 | -------- | --- |
-| `light_toggle` | On/off cluster: on, off, toggle |
+| `toggle_power` | On/off cluster: on, off, toggle |
 | `set_brightness` | Level cluster: move to level |
 | `set_color_temp` | Color Control cluster: move to color temperature |
 | `set_color` | Color Control cluster: move to color, move to hue and saturation |
@@ -368,12 +368,10 @@ set to "Measures only" (its spec 263), a setting the box does not have.
 ## Former names
 
 Names Solite has that Sowel renamed, until Solite follows. The new name gives the meaning the
-catalog is held to.
+catalog is held to. There is none.
 
 | Kind | Name | Sowel's name | Issue |
 | ---- | ---- | ------------ | ----- |
-| union DataCategory | `light_state` | `on_off_state` | #237 |
-| union OrderCategory | `light_toggle` | `toggle_power` | #237 |
 
 ## Meaning deviations
 
@@ -586,8 +584,8 @@ test reads), each kept by D75 or D74:
   generic slot validation: each of its recipes checks itself), then the script's `validate`.
 - **`onZone(alias, fn)`** is called on every `zone.data.changed` of the instance's zone with the
   aggregate's current value, for `motion`, `luminosity` and `motionSensors`; **`get` and `order`**
-  take a slot name only (never an id), read the data of category `light_state` first for the alias
-  `state`, and send through a `light_toggle` or `toggle_power` binding first, as Sowel's helpers do;
+  take a slot name only (never an id), read the data of category `on_off_state` first for the alias
+  `state`, and send through a `toggle_power` binding first, as Sowel's helpers do;
   the `state` and `brightness` of a light on several modules cover them all, as Sowel's (D154), and
   an unknown light reads `null`, where Sowel's `isAnyLightOn` says off.
 

@@ -991,7 +991,7 @@ impl Devices {
                     && has_contact
                     && data.iter().any(|d| d.key == "state")
                 {
-                    measures.extend(event.measures.iter().filter(|m| m.kind == "light_state"));
+                    measures.extend(event.measures.iter().filter(|m| m.kind == "on_off_state"));
                 }
                 read = MeasureEvent {
                     sender: event.sender,
@@ -1044,8 +1044,8 @@ impl Devices {
                 continue;
             };
             // An On/Off report goes to its output's data when the device has outputs (spec 093).
-            let key = if measure.kind == "light_state" {
-                match light_state_key(data, event.endpoint, key) {
+            let key = if measure.kind == "on_off_state" {
+                match on_off_key(data, event.endpoint, key) {
                     Some(key) => key,
                     None => continue,
                 }
@@ -1495,7 +1495,7 @@ fn colour_field(kind: &str) -> Option<&'static str> {
 /// The data an On/Off report sets (spec 093, R3.1): a device with no output data sets its
 /// `state` (`plain`), as before; a device with outputs sets the one of the report's endpoint, and
 /// a report from an endpoint that is none of them sets nothing.
-fn light_state_key(data: &[DeviceData], endpoint: u8, plain: &'static str) -> Option<&'static str> {
+fn on_off_key(data: &[DeviceData], endpoint: u8, plain: &'static str) -> Option<&'static str> {
     if !data
         .iter()
         .any(|d| catalog::output_endpoint(&d.key).is_some())

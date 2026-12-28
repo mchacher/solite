@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
-import { fixtures, mockApi } from "../../test-utils";
+import { deviceWithData, fixtures, mockApi } from "../../test-utils";
 import { AddBindingModal } from "./AddBindingModal";
 
 afterEach(() => {
@@ -154,5 +154,39 @@ describe("AddBindingModal (spec 030, R4)", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("dialog").parentElement!);
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("AddBindingModal on a thermostat (spec 126)", () => {
+  const relay = () =>
+    deviceWithData("r", "Relay", [["state", "on_off_state", "boolean"]], {}, [
+      { key: "state", category: "toggle_power" },
+    ]);
+  const thermostatWithOnOff = () =>
+    deviceWithData(
+      "t",
+      "Valve head",
+      [
+        ["setpoint", "setpoint"],
+        ["state", "on_off_state", "boolean"],
+      ],
+      {},
+      [{ key: "state", category: "toggle_power" }],
+    );
+
+  const suggested = async (name: string) => {
+    await pickDevice(name);
+    fireEvent.click(screen.getByRole("button", { name: /state/ }));
+    return alias().value;
+  };
+
+  it("suggests state for a plug's relay, never the thermostat's power", async () => {
+    setup({ mode: "order", equipmentType: "thermostat" }, [relay()]);
+    expect(await suggested("Relay")).toBe("state");
+  });
+
+  it("suggests power for the on/off of a thermostat device", async () => {
+    setup({ mode: "order", equipmentType: "thermostat" }, [thermostatWithOnOff()]);
+    expect(await suggested("Valve head")).toBe("power");
   });
 });

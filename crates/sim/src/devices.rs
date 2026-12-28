@@ -178,8 +178,8 @@ pub struct DeviceReport {
     pub motion: Option<bool>,
     /// True when closed, `contact` only: the zone's alarm bit is set when it opens.
     pub contact: Option<bool>,
-    pub light_state: Option<bool>,
-    /// The output a `light_state` is for, `relay-duo` only (1 or 2); `None`: the first (spec 093).
+    pub on_off_state: Option<bool>,
+    /// The output a `on_off_state` is for, `relay-duo` only (1 or 2); `None`: the first (spec 093).
     pub endpoint: Option<u8>,
     /// A colour temperature in mireds (150 to 500), `color-light` only.
     pub color_temp: Option<u16>,

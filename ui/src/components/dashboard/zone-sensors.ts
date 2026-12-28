@@ -43,8 +43,13 @@ export function summarizeZoneSensors(equipments: EquipmentWithDetails[]): ZoneSe
   };
 }
 
-/** Whether "Turn on" and "Turn off" reach a thermostat of the zone: the zone's order goes by category. */
+/**
+ * Whether "Turn on" and "Turn off" reach a thermostat of the zone: the zone's order goes to its own
+ * on/off, bound under `power` (a plug's relay beside it is under `state`, spec 126).
+ */
 export const zoneHasThermostatSwitch = (equipments: readonly EquipmentWithDetails[]): boolean =>
   equipments.some(
-    (eq) => eq.type === "thermostat" && eq.orderBindings.some((o) => o.category === "toggle_power"),
+    (eq) =>
+      eq.type === "thermostat" &&
+      eq.orderBindings.some((o) => o.category === "toggle_power" && o.alias === "power"),
   );

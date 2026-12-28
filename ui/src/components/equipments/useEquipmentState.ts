@@ -53,7 +53,7 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
     equipment.type === "energy_production_meter";
   const isAppliance = equipment.type === "appliance";
 
-  // `light_state` is the canonical ON/OFF data category of every relay-style equipment.
+  // `on_off_state` is the canonical ON/OFF data category of every relay-style equipment.
   const stateBinding: DataBindingWithValue | null =
     relayStateBinding(equipment.dataBindings) ?? null;
   // A light on several modules is on when one of them is (spec 122).

@@ -204,7 +204,7 @@ fn unavailable_categories(index: &Index<'_>, item: &StoredEquipment) -> BTreeSet
             continue;
         };
         let category = item.category_of(binding, data);
-        if category == "light_state" && !item.equipment.kind.is_light() {
+        if category == "on_off_state" && !item.equipment.kind.is_light() {
             continue;
         }
         if category == "shutter_position" && item.equipment.kind != EquipmentType::Shutter {
@@ -259,7 +259,7 @@ fn accumulate(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipment) {
             "contact_window" => sum.open_windows += u32::from(open(value)),
             "water_leak" => sum.water_leak |= active(value),
             "smoke" => sum.smoke |= active(value),
-            "light_state" if kind.is_light() => {
+            "on_off_state" if kind.is_light() => {
                 has_light_state = true;
                 light_on |= active(value);
             }
@@ -286,7 +286,7 @@ fn accumulate(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipment) {
 
 /// What one water valve adds (`accumulateWaterValve`): 1 to the total, and 1 to the open count
 /// when its binding aliased `state` is on (found by alias: some valves publish their state as a
-/// `light_state`). The flow sum is not kept: nothing produces a flow yet.
+/// `on_off_state`). The flow sum is not kept: nothing produces a flow yet.
 fn accumulate_water_valve(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipment) {
     sum.water_valves_total += 1;
     let is_open = item
