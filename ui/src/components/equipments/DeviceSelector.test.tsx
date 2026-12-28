@@ -235,6 +235,15 @@ describe("DeviceSelector channel picker (spec 093)", () => {
     ]);
   });
 
+  it.each(["heater", "water_heater", "water_valve"] as const)(
+    "shows the picker of a two-output relay for a %s",
+    async (type) => {
+      await ticked(type, [DUO]);
+      expect(screen.getByText("Pick the channel to bind")).toBeTruthy();
+      expect(screen.getByText("(state_l2)")).toBeTruthy();
+    },
+  );
+
   it("shows the picker for a gate, with its two trigger candidates", async () => {
     await ticked("gate", [DUO]);
     expect(screen.getByText("Pick the channel to bind")).toBeTruthy();

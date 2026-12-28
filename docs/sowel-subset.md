@@ -363,7 +363,10 @@ Differences of value in the multi-output relays (D119), no new name: a relay's o
 model-specific names (`left`, `right`, Tuya's remapped channels) are not produced; at most 4
 outputs; the equipment form's picker does not hide a channel already bound (Sowel's
 `freeCandidates`), ticks the first channel of a device with several until another is picked
-(Sowel ticks none), and its solar-panel labels are not ported.
+(Sowel ticks none), and its solar-panel labels are not ported. A `heater` and a `water_valve` bind
+one output of such a relay, with the same picker, where Sowel's heater takes every point of the
+device and its valve is key-driven; a `water_heater` binds one output as Sowel's, and keeps the
+device's other readings (D148).
 
 Differences of value in the authentication (D47 to D49, D105), none a new name: up to 8 accounts
 (see **Users**; no API token, no MFA: `trustedDeviceToken` is accepted and ignored); `preferences`

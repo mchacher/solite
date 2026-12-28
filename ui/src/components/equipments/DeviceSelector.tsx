@@ -17,6 +17,7 @@ import { getDevices, type DeviceWithData } from "../../api";
 import { apiErrorText } from "../../lib/api-error";
 import {
   CANDIDATE_BASED_TYPES,
+  ONE_OUTPUT_TYPES,
   computeBindingCandidates,
   type BindingCandidate,
 } from "../../lib/binding-candidates";
@@ -109,10 +110,11 @@ export function DeviceSelector({
 
   const compatible: DeviceWithData[] = allDevices.filter((d) => isCompatible(equipmentType, d));
 
-  /** The candidates of each device for the type (candidate-based types only). */
+  /** The candidates of each device for the type (the types that have channels). */
   const candidatesByDevice = useMemo(() => {
     const map = new Map<string, BindingCandidate[]>();
-    if (!CANDIDATE_BASED_TYPES.has(equipmentType)) return map;
+    if (!CANDIDATE_BASED_TYPES.has(equipmentType) && !ONE_OUTPUT_TYPES.has(equipmentType))
+      return map;
     for (const d of allDevices) {
       map.set(d.id, computeBindingCandidates(equipmentType, d.data ?? [], d.orders ?? []));
     }
