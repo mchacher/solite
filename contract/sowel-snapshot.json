@@ -1,14 +1,18 @@
 {
-  "commit": "c9b916c8",
+  "commit": "ed4bee44",
   "unions": {
     "DataCategory": [
       "action",
+      "appliance_door",
       "appliance_state",
       "battery",
+      "battery_power",
       "battery_runtime",
       "camera_detection",
+      "camera_detection_enabled",
       "camera_light_mode",
       "camera_monitoring",
+      "camera_presets",
       "camera_snapshot_url",
       "camera_stream_url",
       "co2",
@@ -16,6 +20,11 @@
       "contact_window",
       "cover_state",
       "current",
+      "cycle_energy",
+      "cycle_phase",
+      "cycle_progress",
+      "cycle_remaining_time",
+      "cycle_water",
       "display_brightness",
       "energy",
       "ev_at_home",
@@ -33,6 +42,7 @@
       "firmware_version",
       "gate_state",
       "generic",
+      "home_battery_level",
       "humidity",
       "humidity_other",
       "humidity_outdoor",
@@ -41,14 +51,16 @@
       "light_brightness",
       "light_color",
       "light_color_temp",
-      "light_state",
       "lock_state",
       "luminosity",
+      "media_channel",
       "media_input",
       "media_mute",
       "media_volume",
       "motion",
+      "motion_sensitivity",
       "noise",
+      "on_off_state",
       "operation_mode",
       "pilot_wire_mode",
       "pool_temperature_setpoint",
@@ -124,6 +136,7 @@
       "ev_charger",
       "gate",
       "heater",
+      "home_battery",
       "light_color",
       "light_dimmable",
       "light_onoff",
@@ -139,22 +152,28 @@
       "thermostat",
       "ups",
       "vmc",
+      "washing_machine",
       "water_heater",
       "water_valve",
       "weather",
-      "weather_forecast"
+      "weather_forecast",
+      "window"
     ],
     "OrderCategory": [
+      "delete_camera_preset",
       "display_wake",
       "ev_charge_start",
       "ev_refresh",
       "ev_wake",
       "gate_trigger",
-      "light_toggle",
+      "go_to_camera_preset",
+      "media_key",
+      "move_camera",
       "pool_cover_move",
       "pool_cover_position",
-      "pool_pump_toggle",
+      "save_camera_preset",
       "set_brightness",
+      "set_camera_detection_enabled",
       "set_camera_light_mode",
       "set_camera_monitoring",
       "set_color",
@@ -164,17 +183,18 @@
       "set_ev_charge_limit",
       "set_input",
       "set_language",
+      "set_motion_sensitivity",
       "set_operation_mode",
       "set_pilot_wire_mode",
       "set_pool_temperature_setpoint",
       "set_setpoint",
       "set_shutter_position",
+      "set_volume",
       "shutter_move",
       "solar_toggle",
       "toggle_mute",
       "toggle_power",
-      "trigger_camera_siren",
-      "valve_toggle"
+      "trigger_camera_siren"
     ],
     "PowerSource": [
       "battery",
@@ -223,10 +243,12 @@
     "DataBindingWithValue": [
       "alias",
       "category",
+      "contradicted",
       "defaultCategory",
       "deviceDataId",
       "deviceId",
       "deviceName",
+      "deviceOffline",
       "enumValues",
       "equipmentId",
       "freshnessBudgetMs",
@@ -235,18 +257,23 @@
       "key",
       "lastChanged",
       "lastUpdated",
+      "missing",
       "stale",
+      "suspect",
       "type",
       "unit",
       "value"
     ],
     "Device": [
+      "annexId",
       "createdAt",
       "id",
       "ieeeAddress",
       "integrationId",
       "lastSeen",
       "manufacturer",
+      "measuresOnly",
+      "missingSince",
       "model",
       "name",
       "powerSource",
@@ -263,6 +290,7 @@
       "id",
       "key",
       "lastUpdated",
+      "missing",
       "type",
       "unit",
       "value"
@@ -275,12 +303,15 @@
       "key",
       "max",
       "min",
+      "missing",
+      "step",
       "type",
       "unit",
       "valueOff",
       "valueOn"
     ],
     "DeviceWithDetails": [
+      "annexId",
       "createdAt",
       "data",
       "id",
@@ -288,6 +319,8 @@
       "integrationId",
       "lastSeen",
       "manufacturer",
+      "measuresOnly",
+      "missingSince",
       "model",
       "name",
       "orders",
@@ -300,6 +333,8 @@
       "zoneId"
     ],
     "Equipment": [
+      "annexId",
+      "cameraNotify",
       "createdAt",
       "description",
       "enabled",
@@ -323,6 +358,9 @@
       "zoneId"
     ],
     "EquipmentWithDetails": [
+      "annexId",
+      "cameraDetection",
+      "cameraNotify",
       "computedData",
       "createdAt",
       "dataBindings",
@@ -332,6 +370,7 @@
       "family",
       "icon",
       "id",
+      "intents",
       "invertDirection",
       "localProduction",
       "meteringParentId",
@@ -392,6 +431,8 @@
       "key",
       "max",
       "min",
+      "missing",
+      "step",
       "type",
       "unit"
     ],
@@ -421,6 +462,7 @@
       "timestamp"
     ],
     "RecipeSlotDef": [
+      "advanced",
       "constraints",
       "defaultValue",
       "description",
@@ -431,7 +473,8 @@
       "name",
       "options",
       "required",
-      "type"
+      "type",
+      "unit"
     ],
     "User": [
       "createdAt",
@@ -450,6 +493,7 @@
       "theme"
     ],
     "Zone": [
+      "annexId",
       "createdAt",
       "description",
       "displayOrder",
@@ -487,7 +531,9 @@
       "waterFlowTotal",
       "waterLeak",
       "waterValvesOpen",
-      "waterValvesTotal"
+      "waterValvesTotal",
+      "windowsOpen",
+      "windowsTotal"
     ],
     "ZoneModeImpact": [
       "actions",
@@ -496,6 +542,7 @@
       "zoneId"
     ],
     "ZoneWithChildren": [
+      "annexId",
       "children",
       "createdAt",
       "description",
@@ -520,6 +567,11 @@
   ],
   "events": [
     "activity.added",
+    "annex.automations.changed",
+    "annex.created",
+    "annex.removed",
+    "annex.status.changed",
+    "annex.updated",
     "calendar.profile.changed",
     "device.data.updated",
     "device.discovered",
@@ -536,9 +588,11 @@
     "energy.ev_session.updated",
     "equipment.created",
     "equipment.data.changed",
+    "equipment.home_battery.changed",
     "equipment.order.executed",
     "equipment.order.failed",
     "equipment.order.outcome",
+    "equipment.order.started",
     "equipment.order.unconfirmed",
     "equipment.removed",
     "equipment.status.changed",
@@ -571,6 +625,10 @@
     "recipe.instance.started",
     "recipe.instance.state.changed",
     "recipe.instance.stopped",
+    "service.operation.progress",
+    "service.removed",
+    "service.setup.changed",
+    "service.status.changed",
     "settings.changed",
     "shared_access.changed",
     "shared_access.opened",
@@ -600,6 +658,7 @@
     "home.timezone"
   ],
   "routes": [
+    "DELETE /api/v1/annexes/:",
     "DELETE /api/v1/calendar/slots/:",
     "DELETE /api/v1/charts/:",
     "DELETE /api/v1/dashboard/widgets/:",
@@ -609,6 +668,7 @@
     "DELETE /api/v1/equipments/:/data-bindings/:",
     "DELETE /api/v1/equipments/:/order-bindings/:",
     "DELETE /api/v1/equipments/:/timed-action",
+    "DELETE /api/v1/integrations/setup",
     "DELETE /api/v1/me/mfa/totp",
     "DELETE /api/v1/me/mfa/trusted-devices/:",
     "DELETE /api/v1/me/tokens/:",
@@ -627,6 +687,10 @@
     "DELETE /api/v1/users/:/mfa",
     "DELETE /api/v1/zones/:",
     "GET /api/v1/activity",
+    "GET /api/v1/annexes",
+    "GET /api/v1/annexes/:",
+    "GET /api/v1/annexes/:/automations",
+    "GET /api/v1/annexes/discovered",
     "GET /api/v1/audit",
     "GET /api/v1/auth/status",
     "GET /api/v1/backup",
@@ -669,7 +733,9 @@
     "GET /api/v1/history/sparkline/:/:",
     "GET /api/v1/history/sparkline/zone/:/:",
     "GET /api/v1/history/status",
+    "GET /api/v1/history/zone/:",
     "GET /api/v1/integrations",
+    "GET /api/v1/integrations/setup",
     "GET /api/v1/logs",
     "GET /api/v1/logs/level",
     "GET /api/v1/me",
@@ -688,6 +754,7 @@
     "GET /api/v1/plugins",
     "GET /api/v1/plugins/:/oauth/callback",
     "GET /api/v1/plugins/:/oauth/url",
+    "GET /api/v1/plugins/:/requirements",
     "GET /api/v1/plugins/sources",
     "GET /api/v1/plugins/store",
     "GET /api/v1/push/subscriptions",
@@ -696,6 +763,8 @@
     "GET /api/v1/recipe-instances/:/log",
     "GET /api/v1/recipes",
     "GET /api/v1/recipes/:",
+    "GET /api/v1/services/capabilities",
+    "GET /api/v1/services/external",
     "GET /api/v1/settings",
     "GET /api/v1/settings/energy/contract",
     "GET /api/v1/settings/energy/price-file",
@@ -710,10 +779,12 @@
     "GET /api/v1/zones/:",
     "GET /api/v1/zones/:/mode-impacts",
     "GET /api/v1/zones/aggregation",
+    "GET /services/:/ui",
     "GET /ws",
     "PATCH /api/v1/dashboard/widgets/:",
     "PATCH /api/v1/equipments/:/data-bindings/:",
     "PATCH /api/v1/push/subscriptions/:",
+    "POST /api/v1/annexes",
     "POST /api/v1/auth/login",
     "POST /api/v1/auth/logout",
     "POST /api/v1/auth/mfa/verify",
@@ -729,11 +800,13 @@
     "POST /api/v1/equipments",
     "POST /api/v1/equipments/:/action-bindings",
     "POST /api/v1/equipments/:/data-bindings",
+    "POST /api/v1/equipments/:/intent",
     "POST /api/v1/equipments/:/order-bindings",
     "POST /api/v1/equipments/:/orders/:",
     "POST /api/v1/equipments/:/timed-action",
     "POST /api/v1/integrations/:/refresh",
     "POST /api/v1/integrations/:/restart",
+    "POST /api/v1/integrations/:/setup",
     "POST /api/v1/integrations/:/start",
     "POST /api/v1/integrations/:/stop",
     "POST /api/v1/me/mfa/backup-codes/regenerate",
@@ -765,6 +838,8 @@
     "POST /api/v1/recipe-instances/:/actions",
     "POST /api/v1/recipe-instances/:/disable",
     "POST /api/v1/recipe-instances/:/enable",
+    "POST /api/v1/services/instances/:/ui-session",
+    "POST /api/v1/services/probe",
     "POST /api/v1/settings/energy/price-file/apply",
     "POST /api/v1/settings/energy/price-file/check",
     "POST /api/v1/settings/energy/price-file/dismiss",
@@ -777,6 +852,7 @@
     "POST /api/v1/users",
     "POST /api/v1/zones",
     "POST /api/v1/zones/:/orders/:",
+    "PUT /api/v1/annexes/:",
     "PUT /api/v1/calendar/active",
     "PUT /api/v1/calendar/slots/:",
     "PUT /api/v1/charts/:",
@@ -797,7 +873,9 @@
     "PUT /api/v1/mqtt-publishers/:/mappings/:",
     "PUT /api/v1/notification-publishers/:",
     "PUT /api/v1/notification-publishers/:/mappings/:",
+    "PUT /api/v1/plugins/:/requirements/:",
     "PUT /api/v1/recipe-instances/:",
+    "PUT /api/v1/services/external/:",
     "PUT /api/v1/settings",
     "PUT /api/v1/settings/energy/contract",
     "PUT /api/v1/settings/energy/tariff",
@@ -805,5 +883,763 @@
     "PUT /api/v1/users/:",
     "PUT /api/v1/zones/:",
     "PUT /api/v1/zones/reorder"
-  ]
+  ],
+  "dataMeanings": {
+    "action": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "appliance_door": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "appliance_state": {
+      "types": [
+        "enum",
+        "text",
+        "boolean"
+      ],
+      "whenTrue": "running"
+    },
+    "battery": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "battery_power": {
+      "types": [
+        "number"
+      ],
+      "unit": "W"
+    },
+    "battery_runtime": {
+      "types": [
+        "number"
+      ],
+      "unit": "s"
+    },
+    "camera_detection": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "camera_detection_enabled": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "it detects"
+    },
+    "camera_light_mode": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "camera_monitoring": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "watching"
+    },
+    "camera_presets": {
+      "types": [
+        "json"
+      ]
+    },
+    "camera_snapshot_url": {
+      "types": [
+        "text"
+      ]
+    },
+    "camera_stream_url": {
+      "types": [
+        "text"
+      ]
+    },
+    "co2": {
+      "types": [
+        "number"
+      ],
+      "unit": "ppm"
+    },
+    "contact_door": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "closed"
+    },
+    "contact_window": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "closed"
+    },
+    "cover_state": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "current": {
+      "types": [
+        "number"
+      ],
+      "unit": "A"
+    },
+    "cycle_energy": {
+      "types": [
+        "number"
+      ],
+      "unit": "kWh",
+      "counts": "total"
+    },
+    "cycle_phase": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "cycle_progress": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "cycle_remaining_time": {
+      "types": [
+        "number"
+      ],
+      "unit": "min"
+    },
+    "cycle_water": {
+      "types": [
+        "number"
+      ],
+      "unit": "L",
+      "counts": "total"
+    },
+    "display_brightness": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "energy": {
+      "types": [
+        "number"
+      ],
+      "unit": "Wh",
+      "counts": "increment"
+    },
+    "ev_at_home": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "at home"
+    },
+    "ev_battery_level": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "ev_charge_current": {
+      "types": [
+        "number"
+      ],
+      "unit": "A"
+    },
+    "ev_charge_limit": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "ev_charge_power": {
+      "types": [
+        "number"
+      ],
+      "unit": "W"
+    },
+    "ev_charging_state": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "ev_mileage": {
+      "types": [
+        "number"
+      ],
+      "unit": "km",
+      "counts": "total"
+    },
+    "ev_plugged": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "plugged in"
+    },
+    "ev_range": {
+      "types": [
+        "number"
+      ],
+      "unit": "km"
+    },
+    "ev_reported_at": {
+      "types": [
+        "text"
+      ]
+    },
+    "ev_session_energy": {
+      "types": [
+        "number"
+      ],
+      "unit": "kWh",
+      "counts": "total"
+    },
+    "ev_vehicle_state": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "firmware_version": {
+      "types": [
+        "text"
+      ]
+    },
+    "gate_state": {
+      "types": [
+        "enum",
+        "boolean",
+        "text"
+      ]
+    },
+    "generic": {
+      "types": []
+    },
+    "home_battery_level": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "humidity": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "humidity_other": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "humidity_outdoor": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "humidity_soil": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "language": {
+      "types": [
+        "text",
+        "enum"
+      ]
+    },
+    "light_brightness": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "light_color": {
+      "types": []
+    },
+    "light_color_temp": {
+      "types": [
+        "number"
+      ],
+      "unit": "mired"
+    },
+    "lock_state": {
+      "types": [
+        "boolean",
+        "enum",
+        "text"
+      ],
+      "whenTrue": "locked"
+    },
+    "luminosity": {
+      "types": [
+        "number"
+      ],
+      "unit": "lx",
+      "accepts": [
+        "lux"
+      ]
+    },
+    "media_channel": {
+      "types": [
+        "text"
+      ]
+    },
+    "media_input": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "media_mute": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "muted"
+    },
+    "media_volume": {
+      "types": [
+        "number"
+      ]
+    },
+    "motion": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "someone is there"
+    },
+    "motion_sensitivity": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "noise": {
+      "types": [
+        "number"
+      ],
+      "unit": "dB",
+      "accepts": [
+        "dB(A)",
+        "dBA"
+      ]
+    },
+    "on_off_state": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "on"
+    },
+    "operation_mode": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "pilot_wire_mode": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "pool_temperature_setpoint": {
+      "types": [
+        "number"
+      ],
+      "unit": "°C",
+      "accepts": [
+        "C",
+        "℃"
+      ]
+    },
+    "pool_water_temperature": {
+      "types": [
+        "number"
+      ],
+      "unit": "°C",
+      "accepts": [
+        "C",
+        "℃"
+      ]
+    },
+    "power": {
+      "types": [
+        "number"
+      ],
+      "unit": "W"
+    },
+    "pressure": {
+      "types": [
+        "number"
+      ],
+      "unit": "hPa",
+      "accepts": [
+        "mbar"
+      ]
+    },
+    "rain": {
+      "types": [
+        "number"
+      ],
+      "unit": "mm",
+      "accepts": [
+        "%"
+      ],
+      "counts": "hour"
+    },
+    "rssi": {
+      "types": [
+        "number"
+      ],
+      "unit": "dBm"
+    },
+    "runtime_daily": {
+      "types": [
+        "number"
+      ],
+      "unit": "s",
+      "counts": "total"
+    },
+    "setpoint": {
+      "types": [
+        "number"
+      ],
+      "unit": "°C",
+      "accepts": [
+        "C",
+        "℃"
+      ]
+    },
+    "shutter_position": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "smoke": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "smoke detected"
+    },
+    "solar_radiation": {
+      "types": [
+        "number"
+      ],
+      "unit": "W/m²"
+    },
+    "solar_state": {
+      "types": [
+        "boolean",
+        "enum"
+      ],
+      "whenTrue": "on"
+    },
+    "temperature": {
+      "types": [
+        "number"
+      ],
+      "unit": "°C",
+      "accepts": [
+        "C",
+        "℃"
+      ]
+    },
+    "temperature_device": {
+      "types": [
+        "number"
+      ],
+      "unit": "°C",
+      "accepts": [
+        "C",
+        "℃"
+      ]
+    },
+    "temperature_other": {
+      "types": [
+        "number"
+      ],
+      "unit": "°C",
+      "accepts": [
+        "C",
+        "℃"
+      ]
+    },
+    "temperature_outdoor": {
+      "types": [
+        "number"
+      ],
+      "unit": "°C",
+      "accepts": [
+        "C",
+        "℃"
+      ]
+    },
+    "temperature_soil": {
+      "types": [
+        "number"
+      ],
+      "unit": "°C",
+      "accepts": [
+        "C",
+        "℃"
+      ]
+    },
+    "temperature_water": {
+      "types": [
+        "number"
+      ],
+      "unit": "°C",
+      "accepts": [
+        "C",
+        "℃"
+      ]
+    },
+    "ups_load": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "ups_status": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "uptime": {
+      "types": [
+        "number"
+      ],
+      "unit": "s",
+      "counts": "total"
+    },
+    "uv": {
+      "types": [
+        "number"
+      ]
+    },
+    "voc": {
+      "types": [
+        "number"
+      ]
+    },
+    "voltage": {
+      "types": [
+        "number"
+      ],
+      "unit": "V"
+    },
+    "water_leak": {
+      "types": [
+        "boolean"
+      ],
+      "whenTrue": "water detected"
+    },
+    "weather_condition": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "wind": {
+      "types": [
+        "number"
+      ],
+      "unit": "km/h",
+      "accepts": [
+        "°"
+      ]
+    }
+  },
+  "orderMeanings": {
+    "delete_camera_preset": {
+      "types": [
+        "text"
+      ]
+    },
+    "display_wake": {
+      "types": []
+    },
+    "ev_charge_start": {
+      "types": []
+    },
+    "ev_refresh": {
+      "types": []
+    },
+    "ev_wake": {
+      "types": []
+    },
+    "gate_trigger": {
+      "types": []
+    },
+    "go_to_camera_preset": {
+      "types": [
+        "text"
+      ]
+    },
+    "media_key": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "move_camera": {
+      "types": [
+        "enum"
+      ]
+    },
+    "pool_cover_move": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "pool_cover_position": {
+      "types": [
+        "number"
+      ]
+    },
+    "save_camera_preset": {
+      "types": [
+        "text"
+      ]
+    },
+    "set_brightness": {
+      "types": [
+        "number"
+      ]
+    },
+    "set_camera_detection_enabled": {
+      "types": [
+        "boolean",
+        "enum"
+      ]
+    },
+    "set_camera_light_mode": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "set_camera_monitoring": {
+      "types": [
+        "boolean",
+        "enum"
+      ]
+    },
+    "set_color": {
+      "types": []
+    },
+    "set_color_temp": {
+      "types": [
+        "number"
+      ]
+    },
+    "set_display_brightness": {
+      "types": [
+        "number"
+      ]
+    },
+    "set_ev_charge_current": {
+      "types": [
+        "number"
+      ]
+    },
+    "set_ev_charge_limit": {
+      "types": [
+        "number"
+      ]
+    },
+    "set_input": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "set_language": {
+      "types": [
+        "text",
+        "enum"
+      ]
+    },
+    "set_motion_sensitivity": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "set_operation_mode": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "set_pilot_wire_mode": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "set_pool_temperature_setpoint": {
+      "types": [
+        "number"
+      ]
+    },
+    "set_setpoint": {
+      "types": [
+        "number"
+      ]
+    },
+    "set_shutter_position": {
+      "types": [
+        "number"
+      ]
+    },
+    "set_volume": {
+      "types": [
+        "number"
+      ]
+    },
+    "shutter_move": {
+      "types": [
+        "enum",
+        "text"
+      ]
+    },
+    "solar_toggle": {
+      "types": [
+        "boolean",
+        "enum"
+      ]
+    },
+    "toggle_mute": {
+      "types": [
+        "boolean",
+        "enum"
+      ]
+    },
+    "toggle_power": {
+      "types": [
+        "boolean",
+        "enum"
+      ]
+    },
+    "trigger_camera_siren": {
+      "types": []
+    }
+  }
 }

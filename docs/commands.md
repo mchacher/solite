@@ -41,6 +41,11 @@ sh scripts/qemu.sh --power-cut <n>                 # a demo, not in validate (ab
 size budget, the four ESP32 firmware images and their size ceiling, and the engine's run in QEMU; the dependency audit is
 its own group (`--only audit`).
 
+```
+SOWEL_REPO=<export of Sowel's main> SOWEL_STRICT=1 cargo test -p solite-core --features script-recipes --test sowel_contract         # the nightly `Sowel contract` workflow: any difference from the snapshot fails, named
+SOWEL_REPO=<export of Sowel's main> SOWEL_SNAPSHOT=write cargo test -p solite-core --features script-recipes --test sowel_contract    # refresh the snapshot, once Solite is aligned or docs/sowel-subset.md lists the difference
+```
+
 ## Firmware and the box
 
 **A box that logs `storage: cannot mount /data ... kept, not formatted`** (spec 087, D114) holds

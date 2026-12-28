@@ -3621,3 +3621,26 @@ states and no order (issue 234).
   address redirecting to Devices (a route kept for no screen).
 - **Checked by**: `ui/src/App.test.tsx`, `ui/src/components/layout/Sidebar.test.tsx`,
   `ui/src/components/layout/admin-nav-items.test.ts`.
+
+## D152: Sowel's drift fails a nightly job, a Sowel type or field may be left out, and the catalog follows Sowel's category table (amends D43)
+
+- **Date**: 2026-12-28, in autonomy (issue #238).
+- **Context**: CI had no copy of Sowel, so the check compared the box with an old snapshot and
+  passed while Sowel had moved (three equipment types, two fields, two renamed categories). It
+  compared names only, not what a category means.
+- **Decided**: (1) a workflow of its own, `Sowel contract`, runs at night and by hand against
+  Sowel's `main`, where any difference from the snapshot fails; it never runs on a pull request or a
+  push, and Sowel moves often: apart from `ci.yml`, its red never hides the verdict on Solite. (2) Amending D43,
+  Solite may leave a Sowel equipment type or field out when `docs/sowel-subset.md` lists it with its
+  reason; no equipment type is added for the check's sake. The API keeps refusing such a type with
+  400 `Invalid equipment type: <type>`. (3) A name Sowel renamed is listed as a former name with the
+  issue that follows it. (4) The snapshot holds Sowel's category table (its spec 268) and the check
+  holds the catalog's types, units, meaning of `true` and way of counting to it; a unit kept apart
+  is listed (`voltage` in mV for a battery, `brightness` without unit). The `generic` data stay
+  `generic`, as the table says, and their type and unit are held by key.
+- **Alternatives**: fail pull requests when Sowel moved (an unrelated change would be blocked);
+  write Solite's own table of meanings (a second source, that would drift too); rename `voltage`'s
+  unit or give `brightness` a `%` (a stored or displayed value would change).
+- **Checked by**: `crates/core/tests/sowel_contract.rs`,
+  `crates/host/tests/repo_security.rs::the_contract_job_runs_at_night_only_and_reads_sowel`,
+  `crates/core/tests/equipments.rs::a_sowel_type_left_out_is_refused_400_and_a_left_out_field_is_ignored`.

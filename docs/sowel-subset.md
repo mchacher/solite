@@ -12,11 +12,20 @@ repository) and, when it is present, with Sowel's repository itself (`SOWEL_REPO
 `../sowel`). The JSON fields of devices, zones, the zone aggregation, equipments, bindings and
 recipes are checked against Sowel's interfaces (`ComputedDataEntry` among them) from the API's
 real answers; they need no table.
-Every one of Sowel's 31 equipment types is accepted, stored and served; Sowel's optional
-equipment fields are kept.
+Solite has 31 of Sowel's equipment types, each accepted, stored and served, and Sowel's optional
+equipment fields are kept; the types and fields it does not have are listed in **Left out**, the
+names Sowel renamed in **Former names**.
+
+The same test holds the device catalog to Sowel's category table (`src/shared/category-table.ts`,
+in the snapshot): each category's accepted types, its unit, what `true` says and what a quantity
+counts. A unit kept apart is a row of **Meaning deviations**. The `generic` data are told apart by
+their key, as Sowel reads them: `tamper` and `battery_low` booleans without unit, `energy_total` a
+number in kWh, `power_factor` a number without unit.
 
 To rewrite the snapshot after Sowel moved: `SOWEL_SNAPSHOT=write cargo test -p solite-core
---features script-recipes --test sowel_contract` with Sowel's repository beside this one.
+--features script-recipes --test sowel_contract` with Sowel's repository beside this one. The
+`Sowel contract` workflow runs the test every night, and by hand, against Sowel's `main` with `SOWEL_STRICT=1`:
+any difference from the snapshot fails it, named.
 
 ## Data categories
 
@@ -337,6 +346,39 @@ event) and at each hour; `lastUpdated` is `null` before the clock is set.
 Not ported from Sowel's heater contract (`src/shared/heater-contract.ts`, spec 217), D112: the
 pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
 `HEATER_CATEGORY_ALIASES`), as no device of Solite produces them yet.
+
+## Left out
+
+Sowel's equipment types and equipment fields that Solite does not have, on purpose. A create or an
+update with such a type answers `400 {"error": "Invalid equipment type: <type>"}`, a list filtered
+by it is empty; such a field is ignored in a body and never served.
+
+| Kind | Name | Reason |
+| ---- | ---- | ------ |
+| union EquipmentType | `home_battery` | Sowel's read-only home battery (its spec 258): no device of the box reports one |
+| union EquipmentType | `washing_machine` | A connected machine that reports its cycle (Sowel's spec 246): no Zigbee device of the box does; a machine on a plug is `appliance` |
+| union EquipmentType | `window` | A motorised window (Sowel's spec 257): not ported; it takes a shutter device's orders |
+| field | `Equipment.annexId` | Set by a Sowel on what one of its annexes brought (Sowel's spec 230), read-only there: the box is the annex |
+| field | `Equipment.cameraNotify` | The camera detections that notify (Sowel's spec 251): the box has no camera and no notification |
+
+## Former names
+
+Names Solite has that Sowel renamed, until Solite follows. The new name gives the meaning the
+catalog is held to.
+
+| Kind | Name | Sowel's name | Issue |
+| ---- | ---- | ------------ | ----- |
+| union DataCategory | `light_state` | `on_off_state` | #237 |
+| union OrderCategory | `light_toggle` | `toggle_power` | #237 |
+
+## Meaning deviations
+
+Units of the catalog that are not those of Sowel's category table (`none`: no unit).
+
+| Category | Key | Unit | Why |
+| -------- | --- | ---- | --- |
+| `voltage` | `voltage` | `mV` | A battery's voltage, stored and served in mV; the mains' is in V, the table's unit. Sowel's table tolerates it (battery devices declare their cell in mV) |
+| `light_brightness` | `brightness` | `none` | The raw level, 0 to 254, on the order's `min` and `max` scale, which is the table's meaning; a `%` would change what is displayed |
 
 ## Deviations
 
