@@ -68,7 +68,7 @@ fn a_gates_first_data_binding_is_the_virtual_state_with_sowels_fields() {
     assert_eq!(first["alias"], "state");
     assert_eq!(first["key"], "gate_state");
     assert_eq!(first["type"], "enum");
-    assert_eq!(first["category"], "gate_state");
+    assert_eq!(first["category"], "opening_state");
     assert_eq!(first["value"], "closed");
     assert_eq!(first["stale"], false);
     assert!(first.get("unit").is_none());
@@ -384,7 +384,7 @@ fn the_virtual_binding_is_not_counted_in_the_eight_bindings_bound() {
     let gate = rig.equipment("Gate", "gate", &zone, &[&id]);
     let body = equipment(&mut rig, &gate);
     assert_eq!(body["dataBindings"].as_array().unwrap().len(), 9);
-    assert_eq!(body["dataBindings"][0]["category"], "gate_state");
+    assert_eq!(body["dataBindings"][0]["category"], "opening_state");
     // Saved: only the real ones.
     let saved = rig.home.take_equipments_json().unwrap();
     assert!(!saved.contains("virtual:"), "never stored");
@@ -455,7 +455,7 @@ fn the_cover_state_is_null_with_no_position_or_a_null_one_and_has_its_own_json()
     assert_eq!(first["id"], format!("virtual:cover_state:{none}"));
     assert_eq!(first["alias"], "cover_state");
     assert_eq!(first["key"], "cover_state");
-    assert_eq!(first["category"], "cover_state");
+    assert_eq!(first["category"], "opening_state");
     assert_eq!(first["type"], "enum");
     assert_eq!(first["deviceId"], "");
     assert_eq!(first["deviceDataId"], "");

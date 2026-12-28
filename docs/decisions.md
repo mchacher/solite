@@ -3872,3 +3872,14 @@ states and no order (issue 234).
   can be one version apart.
 - **Checked by**: `crates/core/tests/{binding_plans,propose,energy_counters,sowel_contract}.rs`,
   `ui/src/components/equipments/bindingUtils.test.ts`, `ui/src/components/dashboard/gate-state.test.ts`.
+
+## D162: The state of a gate and of a pool cover is sent as `opening_state`, one release after it is read
+
+- **Date**: 2026-12-29 (spec 128; Sowel's spec 271), decided in autonomy.
+- **Context**: Sowel has one category for a thing that opens. The interface reads it since spec 127.
+- **Decided**: the two virtual bindings have the category `opening_state`. Their id, key, alias, type and
+  values stay. It ships one release after spec 127: a page left open in a browser across the update is
+  the interface of the release before, and has to know the name. The interface goes on reading
+  `gate_state`, for a box that goes back.
+- **Alternatives**: both names at once (two bindings for one state, counted twice by the status rule).
+- **Checked by**: `crates/core/tests/gate.rs`, `ui/src/components/dashboard/gate-state.test.ts`.

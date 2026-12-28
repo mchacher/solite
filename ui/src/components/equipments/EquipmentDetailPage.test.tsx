@@ -232,7 +232,7 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     expect(screen.getByRole("heading", { level: 3, name: "Controls" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
     openRow(/Bindings/);
-    expect(screen.getByText("(gate_state)")).toBeTruthy();
+    expect(screen.getByText("(opening_state)")).toBeTruthy();
     // The virtual binding cannot be removed: one remove button for the one real binding at most.
     expect(screen.getAllByTestId("data-binding")[0].querySelector("button")).toBeNull();
   });
@@ -261,7 +261,7 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     setup([poolCover("pc", "Cover", "garage", 40)]);
     expect(screen.getByTitle("Open")).toBeTruthy();
     openRow(/Bindings/);
-    expect(screen.getByText("(cover_state)")).toBeTruthy();
+    expect(screen.getByText("(opening_state)")).toBeTruthy();
   });
 
   it("shows a sensor's values, also when disabled", () => {

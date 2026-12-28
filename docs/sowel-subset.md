@@ -54,8 +54,7 @@ The categories the device catalog gives a device's data (Sowel's `DataCategory`)
 | `shutter_position` | Window Covering cluster (0x0102) CurrentPositionLiftPercentage, as `100 - lift` (100 open), in % |
 | `setpoint` | Thermostat cluster (0x0201) OccupiedHeatingSetpoint, in °C |
 | `generic` | IAS zone flags (`tamper`, `battery_low`), `energy_total` (the Metering counter, kWh) and `power_factor` (PowerFactor `0x0510`, 0 to 1) |
-| `gate_state` | Virtual: a gate's `state` binding, derived on read (see "Virtual data bindings") |
-| `cover_state` | Virtual: a pool cover's `cover_state` binding, derived on read (see "Virtual data bindings") |
+| `opening_state` | Virtual: a gate's `state` binding and a pool cover's `cover_state`, derived on read (see "Virtual data bindings") |
 
 A data binding also takes, without any device of the box declaring them, `temperature_water`,
 `temperature_soil`, `temperature_other`, `humidity_soil`, `humidity_other`, `temperature_outdoor`,
@@ -282,9 +281,9 @@ A gate and a pool cover have, first in `dataBindings`, a binding that no device 
 built on read, never stored, saved, historised or counted in the bound of 8 data bindings. Its JSON
 is Sowel's: `id` `virtual:gate_state:<equipmentId>` or `virtual:cover_state:<equipmentId>`,
 `deviceDataId`, `deviceId` and `deviceName` empty strings, `alias` `state` (gate) or `cover_state`,
-`key` and `category` `gate_state` or `cover_state`, `type` `enum`, `value`, no `unit`, `lastUpdated`
+`key` `gate_state` or `cover_state`, `category` `opening_state`, `type` `enum`, `value`, no `unit`, `lastUpdated`
 and `lastChanged` the read's time, `stale` `false`. A data binding's `type` may be `enum` and its
-`deviceId` and `deviceDataId` empty for these two categories only; the contract test checks it.
+`deviceId` and `deviceDataId` empty for this category only; the contract test checks it.
 
 - **Gate** (`deriveGateState`): `open` when one `contact_door` binding is `false`, `closed` when all
   of them are `true`, else `unknown` (no contact, or a null or non-boolean value and none open;
@@ -375,12 +374,10 @@ catalog is held to.
 | ---- | ---- | ------------ | ----- |
 | union DataCategory | `light_state` | `on_off_state` | #237 |
 | union OrderCategory | `light_toggle` | `toggle_power` | #237 |
-| union DataCategory | `gate_state` | `opening_state` | #237 |
-| union DataCategory | `cover_state` | `opening_state` | #237 |
 
-The last two are of virtual bindings, which no device holds: Sowel's mirror of a box skips a binding
-without a device and derives its own, so neither name reaches it. The interface reads a gate's state under
-`opening_state` too (spec 127). The other names Sowel's spec 271 merged (`pool_water_temperature`,
+A gate's state was sent as `gate_state` and a pool cover's as `cover_state` before spec 128: the interface
+still reads the first. Neither reached a Sowel, whose mirror of a box skips a binding without a device and
+derives its own. The other names Sowel's spec 271 merged (`pool_water_temperature`,
 `home_battery_level`, `cycle_energy`, `display_wake`...) are given by no device of the box and written in no
 file.
 
