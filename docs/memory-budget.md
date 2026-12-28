@@ -167,6 +167,7 @@ The radio image's application, as `esptool elf2image` writes it (the size line o
 | 0.13.0 (2026-12-06, with the keys): specs 103 and 104 in | 3,379,600 bytes (3300 KB) | 81 % |
 | With spec 105 (2026-12-06, `opt-level = "z"`, D134): the code run from flash 2,541,524 bytes, 76 % of the ESP32's 3,342,336-byte window (0.13.0: 2,719,872, 81 %) | 3138 KB on the size line | 76 % |
 | With spec 106 (2026-12-06, one sort, D135): the code run from flash 2,469,668 bytes, 74 % of the window | 3067 KB on the size line | 74 % |
+| With spec 125 (2026-12-28, built on the Mac, no release keys): the vendored `mdns` with the NSEC record; its `mdns.c` object grows by **620 bytes** of code and data (47,150 against 46,530, the same compile command on both sources) | 3,329,680 bytes (3251 KB) | 63 % of the 5 MB slot |
 
 The difference, **134,560 bytes (131 KB)**, is the TLS client (ESP-IDF's HTTP client, `esp-tls`, the
 client side of mbedTLS), the common certificate bundle (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN`,

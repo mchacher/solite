@@ -1073,9 +1073,13 @@ part). The box needs to know nothing of Sowel but the pairing.
   the box asks for `solite.local` for 2 s and adds it only when nobody answers; when another device
   answers, it keeps its own name only (`mdns: solite.local taken, kept solite-<6 hex>.local`). Two
   boxes starting together may both take it. Added, it logs `mdns: solite.local for <ip>`; in safe mode the announce runs (the server does), in the bare safe mode with
-  `attached=0`. The card shows the box's IPv4 address first: a lookup of
-  the `.local` name by any family waits 5 s on macOS, the box sending no negative answer for `AAAA`
-  (ESP-IDF's `mdns` component sends none), which is longer than Sowel's pairing waits (spec 103).
+  `attached=0`. The box has no IPv6 address and says so (spec 125): the answer to a question
+  about its name or `solite.local`, for either address, holds the IPv4 address and an NSEC record
+  (RFC 6762, section 6.1) saying the name has no other, so that a page opened by the name does not
+  wait for an IPv6 address. Should the box have one, its own name is answered with it and no NSEC,
+  and `solite.local`, announced for the IPv4 address only, still says it has no other; a probe's proposed records and a goodbye carry none. The component is ESP-IDF's `mdns`
+  1.8.2, vendored with this one change (`vendor/mdns`). The card shows the box's IPv4 address
+  first (spec 103).
 
 ### Counts energy
 
