@@ -486,6 +486,9 @@ fn a_choice_is_in_a_backup_and_comes_back_with_it() {
 #[test]
 fn a_water_heaters_water_and_a_probe_taken_out_stay_in_the_history() {
     let mut rig = Rig::new();
+    // The store as the saver leaves it on a new box: no directory read, ready.
+    rig.home.history_set_directory(None);
+    rig.home.history_set_ready(rig.now, None);
     let th = rig.sensor(1);
     let zone = rig.zone("Cellar");
     let eq = rig.equipment("Boiler", "water_heater", &zone, &[&th]);
@@ -505,7 +508,7 @@ fn a_water_heaters_water_and_a_probe_taken_out_stay_in_the_history() {
     ));
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["category"], "temperature_outdoor");
-    assert_eq!(body["points"][0]["value"], json!(4.0), "{body}");
+    assert_eq!(body["points"][0]["value"].as_f64(), Some(4.0), "{body}");
 }
 
 #[test]

@@ -17,8 +17,11 @@ impl Home {
             equipments,
             devices,
             live,
+            history,
             ..
         } = self;
+        // Something may have been removed: a full history looks for a place to free again.
+        history.removal_seen();
         energy.reconcile(equipments, devices, now, &mut |m| emit_group(live, m));
     }
 

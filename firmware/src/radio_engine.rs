@@ -474,6 +474,7 @@ fn run(events: Option<&Sender<Event>>, home_sent: &mut bool) -> Result<(), Failu
             .with_gate(|| CLOCK_SET.load(Ordering::SeqCst))
             .with_control(&SAVES)
             .with_definition_delay(DEFINITION_DELAY_MS)
+            .with_random(fill)
             .with_feed(supervisor::feed),
     ));
     // From here the files can be saved by the last rung.

@@ -273,16 +273,17 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
   it("draws the 24 hour sparkline of a recorded measure, from the history route (spec 067)", async () => {
     visible = true;
     const api = setup([sensor("s", "Garage sensor", "garage")], {
+      "GET /api/v1/history/s": { body: { aliases: ["temperature", "humidity"] } },
       "GET /api/v1/history/sparkline/s/temperature": { body: { values: [12, 14, 13, 15] } },
       "GET /api/v1/history/sparkline/s/humidity": { body: { values: [] } },
     });
-    expect(screen.getByText("Last 24 hours")).toBeTruthy();
+    expect(await screen.findByText("Last 24 hours")).toBeTruthy();
+    await waitFor(() => expect(api.count("GET /api/v1/history/sparkline/s/temperature")).toBe(1));
     await waitFor(() => expect(document.querySelectorAll("svg path").length).toBeGreaterThan(1));
-    expect(api.count("GET /api/v1/history/sparkline/s/temperature")).toBe(1);
     expect(api.count("GET /api/v1/history/sparkline/s/humidity")).toBe(1);
   });
 
-  it("draws a sparkline for a `power` or `setpoint` alias whatever its category, as the engine records them (spec 067)", async () => {
+  it("draws the sparklines of the aliases `GET /history/:id` answers, not of a category list (spec 116)", async () => {
     visible = true;
     const plug = sensor("p", "Plug", "garage", {
       dataBindings: [
@@ -293,6 +294,7 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
       ],
     });
     const api = setup([plug], {
+      "GET /api/v1/history/p": { body: { aliases: ["power", "setpoint", "temperature"] } },
       "GET /api/v1/history/sparkline/p/power": { body: { values: [40, 42] } },
       "GET /api/v1/history/sparkline/p/setpoint": { body: { values: [19, 19] } },
       "GET /api/v1/history/sparkline/p/temperature": { body: { values: [21, 21] } },
@@ -300,6 +302,36 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     await waitFor(() => expect(api.count("GET /api/v1/history/sparkline/p/power")).toBe(1));
     expect(api.count("GET /api/v1/history/sparkline/p/setpoint")).toBe(1);
     expect(api.count("GET /api/v1/history/sparkline/p/battery")).toBe(0);
+  });
+
+  it("shows the history panel under the Values card, the first alias open (spec 116)", async () => {
+    visible = true;
+    const api = setup([sensor("s", "Garage sensor", "garage")], {
+      "GET /api/v1/history/s": { body: { aliases: ["temperature", "humidity"] } },
+      "GET /api/v1/history/s/temperature?from=-24h&aggregation=auto": {
+        body: { points: [{ time: "2026-12-13T10:00:00.000Z", value: 12 }], resolution: "raw" },
+      },
+      "GET /api/v1/history/sparkline/s/temperature": { body: { values: [] } },
+      "GET /api/v1/history/sparkline/s/humidity": { body: { values: [] } },
+    });
+    await waitFor(() => expect(screen.getByText("Chart")).toBeTruthy());
+    await waitFor(() =>
+      expect(api.count("GET /api/v1/history/s/temperature?from=-24h&aggregation=auto")).toBe(1),
+    );
+    const values = screen.getByRole("heading", { level: 3, name: "Values" });
+    const panel = screen.getByText("Chart");
+    expect(values.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("no history alias: no panel and no sparkline (spec 116)", async () => {
+    visible = true;
+    const api = setup([sensor("s", "Garage sensor", "garage")], {
+      "GET /api/v1/history/s": { body: { aliases: [] } },
+    });
+    await waitFor(() => expect(api.count("GET /api/v1/history/s")).toBe(1));
+    expect(screen.queryByText("Chart")).toBeNull();
+    expect(screen.queryByText("Last 24 hours")).toBeNull();
+    expect(api.calls.some((c) => c.key.includes("/sparkline/"))).toBe(false);
   });
 
   it("shows a refused order's text for 5 s under the control", async () => {

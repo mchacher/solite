@@ -22,6 +22,7 @@ cd ui && npm run dev                             # the interface in development,
 SOLITE_PASSWORD=<password> sh scripts/demo-garage.sh [port | address[:port]]    # the demo garage, through the API
 SOLITE_PASSWORD=<password> sh scripts/measure-api.sh <address>[:port] [--keep]  # the 17 requests of an equipment with 8 + 8 bindings (Mac sim; box: once per milestone)
 cd tools/z2m-coverage && npm run report          # the Zigbee2MQTT coverage report
+SOLITE_DEMO_DATA=<data folder> SOLITE_DEMO_EQUIPMENT=<equipment id> [SOLITE_DEMO_ALIAS=temperature] cargo test -p solite-host --test history_demo -- --ignored --nocapture   # writes a `history.ring` with a year of a synthetic temperature into the host's data folder (spec 116: see the history panel full on the Mac; start the host with `--data <that folder>` and the same equipment id)
 ```
 
 ## Test and check

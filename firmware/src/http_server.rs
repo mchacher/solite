@@ -819,6 +819,7 @@ extern "C" fn static_entry(request: *mut httpd_req_t) -> esp_err_t {
             | Reply::CatalogueRefresh(_)
             | Reply::RecipeWrite(_)
             | Reply::BackupExport(_)
+            | Reply::HistoryRead(_)
             | Reply::BackupRestore { .. },
         )
         | None => {
@@ -1277,6 +1278,23 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
                             break;
                         }
                     }
+                }
+            }
+        }
+        Reply::HistoryRead(ticket) => {
+            // The home is not held: the ring is read through the impacts' storage (its thread's
+            // stack is in internal RAM), a chunk of about 2 KB at a time (spec 116).
+            let mut stream = ticket.stream();
+            if let Ok(_kept) = raw.set_head(200, JSON, &[]) {
+                let mut sent = true;
+                while let Some(chunk) = stream.next_chunk() {
+                    if !raw.send_chunk(chunk.as_bytes()) {
+                        sent = false;
+                        break;
+                    }
+                }
+                if sent {
+                    let _ = raw.send_chunk(&[]);
                 }
             }
         }

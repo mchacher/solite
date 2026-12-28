@@ -97,6 +97,9 @@ fn write_mark(state: &Arc<BackupState>, stopping: bool) -> Option<WriteMark> {
     }
 }
 
+/// A source of random bytes (the ring's file id).
+type RandomSource = Box<dyn FnMut(&mut [u8]) -> Result<(), String> + Send>;
+
 /// The single writer of the engine's files.
 pub struct Saver<S: Storage> {
     store: S,
@@ -125,6 +128,10 @@ pub struct Saver<S: Storage> {
     energy_at: u64,
     /// Not before this time is a failed `health.json` tried again.
     health_retry_at: u64,
+    /// The history block (spec 116): the ring's directory, the hours written, the days closed.
+    history: super::history_saver::HistoryWriter,
+    /// Random bytes for the ring's file id; `None`: drawn from the clock.
+    random: Option<RandomSource>,
     /// The hold and flush of the serial console; `None`: never held.
     control: Option<&'static SaveControl>,
     /// The definition delay, in milliseconds; 0: definitions written at the next turn.
@@ -153,6 +160,8 @@ impl<S: Storage> Saver<S> {
             gate: None,
             control: None,
             health_retry_at: 0,
+            history: super::history_saver::HistoryWriter::default(),
+            random: None,
             delay_ms: 0,
             pending_since: None,
             gate_was_closed: false,
@@ -174,6 +183,17 @@ impl<S: Storage> Saver<S> {
     #[must_use]
     pub fn with_sink(mut self, sink: impl FnMut(&str) + Send + 'static) -> Self {
         self.sink = Box::new(sink);
+        self
+    }
+
+    /// Draws the history ring's file id from `random` (the program's random source, as the
+    /// UUIDs'); without one the id falls back to the clock.
+    #[must_use]
+    pub fn with_random(
+        mut self,
+        random: impl FnMut(&mut [u8]) -> Result<(), String> + Send + 'static,
+    ) -> Self {
+        self.random = Some(Box::new(random));
         self
     }
 
@@ -367,6 +387,37 @@ impl<S: Storage> Saver<S> {
             }
         }
         drop(values_mark);
+        // The history (spec 116): the directory read, the hour that ended written, a day closed;
+        // on its own timing, a failure never the stop's error.
+        if !self.devices_only {
+            let Saver {
+                history,
+                store,
+                feed,
+                sink,
+                random,
+                ..
+            } = self;
+            let mut feeder = || {
+                if let Some(feed) = feed.as_mut() {
+                    feed();
+                }
+            };
+            let mut draw = |bytes: &mut [u8]| match random.as_mut() {
+                Some(random) => random(bytes),
+                None => Err("no random source".to_string()),
+            };
+            let mut show = |message: &str| sink(message);
+            let mut ctx = super::history_saver::Context {
+                sink: &mut show,
+                feed: &mut feeder,
+                random: &mut draw,
+            };
+            // A failure is logged by the block and tried again by it: it does not hold the
+            // definitions' wait.
+            let (writes, _failed) = history.run(&*store, home, now, forced, &mut ctx);
+            written += writes;
+        }
         if self.devices_only || !(forced || now >= self.retry_at) {
             return Ok((written, failed, skipped));
         }
