@@ -23,6 +23,9 @@ pub struct Role {
     /// The reading keeps its device's key as alias. It is the whole device's, not a channel's: one
     /// output of a relay that has several does not take it (`propose::plan`).
     pub own_key: bool,
+    /// What the equipment draws beside its job (Sowel's `ownUse`): not bound when another
+    /// equipment reads it, for the same consumption would count twice.
+    pub own_use: bool,
 }
 
 /// Which part of a device one equipment takes.
@@ -65,6 +68,7 @@ const fn role(
         orders,
         keys: &[],
         own_key: false,
+        own_use: false,
     }
 }
 
@@ -107,8 +111,17 @@ const MOVE: Role = role("state", &[], &["shutter_move"]);
 const BATTERY: Role = role("battery", &["battery"], &[]);
 const POWER: Role = reading("power", &["power"]);
 const ENERGY: Role = reading("energy", &["energy"]);
+/// The same on a type whose job is not to measure: a lamp, a pump.
+const OWN_POWER: Role = Role {
+    own_use: true,
+    ..POWER
+};
+const OWN_ENERGY: Role = Role {
+    own_use: true,
+    ..ENERGY
+};
 /// The battery of a device whose type did not bind it: under the device's own key.
-const OWN_BATTERY: Role = reading("battery", &["battery"]);
+const DEVICE_BATTERY: Role = reading("battery", &["battery"]);
 /// The meters whose page draws the mains' voltage and current.
 const HOUSE_METER: &[Role] = &[
     POWER,
@@ -123,13 +136,13 @@ pub const CONTRACTS: [Contract; 21] = [
         LightOnoff,
         Source::Channel,
         Besides::None,
-        &[ON_OFF, POWER, ENERGY],
+        &[ON_OFF, OWN_POWER, OWN_ENERGY],
     ),
     contract(
         LightDimmable,
         Source::Channel,
         Besides::None,
-        &[ON_OFF, BRIGHTNESS, POWER, ENERGY],
+        &[ON_OFF, BRIGHTNESS, OWN_POWER, OWN_ENERGY],
     ),
     contract(
         LightColor,
@@ -140,15 +153,15 @@ pub const CONTRACTS: [Contract; 21] = [
             BRIGHTNESS,
             role("color", &["light_color"], &["set_color"]),
             role("color_temp", &["light_color_temp"], &["set_color_temp"]),
-            POWER,
-            ENERGY,
+            OWN_POWER,
+            OWN_ENERGY,
         ],
     ),
     contract(
         Shutter,
         Source::Channel,
         Besides::None,
-        &[MOVE, POSITION, OWN_BATTERY],
+        &[MOVE, POSITION, DEVICE_BATTERY],
     ),
     contract(
         Sensor,
@@ -190,8 +203,8 @@ pub const CONTRACTS: [Contract; 21] = [
                 &["set_operation_mode"],
             ),
             reading("humidity", &["humidity"]),
-            ENERGY,
-            OWN_BATTERY,
+            OWN_ENERGY,
+            DEVICE_BATTERY,
         ],
     ),
     contract(
@@ -215,7 +228,7 @@ pub const CONTRACTS: [Contract; 21] = [
         Heater,
         Source::Output,
         Besides::Readings,
-        &[ON_OFF, POWER, ENERGY],
+        &[ON_OFF, OWN_POWER, OWN_ENERGY],
     ),
     contract(
         WaterValve,
@@ -224,8 +237,8 @@ pub const CONTRACTS: [Contract; 21] = [
         &[
             ON_OFF,
             BATTERY,
-            POWER,
-            ENERGY,
+            OWN_POWER,
+            OWN_ENERGY,
             // No device of the box gives these keys yet.
             keyed("status", &["current_device_status"]),
             keyed("duration", &["irrigation_duration"]),
@@ -253,7 +266,7 @@ pub const CONTRACTS: [Contract; 21] = [
         Awning,
         Source::Channel,
         Besides::None,
-        &[MOVE, POSITION, OWN_BATTERY],
+        &[MOVE, POSITION, DEVICE_BATTERY],
     ),
     // The end state of a door is a word: `generic`, or Sowel's `opening_state`.
     contract(
@@ -285,7 +298,7 @@ pub const CONTRACTS: [Contract; 21] = [
         PoolPump,
         Source::Channel,
         Besides::None,
-        &[ON_OFF, POWER, ENERGY],
+        &[ON_OFF, OWN_POWER, OWN_ENERGY],
     ),
     // On the box a pool cover is a shutter device: its orders are a shutter's.
     contract(PoolCover, Source::Channel, Besides::None, &[MOVE, POSITION]),
@@ -294,7 +307,12 @@ pub const CONTRACTS: [Contract; 21] = [
         Vmc,
         Source::Channel,
         Besides::None,
-        &[role("low", &[], &[]), role("high", &[], &[]), POWER, ENERGY],
+        &[
+            role("low", &[], &[]),
+            role("high", &[], &[]),
+            OWN_POWER,
+            OWN_ENERGY,
+        ],
     ),
 ];
 

@@ -1259,7 +1259,10 @@ enabled and disabled (see "Shows the home in the browser").
   `water_valve`, `pool_pump` or `vmc` binds the `power` and `energy` its device measures, a
   `thermostat` its `energy`, `humidity` and `battery`, a `shutter` and an `awning` their `battery`, each
   under the device's key. A relay with several outputs measures them together: its power and energy go
-  to no equipment on one output, only to a `vmc` that holds both. An equipment that exists keeps its
+  to no equipment on one output, only to a `vmc` that holds both. A `heater` takes those of a meter, not
+  those of its own relay, which drives the pilot wire. Except on a `switch`, a `water_heater`, an
+  `appliance` and the meters, the form and the missing bindings leave out the power and energy of a
+  device when another equipment reads one of them. An equipment that exists keeps its
   bindings; its page offers those it misses. The `voltage` and `current` of the other types are added
   by hand. A
   second `main_energy_meter` is refused on create `409 A main energy meter already exists`, a
@@ -1291,7 +1294,7 @@ enabled and disabled (see "Shows the home in the browser").
   position above 0), rolled up into the parent zones; its position is not a shutter's, and the
   awnings, the pool covers and the pool pumps are in no shutter or light count. The `water_heater` binds `state` (its relay's), `power`, `energy` (the Wh since the previous report, as in Sowel) and its water temperature, aliased
   `water_temperature` (its category is `temperature_water`, which keeps it out of the room's average); the `heater` binds its relay
-  (data `light_state` and `generic`, the order `state`) and its power and energy, relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
+  (data `light_state` and `generic`, the order `state`) and a meter's power and energy, relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
   `battery` and `generic` data and the orders `state`, `irrigation_duration`, `irrigation_interval`,
   `irrigation_capacity`, `total_number` and `auto_close_when_water_shortage`, aliased `status`,
   `duration`, `interval`, `capacity`, `cycles` and `autoCloseOnShortage` (no device of the box
@@ -1392,8 +1395,7 @@ enabled and disabled (see "Shows the home in the browser").
   `light_dimmable` (an on/off order and a brightness), `switch` (on/off only: a relay, a plug, the
   ZBMINIR2; nothing says it is a light), `button`, `sensor` (a measure of Sowel's sensor
   categories), or none (battery only). A colour bulb (cluster `0x0300`) is `light_color` with
-  `state`, `brightness` and `color_temp` bound both ways and the order `color`; its colour reading is
-  not bound. Bindings are under Sowel's
+  `state`, `brightness`, `color_temp` and `color` bound both ways. Bindings are under Sowel's
   aliases, `state_2` for a second `state`, at most 8 of each kind. A relay with two outputs or more
   is proposed as one `switch` per output, each bound to its output's `state_l<n>` data and order
   under `state` and named `<device name> L<n>`: the answer is the first one, with a field `more`

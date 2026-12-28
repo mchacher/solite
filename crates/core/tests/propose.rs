@@ -269,7 +269,7 @@ fn an_alias_past_32_characters_is_left_out() {
 }
 
 #[test]
-fn a_paired_colour_bulb_is_a_light_color_with_three_data_and_four_orders() {
+fn a_paired_colour_bulb_is_a_light_color_with_four_data_and_four_orders() {
     // The registry's own device for the clusters 0x0006, 0x0008 and 0x0300 (spec 031).
     let mut rig = Rig::new();
     let e = eui(0x7D);
@@ -285,7 +285,10 @@ fn a_paired_colour_bulb_is_a_light_color_with_three_data_and_four_orders() {
     let device = held(&rig, &rig.device(0x7D));
     let p = proposal(&device);
     assert_eq!(p.kind, EquipmentType::LightColor);
-    assert_eq!(aliases(&p.data), ["state", "brightness", "color_temp"]);
+    assert_eq!(
+        aliases(&p.data),
+        ["state", "brightness", "color_temp", "color"]
+    );
     assert_eq!(
         aliases(&p.orders),
         ["state", "brightness", "color_temp", "color"]
@@ -344,6 +347,28 @@ fn the_power_of_a_relay_with_two_outputs_goes_to_no_single_output() {
     // A ventilation holds both outputs.
     let p = plan(&device, EquipmentType::Vmc, None);
     assert_eq!(aliases(&p.data), ["low", "high", "power", "energy"]);
+}
+
+/// A heater's relay drives the pilot wire: the radiator draws elsewhere, where a meter reads it.
+#[test]
+fn a_heater_takes_the_power_of_a_meter_and_not_of_its_relay() {
+    let read = [
+        ("state", "light_state", "boolean"),
+        ("power", "power", "number"),
+        ("energy", "energy", "number"),
+    ];
+    let relay = synthetic(62, &read, &[ON_OFF_ORDER]);
+    assert_eq!(
+        aliases(&plan(&relay, EquipmentType::Heater, None).data),
+        ["state"]
+    );
+    let valve = plan(&relay, EquipmentType::WaterValve, None);
+    assert_eq!(aliases(&valve.data), ["state", "power", "energy"]);
+    let meter = synthetic(63, &read[1..], &[]);
+    assert_eq!(
+        aliases(&plan(&meter, EquipmentType::Heater, None).data),
+        ["power", "energy"]
+    );
 }
 
 #[test]
@@ -583,7 +608,7 @@ fn a_duo_with_a_brightness_is_proposed_once_as_the_forms_first_candidate() {
 }
 
 #[test]
-fn a_duo_with_a_colour_is_proposed_once_with_the_colour_orders_and_no_colour_reading() {
+fn a_duo_with_a_colour_is_proposed_once_with_the_colour_orders_and_readings() {
     let mut data = DUO_DATA.to_vec();
     data.extend([
         ("brightness", "light_brightness", "number"),
@@ -605,7 +630,10 @@ fn a_duo_with_a_colour_is_proposed_once_with_the_colour_orders_and_no_colour_rea
         aliases(&p.orders),
         ["state", "brightness", "color_temp", "color"]
     );
-    assert_eq!(aliases(&p.data), ["state", "brightness", "color_temp"]);
+    assert_eq!(
+        aliases(&p.data),
+        ["state", "brightness", "color_temp", "color"]
+    );
 }
 
 #[test]

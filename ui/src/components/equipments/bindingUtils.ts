@@ -28,9 +28,11 @@ import {
   ONE_OUTPUT_TYPES,
   computeBindingCandidates,
   isDoorEndStateData,
+  isOnOffOrder,
 } from "../../lib/binding-candidates";
 import {
   isOwnReading,
+  isOwnUse,
   isRelevantData,
   isRelevantOrder,
   resolveAlias,
@@ -156,12 +158,24 @@ function uniqueAlias(base: string, used: Set<string>): string {
   return `${base}_${n}`;
 }
 
-/** What an equipment already has, when the plan is for the rest (the missing bindings). */
 interface PlanOptions {
-  usedDataAliases: readonly string[];
-  usedOrderAliases: readonly string[];
+  /** What an equipment already has, when the plan is for the rest (the missing bindings). */
+  usedDataAliases?: readonly string[];
+  usedOrderAliases?: readonly string[];
   /** `device_data.id` and `device_order.id` already bound: not planned again. */
-  skipSourceIds: ReadonlySet<string>;
+  skipSourceIds?: ReadonlySet<string>;
+  /** Readings the other equipments have: a consumption is not counted twice (decision D161). */
+  readElsewhere?: ReadonlySet<string>;
+}
+
+/** The readings of the other equipments, for `readElsewhere` (Sowel's `readingsOfOthers`). */
+export function readingsOfOthers(
+  equipments: readonly { id: string; dataBindings: readonly { deviceDataId: string }[] }[],
+  exceptId?: string,
+): ReadonlySet<string> {
+  return new Set(
+    equipments.flatMap((e) => (e.id === exceptId ? [] : e.dataBindings.map((b) => b.deviceDataId))),
+  );
 }
 
 /** The bindings of these devices, in the order given, before the 8 and 8 cut. */
@@ -181,7 +195,7 @@ function planAll(
     item: { id: string; key: string; category?: string },
     base: string,
   ) => {
-    if (options?.skipSourceIds.has(item.id)) return;
+    if (options?.skipSourceIds?.has(item.id)) return;
     const used = kind === "data" ? usedData : usedOrders;
     const alias = uniqueAlias(base, used);
     // An alias the API would refuse is left out, and does not take the name.
@@ -198,7 +212,14 @@ function planAll(
   };
 
   for (const device of devices) {
-    const data = device.data ?? [];
+    // A device whose power or energy another equipment reads: what it measures is counted there.
+    const elsewhere = (device.data ?? []).some(
+      (d) =>
+        (d.category === "power" || d.category === "energy") && options?.readElsewhere?.has(d.id),
+    );
+    const data = (device.data ?? []).filter(
+      (d) => !(elsewhere && isOwnUse(d.category, equipmentType)),
+    );
     const orders = device.orders ?? [];
     if (CANDIDATE_BASED_TYPES.has(equipmentType as EquipmentType)) {
       const candidates = computeBindingCandidates(equipmentType as EquipmentType, data, orders);
@@ -262,16 +283,19 @@ function planAll(
     const otherOrders = new Set(others.flatMap((c) => c.orderKeys));
     // The module counts both outputs: a water heater on one of them takes no shared reading.
     const alone = equipmentType === "water_heater" ? output : undefined;
+    // What a heater's relay measures is not the radiator: it only drives the pilot wire.
+    const shared = others.length > 0 || (equipmentType === "heater" && orders.some(isOnOffOrder));
     for (const d of data) {
       if (otherData.has(d.key) || !isRelevantData(d.category, equipmentType)) continue;
       if (alone && !alone.dataKeys.includes(d.key)) continue;
-      if (others.length > 0 && isOwnReading(d.category, equipmentType)) continue;
+      if (shared && isOwnReading(d.category, equipmentType)) continue;
       push("data", device.id, d, resolveAlias(d.key, equipmentType, "data", d.category, d.type));
     }
     for (const o of orders) {
       if (otherOrders.has(o.key)) continue;
       if (alone && !alone.orderKeys.includes(o.key)) continue;
-      if (!output?.orderKeys.includes(o.key) && !isRelevantOrder(o.key, equipmentType)) continue;
+      if (!output?.orderKeys.includes(o.key) && !isRelevantOrder(o.key, equipmentType, o.category))
+        continue;
       push("order", device.id, o, resolveAlias(o.key, equipmentType, "orders", o.category));
     }
   }
@@ -297,8 +321,9 @@ export function computeBindingPlan(
   devices: readonly DeviceWithData[],
   equipmentType: string,
   candidateByDevice?: Readonly<Record<string, string>>,
+  readElsewhere?: ReadonlySet<string>,
 ): PlannedBinding[] {
-  const all = planAll(devices, equipmentType, undefined, candidateByDevice);
+  const all = planAll(devices, equipmentType, { readElsewhere }, candidateByDevice);
   return [
     ...all.filter((b) => b.kind === "data").slice(0, MAX_BINDINGS),
     ...all.filter((b) => b.kind === "order").slice(0, MAX_BINDINGS),
@@ -332,6 +357,7 @@ export function computeMissingBindings(
   equipmentType: string,
   dataBindings: readonly DataBindingWithValue[],
   orderBindings: readonly OrderBindingWithDetails[],
+  readElsewhere?: ReadonlySet<string>,
 ): PlannedBinding[] {
   const bound = new Set([
     ...dataBindings.map((b) => b.deviceDataId),
@@ -361,6 +387,7 @@ export function computeMissingBindings(
       usedDataAliases: dataBindings.map((b) => b.alias),
       usedOrderAliases: orderBindings.map((b) => b.alias),
       skipSourceIds: skip,
+      readElsewhere,
     },
     candidateByDevice,
   );

@@ -14,6 +14,8 @@ export interface ContractRole {
   keys?: readonly string[];
   /** The reading keeps its device's key as alias. It is the whole device's, not a channel's. */
   ownKey?: true;
+  /** What the equipment draws beside its job: not bound when another equipment reads it. */
+  ownUse?: true;
 }
 
 export interface EquipmentContract {
@@ -56,12 +58,23 @@ export function isOwnReading(category: string, type: string): boolean {
   return contractOf(type)?.roles.some((r) => r.ownKey && r.data?.includes(category)) ?? false;
 }
 
-/** Whether a type may bind the order of this key. */
-export function isRelevantOrder(key: string, type: string): boolean {
+/** Whether this category is what an equipment of the type draws, beside its job. */
+export function isOwnUse(category: string, type: string): boolean {
+  return contractOf(type)?.roles.some((r) => r.ownUse && r.data?.includes(category)) ?? false;
+}
+
+/** The categories of an order whose key may speak for it: none, or an on/off. */
+const TOLD_BY_KEY: readonly string[] = ["generic", "light_toggle", "toggle_power"];
+
+/**
+ * Whether a type may bind an order by its key: the `state` of a shutter's module is no command of a
+ * heater (Sowel's rule).
+ */
+export function isRelevantOrder(key: string, type: string, category?: string | null): boolean {
   const contract = contractOf(type);
-  return (
-    contract?.besides === "all" || (contract?.roles.some((r) => r.keys?.includes(key)) ?? false)
-  );
+  if (contract?.besides === "all") return true;
+  if (category && !TOLD_BY_KEY.includes(category)) return false;
+  return contract?.roles.some((r) => r.keys?.includes(key)) ?? false;
 }
 
 /** A thermostat's boolean run state is bound under this alias (Sowel's `THERMOSTAT_STATE_ALIAS`). */

@@ -8,7 +8,7 @@ import { useEquipments } from "../../store/useEquipments";
 import { useTranslation } from "react-i18next";
 import { EquipmentForm } from "./EquipmentForm";
 import { hashForDetail } from "../layout/admin-nav-items";
-import { computeBindingPlan } from "./bindingUtils";
+import { computeBindingPlan, readingsOfOthers } from "./bindingUtils";
 
 export function NewEquipmentForm({
   defaultZoneId,
@@ -29,7 +29,12 @@ export function NewEquipmentForm({
           .getState()
           .createWithBindings(
             { name, type, zoneId },
-            computeBindingPlan(devices, type, candidateByDevice),
+            computeBindingPlan(
+              devices,
+              type,
+              candidateByDevice,
+              readingsOfOthers(useEquipments.getState().equipments),
+            ),
           );
         // Nothing to bind: its page opens, where the devices are added.
         if (deviceIds.length === 0) window.location.hash = hashForDetail("equipments", created.id);

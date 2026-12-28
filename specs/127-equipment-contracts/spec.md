@@ -73,19 +73,29 @@ and a water heater is the only one that changes.
 
 | Types | Added |
 | ----- | ----- |
-| The three lights, `switch`, `heater`, `water_valve`, `pool_pump`, `vmc` | `power`, `energy` |
+| The three lights, `switch`, `heater`, `water_valve`, `pool_pump`, `vmc` | `power`, `energy` (a heater: from a meter, see 3) |
 | `thermostat` | `energy`, `humidity`, `battery` |
 | `shutter`, `awning` | `battery` |
 | `appliance` | `power` |
-| `light_color` | the colour temperature's reading, whose order was already bound |
+| `light_color` | the readings of the colour temperature and of the colour, whose orders were already bound |
 | `main_energy_meter`, `energy_production_meter` | `voltage`, `current` |
 
 1. A reading keeps its device's key as alias, as Sowel.
 2. On a relay with several outputs, the power and energy count all of them. No equipment on one output
-   takes them; a ventilation that holds both outputs does. Sowel's spec gives them to the first equipment.
-3. An existing equipment changes only when its owner accepts the missing bindings on its page.
-4. A light with a power of its own does not count twice: the energy page counts meters by equipment, as
-   before.
+   takes them; a ventilation that holds both outputs does.
+3. A heater does not take what its own relay measures: the relay drives the pilot wire, the radiator draws
+   elsewhere. It takes the readings of a meter added to it.
+4. On a type whose job is not to measure (the lights, `heater`, `water_valve`, `pool_pump`, `vmc`, and the
+   `energy` of a `thermostat`), the form and the missing bindings leave out the power and energy of a
+   device when another equipment reads either of them: the same consumption would count twice.
+   The "Set up" proposal of a paired device does not look at the other equipments: it is offered for a
+   device that none uses.
+5. An existing equipment changes only when its owner accepts the missing bindings on its page.
+
+An order that has a category is told by it, no longer by its key, unless it is an on/off: the `state` of a
+shutter's module was bound as the command of a heater, a water heater or a water valve made on it.
+
+Points 3 to 5 and this rule are Sowel's (its lot 3).
 
 `voltage` and `current` stay by hand on the other types. The box records 32 series in all (D145): two
 more on each plug would push out a temperature. Sowel has no such bound.
@@ -124,9 +134,11 @@ box does not have, and one that differs, is a row of `docs/sowel-subset.md` with
 
 - [x] AC1: the table is the only one; the interface's file is equal to it, by a test.
 - [x] AC2: the plans of before and after the table are equal, the three lines of R2 excepted.
-- [x] AC3: every binding planned before R3 is still planned after it, under the same alias.
+- [x] AC3: every binding planned before R3 is still planned after it, under the same alias, but the motor's
+  order of a shutter module on a heater, a water heater or a water valve.
 - [x] AC4: a relay with two outputs gives its power to no single-output equipment, on both sides.
 - [x] AC5: a sixth meter takes the place of a plug, never the reverse.
 - [x] AC6: a gate reads the same with `opening_state` as with `gate_state`, and a door binds its word under both.
 - [x] AC7: a category changed in a contract makes the contract test fail.
 - [x] AC8: the firmware and the interface stay within their budgets; the figures are in the plan.
+- [x] AC9: a heater on a relay has no power; a light on a relay that a meter reads has none either.

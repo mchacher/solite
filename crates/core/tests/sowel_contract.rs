@@ -2214,6 +2214,7 @@ const CONTRACT_SAMPLE: &str = r#"
 const role = (name: string, data: readonly DataCategory[] | null) => ({ role: name });
 const ON_OFF = role("state", ["on_off_state"], ["toggle_power"], "required");
 const METERING = [reading("power", "power"), reading("energy", "energy")];
+const OWN_USE = METERING.map((r): ContractRole => ({ ...r, ownUse: true }));
 const METER: EquipmentContract = {
   roles: [reading("power", "power")],
   offeredFor: ["energy"],
@@ -2226,6 +2227,8 @@ export const EQUIPMENT_CONTRACTS: Readonly<Record<EquipmentType, EquipmentContra
   },
   energy_meter: METER,
   main_energy_meter: { ...METER, offeredFor: ["energy"] },
+  vmc: { roles: [...OWN_USE.filter((r) => r.role !== "power")] },
+  pool_pump: { roles: [ON_OFF, ...OWN_USE] },
 };
 "#;
 
@@ -2249,7 +2252,13 @@ fn the_contracts_are_read_with_their_calls_constants_and_spreads() {
         points(&["power"], &["toggle_power"])
     );
     assert_eq!(read["main_energy_meter"], read["energy_meter"]);
-    assert_eq!(read.len(), 4);
+    assert_eq!(read["vmc"].keys().collect::<Vec<_>>(), ["energy"]);
+    assert_eq!(read["pool_pump"], read["switch"]);
+    assert_eq!(read.len(), 6);
+    // What a list of roles becomes in a way not known here is refused.
+    let renamed =
+        CONTRACT_SAMPLE.replace("({ ...r, ownUse: true })", "({ ...r, role: r.role + 1 })");
+    assert!(contracts(&renamed).unwrap_err().contains("METERING.map"));
     let lost = CONTRACT_SAMPLE.replace("...METERING", "...METERS");
     assert!(contracts(&lost).unwrap_err().contains("METERS"));
 }

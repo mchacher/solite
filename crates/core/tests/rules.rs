@@ -44,8 +44,8 @@ fn a_metered_relay_bound_as_a_water_heater_gets_state_power_energy_and_water_tem
 #[test]
 fn a_water_heater_order_is_aliased_state_by_its_category_and_power_energy_by_their_data() {
     let kind = EquipmentType::WaterHeater;
-    assert!(relevant_order(kind, "state"));
-    assert!(!relevant_order(kind, "brightness"));
+    assert!(relevant_order(kind, "state", None));
+    assert!(!relevant_order(kind, "brightness", None));
     // An output of a relay with two is `state` through its category.
     assert_eq!(order_alias(kind, "state_l2", Some("light_toggle")), "state");
     assert_eq!(order_alias(kind, "state_l2", Some("toggle_power")), "state");
@@ -64,8 +64,8 @@ fn a_heater_with_light_state_data_gets_the_alias_state() {
     );
     assert!(!relevant_data(kind, "temperature"));
     assert_eq!(data_alias(kind, "state", "light_state"), "state");
-    assert!(relevant_order(kind, "state"));
-    assert!(!relevant_order(kind, "position"));
+    assert!(relevant_order(kind, "state", None));
+    assert!(!relevant_order(kind, "position", None));
 }
 
 #[test]
@@ -109,11 +109,11 @@ fn the_six_water_valve_aliases_are_sowels() {
         ("auto_close_when_water_shortage", "autoCloseOnShortage"),
     ];
     for (key, alias) in orders {
-        assert!(relevant_order(kind, key), "{key}");
+        assert!(relevant_order(kind, key, None), "{key}");
         assert_eq!(order_alias(kind, key, None), alias, "{key}");
     }
-    assert!(relevant_order(kind, "state"));
-    assert!(!relevant_order(kind, "R1"));
+    assert!(relevant_order(kind, "state", None));
+    assert!(!relevant_order(kind, "R1", None));
     assert_eq!(
         resolve_alias(
             "current_device_status",
@@ -175,7 +175,7 @@ fn the_three_meters_bind_power_and_energy_and_no_order() {
         assert!(!relevant_data(kind, "humidity"), "{kind:?}");
         assert!(!relevant_data(kind, "generic"), "{kind:?}");
         for key in ["state", "on", "R1", "position", "command"] {
-            assert!(!relevant_order(kind, key), "{kind:?} {key}");
+            assert!(!relevant_order(kind, key, None), "{kind:?} {key}");
         }
         // Sowel has no alias for them: the key stays.
         assert_eq!(data_alias(kind, "power", "power"), "power");
@@ -191,7 +191,7 @@ fn an_appliance_binds_generic_power_and_energy_and_no_order() {
     assert!(relevant_data(kind, "power"));
     assert!(!relevant_data(kind, "voltage"));
     for key in ["state", "on", "R1", "position"] {
-        assert!(!relevant_order(kind, key), "{key}");
+        assert!(!relevant_order(kind, key, None), "{key}");
     }
 }
 
@@ -228,9 +228,9 @@ fn a_gate_binds_a_trigger_and_a_contact() {
     assert!(relevant_data(kind, "contact_door"));
     assert!(!relevant_data(kind, "light_state"));
     for key in ["R1", "R2", "R3", "R4", "command", "gate_trigger"] {
-        assert!(relevant_order(kind, key), "{key}");
+        assert!(relevant_order(kind, key, None), "{key}");
     }
-    assert!(!relevant_order(kind, "state"));
+    assert!(!relevant_order(kind, "state", None));
 }
 
 #[test]
@@ -287,6 +287,24 @@ fn a_vmc_has_no_relevant_order_and_its_relays_are_told_by_their_channel() {
     for key in [
         "state", "on", "R1", "power1", "command", "low", "high", "speed",
     ] {
-        assert!(!relevant_order(kind, key), "{key}");
+        assert!(!relevant_order(kind, key, None), "{key}");
     }
+}
+
+/// Spec 127, as Sowel: the `state` of a shutter's module is no command of a heater.
+#[test]
+fn a_key_does_not_speak_for_an_order_of_another_category() {
+    let kind = EquipmentType::Heater;
+    for category in [None, Some("light_toggle"), Some("toggle_power")] {
+        assert!(relevant_order(kind, "state", category), "{category:?}");
+    }
+    for category in ["shutter_move", "set_brightness"] {
+        assert!(!relevant_order(kind, "state", Some(category)), "{category}");
+    }
+    // A thermostat is one appliance: every order.
+    assert!(relevant_order(
+        EquipmentType::Thermostat,
+        "x",
+        Some("shutter_move")
+    ));
 }

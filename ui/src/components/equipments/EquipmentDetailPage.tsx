@@ -82,6 +82,7 @@ import {
   applyBindingPlan,
   computeBindingPlan,
   computeMissingBindings,
+  readingsOfOthers,
   deviceDataBindings,
   fetchDevices,
   findMainOnOffOrder,
@@ -219,7 +220,10 @@ export function EquipmentDetailPage({
     }
     void fetchDevices(deviceIds).then((devices) => {
       if (cancelled) return;
-      setMissingCount(computeMissingBindings(devices, type, dataBindings, orderBindings).length);
+      const others = readingsOfOthers(useEquipments.getState().equipments, equipment.id);
+      setMissingCount(
+        computeMissingBindings(devices, type, dataBindings, orderBindings, others).length,
+      );
     });
     return () => {
       cancelled = true;
@@ -953,6 +957,7 @@ export function ChangeDeviceModal({
         pickDevices(devicesRead ?? [], deviceIds),
         equipment.type,
         candidateByDevice,
+        readingsOfOthers(useEquipments.getState().equipments, equipment.id),
       ),
     [devicesRead, deviceIds, equipment.type, candidateByDevice],
   );

@@ -151,11 +151,10 @@ export function computeBindingCandidates(
           if (bd) dataKeys.push(bd.key);
         }
         if (equipmentType === "light_color") {
-          for (const ct of colorTempOrders) {
-            orderKeys.push(ct.key);
-            if (deviceData.some((d) => d.key === ct.key)) dataKeys.push(ct.key);
+          for (const { key } of [...colorTempOrders, ...colorOrders]) {
+            orderKeys.push(key);
+            if (deviceData.some((d) => d.key === key)) dataKeys.push(key);
           }
-          for (const c of colorOrders) orderKeys.push(c.key);
         }
         candidates.push({ id: o.key, label: o.key, dataKeys, orderKeys });
       }

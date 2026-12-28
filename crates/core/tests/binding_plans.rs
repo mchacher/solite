@@ -543,6 +543,9 @@ fn contracts_json() -> String {
         if r.own_key {
             out["ownKey"] = true.into();
         }
+        if r.own_use {
+            out["ownUse"] = true.into();
+        }
         out
     };
     let types: Vec<String> = CONTRACTS

@@ -11,7 +11,13 @@ import { addDataBinding, addOrderBinding } from "../../api/equipments";
 import type { DataBindingWithValue, OrderBindingWithDetails } from "../../types";
 import { formErrorText } from "../../lib/form-error";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, Modal } from "../ui/Modal";
-import { computeMissingBindings, fetchDevices, type PlannedBinding } from "./bindingUtils";
+import {
+  computeMissingBindings,
+  fetchDevices,
+  readingsOfOthers,
+  type PlannedBinding,
+} from "./bindingUtils";
+import { useEquipments } from "../../store/useEquipments";
 
 interface MissingBindingsModalProps {
   equipmentId: string;
@@ -53,7 +59,13 @@ export function MissingBindingsModal({
     ];
     void fetchDevices(deviceIds).then((devices) => {
       if (cancelled) return;
-      const found = computeMissingBindings(devices, equipmentType, dataBindings, orderBindings);
+      const found = computeMissingBindings(
+        devices,
+        equipmentType,
+        dataBindings,
+        orderBindings,
+        readingsOfOthers(useEquipments.getState().equipments, equipmentId),
+      );
       setDeviceNames(Object.fromEntries(devices.map((d) => [d.id, d.name])));
       setMissing(found);
       setSelected(new Set(found.map((m) => m.sourceId)));

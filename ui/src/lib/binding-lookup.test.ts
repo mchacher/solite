@@ -97,6 +97,8 @@ describe("the screens", () => {
     "../components/equipments/bindingUtils.ts",
     "../components/equipments/equipment-type-meta.tsx",
     "./binding-candidates.ts",
+    // The orders a key may speak for.
+    "./equipment-contracts.ts",
     // The readings of one module of a light: every one, not the first.
     "./light-modules.ts",
     // Sowel's contract, unchanged: only a position that holds a number.
