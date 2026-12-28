@@ -1124,11 +1124,18 @@ fn throw<'js>(ctx: &Ctx<'js>, message: &str) -> rquickjs::Error {
 }
 
 /// What `get` reads of an equipment: the value under the alias; for `state`, the data of the
-/// category `light_state` first, as Sowel's `isAnyLightOn` does.
+/// category `light_state` first, as Sowel's `isAnyLightOn` does. The `state` of a light on
+/// several modules is on when one of them is (spec 122).
 fn read(host: &dyn Host, id: &str, alias: &str) -> EventValue {
     let Some(view) = host.equipment(id) else {
         return EventValue::Null;
     };
+    if alias == "state"
+        && view.kind.starts_with("light_")
+        && let Some(state) = host.light_on(id)
+    {
+        return state;
+    }
     let by_category = (alias == "state")
         .then(|| {
             view.data_bindings
@@ -1143,7 +1150,8 @@ fn read(host: &dyn Host, id: &str, alias: &str) -> EventValue {
 
 /// What `order` does for one equipment: the order binding of the alias, for `state` a
 /// `light_toggle` or `toggle_power` binding first (Sowel's `turnOnLights`); a disabled equipment
-/// gets nothing and says nothing.
+/// gets nothing and says nothing. The `state` and the `brightness` of a light on several modules
+/// reach every module (spec 122): each is tried, and the first failure is the answer.
 fn order_one(host: &dyn Host, id: &str, alias: &str, value: &serde_json::Value) -> OrderStatus {
     let Some(view) = host.equipment(id) else {
         return OrderStatus::NoBinding;
@@ -1159,10 +1167,23 @@ fn order_one(host: &dyn Host, id: &str, alias: &str, value: &serde_json::Value) 
         })
         .flatten();
     let binding = by_category.or_else(|| view.order_bindings.iter().find(|b| b.alias == alias));
-    match binding {
-        Some(binding) => host.order(&view.id, &binding.id, value),
-        None => OrderStatus::NoBinding,
+    let Some(binding) = binding else {
+        return OrderStatus::NoBinding;
+    };
+    if matches!(alias, "state" | "brightness")
+        && view.kind.starts_with("light_")
+        && let Some(sends) = host.light_sends(&view.id, &binding.id, value)
+    {
+        let mut answer = OrderStatus::Sent;
+        for (binding, value) in &sends {
+            let status = host.order(&view.id, binding, value);
+            if matches!(answer, OrderStatus::Sent) {
+                answer = status;
+            }
+        }
+        return answer;
     }
+    host.order(&view.id, &binding.id, value)
 }
 
 /// The motion sensors of a zone and the zones below it: each data binding of category `motion`

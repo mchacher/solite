@@ -64,6 +64,7 @@ import { MeasurePanel } from "./MeasurePanel";
 import { EquipmentForm } from "./EquipmentForm";
 import { EquipmentStatusBadge } from "./EquipmentStatusBadge";
 import { LightControl } from "./LightControl";
+import { relayIsOn } from "../../lib/light-modules";
 import { HeaterControl } from "./HeaterControl";
 import { AppliancePanel } from "./AppliancePanel";
 import { GateControl } from "./GateControl";
@@ -85,7 +86,6 @@ import {
   fetchDevices,
   findMainOnOffOrder,
   isVirtualBinding,
-  relayStateOn,
   removeAllBindings,
 } from "./bindingUtils";
 import { SOLITE_EQUIPMENT_TYPES, TYPE_ICONS, TYPE_LABELS } from "./equipment-type-meta";
@@ -329,7 +329,7 @@ export function EquipmentDetailPage({
         <div className="flex items-center gap-3 min-w-0">
           <div
             aria-hidden="true"
-            className={`w-10 h-10 shrink-0 rounded-md flex items-center justify-center ${tileClasses(familyOf(equipment), relayStateOn(equipment.dataBindings))}`}
+            className={`w-10 h-10 shrink-0 rounded-md flex items-center justify-center ${tileClasses(familyOf(equipment), relayIsOn(equipment))}`}
           >
             {TYPE_ICONS[equipment.type] ?? <Box size={18} strokeWidth={1.5} />}
           </div>

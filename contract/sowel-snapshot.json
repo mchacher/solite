@@ -1,5 +1,5 @@
 {
-  "commit": "ed4bee44",
+  "commit": "2285891f",
   "unions": {
     "DataCategory": [
       "action",
@@ -443,6 +443,7 @@
       "max",
       "min",
       "missing",
+      "ofPlug",
       "step",
       "type",
       "unit"
@@ -871,6 +872,7 @@
     "PUT /api/v1/devices/:",
     "PUT /api/v1/equipments/:",
     "PUT /api/v1/equipments/:/action-bindings/:",
+    "PUT /api/v1/equipments/:/devices",
     "PUT /api/v1/ev-sessions/:/attribution",
     "PUT /api/v1/history/bindings/:/:",
     "PUT /api/v1/logs/level",

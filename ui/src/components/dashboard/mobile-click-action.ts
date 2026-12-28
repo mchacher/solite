@@ -6,7 +6,8 @@
 // light and the switch.
 import type { TFunction } from "i18next";
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
-import { findOrderByCategory, relayValue } from "../equipments/bindingUtils";
+import { findOrderByCategory } from "../equipments/bindingUtils";
+import { lightRelay, sendAll, switchSends } from "../../lib/light-modules";
 import { needsDetailSheet } from "./widget-utils";
 import { gateCommandOf } from "./gate-state";
 import { resolveWidgetPresentation } from "./presentation/resolveWidgetPresentation";
@@ -87,13 +88,17 @@ export function getMobileClickAction(
       mainRaw && (mainRaw.type === "enum" || mainRaw.type === "boolean") ? mainRaw : undefined;
     if (stateBinding) {
       const dataBinding = equipment.dataBindings.find((db) => db.category === "light_state");
-      const isOn = relayValue(dataBinding?.value) === true;
+      const isOn = lightRelay(equipment, dataBinding?.value) === true;
       return {
         kind: "toggle",
         run: () => {
           const onVal = stateBinding.enumValues?.find((v) => /^on$/i.test(v)) ?? "ON";
           const offVal = stateBinding.enumValues?.find((v) => /^off$/i.test(v)) ?? "OFF";
-          void onExecuteOrder(equipment.id, stateBinding.alias, isOn ? offVal : onVal);
+          const value = isOn ? offVal : onVal;
+          void sendAll(
+            switchSends(equipment, { alias: stateBinding.alias, value }, !isOn),
+            (alias, sent) => onExecuteOrder(equipment.id, alias, sent),
+          );
         },
       };
     }

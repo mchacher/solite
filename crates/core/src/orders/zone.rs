@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::prepare;
 use crate::api::WAIT_MS;
 use crate::devices::lock;
+use crate::equipments::light_modules;
 use crate::failure::{Failure, Outcome};
 use crate::home::Home;
 
@@ -238,6 +239,25 @@ pub fn ticket(home: &Home, zone: &str, key: &str, value: &Value) -> Outcome<Zone
                 .order_of(&binding.device_order_id)
                 .is_some_and(|(_, order)| order.category.as_deref() == Some(def.category))
         });
+        // A room's brightness reaches every dimmer of a light, each at its share (spec 122).
+        if def.category == "set_brightness"
+            && let Some(first) = matching.clone().next()
+            && let Some(sends) =
+                light_modules::dimmer_sends(&home.devices, item, &first.alias, &value)
+        {
+            for (alias, value) in sends {
+                if targets.len() >= MAX_ZONE_ORDER_TARGETS {
+                    over_cap += 1;
+                    continue;
+                }
+                targets.push(Target {
+                    equipment: equipment.id.to_string(),
+                    alias: alias.to_string(),
+                    value,
+                });
+            }
+            continue;
+        }
         let chosen: Vec<_> = if def.every_channel {
             matching.collect()
         } else {

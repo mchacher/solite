@@ -3765,3 +3765,21 @@ states and no order (issue 234).
 - **Alternatives**: both names known by every reader (about forty places in the core and the
   interface, to undo at the second release); both parts in one release (no way back).
 - **Checked by**: `crates/core/tests/on_off_names.rs`.
+
+## D154: A light bound to several modules is one light, by Sowel's rule
+
+- **Date**: 2026-12-28, in autonomy (issue #235).
+- **Context**: the room counted such a light on when any module was on and "all lights" drove them
+  all, while its tile, page, buttons and the recipes read and drove the first module only. Sowel
+  settled it with its spec 266.
+- **Decided**: Sowel's rule (`light-modules.ts`, `markPlugOrders`), written twice: in the core for
+  the recipes and the zone's brightness, in the interface for its surfaces. `ofPlug` is computed on
+  read, never stored. The recipes get it from the host (`light_on`, `light_sends`), so the scripts
+  and the views they read do not change. A module whose value says neither on nor off counts as no
+  reading (an unknown relay is never "off"). `offlineDeviceIds` (Sowel's field) is served in
+  `statusReason`: two devices may share a name.
+- **Alternatives**: every binding of the alias at the order path (a mode or an API client that names
+  one alias must drive that one, as in Sowel); module fields in the recipe SDK's views (copied at
+  every read, on a memory-bounded engine).
+- **Checked by**: `crates/core/tests/light_modules.rs`, `crates/core/tests/zone_orders.rs`,
+  `ui/src/lib/light-modules.test.ts`, `ui/src/components/equipments/lightModules.test.tsx`.
