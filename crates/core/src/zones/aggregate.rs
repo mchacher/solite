@@ -185,7 +185,7 @@ impl Sum {
 }
 
 /// `true` or `"ON"` (Sowel's `isBooleanActive`).
-fn active(value: &serde_json::Value) -> bool {
+pub(crate) fn active(value: &serde_json::Value) -> bool {
     value.as_bool() == Some(true) || value.as_str() == Some("ON")
 }
 

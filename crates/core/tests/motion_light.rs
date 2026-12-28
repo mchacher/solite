@@ -1,4 +1,4 @@
-//! `motion-light`, Sowel's recipe 1.1.2 as the script `recipes/scripts/motion-light.js` (spec 046,
+//! `motion-light`, Sowel's recipe 1.1.4 as the script `recipes/scripts/motion-light.js` (spec 046,
 //! R7; the former parity suite of spec 041, with the native recipe gone). The behaviour scenarios
 //! play a home at the same times and keep the trace of each step: the orders sent, the instance's
 //! state and the lines its log gained; each says what its trace must contain (so a scenario where
@@ -443,15 +443,295 @@ fn the_echo_of_the_recipes_own_off_is_not_a_manual_change() {
     );
 }
 
+// ---- The recipe's own orders are nobody at the switch (issue 257, Sowel's 1.1.3 and 1.1.4) ----
+
+const ENTERED_OFF: &str = "Light turned off manually while motion active — entering override mode";
+const IGNORING: &str = "Motion detected but override mode active — ignoring";
+const SECOND_RELAY: u8 = 0x7B;
+const SECOND_PIR: u8 = 0x62;
+
+impl Run {
+    /// A started home, the light driven by the recipe and a second one beside it.
+    fn two_lights(extra: Value) -> Run {
+        let mut r = Run::new(T0, false);
+        let relay = r.rig.relay(SECOND_RELAY);
+        let second = r
+            .rig
+            .equipment("Second light", "light_onoff", &r.g.zone, &[&relay]);
+        let mut params = json!({"lights": [r.g.light.clone(), second]});
+        for (key, value) in extra.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        r.start(params);
+        r
+    }
+
+    fn one_light(extra: Value) -> Run {
+        let mut r = Run::new(T0, false);
+        r.start(extra);
+        r
+    }
+
+    fn second_relay(&mut self, on: bool) {
+        self.report(format!("second relay {on}"), &state(SECOND_RELAY, on));
+    }
+
+    /// A second motion sensor in the garage.
+    fn second_sensor(&mut self) {
+        let sensor = self.rig.motion_sensor(SECOND_PIR);
+        let zone = self.g.zone.clone();
+        self.rig
+            .equipment("Second motion", "sensor", &zone, &[&sensor]);
+        self.step("add a sensor");
+    }
+
+    fn second_motion(&mut self, on: bool) {
+        self.report(format!("second motion {on}"), &motion(SECOND_PIR, on));
+    }
+
+    fn in_override(&mut self) -> bool {
+        self.state_text().contains("overrideMode")
+    }
+
+    fn failsafe_armed(&mut self) -> bool {
+        self.state_text().contains("failsafeExpiresAt")
+    }
+
+    /// The steps that sent exactly these commands.
+    fn sent(&self, commands: &str) -> usize {
+        let text = format!("| sent [{commands}] |");
+        self.trace.iter().filter(|l| l.contains(&text)).count()
+    }
+
+    fn logged(&mut self, message: &str) -> usize {
+        let messages = self.rig.messages(&self.id);
+        messages.iter().filter(|m| *m == message).count()
+    }
+
+    /// Lit by motion, then forced off by the 5 min failsafe with the sensor stuck on motion.
+    fn cut_by_the_failsafe(&mut self) {
+        self.motion(true);
+        self.relay(true);
+        self.advance(5 * 60 * SECOND);
+        self.relay(false);
+        assert_eq!(self.sent("On"), 1, "{}", self.trace.join("\n"));
+        assert_eq!(
+            self.logged("Failsafe: lights forced off after 5min max on duration"),
+            1
+        );
+    }
+}
+
 #[test]
-fn the_stale_race_of_sowels_recipe_is_kept() {
-    both(
-        |r| {
-            r.start(json!({}));
-            r.motion(true);
-            r.lux(30.0);
-        },
-        &["Light turned off manually while motion active — entering override mode"],
+fn a_zone_change_before_the_echo_of_the_recipes_own_on_is_not_a_manual_off() {
+    let mut r = Run::one_light(json!({}));
+    r.motion(true);
+    r.advance(100);
+    r.lux(30.0);
+    assert!(!r.in_override(), "{}", r.trace.join("\n"));
+    r.relay(true);
+    r.lux(31.0);
+    assert!(!r.in_override());
+    assert_eq!(r.sent("On"), 1, "{}", r.trace.join("\n"));
+}
+
+#[test]
+fn a_light_reporting_its_old_off_before_its_echo_is_not_a_manual_off() {
+    let mut r = Run::two_lights(json!({}));
+    r.motion(true);
+    r.relay(true);
+    r.second_relay(false);
+    assert!(!r.in_override(), "{}", r.trace.join("\n"));
+}
+
+#[test]
+fn motion_ending_before_the_echo_still_starts_the_countdown() {
+    let mut r = Run::one_light(json!({}));
+    r.motion(true);
+    r.motion(false);
+    r.relay(true);
+    r.advance(20 * SECOND);
+    assert_eq!(r.logged("No motion for 20s — lights turned off"), 1);
+}
+
+#[test]
+fn a_light_above_the_threshold_before_its_echo_goes_off_again() {
+    let mut r = Run::one_light(json!({"luxThreshold": 50}));
+    r.lux(40.0);
+    r.motion(true);
+    r.lux(90.0);
+    assert_eq!(
+        r.logged("Luminosity above threshold — lights turned off"),
+        1,
+        "{}",
+        r.trace.join("\n")
+    );
+    assert!(!r.in_override());
+}
+
+#[test]
+fn a_switch_off_by_hand_just_after_the_echo_is_still_an_override() {
+    let mut r = Run::two_lights(json!({}));
+    r.motion(true);
+    r.relay(true);
+    r.second_relay(true);
+    r.advance(SECOND);
+    r.relay(false);
+    assert!(r.in_override(), "{}", r.trace.join("\n"));
+    assert_eq!(r.logged(ENTERED_OFF), 1);
+}
+
+#[test]
+fn a_switch_off_by_hand_is_an_override_even_if_another_light_never_echoed() {
+    let mut r = Run::two_lights(json!({}));
+    r.motion(true);
+    r.relay(true);
+    r.advance(SECOND);
+    r.relay(false);
+    assert!(r.in_override(), "{}", r.trace.join("\n"));
+}
+
+#[test]
+fn a_light_that_never_echoes_is_waited_for_5_s_at_most() {
+    let mut r = Run::one_light(json!({}));
+    r.motion(true);
+    r.advance(4_999);
+    r.lux(30.0);
+    assert!(!r.in_override(), "{}", r.trace.join("\n"));
+    r.advance(1);
+    r.lux(31.0);
+    assert!(r.in_override(), "{}", r.trace.join("\n"));
+}
+
+#[test]
+fn the_override_line_is_logged_once_per_override() {
+    let mut r = Run::one_light(json!({}));
+    for round in 1..=2 {
+        r.motion(true);
+        r.relay(true);
+        r.advance(10 * SECOND);
+        r.relay(false);
+        assert!(r.in_override());
+        for i in 0..4 {
+            r.lux(f64::from(30 + 10 * round + i));
+        }
+        assert_eq!(r.logged(IGNORING), round as usize, "{}", r.trace.join("\n"));
+        r.motion(false);
+        r.advance(20 * SECOND);
+        assert!(!r.in_override());
+    }
+}
+
+#[test]
+fn after_the_failsafe_a_sensor_stuck_on_motion_does_not_switch_the_light_on_again() {
+    let mut r = Run::one_light(json!({"maxOnDuration": "5m"}));
+    r.cut_by_the_failsafe();
+    // The stuck sensor says motion again, and the zone changes, long after the echo window.
+    r.advance(60 * SECOND);
+    r.lux(30.0);
+    r.motion(true);
+    r.lux(31.0);
+    assert_eq!(r.sent("On"), 1, "{}", r.trace.join("\n"));
+    // The zone still, then motion: a new presence.
+    r.motion(false);
+    r.motion(true);
+    assert_eq!(r.sent("On"), 2, "{}", r.trace.join("\n"));
+}
+
+#[test]
+fn after_the_failsafe_another_sensor_that_sees_somebody_switches_the_light_on() {
+    // The recipe starts with the first sensor already stuck, the second one still.
+    let mut r = Run::new(T0, false);
+    r.second_sensor();
+    r.second_motion(false);
+    r.motion(true);
+    r.start(json!({"maxOnDuration": "5m"}));
+    r.cut_by_the_failsafe();
+    r.advance(60 * SECOND);
+    r.second_motion(true);
+    assert_eq!(r.sent("On"), 2, "{}", r.trace.join("\n"));
+    assert!(r.failsafe_armed());
+}
+
+#[test]
+fn two_sensors_of_one_equipment_are_told_apart_after_the_failsafe() {
+    let mut r = Run::new(T0, false);
+    let sensor = r.g.motion_equipment.clone();
+    unbind_all(&mut r, &sensor);
+    let first = r.g.motion_device.clone();
+    let second = r.rig.motion_sensor(SECOND_PIR);
+    let zone = r.g.zone.clone();
+    let both = r.rig.equipment("Two sensors", "sensor", &zone, &[&first]);
+    let (_, device) = r.rig.get(&format!("/api/v1/devices/{second}"));
+    let occupancy = device["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["key"] == "occupancy")
+        .unwrap()["id"]
+        .clone();
+    let (status, body) = r.rig.post(
+        &format!("/api/v1/equipments/{both}/data-bindings"),
+        json!({"deviceDataId": occupancy, "alias": "motion_2"}),
+    );
+    assert_eq!(status, 201, "{body}");
+    r.second_motion(false);
+    r.start(json!({"maxOnDuration": "5m"}));
+    r.cut_by_the_failsafe();
+    r.advance(60 * SECOND);
+    // The second one says still, then the stuck one says motion again: nobody came.
+    r.second_motion(false);
+    r.motion(true);
+    assert_eq!(r.sent("On"), 1, "{}", r.trace.join("\n"));
+    r.second_motion(true);
+    assert_eq!(r.sent("On"), 2, "{}", r.trace.join("\n"));
+}
+
+#[test]
+fn a_sensor_already_stuck_when_the_recipe_starts_does_not_pass_for_a_new_presence() {
+    let mut r = Run::new(T0, false);
+    r.motion(true);
+    r.start(json!({"maxOnDuration": "5m"}));
+    r.relay(true);
+    r.advance(5 * 60 * SECOND);
+    r.relay(false);
+    r.advance(60 * SECOND);
+    // It says motion again: it said so before.
+    r.motion(true);
+    assert_eq!(r.sent("On"), 1, "{}", r.trace.join("\n"));
+}
+
+#[test]
+fn after_the_failsafe_a_button_press_gives_the_light_back_to_the_recipe() {
+    let mut r = Run::new(T0, false);
+    let button = r.remote_button();
+    r.start(json!({"maxOnDuration": "5m", "buttons": [button], "luxThreshold": 50}));
+    r.cut_by_the_failsafe();
+    r.advance(60 * SECOND);
+    r.toggle();
+    assert_eq!(r.sent("On"), 2, "{}", r.trace.join("\n"));
+    r.relay(true);
+    // Bright, then dark again with the motion still on: the recipe switches it on by itself.
+    r.lux(90.0);
+    r.relay(false);
+    r.advance(10 * SECOND);
+    r.lux(30.0);
+    assert_eq!(r.sent("On"), 3, "{}", r.trace.join("\n"));
+}
+
+#[test]
+fn a_light_switched_on_by_hand_during_motion_gets_the_failsafe() {
+    // Bright enough: the recipe leaves the light off on motion, somebody switches it on.
+    let mut r = Run::new(T0, false);
+    r.start(json!({"maxOnDuration": "5m", "luxThreshold": 50}));
+    r.lux(52.0);
+    r.motion(true);
+    r.relay(true);
+    assert!(r.failsafe_armed(), "{}", r.trace.join("\n"));
+    r.advance(5 * 60 * SECOND);
+    assert_eq!(
+        r.logged("Failsafe: lights forced off after 5min max on duration"),
+        1
     );
 }
 

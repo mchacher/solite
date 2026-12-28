@@ -5,7 +5,6 @@
 //! match, at most `MAX_EVENTS`. The radio loop hands the queue to the recipe engine after each
 //! batch of measures.
 
-use std::borrow::Cow;
 use std::collections::VecDeque;
 
 use serde_json::Value;
@@ -68,11 +67,14 @@ pub enum Event {
         alias: Alias,
         value: EventValue,
     },
-    /// `device.data.updated`: a device data was updated (changed or not).
+    /// `device.data.updated`: a device data was updated (changed or not). Of Sowel's `previous`, only
+    /// what a motion sensor's says: whether it saw motion (`None` when it had no value). The key is
+    /// shared, so the event is no larger than the others (the queue holds `MAX_EVENTS`).
     Device {
         device: Id,
-        key: Cow<'static, str>,
+        key: Alias,
         value: EventValue,
+        was_active: Option<bool>,
     },
 }
 
@@ -150,8 +152,12 @@ impl Interest {
             .any(|(e, a)| e == equipment && **a == *alias)
     }
 
-    pub fn wants_device(&self, device: &Id, key: &str) -> bool {
-        self.devices.iter().any(|(d, k)| d == device && &**k == key)
+    /// The key (shared) of a device data some instance listens to.
+    pub fn wanted_device(&self, device: &Id, key: &str) -> Option<&Alias> {
+        self.devices
+            .iter()
+            .find(|(d, k)| d == device && &**k == key)
+            .map(|(_, k)| k)
     }
 
     /// True when some instance listens to equipments or devices (so a measure is worth looking

@@ -795,7 +795,7 @@ pub(super) fn run_op<'js>(
         }
         Op::Event { kind: 1, a, b, c } => equipment_event(cx, entry, instance, &a, &b, c),
         Op::Event { kind: 2, b, c, .. } => zone_event(ctx, cx, entry, instance, b, c),
-        Op::Event { kind: 3, a, b, .. } => motion_event(cx, entry, instance, &a, b),
+        Op::Event { kind: 3, a, b, c } => motion_event(cx, entry, instance, &a, b, c),
         Op::Event { .. } => Ok(String::new()),
         Op::Tick => tick(ctx, cx, entry, instance),
     }
@@ -871,6 +871,7 @@ fn motion_event<'js>(
     instance: &Instance,
     equipment: &Arg,
     value: Arg,
+    was_active: Arg,
 ) -> rquickjs::Result<String> {
     let Arg::Text(equipment) = equipment else {
         return Ok(String::new());
@@ -887,6 +888,7 @@ fn motion_event<'js>(
             value.clone(),
             equipment.as_str(),
             false,
+            was_active.clone(),
         ))?;
     }
     Ok(String::new())

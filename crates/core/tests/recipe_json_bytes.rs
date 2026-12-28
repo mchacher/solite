@@ -1,5 +1,5 @@
 //! The bytes of the recipe routes, pinned (spec 041, 046): `GET /recipes`, `GET /recipes/motion-light`
-//! (the script, Sowel's 1.1.2) and `GET /recipe-instances` with the instance state, compared as
+//! (the script, Sowel's 1.1.4) and `GET /recipe-instances` with the instance state, compared as
 //! text, so that no change of the recipe or its engine can change a byte, key order included.
 
 mod support;

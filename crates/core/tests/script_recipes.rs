@@ -1169,6 +1169,7 @@ fn an_event_of_two_calls_keeps_the_listen_set_the_first_one_changed() {
         device: "0x00124b0000000001".into(),
         key: "occupancy".into(),
         value: solite_recipe_sdk::EventValue::Bool(true),
+        was_active: None,
     };
     // The first call (sensor A) listens to the lamp; the second (sensor B) changes only the state.
     let update = recipe

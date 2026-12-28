@@ -5,6 +5,7 @@ mod support;
 
 use serde_json::json;
 use solite_core::devices::Id;
+use solite_core::equipments::Alias;
 use solite_core::home::events::{Event, EventValue, MAX_EVENTS, MAX_TEXT_BYTES};
 use support::*;
 
@@ -30,21 +31,27 @@ fn a_report_of_the_same_value_twice_gives_two_device_events_and_two_equipment_ev
     rig.garage_instance(&g, json!({"maxOnDuration": "5m"}));
     rig.turn();
     assert!(events(&rig).is_empty());
-    for _ in 0..2 {
-        apply(&mut rig, &motion(PIR, false));
-    }
+    apply(&mut rig, &motion(PIR, false));
+    apply(&mut rig, &motion(PIR, true));
+    apply(&mut rig, &motion(PIR, true));
     let device_events: Vec<_> = events(&rig)
         .into_iter()
         .filter(|e| matches!(e, Event::Device { .. }))
         .collect();
-    assert_eq!(device_events.len(), 2, "changed or not");
+    // Changed or not, each with what the sensor said before (the garage's said still).
+    let report = |value, was_active| Event::Device {
+        device: id(&g.motion_device),
+        key: Alias::new("occupancy"),
+        value: EventValue::Bool(value),
+        was_active,
+    };
     assert_eq!(
-        device_events[0],
-        Event::Device {
-            device: id(&g.motion_device),
-            key: "occupancy".into(),
-            value: EventValue::Bool(false)
-        }
+        device_events,
+        [
+            report(false, Some(false)),
+            report(true, Some(false)),
+            report(true, Some(true)),
+        ]
     );
     // The light's `state`, bound under the alias `state`.
     for _ in 0..2 {

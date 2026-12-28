@@ -202,16 +202,16 @@
       return "";
     },
     // Runs one callback of an instance, chosen by Rust; `drop` frees its entry first (an `after`
-    // that fired). An id with no entry does nothing.
+    // that fired). An id with no entry does nothing. `c` is a motion report's only: whether the sensor said motion before.
     // The callback's error is a log line, the call goes on; a failure of the recipe is kept by the
     // engine for the end of the call.
-    call: function (h, id, a, b, drop) {
+    call: function (h, id, a, b, drop, c) {
       var t = fns[h];
       if (t === undefined) return;
       var fn = t[id];
       if (drop) delete t[id];
       if (fn !== undefined) {
-        try { fn(a, b); } catch (e) {
+        try { if (c === undefined) fn(a, b); else fn(a, b, c); } catch (e) {
           var f = fo(e);
           if (f !== null) G(@FAIL@, f); else al(2, "Script error: " + msg(e));
         }

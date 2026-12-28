@@ -661,10 +661,12 @@ fn sdk_event(event: &Event) -> SdkEvent {
             device,
             key,
             value: v,
+            was_active,
         } => SdkEvent::Device {
             device: device.to_string(),
             key: key.to_string(),
             value: value(v),
+            was_active: *was_active,
         },
     }
 }
