@@ -1230,8 +1230,11 @@ enabled and disabled (see "Shows the home in the browser").
   when it reads the list again.
 - **Equipments**: a tracked energy meter's answer has Sowel's `computedData` (see "Counts
   energy"); no other equipment has the field. A device removed takes its bindings away from the
-  equipments, each of which then gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
-  by (`GET /api/v1/equipments?type=`); twenty-one have Sowel's binding rules (`light_onoff`,
+  equipments, each of which then gets `equipment.updated`. 31 of Sowel's equipment types are accepted, stored, served and filtered
+  by (`GET /api/v1/equipments?type=`); `home_battery`, `washing_machine` and `window` are left out on
+  purpose: creating or changing an equipment to one of them answers `400 Invalid equipment type: <type>`,
+  and the filter by it answers an empty list. Sowel's fields `annexId` and `cameraNotify` are ignored
+  in a body and never served. Of the 31, twenty-one have Sowel's binding rules (`light_onoff`,
   `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`, `thermostat`, `button`,
   `water_heater`, `heater`, `water_valve`, `energy_meter`, `main_energy_meter`,
   `energy_production_meter`, `appliance`, `awning`, `door`, `gate`, `pool_pump`, `pool_cover`, `vmc`),
@@ -1610,13 +1613,19 @@ Solite is a subset of Sowel: its names and values are Sowel's (`types.ts` wins),
 kept by a decision. `sh scripts/validate.sh` runs the check (step `Sowel contract`,
 `crates/core/tests/sowel_contract.rs`); it compares Solite's code with
 `contract/sowel-snapshot.json` (Sowel's unions, interface fields, recipe slot types, events,
-`home.*` settings keys and routes, with the Sowel commit) and, when Sowel's repository is present
-(`SOWEL_REPO`, else `../sowel`), with that repository too: a snapshot that differs is a warning,
-Solite not fitting Sowel's repository is a failure. It fails on: an equipment type of Sowel's
-missing in Solite or one Sowel does not have; a Sowel equipment field Solite does not keep; a data
+`home.*` settings keys, routes and the category table of `src/shared/category-table.ts`, with the
+Sowel commit) and, when Sowel's repository is present (`SOWEL_REPO`, else `../sowel`), with that
+repository too: a snapshot that differs is a warning, Solite not fitting Sowel's repository is a
+failure. The `Sowel contract` workflow (apart from the CI's nightly run) runs the check every night, and by hand, against Sowel's `main`
+with `SOWEL_STRICT=1`: a snapshot that differs is then a failure that names each difference and how
+to refresh; it never runs on a pull request or a push. It fails on: an equipment type or field of
+Sowel's missing in Solite and not listed under **Left out** of `docs/sowel-subset.md`, or a type
+Sowel does not have; a data or order category of the catalogue whose type, unit, meaning of `true`
+or way of counting is not Sowel's (a unit kept apart is listed under **Meaning deviations**); a data
 or order category, data type, status, power source, family, event, settings key, route or JSON
 field of a device, zone, aggregation, equipment, binding or recipe that Sowel does not have and
-that `docs/sowel-subset.md` does not list as a deviation; a deviation row that is stale or whose
+that `docs/sowel-subset.md` does not list as a deviation or a former name (`light_state` and
+`light_toggle`, issue #237); a deviation row that is stale or whose
 decision does not exist; a table of `docs/sowel-subset.md` that differs from the code. The
 interfaces checked include `ComputedDataEntry` (the energy counters' `computedData`, spec 096). Its last
 line: `sowel contract: OK (...)`, naming what it was checked against.
@@ -3649,7 +3658,7 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 024 | Recipes from a room's page (list, form from the slots, enable and disable, journal, settings, delete); a recipe settles when what it uses changes |
 | 025 | Saves held and flushed from the serial console and `box.sh saves`, every flash write counted and checked against a budget, a burst of definition changes written once |
 | 026 | The home's settings (location, time zone, sun offsets) and the sun times on the root zone, so "Inactive during day" works; a Settings page; export and import of the settings and zones |
-| 027 | The Sowel contract checked (snapshot, subset and deviations); Sowel's 31 equipment types and optional equipment fields; `light_color`; a paired device's type and bindings proposed in the core; `GET /api/v1/system/timezone` |
+| 027 | The Sowel contract checked (snapshot, subset and deviations); 31 of Sowel's equipment types and optional equipment fields; `light_color`; a paired device's type and bindings proposed in the core; `GET /api/v1/system/timezone` |
 | 028 | Core fixes: the dates of a device taken before the clock is set move by its jump; a motion-light button without an `action` binding leaves the settings instead of disabling the recipe; a running motion-light follows its zone's motion sensors as they change |
 | 029 | A password at commissioning, confirmed at the box: one account, Sowel's `/auth` routes and bearer token on every route and on `/ws`, the box's pairing route behind the token, a factory reset |
 | 031 | The colour cluster: a colour bulb's colour temperature and colour read, its colour orders sent, proposed as `light_color`; a simulated colour bulb |
@@ -3675,3 +3684,4 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 113 | One "Resources" card on the Resources page in place of the Resources and Health over time cards: the lines over time with the memories in % used, a worst figure under each, the Recipes and Storage bars, Daily details and Recipe details, one badge |
 | 114 | The box still hears its devices: the radio's last message and messages per hour in `GET /system/resources` (`radio`), the Zigbee line and the silence in the Resources card's badge, the Devices list's "Last seen" column |
 | 117 | The category alone decides what a room averages; the owner says what a sensor measures |
+| 120 | The Sowel drift seen within a day (the `Sowel contract` workflow); the catalogue held to Sowel's category table; the Sowel types and fields left out |
