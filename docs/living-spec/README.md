@@ -1363,6 +1363,14 @@ enabled and disabled (see "Shows the home in the browser").
   `ofPlug: true` (Sowel's field). When the light's first on/off order is the plug's, the light is
   read and driven by its first bindings alone. A light with one module sends one order and reads its
   first binding.
+- **Which binding plays a role** (spec 124, Sowel's rule): every tile, row, page and sheet, and the
+  phone's tap, finds a light's or a relay's state, its on/off order, a light's level, a cover's
+  position and the orders that go with them by category first, then by the usual alias (`state`,
+  `brightness`, `position`); a light or a relay whose on/off order has neither takes its first yes/no
+  order. A yes/no setting (a child lock) listed before a light's switch is not taken for it. A
+  recipe's `get` and `order` of `state` go by category, then by alias. By category only: the mean
+  brightness and position on a zone's tile, its count of lights on, and the zone's orders. A
+  thermostat's readings go by alias (`temperature`, `setpoint`).
 - **Proposals**: from a paired device's data and orders, the core proposes an equipment type and
   its bindings, the ones the interface's form makes for that device and type, on its first channel:
   a light, a switch, a shutter, an awning, a door, a gate, a pool pump or cover and a ventilation

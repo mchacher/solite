@@ -11,6 +11,7 @@ import { TapGlyph } from "./TapGlyph";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { formatPercent, formatTemperature } from "../../lib/format";
 import { countsAsLit } from "../../lib/light-modules";
+import { zonePositionBinding } from "../../lib/binding-lookup";
 import { equipmentsOfZoneFamily } from "./widget-zone";
 import { SENSOR_ALERT_LABELS, summarizeZoneSensors } from "./zone-sensors";
 
@@ -57,7 +58,7 @@ export function MobileZoneCard({
     if (family === "shutters") {
       const positions: number[] = [];
       for (const eq of filtered) {
-        const b = eq.dataBindings.find((d) => d.category === "shutter_position");
+        const b = zonePositionBinding(eq.dataBindings);
         if (b && typeof b.value === "number") positions.push(b.value);
       }
       const avg =

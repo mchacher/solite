@@ -6,6 +6,7 @@
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../types";
 import { relayStateOn, relayValue } from "../components/equipments/bindingUtils";
 import { brightnessScale } from "./brightness";
+import { findDataByCategory } from "./binding-lookup";
 
 type Light = Pick<EquipmentWithDetails, "type" | "dataBindings" | "orderBindings" | "statusReason">;
 
@@ -114,7 +115,7 @@ export function relayIsOn(equipment: Light): boolean {
 
 /** Whether a zone's card counts a light as on: one of its modules, else its `light_state`. */
 export function countsAsLit(light: Light): boolean {
-  const value = light.dataBindings.find((b) => b.category === "light_state")?.value;
+  const value = findDataByCategory(light.dataBindings, ["light_state"])?.value;
   return lightRelay(light, value) === true;
 }
 

@@ -3800,3 +3800,20 @@ states and no order (issue 234).
 - **Alternatives**: one plan computed by the box and asked by the interface (the form needs the
   channels, the counts and the plan of several devices at each tick: a request each, on the box).
 - **Checked by**: `crates/core/tests/binding_plans.rs`, `ui/src/lib/binding-plans.test.ts`.
+
+## D156: One rule to find the binding that plays a role
+
+- **Date**: 2026-12-28 (second part of issue #240).
+- **Context**: about 35 places of the interface each had their own rule to find a light's state or a
+  cover's position, and a light's tile took the first yes/no order for its switch. Sowel settled it
+  with its spec 266.
+- **Decided**: Sowel's `pointsOf` (category, then alias, then pattern), and the roles named once
+  beside it in `ui/src/lib/binding-lookup.ts`. A test refuses a screen that names one of
+  their categories, or that takes the first yes/no order for a switch. The zone's mean brightness and
+  position and its orders keep the category alone, as Sowel. The orders that move a cover follow the
+  rule too (Sowel left them, for a cover with no category that has both a `shutter2_state` and a
+  `state`: the box's covers all have a category).
+- **Alternatives**: the box serves the role of each binding (a field Sowel does not have); a class or
+  a registry of roles (a layer for no caller, refused by Sowel too).
+- **Checked by**: `ui/src/lib/binding-lookup.test.ts`,
+  `ui/src/components/dashboard/EquipmentWidget.test.tsx`.

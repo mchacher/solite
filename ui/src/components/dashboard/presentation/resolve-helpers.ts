@@ -1,24 +1,22 @@
 // Ported from Sowel ui/src/components/dashboard/presentation/resolve-helpers.ts (commit e706a146).
-// Cuts: `formatRuntime` (the pool pump's); `findDataByCategory` is written inline (Solite's
-// bindingUtils does not carry it), with the same category-first rule.
-import type { EquipmentWithDetails, OrderBindingWithDetails, OrderCategory } from "../../../types";
-import { findOrderByCategory, relayValue } from "../../equipments/bindingUtils";
+// Cut: `formatRuntime` (the pool pump's). The bindings are found by `lib/binding-lookup.ts` (spec
+// 124): `findToggleBinding` takes no categories, one list serves every relay.
+import type { EquipmentWithDetails, OrderBindingWithDetails } from "../../../types";
+import { relayStateBinding } from "../../../lib/binding-lookup";
+import { findMainOnOffOrder, relayValue } from "../../equipments/bindingUtils";
 
 // Spec 149: shared binding lookups for the presentation resolvers.
 // These unify the 7 hand-rolled copies that had drifted across the desktop
 // sub-widgets, the mobile card and the mobile tap action (issue #325).
 
 /**
- * Find the ON/OFF toggle order binding, category-first (spec 110) with the
- * legacy alias/shape fallback, and reject non-togglable types.
+ * The on/off order the page's control sends (`findMainOnOffOrder`), and none when it is not a yes/no
+ * or an ON/OFF one.
  */
 export function findToggleBinding(
   bindings: readonly OrderBindingWithDetails[],
-  categories: readonly OrderCategory[],
 ): OrderBindingWithDetails | undefined {
-  const binding =
-    findOrderByCategory(bindings, categories, ["state"]) ??
-    bindings.find((ob) => ob.type === "boolean" || (ob.alias === "state" && ob.type === "enum"));
+  const binding = findMainOnOffOrder(bindings);
   if (!binding) return undefined;
   return binding.type === "enum" || binding.type === "boolean" ? binding : undefined;
 }
@@ -47,8 +45,5 @@ export function toggleValues(binding: OrderBindingWithDetails): {
  * fallback, spec 110): on, off, or `null` when there is no reading.
  */
 export function relayStateOf(equipment: EquipmentWithDetails): boolean | null {
-  const binding =
-    equipment.dataBindings.find((b) => b.category === "light_state") ??
-    equipment.dataBindings.find((b) => b.alias === "state");
-  return relayValue(binding?.value);
+  return relayValue(relayStateBinding(equipment.dataBindings)?.value);
 }
