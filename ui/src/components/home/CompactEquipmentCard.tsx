@@ -73,6 +73,7 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
     isThermostat,
     stateBinding,
     isOn,
+    relay,
     sensorBindings,
     batteryBindings,
     iconElement,
@@ -250,7 +251,7 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
                   ${isOn ? "bg-success/10 text-success" : "bg-border-light text-text-tertiary"}
                 `}
               >
-                {isOn ? t("common.on") : t("common.off")}
+                {relay === null ? EMPTY : isOn ? t("common.on") : t("common.off")}
               </span>
             )}
           </RowReadings>
@@ -277,11 +278,12 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
                 </span>
               </span>
             )}
-            {!findMainOnOffOrder(equipment.orderBindings) && stateBinding && (
+            {/* With a toggle, the reading shows only to say the state is unknown. */}
+            {(relay === null || !findMainOnOffOrder(equipment.orderBindings)) && stateBinding && (
               <span
                 className={`text-micro font-medium px-2 py-0.5 rounded-full ${isOn ? "bg-success/10 text-success" : "bg-border-light text-text-tertiary"}`}
               >
-                {isOn ? t("common.on") : t("common.off")}
+                {relay === null ? EMPTY : isOn ? t("common.on") : t("common.off")}
               </span>
             )}
           </RowReadings>

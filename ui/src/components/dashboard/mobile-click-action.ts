@@ -6,7 +6,7 @@
 // light and the switch.
 import type { TFunction } from "i18next";
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
-import { findOrderByCategory } from "../equipments/bindingUtils";
+import { findOrderByCategory, relayValue } from "../equipments/bindingUtils";
 import { needsDetailSheet } from "./widget-utils";
 import { gateCommandOf } from "./gate-state";
 import { resolveWidgetPresentation } from "./presentation/resolveWidgetPresentation";
@@ -87,9 +87,7 @@ export function getMobileClickAction(
       mainRaw && (mainRaw.type === "enum" || mainRaw.type === "boolean") ? mainRaw : undefined;
     if (stateBinding) {
       const dataBinding = equipment.dataBindings.find((db) => db.category === "light_state");
-      const isOn = dataBinding
-        ? dataBinding.value === true || dataBinding.value === "ON" || dataBinding.value === 1
-        : false;
+      const isOn = relayValue(dataBinding?.value) === true;
       return {
         kind: "toggle",
         run: () => {

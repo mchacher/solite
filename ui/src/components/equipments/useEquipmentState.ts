@@ -10,6 +10,7 @@ import { TYPE_ICONS } from "./equipment-type-meta";
 import { ShutterIcon } from "../icons/ShutterIcons";
 import { getSensorIcon, getSensorBindings, getAllBatteryBindings } from "./sensorUtils";
 import { formatDataValue, formatDuration } from "../../lib/format";
+import { relayValue } from "./bindingUtils";
 import { isRunning } from "./equipment-running";
 import { familyOf, tileClasses } from "../../lib/equipment-family";
 import { AwningIcon } from "../icons/AwningIcon";
@@ -54,7 +55,8 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
   // `light_state` is the canonical ON/OFF data category of every relay-style equipment.
   const stateBinding: DataBindingWithValue | null =
     equipment.dataBindings.find((b) => b.category === "light_state" || b.alias === "state") ?? null;
-  const isOn = stateBinding ? stateBinding.value === true || stateBinding.value === "ON" : false;
+  const relay = relayValue(stateBinding?.value);
+  const isOn = relay === true;
 
   const shutterPositionBinding = isShutterFamily
     ? equipment.dataBindings.find((db) => db.category === "shutter_position")
@@ -113,6 +115,7 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
     isThermostat,
     stateBinding,
     isOn,
+    relay,
     sensorBindings,
     batteryBindings,
     batteryAlert,

@@ -22,7 +22,7 @@ import {
   WaterValveWidgetIcon,
 } from "../WidgetIcons";
 import type { WidgetControl, WidgetPresentation } from "./types";
-import { findToggleBinding, isOnFromStateBinding, toggleValues } from "./resolve-helpers";
+import { findToggleBinding, relayStateOf, toggleValues } from "./resolve-helpers";
 import { heaterModeOrder, resolveHeaterState } from "../../../lib/heater-contract";
 import { heaterModeKey } from "../../equipments/heaterMode";
 import { EMPTY, formatPower, formatTemperature } from "../../../lib/format";
@@ -65,22 +65,30 @@ function toggleControlOf(
   return [{ kind: "toggle", alias: binding.alias, on, ...toggleValues(binding) }];
 }
 
+/** On, Off, or the dash of a relay that never reported. */
+function relayWord(relay: boolean | null, t: TFunction): string {
+  if (relay === null) return EMPTY;
+  return relay ? t("controls.on") : t("controls.off");
+}
+
 function resolveSwitch(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
-  const on = isOnFromStateBinding(equipment);
+  const relay = relayStateOf(equipment);
+  const on = relay === true;
   return {
     icon: () => <PlugWidgetIcon on={on} />,
     isActive: on,
-    state: { primary: on ? t("controls.on") : t("controls.off") },
+    state: { primary: relayWord(relay, t) },
     controls: toggleControlOf(equipment, on, ["light_toggle", "toggle_power"]),
   };
 }
 
 function resolvePoolPump(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
-  const on = isOnFromStateBinding(equipment);
+  const relay = relayStateOf(equipment);
+  const on = relay === true;
   return {
     icon: () => <PoolPumpIcon on={on} />,
     isActive: on,
-    state: { primary: on ? t("controls.on") : t("controls.off") },
+    state: { primary: relayWord(relay, t) },
     // Category-first, including `pool_pump_toggle`, so an unrelated boolean order on a multi-relay
     // pump cannot win over the real toggle.
     controls: toggleControlOf(equipment, on, ["pool_pump_toggle", "light_toggle", "toggle_power"]),
@@ -88,7 +96,8 @@ function resolvePoolPump(equipment: EquipmentWithDetails, t: TFunction): WidgetP
 }
 
 function resolveWaterHeater(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
-  const on = isOnFromStateBinding(equipment);
+  const relay = relayStateOf(equipment);
+  const on = relay === true;
   const secondary: string[] = [];
   const water = equipment.dataBindings.find((b) => b.alias === "water_temperature");
   if (typeof water?.value === "number") {
@@ -103,7 +112,7 @@ function resolveWaterHeater(equipment: EquipmentWithDetails, t: TFunction): Widg
     icon: () => <WaterHeaterIcon on={on} />,
     isActive: on,
     state: {
-      primary: on ? t("controls.on") : t("controls.off"),
+      primary: relayWord(relay, t),
       ...(secondary.length > 0 ? { secondary } : {}),
     },
     controls: toggleControlOf(equipment, on, ["light_toggle", "toggle_power"]),
@@ -111,11 +120,14 @@ function resolveWaterHeater(equipment: EquipmentWithDetails, t: TFunction): Widg
 }
 
 function resolveWaterValve(equipment: EquipmentWithDetails, t: TFunction): WidgetPresentation {
-  const open = isOnFromStateBinding(equipment);
+  const relay = relayStateOf(equipment);
+  const open = relay === true;
   return {
     icon: () => <WaterValveWidgetIcon open={open} />,
     isActive: open,
-    state: { primary: open ? t("controls.opened") : t("controls.closed") },
+    state: {
+      primary: relay === null ? EMPTY : open ? t("controls.opened") : t("controls.closed"),
+    },
     controls: toggleControlOf(equipment, open, ["valve_toggle", "light_toggle", "toggle_power"]),
   };
 }
