@@ -2,7 +2,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { setLanguage } from "./i18n";
-import { usePairing } from "./store/usePairing";
 import { useSupervisor } from "./store/useSupervisor";
 import {
   FakeWebSocket,
@@ -503,21 +502,17 @@ describe("App", () => {
     expect(window.location.hash).toBe("#/settings?tab=general");
   });
 
-  it.each([
-    "#/house",
-    "#/devices",
-    "#/devices/dev-1",
-    "#/discovery/solite",
-    "#/plugins",
-    "#/sowel",
-  ])("sends a standard user from %s to the dashboard", async (address) => {
-    window.location.hash = address;
-    await bootStandard();
-    await waitFor(() => expect(window.location.hash).toBe("#/dashboard"));
-    expect(
-      within(nav()).getByRole("link", { name: "Dashboard" }).getAttribute("aria-current"),
-    ).toBe("page");
-  });
+  it.each(["#/house", "#/devices", "#/devices/dev-1", "#/plugins", "#/sowel"])(
+    "sends a standard user from %s to the dashboard",
+    async (address) => {
+      window.location.hash = address;
+      await bootStandard();
+      await waitFor(() => expect(window.location.hash).toBe("#/dashboard"));
+      expect(
+        within(nav()).getByRole("link", { name: "Dashboard" }).getAttribute("aria-current"),
+      ).toBe("page");
+    },
+  );
 
   it.each(["#/version", "#/resources", "#/backup", "#/users"])(
     "sends a standard user from %s to the dashboard",
@@ -601,54 +596,17 @@ describe("App", () => {
   };
 
   it.each(["#/discovery", "#/discovery/solite", "#/discovery/unknown"])(
-    "%s lands on #/devices, replaced, with pairing allowed (spec 115, R3)",
+    "%s names no page: the dashboard, no pairing (spec 119)",
     async (hash) => {
       window.location.hash = hash;
       const api = await boot({ zones: tree() }, radio());
-      expect(await screen.findByRole("heading", { level: 1, name: "Devices" })).toBeTruthy();
-      expect(window.location.hash).toBe("#/devices");
-      await waitFor(() => expect(api.count(`POST ${PERMIT}`)).toBe(1));
-      expect(api.calls.find((c) => c.key === `POST ${PERMIT}`)!.body).toEqual({ time: 180 });
-      expect(await screen.findByText(/Pairing allowed/)).toBeTruthy();
-      expect(
-        within(nav()).getByRole("link", { name: "Devices" }).getAttribute("aria-current"),
-      ).toBe("page");
+      const dashboard = () => within(nav()).getByRole("link", { name: "Dashboard" });
+      await waitFor(() => expect(dashboard().getAttribute("aria-current")).toBe("page"));
+      expect(screen.queryByRole("heading", { level: 1, name: "Devices" })).toBeNull();
+      expect(window.location.hash).toBe(hash);
+      expect(api.count(`POST ${PERMIT}`)).toBe(0);
     },
   );
-
-  it("the sidebar's Discovery entry opens Devices with pairing allowed (spec 115, R3)", async () => {
-    window.location.hash = "#/zone/house";
-    const api = await boot(
-      { zones: tree(), equipments: [light("l", "House light", "house", false)] },
-      radio(),
-    );
-    await screen.findByRole("heading", { level: 1, name: "House" });
-    fireEvent.click(within(nav()).getByRole("button", { name: "Administration" }));
-    fireEvent.click(within(nav()).getByRole("link", { name: "Discovery" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Devices" })).toBeTruthy();
-    await waitFor(() => expect(api.count(`POST ${PERMIT}`)).toBe(1));
-    expect(window.location.hash).toBe("#/devices");
-  });
-
-  it("#/discovery while pairing is open posts nothing and the countdown goes on", async () => {
-    window.location.hash = "#/discovery";
-    const api = await boot(
-      { zones: tree() },
-      { [`GET ${PERMIT}`]: { body: { permitJoin: true, remaining: 100 } } },
-    );
-    expect(await screen.findByText(/Pairing allowed/)).toBeTruthy();
-    expect(screen.getByText("100 s")).toBeTruthy();
-    expect(api.count(`POST ${PERMIT}`)).toBe(0);
-  });
-
-  it("#/discovery by a standard user lands on #/dashboard (Devices is the administrator's), no POST, no error", async () => {
-    window.location.hash = "#/discovery";
-    const api = await bootStandard();
-    await waitFor(() => expect(window.location.hash).toBe("#/dashboard"));
-    expect(api.count(`POST ${PERMIT}`)).toBe(0);
-    expect(api.count(`GET ${PERMIT}`)).toBe(0);
-    expect(usePairing.getState().error).toBeNull();
-  });
 
   it("lists the Administration entries in Sowel's groups and order", async () => {
     window.location.hash = "#/zone/house";
@@ -658,14 +616,13 @@ describe("App", () => {
     expect(
       within(nav())
         .getAllByRole("link")
-        .slice(-12, -1)
+        .slice(-11, -1)
         .map((l) => l.textContent),
     ).toEqual([
       "Property",
       "Home Topology",
       "Equipments",
       "Devices",
-      "Discovery",
       "Plugins",
       "Sowel",
       "Users",
@@ -686,7 +643,6 @@ describe("App", () => {
       "Equipments",
       "Home Topology",
       "Property",
-      "Discovery",
       "Plugins",
       "Sowel",
       "Version",

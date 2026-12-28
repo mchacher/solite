@@ -2242,7 +2242,7 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   token and reconnects.
 - **Sidebar**: on a phone, behind the top bar's menu button, in a drawer that closes when an entry is
   picked; the Solite mark (Sowel's smiling house with an antenna) and the wordmark "solite", then Sowel's **Dashboard** entry
-  ("Accueil" in French, the `LayoutDashboard` icon) that opens the dashboard, a line, then the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then Modes, then, pinned at the bottom of the column under a line, the Administration section (spec 073, as Sowel's, v1.92.0): its title (a shield; its red dot below), then three captioned groups, **Property** (Property, Home Topology, Equipments, Devices), **Connections** (Discovery, Plugins with the count of installed recipes the catalogue has newer as a badge, Sowel) and **System** (Users, Version, Resources, Backup), in French Logement, Connexions, Système; Sowel's Energy group and the pages of features the box lacks are not there, and, at the bottom of the column above Log out, Sowel's **Settings** entry, which opens My account (spec 077); open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title (Modes, on top, does not open it); the root of the tree is Sowel's "Home" entry ("Maison", the Home icon), which opens the root zone; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
+  ("Accueil" in French, the `LayoutDashboard` icon) that opens the dashboard, a line, then the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then Modes, then, pinned at the bottom of the column under a line, the Administration section (spec 073, as Sowel's, v1.92.0): its title (a shield; its red dot below), then three captioned groups, **Property** (Property, Home Topology, Equipments, Devices), **Connections** (Plugins with the count of installed recipes the catalogue has newer as a badge, Sowel) and **System** (Users, Version, Resources, Backup), in French Logement, Connexions, Système; Sowel's Energy group and the pages of features the box lacks are not there, and, at the bottom of the column above Log out, Sowel's **Settings** entry, which opens My account (spec 077); open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title (Modes, on top, does not open it); the root of the tree is Sowel's "Home" entry ("Maison", the Home icon), which opens the root zone; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
   (`#/zone/<id>`); an address with no page (`#/`, none) and `#/dashboard` open the dashboard. The Solite mark is in the sidebar and the drawer, not in the phone's top bar.
 - **Top bar**: on every page of the home, the home's name (the Property page's name, "Home" when none, a
   grey placeholder while it loads) and where you are (the room's path, "Dashboard" on the dashboard,
@@ -2452,12 +2452,6 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   shows its text. An unknown device shows "Device not found" with the back link; another failure
   shows its text and "Retry". A malformed or empty id (`#/devices/%`, `#/devices/`) shows the
   list.
-- **Discovery** (the sidebar's entry in Connections, `#/discovery` and `#/discovery/<integration>`):
-  a shortcut with no screen of its own: it opens the Devices page and, for an administrator,
-  allows pairing unless it is already open (the countdown goes on). The address is replaced by
-  `#/devices` (Back does not return to it, a reload does not allow pairing again) and the sidebar
-  highlights Devices. A standard user, who has no Devices page, goes to the dashboard: no pairing,
-  no error.
 - **Topology** (`#/zones`): the tree from `Maison`; add a zone (under the root) or a sub-zone; edit
   its name, parent (never under itself or a descendant) and description; delete it (confirmed;
   refused with Sowel's text when it has sub-zones or equipments, shown 5 s). The root is renamed but never deleted or moved.
@@ -2693,7 +2687,7 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   is ticked the line that the backup's accounts and passwords replace Solite's own), then "Restoring..." during the
   upload, and the answer's message or the host's refusal ("Wrong backup password", the
   confirmation's hint). French and English.
-  The **Plugins** page (`#/plugins`, Administration, Connections group, after Discovery; Sowel's page cut to script
+  The **Plugins** page (`#/plugins`, Administration, Connections group; Sowel's page cut to script
   recipes, with no category filter): two tabs with their counts, **Installed** (each installed
   recipe of `GET /api/v1/plugins` with its name and version, Update when it names a `latestVersion`, Remove (two
   clicks: "Confirm?"; the recipe's instances stay, stopped, as Sowel's uninstall keeps them; no Remove for a recipe of the host's own `--recipe-script`, read from the resources' `builtIn` rows; the

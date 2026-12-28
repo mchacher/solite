@@ -27,7 +27,6 @@ describe("topBarContext", () => {
     ["devices", "NAV.DEVICES"],
     ["equipments", "NAV.EQUIPMENTS"],
     ["zones", "NAV.ZONES"],
-    ["discovery", "NAV.DISCOVERY"],
     ["modes", "NAV.MODES"],
     ["house", "NAV.HOUSE"],
     ["sowel", "NAV.SOWEL"],

@@ -152,7 +152,7 @@ export const en: Messages = {
   "devices.col.model": "Model",
   "devices.col.equipment": "Equipment",
   "devices.col.lastSeen": "Last seen",
-  "discovery.integration.solite": "Zigbee",
+  "devices.integration.solite": "Zigbee",
   "setup.title": "Set up {{name}}",
   "setup.loading": "Reading the device…",
   "setup.nothing":
@@ -174,7 +174,6 @@ export const en: Messages = {
   "setup.action": "Set up",
   "nav.administration": "Administration",
   "nav.devices": "Devices",
-  "nav.discovery": "Discovery",
   "common.all": "All",
   "equipments.form.deviceOptional": "You can also add devices later from the equipment's page",
   "equipments.form.nothingToBind":
@@ -916,7 +915,7 @@ export const fr: Messages = {
   "devices.col.model": "Modèle",
   "devices.col.equipment": "Équipement",
   "devices.col.lastSeen": "Vu le",
-  "discovery.integration.solite": "Zigbee",
+  "devices.integration.solite": "Zigbee",
   "setup.title": "Configurer {{name}}",
   "setup.loading": "Lecture de l'appareil…",
   "setup.nothing":
@@ -940,7 +939,6 @@ export const fr: Messages = {
   "setup.action": "Configurer",
   "nav.administration": "Administration",
   "nav.devices": "Appareils",
-  "nav.discovery": "Découverte",
   "common.all": "Tous",
   "equipments.form.deviceOptional":
     "Vous pouvez aussi ajouter des appareils plus tard depuis la page de l'équipement",
