@@ -2,7 +2,7 @@
 // a light toggles on a tap, a shutter opens its sheet.
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dataBinding, resetStores, zone } from "../../test-utils";
+import { dataBinding, equipment as equipmentOf, resetStores, zone } from "../../test-utils";
 import { WidgetGrid } from "./WidgetGrid";
 import { MobileZoneCard } from "./MobileZoneCard";
 import {
@@ -204,5 +204,23 @@ describe("MobileZoneCard", () => {
     );
     const button = screen.getByRole("button", { name: /^Salon.*1.*, open details$/ });
     expect(button.getAttribute("aria-label")).toBeNull();
+  });
+
+  it("the sensors card tells a smoke alert, and nothing when all is well", () => {
+    const smoke = (value: boolean) =>
+      equipmentOf("s", "Detector", "sensor", "z", {
+        dataBindings: [dataBinding("smoke", "smoke", value, { equipmentId: "s" })],
+      });
+    const card = (value: boolean) => (
+      <MobileZoneCard
+        widget={zoneWidget("w", "z", "sensors")}
+        zone={zone("z", "Salon")}
+        equipments={[smoke(value)]}
+      />
+    );
+    const { rerender } = render(card(true));
+    expect(screen.getByText("Smoke").className).toContain("text-error");
+    rerender(card(false));
+    expect(screen.queryByText("Smoke")).toBeNull();
   });
 });

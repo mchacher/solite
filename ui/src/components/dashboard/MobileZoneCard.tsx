@@ -2,6 +2,7 @@
 // and its family table (the file's other parts are in WidgetRenderer.tsx, WidgetGrid.tsx and the
 // lazy DashboardEditor.tsx). Cuts (spec 075): the awning, water and pool families and the heater
 // (the box serves four families, the heater is not one).
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { DashboardWidget, EquipmentWithDetails, ZoneWithChildren } from "../../types";
 import { LightBulbIcon, ShutterWidgetIcon, ThermometerIcon, MultiSensorIcon } from "./WidgetIcons";
@@ -11,6 +12,7 @@ import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { formatPercent, formatTemperature } from "../../lib/format";
 import { countsAsLit } from "../../lib/light-modules";
 import { equipmentsOfZoneFamily } from "./widget-zone";
+import { SENSOR_ALERT_LABELS, summarizeZoneSensors } from "./zone-sensors";
 
 // Compact zone card for mobile (exported for its test)
 export function MobileZoneCard({
@@ -36,7 +38,11 @@ export function MobileZoneCard({
   const filtered = equipmentsOfZoneFamily(equipments, zone, family);
 
   // Compute icon with live state
-  const { icon, stateText } = (() => {
+  const { icon, stateText, alert } = ((): {
+    icon: ReactNode;
+    stateText: string | null;
+    alert?: boolean;
+  } => {
     if (family === "lights") {
       let onCount = 0;
       for (const eq of filtered) {
@@ -85,7 +91,12 @@ export function MobileZoneCard({
       };
     }
     if (family === "sensors") {
-      return { icon: <MultiSensorIcon />, stateText: null };
+      const { alerts } = summarizeZoneSensors(filtered);
+      return {
+        icon: <MultiSensorIcon alert={alerts.length > 0} />,
+        stateText: alerts.map((alert) => t(SENSOR_ALERT_LABELS[alert])).join(", ") || null,
+        alert: alerts.length > 0,
+      };
     }
     return { icon: null, stateText: null };
   })();
@@ -118,7 +129,13 @@ export function MobileZoneCard({
 
       {/* State */}
       {stateText && (
-        <span className="text-micro text-text-secondary truncate max-w-full">{stateText}</span>
+        <span
+          className={`text-micro truncate max-w-full ${
+            alert ? "font-semibold text-error" : "text-text-secondary"
+          }`}
+        >
+          {stateText}
+        </span>
       )}
       {/* Named by its text (title, state), the gesture said after it. */}
       {opens && <span className="sr-only">{`, ${t("dashboard.tap.sheet")}`}</span>}
