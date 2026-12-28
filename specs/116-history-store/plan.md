@@ -121,4 +121,5 @@
 
 - [x] Validate command green (`--pre-merge`)
 - [x] Agent review done, blocking findings fixed
-- [ ] Demo seen and approved by the user (Mac; box with the user's yes to flash)
+- [x] Merge approved by the user on 2026-12-28, on the box's results (Mac demo published on
+      2026-12-13; box flashed with their yes on 2026-12-14)

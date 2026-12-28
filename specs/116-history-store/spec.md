@@ -358,7 +358,9 @@ Sentences false once this lands, rewritten in the present tense in the same chan
 - [x] The engine's worst case is under its ceiling, not raised; the interface under 200 KB first
       load and 195 KB packed.
 - [x] One sector written an hour, one more a day (counted by the test's storage).
-- [ ] On the box: the paired temperature sensor's curve over 24 hours, kept after a restart.
+- [x] On the box: the paired temperature sensor's curve over 24 hours, kept after a restart (read
+      over the API on 2026-12-28: every day since 2026-12-14 kept across four power cuts; the box ran
+      the image of 2026-12-14, before main was merged in).
 
 ## Edge cases
 
