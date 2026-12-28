@@ -1,6 +1,6 @@
 //! Recognition of a paired device (spec 027 R3): the equipment type and the bindings its data and
-//! orders suggest, the way the interface's equipment form plans them (`deduceType` then
-//! `computeBindingPlan` for one device, spec 019), extended to `light_color`. Built on demand for
+//! orders suggest, the type as Sowel's `suggestedTypes` orders it (spec 118), the bindings as the interface's
+//! equipment form plans them (`computeBindingPlan` for one device, spec 019). Built on demand for
 //! the proposals of a later milestone, never kept and never run per measure.
 
 use super::rules::{self, Side};
@@ -36,8 +36,24 @@ pub struct Proposal {
     pub suffix: Option<String>,
 }
 
-/// The type to propose for a device, the first that fits (spec 027 R3.1); `None` for a device
-/// that is none of them (a battery alone, nothing read yet).
+/// Sowel's `WATER_VALVE_MARKERS`: the keys that say a device is a water valve.
+const WATER_VALVE_MARKERS: [&str; 4] = [
+    "flow",
+    "irrigation_capacity",
+    "irrigation_duration",
+    "irrigation_interval",
+];
+
+/// The other types a relay proposed as `switch` can be made, in the order of Sowel's `RELAY`.
+pub const RELAY_CHOICES: [EquipmentType; 3] = [
+    EquipmentType::LightOnoff,
+    EquipmentType::Heater,
+    EquipmentType::WaterHeater,
+];
+
+/// The type to propose for a device, the first that fits, in the order of Sowel's
+/// `suggestedTypes` (spec 118); `None` for a device that is none of them (a battery alone,
+/// nothing read yet). A light says it is one by its brightness or colour.
 fn kind_of(device: &DeviceWithDetails) -> Option<EquipmentType> {
     let data_has = |categories: &[&str]| {
         device
@@ -52,6 +68,17 @@ fn kind_of(device: &DeviceWithDetails) -> Option<EquipmentType> {
                 .is_some_and(|c| categories.contains(&c))
         })
     };
+    if data_has(&["setpoint"]) || order_has(&["set_setpoint"]) {
+        return Some(EquipmentType::Thermostat);
+    }
+    // The orders too: Sowel reads the data alone.
+    let marker = |key: &str| WATER_VALVE_MARKERS.contains(&key);
+    if device.data.iter().any(|d| marker(&d.key)) || device.orders.iter().any(|o| marker(&o.key)) {
+        return Some(EquipmentType::WaterValve);
+    }
+    if data_has(&["shutter_position"]) || order_has(&["set_shutter_position"]) {
+        return Some(EquipmentType::Shutter);
+    }
     let on_off = order_has(&["light_toggle", "toggle_power"]);
     if on_off
         && (data_has(&["light_color", "light_color_temp"])
@@ -63,13 +90,7 @@ fn kind_of(device: &DeviceWithDetails) -> Option<EquipmentType> {
         return Some(EquipmentType::LightDimmable);
     }
     if on_off {
-        return Some(EquipmentType::LightOnoff);
-    }
-    if data_has(&["shutter_position"]) || order_has(&["set_shutter_position"]) {
-        return Some(EquipmentType::Shutter);
-    }
-    if data_has(&["setpoint"]) || order_has(&["set_setpoint"]) {
-        return Some(EquipmentType::Thermostat);
+        return Some(EquipmentType::Switch);
     }
     if data_has(&["action"]) {
         return Some(EquipmentType::Button);
@@ -85,7 +106,11 @@ fn kind_of(device: &DeviceWithDetails) -> Option<EquipmentType> {
 /// `resolveAlias` gives, made unique (`<alias>_2`...). An alias past `MAX_ALIAS_CHARS` is left
 /// out, as the form leaves it.
 pub fn propose(device: &DeviceWithDetails) -> Option<Proposal> {
-    let kind = kind_of(device)?;
+    kind_of(device).map(|kind| propose_as(device, kind))
+}
+
+/// The bindings of a device for one type.
+fn propose_as(device: &DeviceWithDetails, kind: EquipmentType) -> Proposal {
     let mut data: Vec<(Id, Alias)> = Vec::new();
     for item in &device.data {
         if data.len() >= MAX_BINDINGS {
@@ -128,12 +153,12 @@ pub fn propose(device: &DeviceWithDetails) -> Option<Proposal> {
             orders.push((item.id, Alias::new(&alias)));
         }
     }
-    Some(Proposal {
+    Proposal {
         kind,
         data,
         orders,
         suffix: None,
-    })
+    }
 }
 
 /// An on/off order, as Sowel's `isOnOffOrder` for the orders Solite has: a boolean order of
@@ -152,7 +177,7 @@ type Bound = (Option<(Id, Alias)>, Option<(Id, Alias)>);
 
 /// The proposals of a device (spec 093): one per output for a multi-output relay, as Sowel's
 /// candidates; any other device gives `propose`'s one. With two on/off orders or more:
-/// - `light_onoff`: one proposal per on/off order, binding that order and the data of the same
+/// - `switch`, or one of `RELAY_CHOICES`: one proposal per on/off order, binding that order and the data of the same
 ///   key, under the alias `rules::resolve_alias` gives (`state`), named with the channel's suffix
 ///   `L<n>`;
 /// - `light_dimmable` and `light_color`: one proposal, the first candidate of the interface's form
@@ -160,18 +185,20 @@ type Bound = (Option<(Id, Alias)>, Option<(Id, Alias)>);
 ///   the colour temperature and colour orders);
 /// - any other type: `propose`'s.
 pub fn propose_all(device: &DeviceWithDetails) -> Vec<Proposal> {
+    kind_of(device).map_or_else(Vec::new, |kind| propose_all_as(device, kind))
+}
+
+/// `propose_all` for a type the person chooses (spec 118).
+pub fn propose_all_as(device: &DeviceWithDetails, kind: EquipmentType) -> Vec<Proposal> {
     let on_off: Vec<&crate::devices::DeviceOrder> = device
         .orders
         .iter()
         .filter(|o| is_on_off_order(o))
         .collect();
-    let single = || propose(device).into_iter().collect::<Vec<_>>();
+    let single = || vec![propose_as(device, kind)];
     if on_off.len() < 2 {
         return single();
     }
-    let Some(kind) = kind_of(device) else {
-        return single();
-    };
     let bind = |order: &crate::devices::DeviceOrder| -> Bound {
         let data = device
             .data
@@ -193,7 +220,10 @@ pub fn propose_all(device: &DeviceWithDetails) -> Vec<Proposal> {
         (data, order)
     };
     match kind {
-        EquipmentType::LightOnoff => on_off
+        EquipmentType::Switch
+        | EquipmentType::LightOnoff
+        | EquipmentType::Heater
+        | EquipmentType::WaterHeater => on_off
             .iter()
             .take(crate::devices::MAX_ORDERS)
             .enumerate()

@@ -50,7 +50,7 @@ function open(extra: Record<string, unknown> = {}) {
 
 async function createInGarage() {
   await screen.findByText(/light_onoff|Light/i);
-  fireEvent.change(screen.getByRole("combobox"), { target: { value: "garage" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Room" }), { target: { value: "garage" } });
   fireEvent.click(screen.getByRole("button", { name: "Create the equipment" }));
 }
 
@@ -107,7 +107,9 @@ describe("SetupModal (spec 063)", () => {
       "GET /api/v1/zones/annex/recipe-proposals": { body: [] },
     });
     await screen.findByText(/light_onoff|Light/i);
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "__new__" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Room" }), {
+      target: { value: "__new__" },
+    });
     fireEvent.input(screen.getByLabelText("Name of the new room"), { target: { value: "Annex" } });
     const create = () =>
       fireEvent.click(screen.getByRole("button", { name: "Create the equipment" }));
@@ -148,7 +150,9 @@ describe("SetupModal (spec 063)", () => {
       "GET /api/v1/zones/annex/recipe-proposals": { body: [] },
     });
     await screen.findByText(/light_onoff|Light/i);
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "__new__" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Room" }), {
+      target: { value: "__new__" },
+    });
     fireEvent.input(screen.getByLabelText("Name of the new room"), { target: { value: "Annex" } });
     fireEvent.click(screen.getByRole("button", { name: "Create the equipment" }));
     await waitFor(() =>
@@ -199,7 +203,9 @@ describe("SetupModal (spec 063)", () => {
     ]);
     // A name is editable.
     fireEvent.input(screen.getAllByLabelText("Name")[1], { target: { value: "Reading lamp" } });
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "garage" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Room" }), {
+      target: { value: "garage" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create the equipment" }));
     await screen.findByText("No automation fits this room yet.");
     const posts = api.calls.filter((c) => c.key === "POST /api/v1/equipments");
@@ -234,7 +240,9 @@ describe("SetupModal (spec 063)", () => {
       ],
     });
     await screen.findByDisplayValue("Duo L1");
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "garage" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Room" }), {
+      target: { value: "garage" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create the equipment" }));
     await screen.findByText(/second refused/);
     // The first one was made and is not deleted again.
@@ -243,5 +251,73 @@ describe("SetupModal (spec 063)", () => {
     expect(
       api.calls.some((c) => c.key.startsWith("GET /api/v1/zones/garage/recipe-proposals")),
     ).toBe(false);
+  });
+
+  // Spec 118: a relay is proposed as a switch, the person can say what it is.
+  const BINDINGS = (d: string, o: string) => ({
+    dataBindings: [{ deviceDataId: d, alias: "state" }],
+    orderBindings: [{ deviceOrderId: o, alias: "state" }],
+  });
+  const RELAY_PROPOSAL = {
+    type: "switch",
+    name: "Garage relay",
+    ...BINDINGS("d1", "o1"),
+    otherTypes: [
+      { type: "light_onoff", ...BINDINGS("d1", "o1") },
+      { type: "heater", ...BINDINGS("d1", "o1") },
+      {
+        type: "water_heater",
+        dataBindings: [
+          { deviceDataId: "d1", alias: "state" },
+          { deviceDataId: "p1", alias: "power" },
+        ],
+        orderBindings: [{ deviceOrderId: "o1", alias: "state" }],
+      },
+    ],
+  };
+  const relayOpen = () =>
+    open({
+      "GET /api/v1/devices/dev1/equipment-proposal": { body: RELAY_PROPOSAL },
+      "GET /api/v1/zones/garage/recipe-proposals": { body: [] },
+    });
+  const typeList = () => screen.findByRole("combobox", { name: "Type" });
+
+  it("selects switch for a relay, offers Sowel's other types and creates a switch", async () => {
+    const api = relayOpen();
+    const list = (await typeList()) as HTMLSelectElement;
+    expect(list.value).toBe("switch");
+    expect([...list.options].map((o) => o.value)).toEqual([
+      "switch",
+      "light_onoff",
+      "heater",
+      "water_heater",
+    ]);
+    expect([...list.options].every((o) => !o.text.includes("equipments.type"))).toBe(true);
+    fireEvent.change(screen.getByRole("combobox", { name: "Room" }), {
+      target: { value: "garage" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create the equipment" }));
+    await screen.findByText("No automation fits this room yet.");
+    expect(api.calls.find((c) => c.key === "POST /api/v1/equipments")?.body).toMatchObject({
+      type: "switch",
+    });
+  });
+
+  it("creates the chosen type with its own bindings, then asks for the room's recipes", async () => {
+    const api = relayOpen();
+    fireEvent.change(await typeList(), { target: { value: "water_heater" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Room" }), {
+      target: { value: "garage" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create the equipment" }));
+    await screen.findByText("No automation fits this room yet.");
+    const bodies = (key: string) => api.calls.filter((c) => c.key === key).map((c) => c.body);
+    expect(bodies("POST /api/v1/equipments")).toEqual([
+      { name: "Garage relay", type: "water_heater", zoneId: "garage" },
+    ]);
+    expect(bodies("POST /api/v1/equipments/new/data-bindings")).toEqual(
+      RELAY_PROPOSAL.otherTypes[2].dataBindings,
+    );
+    expect(bodies("GET /api/v1/zones/garage/recipe-proposals")).toHaveLength(1);
   });
 });
