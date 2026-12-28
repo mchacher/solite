@@ -13,7 +13,7 @@
 | - | ------ | ----- |
 | Radio firmware image | 3,328,192 bytes | 3,329,984 bytes, 63 % of the slot, ceiling 90 % |
 | Static RAM (`bss`) | 22,233 bytes | 22,233 bytes |
-| Interface, first load | 159.4 KB gzip | 159.5 KB, budget 200 |
+| Interface, first load | 159.4 KB gzip | 159.7 KB, budget 200 |
 
 The table is in the flash. An equipment still holds 8 bindings of each kind at most, so the worst case
 of the engine's memory does not move.
