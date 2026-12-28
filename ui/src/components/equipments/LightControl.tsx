@@ -6,9 +6,9 @@ import { useTranslation } from "react-i18next";
 import { Power } from "lucide-react";
 import type { EquipmentWithDetails } from "../../types";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
-import { findOrderByCategory, findMainOnOffOrder, relayStateOn } from "./bindingUtils";
+import { findOrderByCategory, findMainOnOffOrder, relayValue } from "./bindingUtils";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
-import { formatPercent } from "../../lib/format";
+import { EMPTY, formatPercent } from "../../lib/format";
 
 interface LightControlProps {
   equipment: EquipmentWithDetails;
@@ -32,7 +32,12 @@ export function LightControl({
     (db) => db.alias === "brightness" || db.category === "light_brightness",
   );
 
-  const isOn = relayStateOn(equipment.dataBindings);
+  // The binding `relayStateOn` reads; `null` is a relay that never reported.
+  const relay = relayValue(
+    equipment.dataBindings.find((db) => db.alias === "state" || db.category === "light_state")
+      ?.value,
+  );
+  const isOn = relay === true;
 
   const deviceBrightness = brightnessBinding
     ? typeof brightnessBinding.value === "number"
@@ -145,7 +150,7 @@ export function LightControl({
           `}
         >
           <Power size={16} strokeWidth={1.5} />
-          {executing ? "..." : isOn ? t("common.on") : t("common.off")}
+          {executing ? "..." : relay === null ? EMPTY : isOn ? t("common.on") : t("common.off")}
         </button>
       )}
 

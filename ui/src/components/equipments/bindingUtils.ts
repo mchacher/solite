@@ -17,6 +17,7 @@
 // unique against the bound ones, the 8 per kind counting the bound ones), `fetchDevices` and
 // `removeAllBindings` (which stops at the first refusal, as `applyBindingPlan`). The rest of
 // Sowel's file (the EV contracts) is not used by Solite's screens.
+import { isBooleanActive, isBooleanKnown } from "./sensorUtils";
 import type {
   DataBindingWithValue,
   DataCategory,
@@ -115,17 +116,24 @@ export function findMainOnOffOrder<T extends MinimalOrderBinding & { type?: stri
 }
 
 /**
+ * A relay's reading: on, off, or `null` when it has none (never reported, or a word the box does
+ * not know). An unknown relay is shown as a dash, never as off.
+ */
+export function relayValue(value: unknown): boolean | null {
+  return isBooleanKnown("light_state", value) ? isBooleanActive("light_state", value) : null;
+}
+
+/**
  * Whether a relay-style equipment (light, heater, plug, valve, pump) is on: the
- * first binding with alias `state` or category `light_state`, `true` or « ON »
- * in any case. The controls and the row's tile (spec 208) read it here, so they
+ * first binding with alias `state` or category `light_state`, read by
+ * `relayValue`. The controls and the row's tile (spec 208) read it here, so they
  * never disagree. False when there is no such binding.
  */
 export function relayStateOn(
   bindings: readonly (MinimalDataBinding & { value?: unknown })[],
 ): boolean {
   const state = bindings.find((b) => b.alias === "state" || b.category === "light_state");
-  if (!state) return false;
-  return state.value === true || String(state.value).toUpperCase() === "ON";
+  return relayValue(state?.value) === true;
 }
 
 /** The minimal shape `allSupportStop` needs. */

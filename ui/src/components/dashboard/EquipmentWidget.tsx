@@ -22,7 +22,7 @@ import {
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
 import { useEquipmentState, formatValue } from "../equipments/useEquipmentState";
 import { doorState, isDoorOpenForCount } from "../../lib/door-state";
-import { findOrderByCategory } from "../equipments/bindingUtils";
+import { findOrderByCategory, relayValue } from "../equipments/bindingUtils";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
 import { useSetpointCommitDelay } from "../../hooks/useSetpointCommit";
 import { SetpointStepper } from "../equipments/SetpointStepper";
@@ -31,7 +31,7 @@ import { SensorValues } from "../equipments/SensorValues";
 import { VmcControl } from "../equipments/VmcControl";
 import { vmcSpeedOf } from "../equipments/vmcSpeed";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
-import { formatTemperature } from "../../lib/format";
+import { formatTemperature, EMPTY } from "../../lib/format";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
 import {
   LightBulbIcon,
@@ -213,9 +213,8 @@ function LightEquipmentWidget({
   const stateBinding = equipment.dataBindings.find(
     (db) => db.alias === "state" || db.category === "light_state",
   );
-  const isOn = stateBinding
-    ? stateBinding.value === true || String(stateBinding.value).toUpperCase() === "ON"
-    : false;
+  const relay = relayValue(stateBinding?.value);
+  const isOn = relay === true;
 
   const brightnessBinding = equipment.dataBindings.find(
     (db) => db.alias === "brightness" || db.category === "light_brightness",
@@ -299,7 +298,7 @@ function LightEquipmentWidget({
                 isOn ? "bg-active-bg text-active-ink" : "bg-border-light text-text-tertiary"
               }`}
             >
-              {isOn ? t("controls.on") : t("controls.off")}
+              {relay === null ? EMPTY : isOn ? t("controls.on") : t("controls.off")}
             </span>
           )}
         </div>
@@ -939,7 +938,7 @@ function GenericEquipmentWidget({
   equipment: EquipmentWithDetails;
 }) {
   const { t } = useTranslation();
-  const { stateBinding, isOn } = useEquipmentState(equipment);
+  const { stateBinding, isOn, relay } = useEquipmentState(equipment);
   const primaryBinding = equipment.dataBindings[0] ?? null;
 
   return (
@@ -957,7 +956,7 @@ function GenericEquipmentWidget({
             <span
               className={`text-micro font-medium px-2 py-0.5 rounded-full ${isOn ? "bg-success/10 text-success" : "bg-border-light text-text-tertiary"}`}
             >
-              {isOn ? t("common.on") : t("common.off")}
+              {relay === null ? EMPTY : isOn ? t("common.on") : t("common.off")}
             </span>
           )}
         </div>

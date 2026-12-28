@@ -2282,6 +2282,14 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   stay). The interface does not ask them for the administration's reads (pairing, resources,
   supervisor, plugin updates). Their top bar shows "Maison" for the home's name, as Sowel's
   (`GET /settings` is for administrators).
+- **A reading that never came** (as Sowel): a leak, smoke, contact or motion sensor, and a relay
+  (light, plug, water heater, water valve, pool pump), with no value or a word the box does not know
+  reads as a dash "–", never OK, Closed, Clear or Off, on its row, its tile, the phone's card and
+  sheet and its page. A contact's drawing says what its word says (open door when open, closed door
+  when closed, a question mark when unknown). A press on a relay in that state sends `ON`; its room
+  row shows the dash beside the button. A heater with no reading shows its unknown mode, with a
+  comfort and an eco button. A room's pills and zone tile count such a sensor as no leak and no
+  smoke.
 - **The dashboard** (spec 075, Sowel's home page, "Accueil" in French): a grid of tiles of the same height,
   two columns on a phone, three from `sm`, four from `lg`, in the order the administrator set.
   From `lg` the title and Sowel's lights line of the whole home above it. A tile is an equipment

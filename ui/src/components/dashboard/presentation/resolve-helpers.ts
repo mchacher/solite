@@ -2,7 +2,7 @@
 // Cuts: `formatRuntime` (the pool pump's); `findDataByCategory` is written inline (Solite's
 // bindingUtils does not carry it), with the same category-first rule.
 import type { EquipmentWithDetails, OrderBindingWithDetails, OrderCategory } from "../../../types";
-import { findOrderByCategory } from "../../equipments/bindingUtils";
+import { findOrderByCategory, relayValue } from "../../equipments/bindingUtils";
 
 // Spec 149: shared binding lookups for the presentation resolvers.
 // These unify the 7 hand-rolled copies that had drifted across the desktop
@@ -43,18 +43,12 @@ export function toggleValues(binding: OrderBindingWithDetails): {
 }
 
 /**
- * Relay-style ON state from the canonical `light_state` data binding
- * (category-first, `state` alias fallback, spec 110). Accepts the value
- * shapes seen across integrations: boolean, "ON"/"on", numeric 1.
+ * Relay-style state from the canonical `light_state` data binding (category-first, `state` alias
+ * fallback, spec 110): on, off, or `null` when there is no reading.
  */
-export function isOnFromStateBinding(equipment: EquipmentWithDetails): boolean {
+export function relayStateOf(equipment: EquipmentWithDetails): boolean | null {
   const binding =
     equipment.dataBindings.find((b) => b.category === "light_state") ??
     equipment.dataBindings.find((b) => b.alias === "state");
-  if (!binding) return false;
-  return (
-    binding.value === true ||
-    binding.value === 1 ||
-    (typeof binding.value === "string" && binding.value.toUpperCase() === "ON")
-  );
+  return relayValue(binding?.value);
 }

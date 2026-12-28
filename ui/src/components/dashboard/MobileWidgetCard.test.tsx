@@ -2,7 +2,7 @@
 // a light toggles on a tap, a shutter opens its sheet.
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetStores, zone } from "../../test-utils";
+import { dataBinding, resetStores, zone } from "../../test-utils";
 import { WidgetGrid } from "./WidgetGrid";
 import { MobileZoneCard } from "./MobileZoneCard";
 import {
@@ -58,6 +58,21 @@ function grid(widgets: DashboardWidget[], equipments: EquipmentWithDetails[], ex
 }
 
 describe("the phone's tiles", () => {
+  // Issue 236.
+  it("a contact and a light that never reported show a dash", () => {
+    const contact = sensor("s", "Door contact", "z", {
+      dataBindings: [dataBinding("contact", "contact_door", null, { equipmentId: "s" })],
+    });
+    const lamp = light("l", "Lamp", "z", false);
+    lamp.dataBindings = lamp.dataBindings.map((b) => ({ ...b, value: null }));
+    grid([equipmentWidget("w", "s"), equipmentWidget("w2", "l")], [contact, lamp]);
+    for (const name of [/Door contact/, /Lamp/]) {
+      const tile = screen.getByRole("button", { name }).textContent;
+      expect(tile).toContain("\u2013");
+      expect(tile).not.toMatch(/Closed|Off/);
+    }
+  });
+
   it("an on/off light toggles on a tap", () => {
     const execute = grid([equipmentWidget("w", "l")], [light("l", "Lamp", "z", false)]);
     fireEvent.click(screen.getByRole("button", { name: /Lamp/ }));

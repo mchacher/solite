@@ -149,6 +149,7 @@ function useMobileState(
     shutterIsOpen,
     isThermostat,
     isOn,
+    relay,
   } = useEquipmentState(equipment);
 
   // Spec 149: migrated types (the switch) read the presentation descriptor; a null
@@ -179,9 +180,11 @@ function useMobileState(
       stateLines: [
         isDimmable && pct !== null
           ? formatPercent(pct)
-          : isOn
-            ? t("controls.on")
-            : t("controls.off"),
+          : relay === null
+            ? EMPTY
+            : isOn
+              ? t("controls.on")
+              : t("controls.off"),
       ],
     };
   }
@@ -329,7 +332,8 @@ function useMobileState(
         : allSensorBindings;
     const lines: string[] = [];
     for (const b of sensorBindings.slice(0, 2)) {
-      if (b.value !== null && b.value !== undefined) {
+      // A boolean sensor with no reading keeps its line, as a dash.
+      if (isBooleanSensorCategory(b.category) || (b.value !== null && b.value !== undefined)) {
         // Category-driven like the desktop SensorValues (#315, #325): a
         // boolean-category value goes through the category-aware formatter
         // whatever its runtime type, so a string "ON"/"OFF" contact renders
