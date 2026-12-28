@@ -362,6 +362,9 @@ by it is empty; such a field is ignored in a body and never served.
 | field | `Equipment.annexId` | Set by a Sowel on what one of its annexes brought (Sowel's spec 230), read-only there: the box is the annex |
 | field | `Equipment.cameraNotify` | The camera detections that notify (Sowel's spec 251): the box has no camera and no notification |
 
+`DataBindingWithValue.ofMeter` (Sowel's spec 266) is not served either: it marks the on/off of a device
+set to "Measures only" (its spec 263), a setting the box does not have.
+
 ## Former names
 
 Names Solite has that Sowel renamed, until Solite follows. The new name gives the meaning the

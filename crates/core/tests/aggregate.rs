@@ -580,6 +580,22 @@ fn shutters_count_the_shutter_type_only_with_their_position() {
     assert_eq!(data["shuttersTotal"], 1);
     assert_eq!(data["shuttersOpen"], 0);
     assert_eq!(data["averageShutterPosition"], Value::Null);
+    // One with two motors is one shutter, open when one of them is; the mean stays per motor.
+    let both = rig.zone("Both");
+    let two = device_json(
+        6,
+        "S6",
+        false,
+        &[
+            ("left", "shutter_position", "number", json!(0), Some(T0)),
+            ("right", "shutter_position", "number", json!(50), Some(T0)),
+        ],
+    );
+    place(&mut rig, &both, "shutter", "S6", two);
+    let data = aggregate(&mut rig, &both);
+    assert_eq!(data["shuttersTotal"], 1);
+    assert_eq!(data["shuttersOpen"], 1);
+    assert_eq!(data["averageShutterPosition"], json!(25));
     // No device gives a position yet: with the real devices 0 and null.
     let mut rig = Rig::new();
     let relay = rig.relay(3);

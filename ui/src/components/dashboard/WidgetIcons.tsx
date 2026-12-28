@@ -301,12 +301,19 @@ export function ThermometerIcon({ warm, level }: { warm: boolean; level?: number
   );
 }
 
-export function MultiSensorIcon() {
+/** `alert`: a detector of the zone is in alert, the drawing turns red. */
+export function MultiSensorIcon({ alert = false }: { alert?: boolean }) {
   const id = useId();
   const bodyGrad = `msensor-body-${id}`;
 
   return (
-    <svg width="120" height="120" viewBox="0 0 56 56" fill="none" className="text-illu">
+    <svg
+      width="120"
+      height="120"
+      viewBox="0 0 56 56"
+      fill="none"
+      className={alert ? "text-error" : "text-illu"}
+    >
       <defs>
         <linearGradient id={bodyGrad} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="currentColor" stopOpacity="0.12" />

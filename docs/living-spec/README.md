@@ -1467,7 +1467,8 @@ enabled and disabled (see "Shows the home in the browser").
   number of motion sensors and `motionSince` (none while the clock is not set, that is before
   2020-01-01, as on a box that has not reached the time server: the first computation after the
   clock is set gives the time); open doors and windows; water leak, smoke; lights
-  on and in total; shutters; doors (open and total, the motorised ones); water valves (open and total); equipments unavailable by category. The root zone also carries `sunrise`, `sunset` and `isDaylight` (see "Keeps the home's settings"); the other zones `null`. It is recomputed after every batch of measures, status change and edit.
+  on and in total; shutters (one with two motors counts once, open when one of them is; the mean
+  position is per motor); doors (open and total, the motorised ones); water valves (open and total); equipments unavailable by category. The root zone also carries `sunrise`, `sunset` and `isDaylight` (see "Keeps the home's settings"); the other zones `null`. It is recomputed after every batch of measures, status change and edit.
 
 Zones, equipments, modes and the home's settings are kept in `zones.json`, `equipments.json`, `modes.json` and `settings.json` beside `devices.json`, written
 within 2 seconds of a change (one write for a burst of changes; at once on stop); on load, references to things that no longer exist are dropped or moved
@@ -2424,8 +2425,10 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   stays lit until the relays report it; both relays reported on read V2); the mode of the recipes
   driving it as a pill. A zone tile covers the zone and its sub-zones: lights (how many on, all
   on, all off, the brightness when every light dims), shutters (how many open and their mean
-  position, open and close all, stop when every one can), heating (mean temperature, on and off,
-  the setpoint stepper), sensors (the zone's values); "No equipment" when the zone has none of
+  position, open and close all, stop when every one can), heating (mean temperature, on and off
+  when a thermostat of the zone has an order of category `toggle_power`, the setpoint stepper),
+  sensors (a smoke then a leak alert first, in red, on the tile, the phone's card and its sheet;
+  then the mean temperature and humidity; an offline sensor is left out); "No equipment" when the zone has none of
   the family. An equipment offline keeps its last values, as in Sowel. On a phone, Sowel's cards: a tap
   acts at once or opens the tile's sheet with its controls. A box with no tile shows Sowel's empty
   state and its "Add a widget" button; a read error shows "Retry"; a spinner while it loads. A
