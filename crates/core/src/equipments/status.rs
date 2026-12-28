@@ -5,7 +5,7 @@
 use serde::Serialize;
 
 use super::EquipmentType;
-use crate::devices::{Device, DeviceStatus, ValueType, format_iso};
+use crate::devices::{Device, DeviceStatus, Id, ValueType, format_iso};
 
 const MINUTE_MS: u64 = 60 * 1000;
 /// The window of a streaming category Sowel gives none (never reached with Sowel's table, kept
@@ -27,6 +27,9 @@ pub enum EquipmentStatus {
 pub struct StatusReason {
     /// Names of the bound devices that are offline.
     pub offline_devices: Vec<String>,
+    /// Their ids, as Sowel's `offlineDeviceIds`: two devices may share a name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub offline_device_ids: Vec<Id>,
     /// Aliases of the stale bindings.
     pub stale_bindings: Vec<String>,
     /// The earliest `lastSeen` of the offline devices and `lastUpdated` of the stale bindings.
@@ -155,6 +158,7 @@ pub fn derive(
             EquipmentStatus::Offline,
             Some(StatusReason {
                 offline_devices: Vec::new(),
+                offline_device_ids: Vec::new(),
                 stale_bindings: Vec::new(),
                 offline_since: None,
             }),
@@ -188,6 +192,7 @@ pub fn derive(
         .min();
     let reason = StatusReason {
         offline_devices: offline.iter().map(|d| d.name.to_string()).collect(),
+        offline_device_ids: offline.iter().map(|d| d.id).collect(),
         stale_bindings: stale.iter().map(|r| r.alias.to_string()).collect(),
         offline_since: earliest.map(format_iso),
     };

@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use serde_json::Value;
-use solite_recipe_sdk::{EquipmentView, Host, Level, OrderStatus, Sunlight, ZoneData};
+use solite_recipe_sdk::{EquipmentView, EventValue, Host, Level, OrderStatus, Sunlight, ZoneData};
 
 use super::native::{NativeHost, RecipeName};
 use crate::devices::Id;
@@ -148,6 +148,19 @@ impl<H: HomeAccess> Host for LockedHost<'_, H> {
 
     fn order(&self, equipment: &str, binding: &str, value: &Value) -> OrderStatus {
         self.short(|host| host.order(equipment, binding, value))
+    }
+
+    fn light_on(&self, equipment: &str) -> Option<EventValue> {
+        self.short(|host| host.light_on(equipment))
+    }
+
+    fn light_sends(
+        &self,
+        equipment: &str,
+        binding: &str,
+        value: &Value,
+    ) -> Option<Vec<(String, Value)>> {
+        self.short(|host| host.light_sends(equipment, binding, value))
     }
 
     fn log(&self, level: Level, message: &str) {

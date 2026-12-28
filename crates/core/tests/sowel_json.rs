@@ -413,6 +413,7 @@ fn an_equipment_that_is_not_online_has_its_status_reason_as_sowels() {
         light["statusReason"],
         json!({
             "offlineDevices": ["ZBMINIR2 567a"],
+            "offlineDeviceIds": [uuid(6)],
             "staleBindings": [],
             "offlineSince": "2026-11-21T09:12:03.120Z"
         })

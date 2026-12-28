@@ -583,7 +583,9 @@ test reads), each kept by D75 or D74:
 - **`onZone(alias, fn)`** is called on every `zone.data.changed` of the instance's zone with the
   aggregate's current value, for `motion`, `luminosity` and `motionSensors`; **`get` and `order`**
   take a slot name only (never an id), read the data of category `light_state` first for the alias
-  `state`, and send through a `light_toggle` or `toggle_power` binding first, as Sowel's helpers do.
+  `state`, and send through a `light_toggle` or `toggle_power` binding first, as Sowel's helpers do;
+  the `state` and `brightness` of a light on several modules cover them all, as Sowel's (D154), and
+  an unknown light reads `null`, where Sowel's `isAnyLightOn` says off.
 
 ## Installed script recipes
 

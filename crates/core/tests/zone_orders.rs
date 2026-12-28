@@ -694,3 +694,39 @@ fn two_zone_orders_at_once_both_send_everything_a_busy_queue_is_retried() {
     }
     assert_eq!(radio.finish().len(), 12);
 }
+
+#[test]
+fn a_rooms_brightness_reaches_every_dimmer_of_a_light_once() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Salon");
+    let lamp = dimmer(&mut rig, &zone, 0x71);
+    let second = dimmer(&mut rig, &zone, 0x72);
+    // The second lamp's device moves under the first equipment: one light, two modules.
+    let (status, _) = rig.delete(&format!("/api/v1/equipments/{second}"));
+    assert_eq!(status, 204);
+    let device = rig.device(0x72);
+    let (_, body) = rig.get(&format!("/api/v1/devices/{device}"));
+    for order in body["orders"].as_array().unwrap() {
+        let alias = format!("{}_2", order["key"].as_str().unwrap());
+        let (status, body) = rig.post(
+            &format!("/api/v1/equipments/{lamp}/order-bindings"),
+            json!({"deviceOrderId": order["id"], "alias": alias}),
+        );
+        assert_eq!(status, 201, "{body}");
+    }
+    let (answer, sent) = send(
+        rig,
+        &zone,
+        "allLightsBrightness",
+        r#"{"value":127}"#,
+        Radio4::Answers,
+    );
+    assert_eq!(answer, counts(2, 0));
+    assert_eq!(
+        sent,
+        [
+            (0x71, Command::MoveToLevel(127)),
+            (0x72, Command::MoveToLevel(127))
+        ]
+    );
+}

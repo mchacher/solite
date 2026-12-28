@@ -18,6 +18,7 @@ import {
 import type { DashboardWidget, EquipmentWithDetails, ZoneWithChildren } from "../../types";
 import { executeZoneOrder } from "../../api";
 import { allSupportStop } from "../equipments/bindingUtils";
+import { countsAsLit } from "../../lib/light-modules";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
 import { useSetpointCommitDelay } from "../../hooks/useSetpointCommit";
@@ -159,11 +160,7 @@ function ZoneLightsWidget({
     const brightnessValues: number[] = [];
 
     for (const eq of filteredEquipments) {
-      const stateBinding = eq.dataBindings.find((b) => b.category === "light_state");
-      if (stateBinding) {
-        const val = stateBinding.value;
-        if (val === true || val === "ON" || val === 1) on++;
-      }
+      if (countsAsLit(eq)) on++;
       if (eq.type === "light_dimmable" || eq.type === "light_color") {
         dimmableCount++;
         const brightnessBinding = eq.dataBindings.find((b) => b.category === "light_brightness");

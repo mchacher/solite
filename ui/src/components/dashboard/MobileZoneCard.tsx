@@ -9,6 +9,7 @@ import { shutterLevel } from "./widget-icons";
 import { TapGlyph } from "./TapGlyph";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { formatPercent, formatTemperature } from "../../lib/format";
+import { countsAsLit } from "../../lib/light-modules";
 import { equipmentsOfZoneFamily } from "./widget-zone";
 
 // Compact zone card for mobile (exported for its test)
@@ -39,8 +40,7 @@ export function MobileZoneCard({
     if (family === "lights") {
       let onCount = 0;
       for (const eq of filtered) {
-        const s = eq.dataBindings.find((b) => b.category === "light_state");
-        if (s && (s.value === true || s.value === "ON" || s.value === 1)) onCount++;
+        if (countsAsLit(eq)) onCount++;
       }
       const anyOn = onCount > 0;
       return {

@@ -18,7 +18,8 @@ use crate::live::{EngineEvent, LiveHandle, Topic};
 /// is one of them); one more is refused. With 4 HTTP workers, at least 2 stay free for reads.
 pub const MAX_ORDERS: usize = 2;
 /// Orders the core gave itself (a recipe's) waiting in the queue; one more is dropped. A recipe
-/// switches at most 16 lights at a time, so this holds two switchings at once.
+/// switches at most 16 lights at a time, so this holds two switchings at once of lights of one
+/// module; each further module of a light takes a place more (spec 122).
 pub const MAX_UNATTENDED: usize = 32;
 /// An order is answered, and never sent, after this long in the system, in milliseconds.
 pub const DEADLINE_MS: u64 = 12_000;

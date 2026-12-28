@@ -23,7 +23,7 @@ import {
 import type { DashboardWidget, EquipmentWithDetails, ZoneWithChildren } from "../../types";
 import { executeZoneOrder } from "../../api";
 import { useEquipmentState } from "../equipments/useEquipmentState";
-import { findOrderByCategory, allSupportStop, relayValue } from "../equipments/bindingUtils";
+import { findOrderByCategory, allSupportStop } from "../equipments/bindingUtils";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
 import { useSetpointCommitDelay } from "../../hooks/useSetpointCommit";
@@ -46,6 +46,13 @@ import { BottomSheet } from "./BottomSheet";
 import { CardModePills } from "./CardModePills";
 import { EQUIPMENT_ZONE_SEPARATOR } from "../../lib/zone-path";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
+import {
+  countsAsLit,
+  dimmerSends,
+  lightRelay,
+  sendAll,
+  switchSends,
+} from "../../lib/light-modules";
 import { formatNumber, formatPercent, formatTemperature, EMPTY } from "../../lib/format";
 import { HashLink } from "../ui/HashLink";
 import { hashForDetail } from "../layout/admin-nav-items";
@@ -289,11 +296,7 @@ function ZoneLightsDetail({
     let dimmableCount = 0;
     const brightnessValues: number[] = [];
     for (const eq of equipments) {
-      const stateBinding = eq.dataBindings.find((b) => b.category === "light_state");
-      if (stateBinding) {
-        const val = stateBinding.value;
-        if (val === true || val === "ON" || val === 1) on++;
-      }
+      if (countsAsLit(eq)) on++;
       if (eq.type === "light_dimmable" || eq.type === "light_color") {
         dimmableCount++;
         const bb = eq.dataBindings.find((b) => b.category === "light_brightness");
@@ -637,7 +640,8 @@ function LightDetailContent({
   const stateBinding = equipment.dataBindings.find(
     (db) => db.alias === "state" || db.category === "light_state",
   );
-  const relay = relayValue(stateBinding?.value);
+  // A light on several modules is on when one of them is (spec 122).
+  const relay = lightRelay(equipment, stateBinding?.value);
   const isOn = relay === true;
 
   const brightnessBinding = equipment.dataBindings.find(
@@ -673,7 +677,7 @@ function LightDetailContent({
       const offVal = toggleBinding.enumValues?.find((v) => /^off$/i.test(v)) ?? "OFF";
       const value =
         toggleBinding.type === "boolean" && alias !== "state" ? !isOn : isOn ? offVal : onVal;
-      await onExecuteOrder(alias, value);
+      await sendAll(switchSends(equipment, { alias, value }, !isOn), onExecuteOrder);
     } finally {
       setExecuting(false);
     }
@@ -681,7 +685,12 @@ function LightDetailContent({
 
   const handleBrightnessCommit = () => {
     if (!brightnessOrderBinding) return;
-    slider.onCommit((v) => onExecuteOrder(brightnessOrderBinding.alias, v));
+    slider.onCommit((v) =>
+      sendAll(
+        dimmerSends(equipment, { alias: brightnessOrderBinding.alias, value: v }),
+        onExecuteOrder,
+      ),
+    );
   };
 
   return (
