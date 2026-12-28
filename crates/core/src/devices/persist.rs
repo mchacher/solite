@@ -5,6 +5,7 @@
 //! `lastSeen`) 60 minutes after it (spec 085), and everything on stop or a flush (spec 082). The
 //! storage is an adapter; only one thread (the radio loop) writes.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -275,8 +276,28 @@ struct StoredIn {
     endpoint: Option<u8>,
 }
 
+/// Sowel's names of the on/off reading and order since its spec 264, and the box's (issue #237). A
+/// later release of the box stores Sowel's: read back here as the box's, so that going back to
+/// this release loses no relay. The box writes its own.
+const CURRENT_ON_OFF: [(&str, &str); 2] = [
+    ("on_off_state", "light_state"),
+    ("toggle_power", "light_toggle"),
+];
+
+fn boxes_name(category: &mut Cow<'static, str>) {
+    if let Some((_, name)) = CURRENT_ON_OFF.iter().find(|(sowel, _)| sowel == category) {
+        *category = Cow::Borrowed(name);
+    }
+}
+
 impl From<StoredIn> for DeviceWithDetails {
-    fn from(item: StoredIn) -> Self {
+    fn from(mut item: StoredIn) -> Self {
+        for data in &mut item.data {
+            boxes_name(&mut data.category);
+        }
+        for category in item.orders.iter_mut().filter_map(|o| o.category.as_mut()) {
+            boxes_name(category);
+        }
         DeviceWithDetails {
             device: item.device,
             data: item.data,

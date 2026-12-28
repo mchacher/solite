@@ -664,6 +664,9 @@ it adds the table's data next to the old ones: a door sensor kept as a light the
 `contact`, both following its reports, and is proposed as a switch while its order is there: delete
 it and pair it again).
 
+A `devices.json` that holds Sowel's names of the on/off reading and order (`on_off_state`,
+`toggle_power`) is read with the box's (`light_state`, `light_toggle`), which it writes and serves.
+
 The host keeps them in `devices.json` in its data folder (owner-only): a device paired, renamed
 or deleted is written within 2 seconds under `--serve` (a burst of changes gives one write) and at
 once with `--pair`; the devices' readings (status, last seen, each data's value and times) are in

@@ -3600,3 +3600,15 @@ states and no order (issue 234).
   address redirecting to Devices (a route kept for no screen).
 - **Checked by**: `ui/src/App.test.tsx`, `ui/src/components/layout/Sidebar.test.tsx`,
   `ui/src/components/layout/admin-nav-items.test.ts`.
+
+## D153: Sowel's on/off names are translated where the devices are read, in the release before the one that writes them
+
+- **Date**: 2026-12-28, in autonomy (first part of issue #237).
+- **Context**: Sowel renamed `light_state` to `on_off_state` and `light_toggle` to `toggle_power`.
+  The categories are stored in `devices.json` and in the backups, and a box can go back to its
+  previous firmware, which would then lose the on/off state of every relay.
+- **Decided**: one release reads both names and writes the box's; a later one writes Sowel's. The
+  translation is at the read of `devices.json` (a restored backup goes through it), not in each reader.
+- **Alternatives**: both names known by every reader (about forty places in the core and the
+  interface, to undo at the second release); both parts in one release (no way back).
+- **Checked by**: `crates/core/tests/on_off_names.rs`.
