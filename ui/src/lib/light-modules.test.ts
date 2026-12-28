@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { dataBinding, equipment, orderBinding } from "../test-utils";
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../types";
-import { countsAsLit, dimmerSends, lightIsOn, sendAll, switchSends } from "./light-modules";
+import {
+  countsAsLit,
+  dimmerSends,
+  lightRelay,
+  relayIsOn,
+  sendAll,
+  switchSends,
+} from "./light-modules";
 
 /** A light of one module per entry: its reading, its dimmer's scale, or the plug that meters it. */
 function lamp(
@@ -46,6 +53,12 @@ function lamp(
   });
 }
 
+/** The relay a surface shows, "own rule" when it keeps its first reading. */
+const shown = (light: EquipmentWithDetails) => {
+  const [on, off] = [lightRelay(light, true), lightRelay(light, false)];
+  return on === off ? on : "own rule";
+};
+
 const press = (light: EquipmentWithDetails, on: boolean) =>
   switchSends(light, { alias: "state", value: on ? "ON" : "OFF" }, on).map((s) => [
     s.alias,
@@ -54,14 +67,20 @@ const press = (light: EquipmentWithDetails, on: boolean) =>
 
 describe("a light on several modules", () => {
   it("is on when one module is, and an offline one counts only when all are", () => {
-    expect(lightIsOn(lamp([{ on: false }, { on: true }]))).toBe(true);
-    expect(lightIsOn(lamp([{ on: false }, { on: true }], ["d1"]))).toBe(false);
-    expect(lightIsOn(lamp([{ on: true }, { on: true }], ["d0", "d1"]))).toBe(true);
+    expect(shown(lamp([{ on: false }, { on: true }]))).toBe(true);
+    expect(shown(lamp([{ on: false }, { on: true }], ["d1"]))).toBe(false);
+    expect(shown(lamp([{ on: true }, { on: true }], ["d0", "d1"]))).toBe(true);
     expect(countsAsLit(lamp([{ on: false }, { on: true }]))).toBe(true);
   });
 
-  it("has no answer with no reading: the surface keeps its own rule", () => {
-    expect(lightIsOn(lamp([{ on: "?" }, { on: "?" }]))).toBeUndefined();
+  it("is unknown, never off, when no module that counts says on or off", () => {
+    expect(shown(lamp([{ on: "?" }, { on: "?" }]))).toBeNull();
+    // The one online never reported, the other is offline and frozen, either way round.
+    for (const frozen of [true, false]) {
+      expect(shown(lamp([{ on: "?" }, { on: frozen }], ["d1"]))).toBeNull();
+      expect(shown(lamp([{ on: frozen }, { on: "?" }], ["d0"]))).toBeNull();
+      expect(relayIsOn(lamp([{ on: frozen }, { on: "?" }], ["d0"]))).toBe(false);
+    }
   });
 
   it("drives every module, an OFF ending with the first", () => {
@@ -78,7 +97,7 @@ describe("a light on several modules", () => {
   it("leaves the metering plug out, whichever comes first", () => {
     expect(press(lamp([{}, { ofPlug: true }]), true)).toEqual([["state", "ON"]]);
     expect(press(lamp([{ ofPlug: true }, {}, {}]), false)).toEqual([["state", "OFF"]]);
-    expect(lightIsOn(lamp([{ ofPlug: true }, { on: true }]))).toBeUndefined();
+    expect(shown(lamp([{ ofPlug: true }, { on: true }]))).toBe("own rule");
   });
 
   it("gives each dimmer the same share of its scale, never its minimum", () => {
@@ -92,7 +111,23 @@ describe("a light on several modules", () => {
 
   it("sends one order for one module, as before", () => {
     expect(press(lamp([{ scale: [0, 254] }]), true)).toEqual([["state", "ON"]]);
-    expect(lightIsOn(lamp([{ on: true }]))).toBeUndefined();
+    expect(shown(lamp([{ on: true }]))).toBe("own rule");
+  });
+
+  it("sends one order at a time, in order: the box refuses a third at once", async () => {
+    let inFlight = 0;
+    const done: string[] = [];
+    const execute = async (alias: string) => {
+      if (++inFlight > 1) throw new Error("Busy");
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight--;
+      done.push(alias);
+    };
+    await sendAll(
+      switchSends(lamp([{}, {}, {}]), { alias: "state", value: "OFF" }, false),
+      execute,
+    );
+    expect(done).toEqual(["state_2", "state_3", "state"]);
   });
 
   it("tries every send and throws the first failure", async () => {

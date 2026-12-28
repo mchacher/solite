@@ -203,8 +203,9 @@ impl Host for NativeHost<'_> {
         OrderStatus::Sent
     }
 
-    fn light_on(&self, equipment: &str) -> Option<bool> {
-        light_modules::light_is_on(&self.home.devices, self.home.equipments().get(equipment)?)
+    fn light_on(&self, equipment: &str) -> Option<EventValue> {
+        let item = self.home.equipments().get(equipment)?;
+        light_modules::light_state(&self.home.devices, item).map(|v| EventValue::from_json(&v))
     }
 
     fn light_sends(

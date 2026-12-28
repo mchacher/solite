@@ -6,10 +6,10 @@ import { useTranslation } from "react-i18next";
 import { Power } from "lucide-react";
 import type { EquipmentWithDetails } from "../../types";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
-import { findOrderByCategory, findMainOnOffOrder, relayValue } from "./bindingUtils";
+import { findOrderByCategory, findMainOnOffOrder } from "./bindingUtils";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
 import { EMPTY, formatPercent } from "../../lib/format";
-import { dimmerSends, lightIsOn, sendAll, switchSends } from "../../lib/light-modules";
+import { dimmerSends, lightRelay, sendAll, switchSends } from "../../lib/light-modules";
 
 interface LightControlProps {
   equipment: EquipmentWithDetails;
@@ -34,12 +34,11 @@ export function LightControl({
   );
 
   // The binding `relayStateOn` reads; `null` is a relay that never reported.
-  const relay =
-    lightIsOn(equipment) ??
-    relayValue(
-      equipment.dataBindings.find((db) => db.alias === "state" || db.category === "light_state")
-        ?.value,
-    );
+  const relay = lightRelay(
+    equipment,
+    equipment.dataBindings.find((db) => db.alias === "state" || db.category === "light_state")
+      ?.value,
+  );
   const isOn = relay === true;
 
   const deviceBrightness = brightnessBinding

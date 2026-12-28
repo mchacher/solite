@@ -42,13 +42,16 @@ plug's, nothing of this spec applies.
 
 On when one module is on. A module's reading is the data binding of the same device and key as its
 order, else the only `light_state` binding of that device. The reading of an offline module is left
-out, unless all are offline. No reading at all: the surface keeps its rule (a dash when unknown).
+out, unless all are offline. When none of those says on or off, the light is unknown: a dash,
+`null` in a recipe. No reading bound: the surface keeps its rule.
 
 ### R4: on and off
 
 The first module gets what it gets today; each other one gets the same target in its own word. The
 first goes first on an ON and last on an OFF. Every module is tried; if one refuses, the others have
-their order and the surface shows the first failure (a recipe's call returns it).
+their order and the first failure is the answer: the page and the row show it, a recipe's call
+returns it, the dashboard stays silent as for any order. The interface sends one order at a time:
+the box takes two at once and refuses the next.
 
 ### R5: the brightness
 

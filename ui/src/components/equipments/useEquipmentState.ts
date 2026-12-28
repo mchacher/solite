@@ -10,8 +10,7 @@ import { TYPE_ICONS } from "./equipment-type-meta";
 import { ShutterIcon } from "../icons/ShutterIcons";
 import { getSensorIcon, getSensorBindings, getAllBatteryBindings } from "./sensorUtils";
 import { formatDataValue, formatDuration } from "../../lib/format";
-import { relayValue } from "./bindingUtils";
-import { lightIsOn } from "../../lib/light-modules";
+import { lightRelay } from "../../lib/light-modules";
 import { isRunning } from "./equipment-running";
 import { familyOf, tileClasses } from "../../lib/equipment-family";
 import { AwningIcon } from "../icons/AwningIcon";
@@ -57,7 +56,7 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
   const stateBinding: DataBindingWithValue | null =
     equipment.dataBindings.find((b) => b.category === "light_state" || b.alias === "state") ?? null;
   // A light on several modules is on when one of them is (spec 122).
-  const relay = lightIsOn(equipment) ?? relayValue(stateBinding?.value);
+  const relay = lightRelay(equipment, stateBinding?.value);
   const isOn = relay === true;
 
   const shutterPositionBinding = isShutterFamily

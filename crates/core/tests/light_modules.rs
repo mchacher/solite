@@ -41,6 +41,8 @@ struct Module {
     n: u8,
     /// Its `state` reading.
     on: bool,
+    /// It never reported: its `state` reading is null.
+    silent: bool,
     measures: bool,
     /// The range of its brightness order, when it dims.
     dims: Option<(i64, i64)>,
@@ -53,6 +55,7 @@ fn module(n: u8) -> Module {
     Module {
         n,
         on: false,
+        silent: false,
         measures: false,
         dims: None,
         online: true,
@@ -61,7 +64,11 @@ fn module(n: u8) -> Module {
 }
 
 fn device(m: &Module) -> Value {
-    let mut data = vec![("state", "light_state", "boolean", json!(m.on), Some(T0))];
+    let mut data = vec![if m.silent {
+        ("state", "light_state", "boolean", Value::Null, None)
+    } else {
+        ("state", "light_state", "boolean", json!(m.on), Some(T0))
+    }];
     if m.measures {
         data.push(("power", "power", "number", json!(3), Some(T0)));
     }
@@ -209,6 +216,16 @@ fn an_offline_module_left_on_does_not_keep_the_light_on_unless_all_are_offline()
     assert_eq!(line, "read [false]");
     let (line, _) = room(&[gone(1), gone(2)]).run("read");
     assert_eq!(line, "read [true]");
+    // The first is online and never reported: unknown, whatever the other is frozen on.
+    for on in [true, false] {
+        let silent = Module {
+            silent: true,
+            ..module(1)
+        };
+        let frozen = Module { on, ..gone(2) };
+        let (line, _) = room(&[silent, frozen]).run("read");
+        assert_eq!(line, "read [null]");
+    }
     let mut room = room(&[module(1), gone(2)]);
     let (_, body) = room.rig.get(&format!("/api/v1/equipments/{}", room.light));
     assert_eq!(

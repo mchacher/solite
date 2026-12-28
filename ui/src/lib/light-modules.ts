@@ -1,9 +1,10 @@
 // Ported from Sowel src/shared/light-modules.ts and ui/src/lib/light-modules.ts (spec 266), for
 // Solite's categories (`light_toggle` beside `toggle_power`, the reading `light_state`; spec 122,
-// D153). Cut: the device its integration no longer announces, which the box does not have. A value
+// D154). Cut: the device its integration no longer announces, which the box does not have. A value
 // that says neither on nor off is no reading: an unknown relay is shown as a dash, never as off.
 // `crates/core/src/equipments/light_modules.rs` is the same rule for the recipes and the zones.
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../types";
+import { relayStateOn, relayValue } from "../components/equipments/bindingUtils";
 import { brightnessScale } from "./brightness";
 
 type Light = Pick<EquipmentWithDetails, "type" | "dataBindings" | "orderBindings" | "statusReason">;
@@ -77,38 +78,62 @@ function says(value: unknown): boolean | null {
 }
 
 /**
- * Whether one module is on. `undefined` below two modules, or when none has a reading. An offline
- * module does not count, unless all are: frozen on ON, it would keep the light on.
+ * Whether one module is on; `null` when none of them says on or off: a dash. An offline module does
+ * not count, unless every module is offline: frozen on ON, it would keep the light on. `undefined`
+ * below two modules, or when no reading is bound: the surface keeps its own rule.
  */
-export function lightIsOn(light: Light): boolean | undefined {
-  const readings = modulesOf(light, isToggle).flatMap(({ deviceId, key }) => {
-    const own = light.dataBindings.filter((d) => d.deviceId === deviceId);
+function modulesOn(light: Light): boolean | null | undefined {
+  const modules = modulesOf(light, isToggle);
+  const offline = light.statusReason?.offlineDeviceIds ?? [];
+  const live = modules.filter((m) => !offline.includes(m.deviceId));
+  const readings = modules.flatMap((module) => {
+    const own = light.dataBindings.filter((d) => d.deviceId === module.deviceId);
     const states = own.filter((d) => d.category === "light_state");
-    const reading = own.find((d) => d.key === key) ?? (states.length === 1 ? states[0] : null);
-    const on = says(reading?.value);
-    return on === null ? [] : [{ deviceId, on }];
+    const reading =
+      own.find((d) => d.key === module.key) ?? (states.length === 1 ? states[0] : null);
+    return reading ? [{ module, on: says(reading.value) }] : [];
   });
   if (readings.length === 0) return undefined;
-  const offline = light.statusReason?.offlineDeviceIds ?? [];
-  const live = readings.filter((r) => !offline.includes(r.deviceId));
-  return (live.length > 0 ? live : readings).some((r) => r.on);
+  const heard = readings
+    .filter((r) => live.length === 0 || live.includes(r.module))
+    .map((r) => r.on);
+  return heard.includes(true) ? true : heard.includes(false) ? false : null;
+}
+
+/** The relay a surface shows: the light's modules together, else `value`, its first reading. */
+export function lightRelay(light: Light, value: unknown): boolean | null {
+  const on = modulesOn(light);
+  return on === undefined ? relayValue(value) : on;
+}
+
+/** Whether the relay is on: the light's modules together, else `relayStateOn`. */
+export function relayIsOn(equipment: Light): boolean {
+  const on = modulesOn(equipment);
+  return on === undefined ? relayStateOn(equipment.dataBindings) : on === true;
 }
 
 /** Whether a zone's card counts a light as on: one of its modules, else its `light_state`. */
 export function countsAsLit(light: Light): boolean {
   const value = light.dataBindings.find((b) => b.category === "light_state")?.value;
-  return lightIsOn(light) ?? (value === true || value === "ON" || value === 1);
+  return lightRelay(light, value) === true;
 }
 
 /**
- * Sends each order, together. Every one is tried; when some fail, the first failure is thrown,
- * once the others have gone.
+ * Sends each order after the one before it: the box takes two orders at once and refuses the next,
+ * and an OFF must end with the first module. Every one is tried; when some fail, the first failure
+ * is thrown, once the others have gone.
  */
 export async function sendAll(
   sends: readonly Send[],
   execute: (alias: string, value: unknown) => Promise<void>,
 ): Promise<void> {
-  const results = await Promise.allSettled(sends.map(({ alias, value }) => execute(alias, value)));
-  const failed = results.find((r) => r.status === "rejected");
-  if (failed) throw failed.reason;
+  const failures: unknown[] = [];
+  for (const { alias, value } of sends) {
+    try {
+      await execute(alias, value);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
 }

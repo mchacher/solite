@@ -201,12 +201,16 @@ fn says(value: &Value) -> Option<bool> {
     }
 }
 
-/// Whether one module is on. A module's reading is the data binding of the same device and key as
-/// its order, else the only `light_state` binding of that device. An offline module's reading is
-/// left out, unless all are offline. `None` below two modules, or with no reading at all.
-pub fn light_is_on(devices: &Devices, item: &StoredEquipment) -> Option<bool> {
-    let (mut live, mut offline) = (None, None);
-    for module in modules(devices, item, is_toggle) {
+/// What a light on several modules says: on when one module is on, `Null` when none of them says on
+/// or off. A module's reading is the data binding of the same device and key as its order, else the
+/// only `light_state` binding of that device. An offline module's reading is left out, unless every
+/// module is offline. `None` below two modules, or when no reading is bound.
+pub fn light_state(devices: &Devices, item: &StoredEquipment) -> Option<Value> {
+    let modules = modules(devices, item, is_toggle);
+    let gone = |m: &Module| m.device.status == DeviceStatus::Offline;
+    let all_gone = modules.iter().all(gone);
+    let (mut bound, mut on) = (false, None);
+    for module in &modules {
         let own = || {
             item.data_bindings.iter().filter_map(|binding| {
                 let (device, data) = resolve(devices, binding)?;
@@ -221,15 +225,15 @@ pub fn light_is_on(devices: &Devices, item: &StoredEquipment) -> Option<bool> {
                 let first = states.next();
                 first.filter(|_| states.next().is_none())
             });
-        let Some(on) = reading.and_then(|(_, data)| says(&data.value)) else {
+        let Some((_, data)) = reading else {
             continue;
         };
-        let seen = if module.device.status == DeviceStatus::Offline {
-            &mut offline
-        } else {
-            &mut live
-        };
-        *seen = Some(on || *seen == Some(true));
+        bound = true;
+        if (all_gone || !gone(module))
+            && let Some(says) = says(&data.value)
+        {
+            on = Some(says || on == Some(true));
+        }
     }
-    live.or(offline)
+    bound.then(|| on.map_or(Value::Null, Value::Bool))
 }

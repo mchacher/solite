@@ -23,7 +23,7 @@ import {
 import type { DashboardWidget, EquipmentWithDetails, ZoneWithChildren } from "../../types";
 import { executeZoneOrder } from "../../api";
 import { useEquipmentState } from "../equipments/useEquipmentState";
-import { findOrderByCategory, allSupportStop, relayValue } from "../equipments/bindingUtils";
+import { findOrderByCategory, allSupportStop } from "../equipments/bindingUtils";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
 import { useSetpointCommitDelay } from "../../hooks/useSetpointCommit";
@@ -46,7 +46,13 @@ import { BottomSheet } from "./BottomSheet";
 import { CardModePills } from "./CardModePills";
 import { EQUIPMENT_ZONE_SEPARATOR } from "../../lib/zone-path";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
-import { countsAsLit, dimmerSends, lightIsOn, sendAll, switchSends } from "../../lib/light-modules";
+import {
+  countsAsLit,
+  dimmerSends,
+  lightRelay,
+  sendAll,
+  switchSends,
+} from "../../lib/light-modules";
 import { formatNumber, formatPercent, formatTemperature, EMPTY } from "../../lib/format";
 import { HashLink } from "../ui/HashLink";
 import { hashForDetail } from "../layout/admin-nav-items";
@@ -635,7 +641,7 @@ function LightDetailContent({
     (db) => db.alias === "state" || db.category === "light_state",
   );
   // A light on several modules is on when one of them is (spec 122).
-  const relay = lightIsOn(equipment) ?? relayValue(stateBinding?.value);
+  const relay = lightRelay(equipment, stateBinding?.value);
   const isOn = relay === true;
 
   const brightnessBinding = equipment.dataBindings.find(

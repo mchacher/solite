@@ -1132,9 +1132,9 @@ fn read(host: &dyn Host, id: &str, alias: &str) -> EventValue {
     };
     if alias == "state"
         && view.kind.starts_with("light_")
-        && let Some(on) = host.light_on(id)
+        && let Some(state) = host.light_on(id)
     {
-        return EventValue::Bool(on);
+        return state;
     }
     let by_category = (alias == "state")
         .then(|| {

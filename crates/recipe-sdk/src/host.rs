@@ -6,6 +6,7 @@
 use serde_json::Value;
 
 use crate::Level;
+use crate::event::EventValue;
 use crate::view::{EquipmentView, Sunlight, ZoneData};
 
 /// What `Host::order` answers.
@@ -41,9 +42,10 @@ pub trait Host {
     /// Sends `value` through that one order binding of that equipment.
     fn order(&self, equipment: &str, binding: &str, value: &Value) -> OrderStatus;
 
-    /// Whether one module of a light on several modules is on (spec 122). `None` for any other
-    /// equipment, or with no reading: the caller then keeps its own rule.
-    fn light_on(&self, _equipment: &str) -> Option<bool> {
+    /// The state of a light on several modules (spec 122): on when one of them is, `Null` when it
+    /// is unknown. `None` for any other equipment, or with no reading bound: the caller then keeps
+    /// its own rule.
+    fn light_on(&self, _equipment: &str) -> Option<EventValue> {
         None
     }
 

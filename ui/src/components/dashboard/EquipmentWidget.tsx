@@ -22,7 +22,7 @@ import {
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
 import { useEquipmentState, formatValue } from "../equipments/useEquipmentState";
 import { doorState, isDoorOpenForCount } from "../../lib/door-state";
-import { findOrderByCategory, relayValue } from "../equipments/bindingUtils";
+import { findOrderByCategory } from "../equipments/bindingUtils";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
 import { useSetpointCommitDelay } from "../../hooks/useSetpointCommit";
 import { SetpointStepper } from "../equipments/SetpointStepper";
@@ -33,7 +33,7 @@ import { vmcSpeedOf } from "../equipments/vmcSpeed";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { formatTemperature, EMPTY } from "../../lib/format";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
-import { dimmerSends, lightIsOn, sendAll, switchSends } from "../../lib/light-modules";
+import { dimmerSends, lightRelay, sendAll, switchSends } from "../../lib/light-modules";
 import {
   LightBulbIcon,
   ShutterWidgetIcon,
@@ -215,7 +215,7 @@ function LightEquipmentWidget({
     (db) => db.alias === "state" || db.category === "light_state",
   );
   // A light on several modules is on when one of them is (spec 122).
-  const relay = lightIsOn(equipment) ?? relayValue(stateBinding?.value);
+  const relay = lightRelay(equipment, stateBinding?.value);
   const isOn = relay === true;
 
   const brightnessBinding = equipment.dataBindings.find(

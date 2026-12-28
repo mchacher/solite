@@ -1341,15 +1341,18 @@ enabled and disabled (see "Shows the home in the browser").
   `light_onoff`, `light_dimmable` or `light_color` equipment is a device's `light_toggle` /
   `toggle_power` order (the button) or its numeric `set_brightness` one (the slider), one per alias.
   With two modules or more, the light is on when one of them is, on every surface (page, row, tile,
-  sheet, phone, the room's card) and in a recipe's `get(slot, "state")`; a module's reading is the
-  data of the same device and key as its order, else that device's only `light_state`; an offline
-  module's reading is left out unless all are offline; with no reading that says on or off, the
-  light is read as its first binding (a dash when unknown). One press, or a recipe's
+  sheet, phone, the zone's card on the dashboard) and in a recipe's `get(slot, "state")`; a module's
+  reading is the data of the same device and key as its order, else that device's only
+  `light_state`; an offline module's reading is left out unless all are offline; when none of those
+  says on or off the light is unknown (a dash, `null` in a recipe). The room's own count,
+  `lightsOn`, also counts a light whose only module on is offline, as in Sowel. One press, or a recipe's
   `order(slot, "state", "ON" | "OFF")`, sends the same target to every module, the first one first
   on an ON and last on an OFF. The slider, or a recipe's `order(slot, "brightness", v)`, keeps the
   first dimmer's scale and value and gives each other dimmer the same share of its own scale, never
-  its minimum when the share is above 0. Every module is tried: when one refuses, the others have
-  their order and the first failure is shown (a recipe's call answers it). A mode, a button action
+  its minimum when the share is above 0. The interface sends the orders one after the other. Every
+  module is tried: when one refuses, the others have their order and the first failure is the
+  answer (shown by the page and the row, not by the dashboard, as for any order; answered to a
+  recipe). A recipe's `on(slot, "state", fn)` hears the first module only. A mode, a button action
   or an API client that names one alias drives that one. **The plug that meters the light** is not a
   module: when the light's orders come from two devices or more, a device that measures (power,
   energy, voltage or current) and takes no brightness, colour or colour temperature order is the
@@ -1426,7 +1429,7 @@ enabled and disabled (see "Shows the home in the browser").
   is an ordinary one: a recipe (which orders by binding), a mode or a request that sends both on
   switches both on, as in Sowel.
   Orders also come from recipes (below): those are never waited for,
-  have their own bound (32), and an order from the API is sent before them.
+  have their own bound (32, one per module of a light; past it an order is dropped and logged), and an order from the API is sent before them.
 - **Zone orders** (spec 072): `POST /api/v1/zones/:id/orders/:orderKey {"value"?: ...}` sends one
   order to every enabled equipment of the zone and of the zones under it, as Sowel's
   `executeZoneOrder`, and answers 200 `{"executed": n, "errors": n}`. The keys and what they send:
