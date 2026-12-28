@@ -75,6 +75,11 @@ app, built by Vite into `ui/dist`, which the host's `--serve` serves from disk a
   changes: the small-object arena off, about 85 KB per runtime, no copy of each function's source)
   and patched in through `[patch.crates-io]` in the root `Cargo.toml` and in `firmware/Cargo.toml`;
   it is built at `opt-level = 3` in the dev profile too.
+  ESP-IDF's `mdns` component 1.8.2 (the radio image's announce and names, Apache-2.0) is vendored
+  under `vendor/mdns` and built as a local component (`component_dirs` in `firmware/Cargo.toml`):
+  it adds the NSEC record that says a name has no IPv6 address (`vendor/mdns/SOLITE.md`, D157).
+  `crates/host/tests/mdns_nsec.rs` compiles its `mdns.c` on the computer with `cc` and stubs for
+  ESP-IDF (`crates/host/tests/mdns_nsec/`), and reads the packets it sends.
 - **Firmware** (`firmware/Cargo.toml`): built with the Xtensa toolchain from `espup`, target
   `xtensa-esp32-espidf`, ESP-IDF version pinned in `firmware/.cargo/config.toml`; the build
   downloads ESP-IDF into `firmware/.embuild/` (ignored by git). Settings of ESP-IDF:
