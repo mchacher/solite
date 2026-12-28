@@ -333,8 +333,8 @@ export const DATA_CATEGORY_ALIASES: Record<string, string> = {
 
 /** Per-type category to alias overrides, applied before the global maps. */
 const TYPE_CATEGORY_ALIASES: Partial<Record<EquipmentType, Record<string, string>>> = {
-  // Spec 084: on a water heater a `temperature` reading is the WATER temperature, so it stays out
-  // of the room's average (the zone only folds the alias exactly `temperature`).
+  // Spec 084: on a water heater a `temperature` reading is the WATER temperature, and is named so.
+  // Its category (`temperature_water`) is what keeps it out of the room's average.
   water_heater: { temperature: "water_temperature" },
   // Spec 091 (Sowel's spec 150): on a gate an on/off relay order is the gate command; this wins
   // over the global `state`.

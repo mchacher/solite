@@ -48,6 +48,14 @@ The categories the device catalog gives a device's data (Sowel's `DataCategory`)
 | `gate_state` | Virtual: a gate's `state` binding, derived on read (see "Virtual data bindings") |
 | `cover_state` | Virtual: a pool cover's `cover_state` binding, derived on read (see "Virtual data bindings") |
 
+A data binding also takes, without any device of the box declaring them, `temperature_water`,
+`temperature_soil`, `temperature_other`, `humidity_soil`, `humidity_other`, `temperature_outdoor`,
+`temperature_device` and `humidity_outdoor` (Sowel's spec 245, D149): the binding's category is
+worked out on read from the owner's choice, the equipment's type (a water heater's or a pool heat
+pump's `temperature` is `temperature_water`, an EV charger's `temperature_device`), a `setpoint`
+alias and the data's key, and the device data keeps the category it declares. Sowel writes the
+corrected category on the device data and repairs its stored overrides at each start.
+
 Differences from Sowel's Zigbee2MQTT plugin (D117): `energy_total` has 3 decimals of kWh where the
 plugin passes the counter through (the box's baseline is the rounded stored value, so the deltas
 never drift); `voltage` and `power_factor` exist only after a first valid reading; the data are made
@@ -163,6 +171,7 @@ interface's files).
 | `PUT /api/v1/equipments/:id` | Equipments |
 | `DELETE /api/v1/equipments/:id` | Equipments |
 | `POST /api/v1/equipments/:id/data-bindings` | Bindings |
+| `PATCH /api/v1/equipments/:id/data-bindings/:bindingId` | What a reading measures (Sowel's spec 245) |
 | `DELETE /api/v1/equipments/:id/data-bindings/:bindingId` | Bindings |
 | `POST /api/v1/equipments/:id/order-bindings` | Bindings |
 | `DELETE /api/v1/equipments/:id/order-bindings/:bindingId` | Bindings |
@@ -241,7 +250,7 @@ and served, without rules. Recognition proposes the first eight; the other thirt
 | `sensor` | Temperature, motion, contact, leak, smoke sensors |
 | `button` | Remotes |
 | `thermostat` | Thermostats |
-| `water_heater` | A water heater on a relay: on/off, its power, its energy, its water temperature (aliased `water_temperature`, out of the room's average); picked by hand (D112) |
+| `water_heater` | A water heater on a relay: on/off, its power, its energy, its water temperature (aliased `water_temperature`, category `temperature_water`, out of the room's average); picked by hand (D112) |
 | `heater` | An electric heater on a relay, eco when on and comfort when off; picked by hand (D112) |
 | `water_valve` | A water or irrigation valve: on/off, the zone counts it (`waterValvesTotal`, `waterValvesOpen`); its irrigation keys are bound and aliased, nothing produces them yet; picked by hand (D112) |
 | `energy_meter` | A plug or a clamp on a circuit: it binds `power` and `energy`, no order; its tile shows the live power and never an energy figure (spec 091); its page has the counters (spec 096) |

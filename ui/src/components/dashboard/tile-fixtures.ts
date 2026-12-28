@@ -86,7 +86,7 @@ export function waterHeater(
       dataBinding("state", "light_state", on, { equipmentId: id }),
       ...(readings.waterTemperature !== undefined
         ? [
-            dataBinding("water_temperature", "temperature", readings.waterTemperature, {
+            dataBinding("water_temperature", "temperature_water", readings.waterTemperature, {
               equipmentId: id,
               unit: "°C",
             }),

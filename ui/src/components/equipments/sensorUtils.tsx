@@ -1,4 +1,4 @@
-// Ported from Sowel ui/src/components/equipments/sensorUtils.tsx (Sowel commit 5da84dc1, UI 1.87.0), with the contact icon of commit 551172cf and `isBooleanKnown` of commit 0de9082c.
+// Ported from Sowel ui/src/components/equipments/sensorUtils.tsx (Sowel commit 5da84dc1, UI 1.87.0), with the contact icon of commit 551172cf, `isBooleanKnown` of commit 0de9082c and the temperature and humidity categories of its spec 245 in the lists and the icons.
 import type { TFunction } from "i18next";
 import {
   Thermometer,
@@ -27,8 +27,15 @@ import { EMPTY, formatWithUnit } from "../../lib/format";
 export const SENSOR_DATA_CATEGORIES: DataCategory[] = [
   "temperature",
   "temperature_outdoor",
+  // Spec 245: readings that are not a room's air, shown all the same.
+  "temperature_water",
+  "temperature_soil",
+  "temperature_other",
+  "temperature_device",
   "humidity",
   "humidity_outdoor",
+  "humidity_soil",
+  "humidity_other",
   "pressure",
   "luminosity",
   "motion",
@@ -52,7 +59,15 @@ const CATEGORY_PRIORITY: DataCategory[] = [
   "contact_window",
   "action",
   "temperature",
+  "temperature_water",
+  "temperature_other",
+  "temperature_soil",
+  "temperature_outdoor",
+  "temperature_device",
   "humidity",
+  "humidity_soil",
+  "humidity_other",
+  "humidity_outdoor",
   "luminosity",
   "pressure",
   "wind",
@@ -90,9 +105,16 @@ const ICON_STROKE = 1.5;
 function iconForCategory(category: DataCategory, value?: unknown): React.ReactNode {
   switch (category) {
     case "temperature":
+    case "temperature_outdoor":
+    case "temperature_water":
+    case "temperature_soil":
+    case "temperature_other":
     case "temperature_device":
       return <Thermometer size={ICON_SIZE} strokeWidth={ICON_STROKE} />;
     case "humidity":
+    case "humidity_outdoor":
+    case "humidity_soil":
+    case "humidity_other":
       return <Droplets size={ICON_SIZE} strokeWidth={ICON_STROKE} />;
     case "pressure":
       return <Gauge size={ICON_SIZE} strokeWidth={ICON_STROKE} />;

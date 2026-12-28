@@ -100,6 +100,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("PUT", "/api/v1/equipments/:id"),
     ("DELETE", "/api/v1/equipments/:id"),
     ("POST", "/api/v1/equipments/:id/data-bindings"),
+    ("PATCH", "/api/v1/equipments/:id/data-bindings/:bindingId"),
     ("DELETE", "/api/v1/equipments/:id/data-bindings/:bindingId"),
     ("POST", "/api/v1/equipments/:id/order-bindings"),
     ("DELETE", "/api/v1/equipments/:id/order-bindings/:bindingId"),

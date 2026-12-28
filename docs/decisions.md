@@ -3569,6 +3569,27 @@ states and no order (issue 234).
   is key-driven: both outputs end in one equipment); making the three types candidate-based (a water
   heater made of a temperature sensor and a relay could no longer take the sensor).
 
+## D149: A binding's temperature or humidity category is computed on read, and stored only when the owner chose (spec 117)
+
+- **Date**: 2026-12-28, in autonomy (issue #239).
+- **Context**: Sowel's spec 245 lets the category alone decide what a room averages. It writes the
+  corrected categories in its database and repairs them at each start. On the box the homes and
+  backups already stored say `temperature` for a water heater's tank, and a firmware may be rolled
+  back.
+- **Decided**: the effective category of a data binding is worked out on each read (choice, type
+  rule, key correction), never written over the device data's. Only the owner's choice is stored,
+  as `userCategory` on the binding in `equipments.json`, which older firmwares skip. In RAM it is
+  4 bits per binding held in the equipment, not a field of the binding (which would grow by a
+  word). The history records a reading by its declared or its effective category, so nothing
+  recorded before stops being. Sowel's type rules are applied to the water heater, the pool heat
+  pump and the EV charger: the API accepts the three types. A firmware older than this one skips
+  `userCategory` but drops it at its next write of `equipments.json`: after a rollback, the
+  owner's choices are lost.
+- **Alternatives**: Sowel's repair at each start (a migration of every old file, nothing left of
+  the declared category, a rollback that keeps the new names); a field on the binding (8 bytes each
+  on the host, 4 on the ESP32, over the memory ceiling's room).
+- **Checked by**: `crates/core/tests/measure_categories.rs`.
+
 ## D150: A plain relay is proposed as a `switch`, and the person says what it is (amends D112, D90)
 
 - **Date**: 2026-12-28, issue #233.

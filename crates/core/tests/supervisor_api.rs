@@ -137,6 +137,7 @@ fn in_safe_mode_a_change_is_refused_with_503_and_a_read_or_a_login_answers_as_us
             ("POST", "/api/v1/system/factory-reset"),
             ("POST", "/api/v1/backup"),
             ("DELETE", "/api/v1/zones/x"),
+            ("PATCH", "/api/v1/equipments/x/data-bindings/y"),
         ] {
             let (status, body) = whole(server.send(method, path, true, br#"{"name":"A"}"#));
             assert_eq!(status, 503, "{mode:?} {method} {path}");

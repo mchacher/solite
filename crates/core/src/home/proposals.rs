@@ -118,7 +118,7 @@ impl Home {
                 .push((item.equipment.id, item.equipment.kind.as_str()));
             for binding in &item.data_bindings {
                 if let Some((_, data)) = self.devices.data_of(&binding.device_data_id) {
-                    room.categories.push(&data.category);
+                    room.categories.push(item.category_of(binding, data));
                 }
             }
         }
