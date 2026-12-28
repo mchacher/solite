@@ -10,12 +10,23 @@ use support::*;
 const GHOST: &str = "11111111-2222-4333-8444-555555555555";
 
 #[test]
-fn a_relay_proposes_a_light_with_its_bindings() {
+fn a_relay_proposes_a_switch_with_the_other_types_to_choose() {
     let mut rig = Rig::new();
     let relay = rig.relay(0x31);
     let (status, body) = rig.get(&format!("/api/v1/devices/{relay}/equipment-proposal"));
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["type"], "light_onoff");
+    assert_eq!(body["type"], "switch");
+    let others: Vec<&str> = body["otherTypes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(others, ["light_onoff", "heater", "water_heater"]);
+    for other in body["otherTypes"].as_array().unwrap() {
+        assert_eq!(other["orderBindings"], body["orderBindings"]);
+        assert_eq!(other["dataBindings"], body["dataBindings"]);
+    }
     assert!(!body["name"].as_str().unwrap().is_empty());
     assert!(!body["dataBindings"].as_array().unwrap().is_empty());
     assert!(!body["orderBindings"].as_array().unwrap().is_empty());
@@ -30,6 +41,7 @@ fn a_motion_sensor_proposes_a_sensor() {
     let (status, body) = rig.get(&format!("/api/v1/devices/{sensor}/equipment-proposal"));
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["type"], "sensor");
+    assert!(body.get("otherTypes").is_none(), "{body}");
 }
 
 #[test]
@@ -58,12 +70,12 @@ fn a_catalogue_that_is_empty_proposes_no_recipe_and_an_unknown_zone_is_404() {
 }
 
 #[test]
-fn a_two_output_relay_proposes_a_light_per_output_with_the_others_in_more() {
+fn a_two_output_relay_proposes_a_switch_per_output_with_the_others_in_more() {
     let mut rig = Rig::new();
     let duo = rig.duo(0x34);
     let (status, body) = rig.get(&format!("/api/v1/devices/{duo}/equipment-proposal"));
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["type"], "light_onoff");
+    assert_eq!(body["type"], "switch");
     assert_eq!(body["name"], "MINI-ZB2GS 5634 L1");
     let (_, device) = rig.get(&format!("/api/v1/devices/{duo}"));
     let id_of = |list: &str, key: &str| {
@@ -85,7 +97,7 @@ fn a_two_output_relay_proposes_a_light_per_output_with_the_others_in_more() {
     );
     let more = body["more"].as_array().unwrap();
     assert_eq!(more.len(), 1);
-    assert_eq!(more[0]["type"], "light_onoff");
+    assert_eq!(more[0]["type"], "switch");
     assert_eq!(more[0]["name"], "MINI-ZB2GS 5634 L2");
     assert_eq!(
         more[0]["dataBindings"],
@@ -96,6 +108,12 @@ fn a_two_output_relay_proposes_a_light_per_output_with_the_others_in_more() {
         json!([{"deviceOrderId": id_of("orders", "state_l2"), "alias": "state"}])
     );
     assert!(more[0].get("more").is_none());
+    // Each output is chosen on its own, bound to its own keys.
+    assert_eq!(
+        more[0]["otherTypes"][1]["orderBindings"],
+        more[0]["orderBindings"]
+    );
+    assert_eq!(more[0]["otherTypes"][1]["type"], "heater");
 }
 
 #[test]
@@ -112,8 +130,8 @@ fn a_single_output_relay_has_no_more_field() {
             .cloned()
             .collect::<Vec<_>>()
             .len(),
-        4,
-        "type, name, dataBindings, orderBindings"
+        5,
+        "type, name, dataBindings, orderBindings, otherTypes"
     );
 }
 
@@ -205,20 +223,8 @@ fn each_of_the_eighteen_devices_proposes_its_type() {
             "sensor",
             1,
         ),
-        (
-            ("SONOFF", "ZBMINIL2"),
-            Some(&[ON_OFF]),
-            None,
-            "light_onoff",
-            1,
-        ),
-        (
-            ("SONOFF", "S26R2ZB"),
-            Some(&[ON_OFF]),
-            None,
-            "light_onoff",
-            1,
-        ),
+        (("SONOFF", "ZBMINIL2"), Some(&[ON_OFF]), None, "switch", 1),
+        (("SONOFF", "S26R2ZB"), Some(&[ON_OFF]), None, "switch", 1),
         (("LUMI", "lumi.weather"), None, None, "sensor", 1),
         (("LUMI", "lumi.sensor_magnet.aq2"), None, None, "sensor", 1),
         (("LUMI", "lumi.sensor_motion.aq2"), None, None, "sensor", 1),
@@ -234,14 +240,14 @@ fn each_of_the_eighteen_devices_proposes_its_type() {
             ("Schneider Electric", "SMARTPLUG/1"),
             Some(&[ON_OFF, 0x0B04, 0x0702]),
             None,
-            "light_onoff",
+            "switch",
             1,
         ),
         (
             ("Schneider Electric", "NHPB/SWITCH/1"),
             Some(&[ON_OFF]),
             None,
-            "light_onoff",
+            "switch",
             1,
         ),
         (
@@ -262,7 +268,7 @@ fn each_of_the_eighteen_devices_proposes_its_type() {
             ("Legrand", "Connected outlet"),
             Some(&[ON_OFF, 0x0B04]),
             None,
-            "light_onoff",
+            "switch",
             1,
         ),
         (

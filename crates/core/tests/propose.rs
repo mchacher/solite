@@ -69,12 +69,12 @@ fn held(rig: &Rig, id: &str) -> DeviceWithDetails {
 }
 
 #[test]
-fn the_garage_relay_is_a_light_with_its_state_data_and_order() {
+fn the_garage_relay_is_a_switch_with_its_state_data_and_order() {
     let mut rig = Rig::new();
     let relay = rig.relay(3);
     let device = held(&rig, &relay);
     let p = proposal(&device);
-    assert_eq!(p.kind, EquipmentType::LightOnoff);
+    assert_eq!(p.kind, EquipmentType::Switch);
     assert_eq!(aliases(&p.data), ["state"]);
     assert_eq!(aliases(&p.orders), ["state"]);
     assert_eq!(
@@ -229,7 +229,7 @@ fn two_state_data_get_state_and_state_2() {
         &[ON_OFF_ORDER],
     );
     let p = proposal(&device);
-    assert_eq!(p.kind, EquipmentType::LightOnoff);
+    assert_eq!(p.kind, EquipmentType::Switch);
     assert_eq!(aliases(&p.data), ["state", "state_2"]);
 }
 
@@ -286,10 +286,10 @@ fn a_paired_colour_bulb_is_a_light_color_with_its_four_data_and_four_orders() {
 }
 
 #[test]
-fn a_plain_relay_is_proposed_as_a_light_never_as_a_water_heater_a_heater_or_a_valve() {
-    // Spec 084: the three types are picked by hand, whatever the device reads or orders.
-    for (n, data, orders) in [
-        (1, vec![ON_OFF_DATA], vec![ON_OFF_ORDER]),
+fn a_plain_relay_and_a_metering_plug_are_switches_never_lights() {
+    // Spec 118 (#233): nothing says they are lights.
+    for (n, data) in [
+        (1, vec![ON_OFF_DATA]),
         (
             2,
             vec![
@@ -297,17 +297,48 @@ fn a_plain_relay_is_proposed_as_a_light_never_as_a_water_heater_a_heater_or_a_va
                 ("power", "power", "number"),
                 ("energy", "energy", "number"),
             ],
-            vec![ON_OFF_ORDER],
-        ),
-        (
-            3,
-            vec![ON_OFF_DATA, ("battery", "battery", "number")],
-            vec![ON_OFF_ORDER, ("irrigation_duration", None, "number")],
         ),
     ] {
-        let p = proposal(&synthetic(n, &data, &orders));
-        assert_eq!(p.kind, EquipmentType::LightOnoff, "device {n}");
+        let p = proposal(&synthetic(n, &data, &[ON_OFF_ORDER]));
+        assert_eq!(p.kind, EquipmentType::Switch, "device {n}");
+        assert_eq!(aliases(&p.data), ["state"]);
+        assert_eq!(aliases(&p.orders), ["state"]);
     }
+}
+
+#[test]
+fn an_irrigation_or_flow_key_makes_a_water_valve() {
+    let valve = synthetic(
+        3,
+        &[ON_OFF_DATA, ("battery", "battery", "number")],
+        &[ON_OFF_ORDER, ("irrigation_duration", None, "number")],
+    );
+    let p = proposal(&valve);
+    assert_eq!(p.kind, EquipmentType::WaterValve);
+    assert_eq!(aliases(&p.data), ["state", "battery"]);
+    assert_eq!(aliases(&p.orders), ["state", "duration"]);
+    let flow = synthetic(
+        4,
+        &[ON_OFF_DATA, ("flow", "generic", "number")],
+        &[ON_OFF_ORDER],
+    );
+    assert_eq!(proposal(&flow).kind, EquipmentType::WaterValve);
+}
+
+#[test]
+fn a_thermostat_or_a_shutter_with_an_on_off_order_is_not_a_light() {
+    let thermostat = synthetic(
+        5,
+        &[("setpoint", "setpoint", "number")],
+        &[("power", Some("toggle_power"), "boolean")],
+    );
+    assert_eq!(proposal(&thermostat).kind, EquipmentType::Thermostat);
+    let shutter = synthetic(
+        6,
+        &[("position", "shutter_position", "number")],
+        &[ON_OFF_ORDER],
+    );
+    assert_eq!(proposal(&shutter).kind, EquipmentType::Shutter);
 }
 
 #[test]
@@ -322,7 +353,7 @@ fn a_metering_plug_and_a_power_reading_are_never_proposed_as_a_meter_or_an_appli
         ],
         &[ON_OFF_ORDER],
     );
-    assert_eq!(proposal(&plug).kind, EquipmentType::LightOnoff);
+    assert_eq!(proposal(&plug).kind, EquipmentType::Switch);
     // A device that only reads a power: no meter proposed either.
     let clamp = synthetic(
         11,
@@ -346,14 +377,11 @@ fn a_metering_plug_and_a_power_reading_are_never_proposed_as_a_meter_or_an_appli
 
 #[test]
 fn recognition_never_proposes_a_vmc_whatever_the_device() {
-    // Spec 094: a ventilation is picked by hand; an on/off relay stays a light, a two-output
+    // Spec 094: a ventilation is picked by hand; an on/off relay stays a switch, a two-output
     // relay too, a sensor a sensor.
     let mut rig = Rig::new();
     let relay = rig.relay(3);
-    assert_eq!(
-        proposal(&held(&rig, &relay)).kind,
-        EquipmentType::LightOnoff
-    );
+    assert_eq!(proposal(&held(&rig, &relay)).kind, EquipmentType::Switch);
     let sensor = rig.sensor(1);
     assert_eq!(proposal(&held(&rig, &sensor)).kind, EquipmentType::Sensor);
     let two_outputs = synthetic(
@@ -378,7 +406,7 @@ fn recognition_never_proposes_a_vmc_whatever_the_device() {
 
 // ---- Two-output relays (spec 093) ----
 
-use solite_core::equipments::{Alias, propose_all};
+use solite_core::equipments::{Alias, RELAY_CHOICES, propose_all, propose_all_as};
 
 const DUO_DATA: [(&str, &str, &str); 2] = [
     ("state_l1", "light_state", "boolean"),
@@ -398,12 +426,12 @@ fn id_of(device: &DeviceWithDetails, list: &str, key: &str) -> solite_core::devi
 }
 
 #[test]
-fn a_duo_proposes_one_light_per_output_each_bound_under_state() {
+fn a_duo_proposes_one_switch_per_output_each_bound_under_state() {
     let device = synthetic(40, &DUO_DATA, &DUO_ORDERS);
     let all = propose_all(&device);
     assert_eq!(all.len(), 2);
     for (p, (key, suffix)) in all.iter().zip([("state_l1", "L1"), ("state_l2", "L2")]) {
-        assert_eq!(p.kind, EquipmentType::LightOnoff);
+        assert_eq!(p.kind, EquipmentType::Switch);
         assert_eq!(p.suffix.as_deref(), Some(suffix));
         assert_eq!(
             p.data,
@@ -503,4 +531,49 @@ fn a_duo_with_a_colour_is_proposed_once_with_the_colour_orders_and_no_colour_dat
         ["state", "brightness", "color_temp", "color"]
     );
     assert_eq!(aliases(&p.data), ["state", "brightness"]);
+}
+
+#[test]
+fn each_other_relay_type_of_a_duo_binds_its_own_output() {
+    // Spec 118: Sowel's `RELAY` after `switch`.
+    assert_eq!(
+        RELAY_CHOICES,
+        [
+            EquipmentType::LightOnoff,
+            EquipmentType::Heater,
+            EquipmentType::WaterHeater
+        ]
+    );
+    let device = synthetic(50, &DUO_DATA, &DUO_ORDERS);
+    for kind in RELAY_CHOICES {
+        let all = propose_all_as(&device, kind);
+        assert_eq!(all.len(), 2, "{kind:?}");
+        for (p, key) in all.iter().zip(["state_l1", "state_l2"]) {
+            assert_eq!(p.kind, kind);
+            assert_eq!(
+                p.data,
+                vec![(id_of(&device, "data", key), Alias::new("state"))]
+            );
+            assert_eq!(
+                p.orders,
+                vec![(id_of(&device, "orders", key), Alias::new("state"))]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_metering_plug_chosen_as_a_water_heater_binds_its_readings_too() {
+    let plug = synthetic(
+        51,
+        &[
+            ON_OFF_DATA,
+            ("power", "power", "number"),
+            ("energy", "energy", "number"),
+        ],
+        &[ON_OFF_ORDER],
+    );
+    let all = propose_all_as(&plug, EquipmentType::WaterHeater);
+    assert_eq!(aliases(&all[0].data), ["state", "power", "energy"]);
+    assert_eq!(aliases(&all[0].orders), ["state"]);
 }

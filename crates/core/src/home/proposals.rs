@@ -213,6 +213,14 @@ mod tests {
     }
 
     #[test]
+    fn a_light_recipe_waits_until_the_relay_is_said_to_be_a_light() {
+        // Spec 118: a relay proposed as `switch` meets no light need.
+        let light = needs(&["light_onoff", "light_dimmable", "light_color"]);
+        assert!(!need_met(&light, &room(&["switch"], &[])));
+        assert!(need_met(&light, &room(&["light_onoff"], &[])));
+    }
+
+    #[test]
     fn a_need_is_met_by_any_alternative_type_or_data_category() {
         let r = room(&["sensor", "light_dimmable"], &["motion"]);
         assert!(need_met(&needs(&["data:motion"]), &r));

@@ -661,7 +661,7 @@ deleted and paired again; the table's reading applies from the update to a store
 those data, and its names to the SNZB-01 and the Odace dimmer's endpoint, which give no data of
 their own (pairing it again without deleting
 it adds the table's data next to the old ones: a door sensor kept as a light then has `state` and
-`contact`, both following its reports, and stays proposed as a light while its order is there: delete
+`contact`, both following its reports, and is proposed as a switch while its order is there: delete
 it and pair it again).
 
 The host keeps them in `devices.json` in its data folder (owner-only): a device paired, renamed
@@ -695,16 +695,16 @@ equipment type.
 | ----- | ------------------- | --------------- | -------- |
 | Sonoff | SNZB-01 button (`WB01`, `WB-01`, `SNZB-01`) | `action` `single` (Toggle), `double` (On), `long` (Off), battery | button |
 | Sonoff | SNZB-02 (`TH01`), SNZB-03 (`MS01`), SNZB-04 (`DS01`) | temperature and humidity; occupancy; contact; battery | sensor |
-| Sonoff | ZBMINIL2 (`ZBMINIL2`), S26R2ZB plug (`S26R2ZB`) | `state` and its order | light_onoff |
+| Sonoff | ZBMINIL2 (`ZBMINIL2`), S26R2ZB plug (`S26R2ZB`) | `state` and its order | switch |
 | Aqara | WSDCGQ11LM (`lumi.weather`) | temperature, humidity, pressure, battery | sensor |
 | Aqara | MCCGQ11LM door and window (`lumi.sensor_magnet.aq2`) | `contact` (true closed), battery; no order | sensor |
 | Aqara | RTCGQ11LM motion and light (`lumi.sensor_motion.aq2`) | `occupancy`, `illuminance` (lux), battery | sensor |
 | Aqara | SJCGQ11LM water leak (`lumi.sensor_wleak.aq1`) | `water_leak`, battery | sensor |
 | Aqara | WXKG11LM mini switch (`lumi.sensor_switch.aq2`, `lumi.remote.b1acn01`) | `action`, battery | button |
-| Schneider | Wiser smart plug (`SMARTPLUG/1`), Odace relay (`NHPB/SWITCH/1`) | `state` and its order (the plug: power, energy) | light_onoff |
+| Schneider | Wiser smart plug (`SMARTPLUG/1`), Odace relay (`NHPB/SWITCH/1`) | `state` and its order (the plug: power, energy) | switch |
 | Schneider | Odace push-button dimmer (`NHPB/UNIDIM/1`) | `state`, `brightness` and their orders, on endpoint 3 | light_dimmable |
 | Schneider | Wiser radiator valve (`iTRV`) | `local_temperature`, `setpoint` and its order, battery | thermostat |
-| Legrand | Netatmo outlet (`Connected outlet`), dimmer without neutral (`Dimmer switch w/o neutral`) | `state`, `brightness` for the dimmer, power for the outlet | light_onoff, light_dimmable |
+| Legrand | Netatmo outlet (`Connected outlet`), dimmer without neutral (`Dimmer switch w/o neutral`) | `state`, `brightness` for the dimmer, power for the outlet | switch, light_dimmable |
 | Legrand | Netatmo shutter switch (`Shutter switch with neutral`) | `position` and the `state` and `position` orders | shutter |
 
 The brand-specific parts live in a table of known models (9 models, 12 model ids, constant data in
@@ -1248,8 +1248,8 @@ enabled and disabled (see "Shows the home in the browser").
   second `energy_production_meter` `409 A production energy meter already exists`; a `PUT` that
   changes an equipment to one of them is allowed even when one exists, as Sowel's; the
   `energy_meter` and the `appliance` have no limit. Recognition never proposes the nine (the four
-  of the energy family and the five below): they are picked by hand, and a metering plug is still
-  proposed as a `light_onoff`. The `awning`, the `door` and the `pool_cover` bind a position (the
+  of the energy family and the five below): they are picked by hand, and a metering plug is
+  proposed as a `switch`. The `awning`, the `door` and the `pool_cover` bind a position (the
   `door` also a `generic` reading, its end-state word) and the shutter's orders (`position`,
   `state`, `target_position`; the cover also the `shutter*` keys); the `gate` binds its trigger
   (`R1` to `R4`, `command`, `gate_trigger`, or an on/off relay order) under the alias `command` and
@@ -1283,8 +1283,8 @@ enabled and disabled (see "Shows the home in the browser").
   produces the irrigation keys yet). On a relay with several outputs, the interface's form binds one
   output to each of these three: its order and the data of the same key, nothing of another
   output, and the other data and orders above as for any device; two equipments can share the relay,
-  one per output. Recognition never proposes these three: they are picked by
-  hand, and a plain relay is still proposed as a `light_onoff`. As in Sowel, a `weather`
+  one per output. Recognition proposes a `water_valve` for a device with an irrigation or flow key; a
+  `heater` and a `water_heater` are choices of a relay. As in Sowel, a `weather`
   equipment and a `water_valve`'s bindings stay out of the room's figures, and a valve that is
   not `offline` counts in `waterValvesTotal` (and in `waterValvesOpen` when its binding aliased
   `state` is on, `true` or `"ON"`), rolled up into the parent zones; a valve's flow is not
@@ -1316,18 +1316,24 @@ enabled and disabled (see "Shows the home in the browser").
   or past a bound is dropped with a warning.
 - **Proposals**: from a paired device's data and orders, the core proposes an equipment type and
   its bindings, with Sowel's binding rules (every data and order the type may bind; the
-  interface's form instead binds one channel of a lighting relay or shutter, Sowel's candidates): `light_color` (an on/off order and a colour
-  data or order), `light_dimmable` (with a brightness), `light_onoff` (on/off only, the
-  ZBMINIR2), a colour bulb (cluster `0x0300`) being `light_color` with `state`, `brightness`,
-  `color_temp` and `color` bound both ways, `shutter`, `thermostat`, `button`, `sensor` (a measure of Sowel's sensor
-  categories), or none (battery only); bindings under Sowel's aliases, `state_2` for a second
-  `state`, at most 8 of each kind. A relay with two outputs or more is proposed as one `light_onoff`
-  per output, each bound to its output's `state_l<n>` data and order under `state` and named
-  `<device name> L<n>`: the answer is the first one, with a field `more` listing the others (absent
-  for any other device); one with a brightness or a colour is proposed once, bound to its first
-  output with its brightness (and colour), as the form's first candidate. Served by `GET /api/v1/devices/:id/equipment-proposal`
-  (`{type, name, dataBindings, orderBindings}`, creating nothing; 404 for a device that is none),
-  Solite's own route (D90); nothing computes it per measure.
+  interface's form instead binds one channel of a lighting relay or shutter, Sowel's candidates).
+  The type is the first that fits, in Sowel's order: `thermostat` (a setpoint), `water_valve` (a
+  data or order key `flow`, `irrigation_capacity`, `irrigation_duration` or
+  `irrigation_interval`), `shutter`, `light_color` (an on/off order and a colour data or order),
+  `light_dimmable` (an on/off order and a brightness), `switch` (on/off only: a relay, a plug, the
+  ZBMINIR2; nothing says it is a light), `button`, `sensor` (a measure of Sowel's sensor
+  categories), or none (battery only). A colour bulb (cluster `0x0300`) is `light_color` with
+  `state`, `brightness`, `color_temp` and `color` bound both ways. Bindings are under Sowel's
+  aliases, `state_2` for a second `state`, at most 8 of each kind. A relay with two outputs or more
+  is proposed as one `switch` per output, each bound to its output's `state_l<n>` data and order
+  under `state` and named `<device name> L<n>`: the answer is the first one, with a field `more`
+  listing the others (absent for any other device); one with a brightness or a colour is proposed
+  once, bound to its first output with its brightness (and colour), as the form's first candidate.
+  A `switch` proposal also has `otherTypes`: `light_onoff`, `heater` and `water_heater`, each
+  `{type, dataBindings, orderBindings}` for that output. Served by
+  `GET /api/v1/devices/:id/equipment-proposal` (`{type, name, dataBindings, orderBindings,
+  otherTypes?, more?}`, creating nothing; 404 for a device that is none), Solite's own route (D90);
+  nothing computes it per measure.
 - **Recipe proposals** (spec 063, D90): `GET /api/v1/zones/:id/recipe-proposals` lists the
   catalogue's entries whose `needs` the room meets: `needs` is an optional list of needs, all to be
   met, each a list of alternatives (an equipment type such as `light_onoff`, or `data:<category>`
@@ -1338,7 +1344,8 @@ enabled and disabled (see "Shows the home in the browser").
   room (the zone slot is the room, an equipment slot takes the room's equipments of the types its
   constraint names, all for a list slot, a required slot takes its default), and a recipe whose
   required slot the room cannot fill is left out; `null` for one not installed. On the Devices page, a
-  "Set up" button on each device found opens a dialog: the proposed equipment, or one per output of a multi-output relay (each name editable), the
+  "Set up" button on each device found opens a dialog: the proposed equipment, or one per output of a multi-output relay (each name editable; for a
+  relay a "Type" list, `switch` selected, with light, heater and water heater), the
   room (an existing zone, or a new one), then the recipes that fit it, each added with one click
   (installed from the catalogue first when the box does not hold it).
 - **Orders**: `POST /api/v1/equipments/:id/orders/:alias {"value": ...}` sends the order bound

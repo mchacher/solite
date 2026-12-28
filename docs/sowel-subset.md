@@ -131,7 +131,7 @@ interface's files).
 | ----- | --- |
 | `GET /api/v1/devices` | Devices |
 | `GET /api/v1/devices/:id` | Devices |
-| `GET /api/v1/devices/:id/equipment-proposal` | The equipment a device suggests (deviation, D90; the answer may carry `more`, spec 093) |
+| `GET /api/v1/devices/:id/equipment-proposal` | The equipment a device suggests (deviation, D90; the answer may carry `more`, spec 093, and `otherTypes` on a `switch`, spec 118) |
 | `PUT /api/v1/devices/:id` | Devices |
 | `DELETE /api/v1/devices/:id` | Devices |
 | `GET /api/v1/zones` | Zones |

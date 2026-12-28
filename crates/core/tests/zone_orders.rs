@@ -204,6 +204,41 @@ fn all_lights_off_in_a_room_with_two_lights_sends_off_to_both() {
     assert!(sent.iter().all(|(_, c)| *c == Command::Off));
 }
 
+/// The relay made an equipment with the bindings its proposal gives for this type (spec 118).
+fn as_proposed(rig: &mut Rig, zone: &str, last: u8, kind: &str) {
+    let relay = rig.relay(last);
+    let (_, body) = rig.get(&format!("/api/v1/devices/{relay}/equipment-proposal"));
+    let others = body["otherTypes"].as_array().unwrap();
+    let chosen = others.iter().find(|o| o["type"] == kind).unwrap_or(&body);
+    let (status, equipment) = rig.post(
+        "/api/v1/equipments",
+        json!({"name": format!("Relay {last}"), "type": chosen["type"], "zoneId": zone}),
+    );
+    assert_eq!(status, 201, "{equipment}");
+    let id = equipment["id"].as_str().unwrap().to_string();
+    for (list, route) in [
+        ("dataBindings", "data-bindings"),
+        ("orderBindings", "order-bindings"),
+    ] {
+        for binding in chosen[list].as_array().unwrap() {
+            let path = format!("/api/v1/equipments/{id}/{route}");
+            let (status, answer) = rig.post(&path, binding.clone());
+            assert_eq!(status, 201, "{answer}");
+        }
+    }
+}
+
+#[test]
+fn a_relay_is_among_the_lights_only_when_the_person_says_it_is_one() {
+    let mut rig = Rig::new();
+    let zone = rig.zone("Salon");
+    as_proposed(&mut rig, &zone, 0x71, "switch");
+    as_proposed(&mut rig, &zone, 0x72, "light_onoff");
+    let (answer, sent) = send(rig, &zone, "allLightsOn", "", Radio4::Answers);
+    assert_eq!(answer, counts(1, 0));
+    assert_eq!(sent.iter().map(|(d, _)| *d).collect::<Vec<_>>(), [0x72]);
+}
+
 #[test]
 fn a_light_in_a_sub_room_is_sent_too() {
     let mut rig = Rig::new();

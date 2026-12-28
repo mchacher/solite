@@ -3569,6 +3569,24 @@ states and no order (issue 234).
   is key-driven: both outputs end in one equipment); making the three types candidate-based (a water
   heater made of a temperature sensor and a relay could no longer take the sensor).
 
+## D150: A plain relay is proposed as a `switch`, and the person says what it is (amends D112, D90)
+
+- **Date**: 2026-12-28, issue #233.
+- **Context**: any on/off device was proposed as a light, a valve or a pump too; "all lights on"
+  would then open or start it.
+- **Decided**: the proposed type follows Sowel's `suggestedTypes`: a relay with neither brightness
+  nor colour is a `switch`; a device with an irrigation or flow key (data or order) is a
+  `water_valve`; thermostat and shutter come before the on/off rules. "Set up" offers `light_onoff`,
+  `heater` and `water_heater` for a relay, their bindings given by the proposal (`otherTypes`).
+  D112's "recognition never proposes them" no longer holds for the valve. Existing equipments are
+  unchanged.
+- **Alternatives**: the Zigbee simple descriptor's device id (on/off light, smart plug, on/off
+  output): rejected for now, Sowel does not use it, devices already stored do not have it, and
+  makers set it loosely. Recomputing the bindings in the interface for the chosen type: a second
+  copy of the core's rules.
+- **Checked by**: `crates/core/tests/propose.rs`, `proposals.rs`, `zone_orders.rs`,
+  `ui/src/components/devices/SetupModal.test.tsx`.
+
 ## D151: No Discovery entry: pairing is the Devices page's alone (amends D144)
 
 - **Date**: 2026-12-11, the maintainer's decision (issue #222), applied on 2026-12-28.

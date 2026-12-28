@@ -9,6 +9,8 @@ export interface EquipmentProposal {
   name: string;
   dataBindings: { deviceDataId: string; alias: string }[];
   orderBindings: { deviceOrderId: string; alias: string }[];
+  /** A relay proposed as `switch`: the other types it can be made, each with its bindings. */
+  otherTypes?: Pick<EquipmentProposal, "type" | "dataBindings" | "orderBindings">[];
   /** A relay with two outputs or more: one more equipment per other output (spec 093). */
   more?: EquipmentProposal[];
 }

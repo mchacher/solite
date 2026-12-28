@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::input::{self, Fields};
 use super::{Request, Response, error, failure, json, method_not_allowed, no_content};
 use crate::devices::MAX_NAME_CHARS;
-use crate::equipments::{Proposal, propose_all};
+use crate::equipments::{EquipmentType, Proposal, RELAY_CHOICES, propose_all, propose_all_as};
 use crate::home::Home;
 
 pub fn route(home: &mut Home, segments: &[&str], request: &Request, now: u64) -> Response {
@@ -37,11 +37,21 @@ fn proposal(home: &Home, id: &str) -> Response {
     let Some(device) = home.devices.get(id) else {
         return not_found();
     };
-    let mut found = propose_all(device).into_iter();
-    let Some(first) = found.next() else {
+    let found = propose_all(device);
+    if found.is_empty() {
         return error(404, "No equipment to propose");
+    }
+    // The types the person can choose instead of a relay's `switch`, one list per type, in the
+    // same order of outputs (spec 118).
+    let choices: Vec<Vec<Proposal>> = if found[0].kind == EquipmentType::Switch {
+        RELAY_CHOICES
+            .iter()
+            .map(|kind| propose_all_as(device, *kind))
+            .collect()
+    } else {
+        Vec::new()
     };
-    let describe = |found: &Proposal| {
+    let bindings = |found: &Proposal| {
         let data: Vec<Value> = found
             .data
             .iter()
@@ -56,20 +66,32 @@ fn proposal(home: &Home, id: &str) -> Response {
                 serde_json::json!({"deviceOrderId": id.to_string(), "alias": &**alias})
             })
             .collect();
-        let name = match &found.suffix {
-            Some(suffix) => format!("{} {suffix}", device.device.name),
-            None => device.device.name.to_string(),
-        };
         serde_json::json!({
             "type": found.kind.as_str(),
-            "name": name,
             "dataBindings": data,
             "orderBindings": orders,
         })
     };
-    let mut answer = describe(&first);
+    let describe = |(output, found): (usize, &Proposal)| {
+        let mut answer = bindings(found);
+        answer["name"] = Value::String(match &found.suffix {
+            Some(suffix) => format!("{} {suffix}", device.device.name),
+            None => device.device.name.to_string(),
+        });
+        let others: Vec<Value> = choices
+            .iter()
+            .filter_map(|list| list.get(output))
+            .map(&bindings)
+            .collect();
+        if !others.is_empty() {
+            answer["otherTypes"] = Value::Array(others);
+        }
+        answer
+    };
+    let mut all = found.iter().enumerate().map(describe);
+    let mut answer = all.next().unwrap_or_default();
     // One more equipment per other output of a multi-output relay (spec 093); absent otherwise.
-    let more: Vec<Value> = found.map(|p| describe(&p)).collect();
+    let more: Vec<Value> = all.collect();
     if !more.is_empty() {
         answer["more"] = Value::Array(more);
     }
