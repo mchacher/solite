@@ -1144,7 +1144,7 @@ fn named<'a, T>(
 }
 
 /// What `get` reads of an equipment: the value under the alias; for `state`, the data of the
-/// category `light_state` first, as Sowel's `isAnyLightOn` does. The `state` of a light on
+/// category `on_off_state` first, as Sowel's `isAnyLightOn` does. The `state` of a light on
 /// several modules is on when one of them is (spec 122).
 fn read(host: &dyn Host, id: &str, alias: &str) -> EventValue {
     let Some(view) = host.equipment(id) else {
@@ -1156,7 +1156,7 @@ fn read(host: &dyn Host, id: &str, alias: &str) -> EventValue {
     {
         return state;
     }
-    let state = ["light_state"];
+    let state = ["on_off_state"];
     named(&view.data_bindings, alias, &state, |b| {
         (&b.alias, b.category.as_deref())
     })
@@ -1164,7 +1164,7 @@ fn read(host: &dyn Host, id: &str, alias: &str) -> EventValue {
 }
 
 /// What `order` does for one equipment: the order binding of the alias, for `state` a
-/// `light_toggle` or `toggle_power` binding first (Sowel's `turnOnLights`); a disabled equipment
+/// `toggle_power` binding first (Sowel's `turnOnLights`); a disabled equipment
 /// gets nothing and says nothing. The `state` and the `brightness` of a light on several modules
 /// reach every module (spec 122): each is tried, and the first failure is the answer.
 fn order_one(host: &dyn Host, id: &str, alias: &str, value: &serde_json::Value) -> OrderStatus {
@@ -1174,7 +1174,7 @@ fn order_one(host: &dyn Host, id: &str, alias: &str, value: &serde_json::Value) 
     if !view.enabled {
         return OrderStatus::Disabled;
     }
-    let toggle = ["light_toggle", "toggle_power"];
+    let toggle = ["toggle_power"];
     let binding = named(&view.order_bindings, alias, &toggle, |b| {
         (&b.alias, b.category.as_deref())
     });

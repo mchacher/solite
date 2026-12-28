@@ -833,19 +833,19 @@ fn get_reads_one_equipment_a_list_and_the_zone() {
     assert!(has(&messages, "power [null,null]"), "{messages:?}");
 }
 
-/// An equipment whose light state is a `light_state` data bound under the alias `level` and whose
-/// switch is a `light_toggle` order bound under the alias `flip`: no `state` alias at all.
+/// An equipment whose light state is a `on_off_state` data bound under the alias `level` and whose
+/// switch is a `toggle_power` order bound under the alias `flip`: no `state` alias at all.
 fn odd_light(rig: &mut Rig, zone: &str) -> String {
     let mut device = device_json(
         0x31,
         "Odd relay",
         false,
-        &[("power", "light_state", "boolean", json!(true), Some(T0))],
+        &[("power", "on_off_state", "boolean", json!(true), Some(T0))],
     );
     let order = "d0310000-0000-4000-8000-0000000000aa";
     device["orders"] = json!([{
         "id": order, "deviceId": device["id"], "key": "flip", "type": "boolean",
-        "category": "light_toggle"
+        "category": "toggle_power"
     }]);
     let data = data_id(&device, 0);
     rig.add_devices(vec![device]);
@@ -877,7 +877,7 @@ fn get_and_order_use_the_light_state_and_the_toggle_by_category_before_the_alias
     );
     let mut on = false;
     toggle_motion(&mut rig, &mut on);
-    // `get(.., "state")` finds the `light_state` data under another alias.
+    // `get(.., "state")` finds the `on_off_state` data under another alias.
     let messages = rig.messages(&id);
     assert!(has(&messages, "first true"), "{messages:?}");
     assert!(has(&messages, "lights [true]"), "{messages:?}");
@@ -894,7 +894,7 @@ fn order_finds_a_toggle_binding_by_category_under_another_alias() {
         "cases",
         json!({"zone": g.zone, "lights": [odd], "case": "orders"}),
     );
-    // The `light_toggle` binding is found under its own alias (`flip`): nothing is refused, and
+    // The `toggle_power` binding is found under its own alias (`flip`): nothing is refused, and
     // without the category the answer would be "no order state".
     let messages = rig.messages(&id);
     assert!(has(&messages, "refused 0 []"), "{messages:?}");

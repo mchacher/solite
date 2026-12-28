@@ -1291,7 +1291,7 @@ fn a_manufacturer_specific_report_on_the_on_off_cluster_gives_no_measure() {
     h.ncp.borrow_mut().inject(0x1234, 0x0104, 0x0006, 1, &plain);
     let shown = measure_events(&poll_for(&mut h, 500));
     assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].lines(), vec!["0x1234 light_state on"]);
+    assert_eq!(shown[0].lines(), vec!["0x1234 on_off_state on"]);
 }
 
 #[test]
@@ -1818,7 +1818,7 @@ fn light_state_events(events: &[PairingEvent]) -> Vec<bool> {
     measure_events(events)
         .iter()
         .flat_map(|e| e.measures.iter())
-        .filter(|m| m.kind == "light_state")
+        .filter(|m| m.kind == "on_off_state")
         .map(|m| m.value == Value::Bool(true))
         .collect()
 }
@@ -2782,7 +2782,7 @@ fn a_single_output_relay_is_set_up_exactly_as_before_with_one_descriptor_request
     assert_eq!(outputs_of(&events), vec![(vec![ON_OFF], vec![], vec![], 1)]);
     assert_eq!(
         events.last().unwrap().line(),
-        "reporting: 0x00124B001234567A light_state"
+        "reporting: 0x00124B001234567A on_off_state"
     );
 }
 
@@ -3066,7 +3066,7 @@ fn the_reporting_line_names_each_output_where_on_off_stands() {
     // A device with one output keeps its line.
     assert_eq!(
         line(vec![ON_OFF], vec![], vec![], vec![]),
-        "reporting: 0x00124B0012345678 light_state"
+        "reporting: 0x00124B0012345678 on_off_state"
     );
 }
 
@@ -3272,7 +3272,7 @@ fn an_unknown_model_with_the_clusters_of_an_aqara_door_sensor_is_set_up_as_befor
     assert_eq!(configure_endpoints(&h, ON_OFF), vec![1]);
     assert_eq!(
         events.last().unwrap().line(),
-        "reporting: 0x00124B0012345678 light_state"
+        "reporting: 0x00124B0012345678 on_off_state"
     );
 }
 
@@ -3316,5 +3316,5 @@ fn an_on_off_report_of_an_aqara_door_sensor_is_a_light_state_in_the_radios_readi
         .borrow_mut()
         .inject(DEVICE_NWK, 0x0104, ON_OFF, 1, &on_off_report(0x42, true));
     let shown = measure_events(&poll_for(&mut h, 500));
-    assert_eq!(shown[0].lines(), vec!["0x00124B0012345678 light_state on"]);
+    assert_eq!(shown[0].lines(), vec!["0x00124B0012345678 on_off_state on"]);
 }

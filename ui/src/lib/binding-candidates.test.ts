@@ -83,7 +83,7 @@ describe("isThermostatDevice", () => {
   it("is true for a setpoint data, true for a set_setpoint order, false for neither", () => {
     expect(isThermostatDevice([{ category: "setpoint" }], [])).toBe(true);
     expect(isThermostatDevice([], [{ category: "set_setpoint" }])).toBe(true);
-    expect(isThermostatDevice([{ category: "temperature" }], [{ category: "light_toggle" }])).toBe(
+    expect(isThermostatDevice([{ category: "temperature" }], [{ category: "toggle_power" }])).toBe(
       false,
     );
   });
@@ -95,12 +95,12 @@ describe("the energy meters and the appliance (spec 091)", () => {
       "p",
       "Plug",
       [
-        ["state", "light_state", "boolean"],
+        ["state", "on_off_state", "boolean"],
         ["power", "power"],
         ["energy", "energy"],
       ],
       {},
-      [{ key: "state", type: "boolean", category: "light_toggle" }],
+      [{ key: "state", type: "boolean", category: "toggle_power" }],
     );
 
   it.each(["energy_meter", "main_energy_meter", "energy_production_meter", "appliance"] as const)(
@@ -139,13 +139,13 @@ describe("the awning, the door, the pool cover, the pool pump and the gate (spec
       "r",
       "Two relays",
       [
-        ["l1", "light_state", "boolean"],
-        ["l2", "light_state", "boolean"],
+        ["l1", "on_off_state", "boolean"],
+        ["l2", "on_off_state", "boolean"],
       ],
       {},
       [
-        { key: "l1", type: "boolean", category: "light_toggle" },
-        { key: "l2", type: "boolean", category: "light_toggle" },
+        { key: "l1", type: "boolean", category: "toggle_power" },
+        { key: "l2", type: "boolean", category: "toggle_power" },
       ],
     );
 
@@ -262,9 +262,9 @@ describe("the ventilation's candidate (spec 094, Sowel's spec 153)", () => {
     deviceWithData(
       id,
       "Relay",
-      keys.map((k) => [k, "light_state", "boolean"] as [string, "light_state", "boolean"]),
+      keys.map((k) => [k, "on_off_state", "boolean"] as [string, "on_off_state", "boolean"]),
       {},
-      keys.map((key) => ({ key, type: "boolean" as const, category: "light_toggle" as const })),
+      keys.map((key) => ({ key, type: "boolean" as const, category: "toggle_power" as const })),
     );
   const candidates = (keys: string[]) => {
     const d = relay("r", keys);

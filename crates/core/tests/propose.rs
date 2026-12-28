@@ -52,8 +52,8 @@ fn synthetic(
 }
 
 /// The data and the order of a relay-like on/off channel, `key` and all.
-const ON_OFF_DATA: (&str, &str, &str) = ("state", "light_state", "boolean");
-const ON_OFF_ORDER: (&str, Option<&str>, &str) = ("state", Some("light_toggle"), "boolean");
+const ON_OFF_DATA: (&str, &str, &str) = ("state", "on_off_state", "boolean");
+const ON_OFF_ORDER: (&str, Option<&str>, &str) = ("state", Some("toggle_power"), "boolean");
 
 fn aliases(bindings: &[(solite_core::devices::Id, solite_core::equipments::Alias)]) -> Vec<&str> {
     bindings.iter().map(|(_, alias)| &**alias).collect()
@@ -231,8 +231,8 @@ fn a_relay_takes_the_data_of_its_channel_only() {
     let device = synthetic(
         9,
         &[
-            ("state_l1", "light_state", "boolean"),
-            ("state_l2", "light_state", "boolean"),
+            ("state_l1", "on_off_state", "boolean"),
+            ("state_l2", "on_off_state", "boolean"),
         ],
         &[ON_OFF_ORDER],
     );
@@ -397,12 +397,12 @@ fn recognition_never_proposes_a_vmc_whatever_the_device() {
     let two_outputs = synthetic(
         9,
         &[
-            ("state_l1", "light_state", "boolean"),
-            ("state_l2", "light_state", "boolean"),
+            ("state_l1", "on_off_state", "boolean"),
+            ("state_l2", "on_off_state", "boolean"),
         ],
         &[
-            ("state_l1", Some("light_toggle"), "boolean"),
-            ("state_l2", Some("light_toggle"), "boolean"),
+            ("state_l1", Some("toggle_power"), "boolean"),
+            ("state_l2", Some("toggle_power"), "boolean"),
         ],
     );
     if let Some(p) = propose(&two_outputs) {
@@ -419,12 +419,12 @@ fn recognition_never_proposes_a_vmc_whatever_the_device() {
 use solite_core::equipments::{Alias, RELAY_CHOICES, propose_all, propose_all_as};
 
 const DUO_DATA: [(&str, &str, &str); 2] = [
-    ("state_l1", "light_state", "boolean"),
-    ("state_l2", "light_state", "boolean"),
+    ("state_l1", "on_off_state", "boolean"),
+    ("state_l2", "on_off_state", "boolean"),
 ];
 const DUO_ORDERS: [(&str, Option<&str>, &str); 2] = [
-    ("state_l1", Some("light_toggle"), "boolean"),
-    ("state_l2", Some("light_toggle"), "boolean"),
+    ("state_l1", Some("toggle_power"), "boolean"),
+    ("state_l2", Some("toggle_power"), "boolean"),
 ];
 
 fn id_of(device: &DeviceWithDetails, list: &str, key: &str) -> solite_core::devices::Id {

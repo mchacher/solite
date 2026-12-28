@@ -520,8 +520,14 @@ fn lights_are_counted_once_per_light_equipment_on_when_a_channel_is_on() {
         "Two channels",
         false,
         &[
-            ("state_l1", "light_state", "boolean", json!(false), Some(T0)),
-            ("state_l2", "light_state", "boolean", json!(true), Some(T0)),
+            (
+                "state_l1",
+                "on_off_state",
+                "boolean",
+                json!(false),
+                Some(T0),
+            ),
+            ("state_l2", "on_off_state", "boolean", json!(true), Some(T0)),
         ],
     );
     place(&mut rig, &zone, "light_dimmable", "Two", two);
@@ -530,12 +536,12 @@ fn lights_are_counted_once_per_light_equipment_on_when_a_channel_is_on() {
         (data["lightsOn"].clone(), data["lightsTotal"].clone()),
         (json!(1), json!(2))
     );
-    // A light_state on a switch, a sensor or a shutter is not a light.
+    // A on_off_state on a switch, a sensor or a shutter is not a light.
     let plug = device_json(
         2,
         "Plug",
         false,
-        &[("state", "light_state", "boolean", json!(true), Some(T0))],
+        &[("state", "on_off_state", "boolean", json!(true), Some(T0))],
     );
     place(&mut rig, &zone, "switch", "Plug", plug);
     let data = aggregate(&mut rig, &zone);
@@ -653,8 +659,8 @@ fn unavailable_categories_follow_the_online_rules_and_names_are_sorted() {
     let mains = |n: u8, name: &str, data: &[(&str, &str, &str, Value, Option<u64>)]| {
         device_json(n, name, false, data)
     };
-    // A light is an unavailable light; a switch with a light_state is not.
-    let state = [("state", "light_state", "boolean", json!(true), Some(T0))];
+    // A light is an unavailable light; a switch with a on_off_state is not.
+    let state = [("state", "on_off_state", "boolean", json!(true), Some(T0))];
     place(
         &mut rig,
         &zone,
@@ -714,13 +720,13 @@ fn unavailable_categories_follow_the_online_rules_and_names_are_sorted() {
         data["unavailableEquipmentNamesByCategory"],
         json!({
             "setpoint": ["Thermostat"],
-            "light_state": ["A light", "b light", "c light"],
+            "on_off_state": ["A light", "b light", "c light"],
             "shutter_position": ["Shutter"]
         })
     );
     assert_eq!(
         data["unavailableEquipmentsByCategory"],
-        json!({"light_state": 3, "setpoint": 1, "shutter_position": 1})
+        json!({"on_off_state": 3, "setpoint": 1, "shutter_position": 1})
     );
     assert_eq!(
         data["lightsTotal"], 0,
@@ -855,7 +861,7 @@ fn moving_a_zone_moves_its_values_with_it() {
 fn unavailable_names_are_sorted_as_javascripts_locale_compare() {
     let mut rig = Rig::new();
     let zone = rig.zone("Z");
-    let state = [("state", "light_state", "boolean", json!(true), Some(T0))];
+    let state = [("state", "on_off_state", "boolean", json!(true), Some(T0))];
     for (i, name) in ["b", "A", "a", "B"].iter().enumerate() {
         let device = device_json(u8::try_from(i).unwrap() + 1, "L", false, &state);
         place(&mut rig, &zone, "light_onoff", name, device);
@@ -864,7 +870,7 @@ fn unavailable_names_are_sorted_as_javascripts_locale_compare() {
     let data = aggregate(&mut rig, &zone);
     // Letters regardless of case; the same letter, lowercase first.
     assert_eq!(
-        data["unavailableEquipmentNamesByCategory"]["light_state"],
+        data["unavailableEquipmentNamesByCategory"]["on_off_state"],
         json!(["a", "A", "b", "B"])
     );
 }
@@ -903,13 +909,13 @@ fn a_device_turned_offline_by_silence_brings_the_aggregation_up_to_date_at_that_
 
 // ---- Water valves and water heaters (spec 084 R2) ----
 
-/// A valve device: a `light_state` reading (some valves publish their state so), mains powered.
+/// A valve device: a `on_off_state` reading (some valves publish their state so), mains powered.
 fn valve(n: u8, name: &str, state: Value) -> Value {
     device_json(
         n,
         name,
         false,
-        &[("state", "light_state", "boolean", state, Some(T0))],
+        &[("state", "on_off_state", "boolean", state, Some(T0))],
     )
 }
 
@@ -1065,7 +1071,7 @@ fn a_water_heaters_temperature_stays_out_of_the_rooms_temperature() {
         "Boiler",
         false,
         &[
-            ("state", "light_state", "boolean", json!(true), Some(T0)),
+            ("state", "on_off_state", "boolean", json!(true), Some(T0)),
             ("temperature", "temperature", "number", json!(55), Some(T0)),
         ],
     );
@@ -1257,7 +1263,7 @@ fn awnings_pool_covers_and_pool_pumps_are_in_no_shutter_or_light_count() {
         3,
         "Pump relay",
         false,
-        &[("state", "light_state", "boolean", json!(true), Some(T0))],
+        &[("state", "on_off_state", "boolean", json!(true), Some(T0))],
     );
     place(&mut rig, &zone, "pool_pump", "Pump", relay);
     let data = aggregate(&mut rig, &zone);
@@ -1291,7 +1297,7 @@ fn an_offline_awning_or_pool_cover_is_not_unavailable_for_its_position() {
         3,
         "Pump relay",
         false,
-        &[("state", "light_state", "boolean", json!(true), Some(T0))],
+        &[("state", "on_off_state", "boolean", json!(true), Some(T0))],
     );
     pump["status"] = json!("offline");
     place(&mut rig, &zone, "pool_pump", "Pump", pump);

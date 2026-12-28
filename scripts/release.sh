@@ -451,6 +451,15 @@ if [ -n "$MIN_VERSION" ]; then
   version_lower "$MIN_VERSION" "$VERSION" || refuse "--min-version $MIN_VERSION must be lower than $VERSION"
 fi
 REPO=${REPO:-${GITHUB_REPOSITORY:-mchacher/solite}}
+# A box below the minimum shows no update button, only a link to these notes: they say the way.
+if [ -n "$MIN_VERSION" ]; then
+  {
+    printf '**From a version older than %s, install %s first**: ' "$MIN_VERSION" "$MIN_VERSION"
+    printf 'download `solite-%s.sup` from https://github.com/%s/releases/tag/v%s, ' "$MIN_VERSION" "$REPO" "$MIN_VERSION"
+    printf 'choose it in the Updates card of the Version page, then update to this version.\n\n'
+    cat "$NOTES"
+  } >"$WORK/notes-min.md" && mv "$WORK/notes-min.md" "$NOTES" || refuse "cannot write the notes"
+fi
 if [ -n "$PREBUILT" ]; then
   [ -d "$PREBUILT" ] || refuse "the prebuilt folder $PREBUILT does not exist"
   [ -s "$PREBUILT/app.bin" ] || refuse "the prebuilt folder $PREBUILT has no app.bin"
@@ -681,7 +690,7 @@ with open(out, "w", encoding="utf-8") as f:
     json.dump(manifest, f, indent=2)
     f.write("\n")
 PY
-if [ -n "$NOTES_FILE" ]; then cp "$NOTES_FILE" "$STAGE/notes.md"; else cp "$NOTES" "$STAGE/notes.md"; fi
+cp "$NOTES" "$STAGE/notes.md"
 (
   cd "$STAGE" || exit 1
   for n in $(printf '%s\n' manifest.json "$FLASH" "$SUP" | LC_ALL=C sort); do

@@ -157,13 +157,13 @@ fn the_ewelink_button_names_toggle_on_off_and_leaves_the_other_commands() {
 #[test]
 fn the_door_sensors_on_off_is_its_contact_only_when_the_device_has_a_contact() {
     let door = entry("lumi.sensor_magnet.aq2");
-    let out = known::read(door, &[flag("light_state", false)], true);
+    let out = known::read(door, &[flag("on_off_state", false)], true);
     assert_eq!(lines(&out), vec!["alarm false"]);
-    let out = known::read(door, &[flag("light_state", true)], true);
+    let out = known::read(door, &[flag("on_off_state", true)], true);
     assert_eq!(lines(&out), vec!["alarm true"]);
     // A door sensor paired before keeps its `state`.
-    let out = known::read(door, &[flag("light_state", true)], false);
-    assert_eq!(lines(&out), vec!["light_state on"]);
+    let out = known::read(door, &[flag("on_off_state", true)], false);
+    assert_eq!(lines(&out), vec!["on_off_state on"]);
 }
 
 #[test]
@@ -186,8 +186,8 @@ fn the_motion_sensor_ignores_no_motion_and_reads_lux_as_it_is_with_motion() {
 fn the_mini_switch_names_its_presses() {
     let switch = entry("lumi.sensor_switch.aq2");
     let read = |measures: &[Measure]| actions(&known::read(switch, measures, false));
-    assert_eq!(read(&[flag("light_state", true)]), vec!["single"]);
-    assert!(read(&[flag("light_state", false)]).is_empty());
+    assert_eq!(read(&[flag("on_off_state", true)]), vec!["single"]);
+    assert!(read(&[flag("on_off_state", false)]).is_empty());
     for (count, name) in [
         (1.0, "single"),
         (2.0, "double"),

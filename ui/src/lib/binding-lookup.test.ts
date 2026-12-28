@@ -20,7 +20,7 @@ const order = (alias: string, category?: OrderCategory) => ({ alias, category })
 
 describe("the point that plays a role", () => {
   it("is found by category before its alias, wherever it stands in the list", () => {
-    const list = [data("state", "generic"), data("relay", "light_state")];
+    const list = [data("state", "generic"), data("relay", "on_off_state")];
     expect(relayStateBinding(list)?.alias).toBe("relay");
   });
 
@@ -34,7 +34,7 @@ describe("the point that plays a role", () => {
   it("is none when nothing plays it", () => {
     expect(relayOrder([order("child_lock")])).toBeUndefined();
     expect(findDataByCategory([], ["power"])).toBeUndefined();
-    expect(findOrderByCategory([order("state")], ["light_toggle"])).toBeUndefined();
+    expect(findOrderByCategory([order("state")], ["toggle_power"])).toBeUndefined();
   });
 
   it("gives every point of the first step that answers, in the list's order", () => {
@@ -50,12 +50,11 @@ describe("the point that plays a role", () => {
 // Each role of a light and of a cover: its category wins over its usual alias, which answers alone.
 describe("each role", () => {
   const readings = [
-    [relayStateBinding, "light_state", "state"],
+    [relayStateBinding, "on_off_state", "state"],
     [brightnessBinding, "light_brightness", "brightness"],
     [positionBinding, "shutter_position", "position"],
   ] as const;
   const orders = [
-    [relayOrder, "light_toggle", "state"],
     [relayOrder, "toggle_power", "state"],
     [relayOrder, "pool_pump_toggle", "state"],
     [relayOrder, "valve_toggle", "state"],
@@ -89,7 +88,7 @@ describe("each role", () => {
 // the points of a light or a cover has to name their category: only these files may.
 describe("the screens", () => {
   const CATEGORIES =
-    /"(?:light_state|light_brightness|shutter_position|light_toggle|toggle_power|set_brightness|shutter_move|pool_cover_move|set_shutter_position)"/;
+    /"(?:on_off_state|light_brightness|shutter_position|toggle_power|set_brightness|shutter_move|pool_cover_move|set_shutter_position)"/;
   const MAY_NAME_THEM = [
     "../types.ts",
     "./binding-lookup.ts",

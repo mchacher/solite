@@ -176,9 +176,9 @@ fn a_field_not_allowed_for_the_kind_or_out_of_range_names_the_field() {
     );
     assert_eq!(
         error(&with_event(
-            r#"{ "at": "1s", "device": "relay", "do": "report", "light_state": "dim" }"#
+            r#"{ "at": "1s", "device": "relay", "do": "report", "on_off_state": "dim" }"#
         )),
-        "scenario: s.json: events[0].light_state: must be \"on\" or \"off\""
+        "scenario: s.json: events[0].on_off_state: must be \"on\" or \"off\""
     );
     assert_eq!(
         error(&with_event(
@@ -409,7 +409,7 @@ fn with_bulb_event(event: &str) -> String {
 fn a_color_light_report_with_a_colour_temperature_and_a_colour_parses() {
     let scenario = Scenario::parse(
         &with_bulb_event(
-            r#"{ "at": "1s", "device": "bulb", "do": "report", "light_state": "on",
+            r#"{ "at": "1s", "device": "bulb", "do": "report", "on_off_state": "on",
                  "color_temp": 370, "color": { "x": 0.25, "y": 0.5 } }"#,
         ),
         "s.json",
@@ -419,7 +419,7 @@ fn a_color_light_report_with_a_colour_temperature_and_a_colour_parses() {
     assert_eq!(
         scenario.events[0].action,
         Action::Report(DeviceReport {
-            light_state: Some(true),
+            on_off_state: Some(true),
             color_temp: Some(370),
             color: Some((0.25, 0.5)),
             ..DeviceReport::default()
@@ -540,8 +540,8 @@ fn duo_event(event: &str) -> Result<Scenario, String> {
 #[test]
 fn a_report_of_a_relay_duo_takes_the_endpoint_1_or_2_and_1_by_default() {
     let scenario = duo_event(
-        r#"{ "at": "5s", "device": "duo", "do": "report", "endpoint": 2, "light_state": "on" },
-           { "at": "6s", "device": "duo", "do": "report", "light_state": "off" }"#,
+        r#"{ "at": "5s", "device": "duo", "do": "report", "endpoint": 2, "on_off_state": "on" },
+           { "at": "6s", "device": "duo", "do": "report", "on_off_state": "off" }"#,
     )
     .unwrap();
     let endpoints: Vec<Option<u8>> = scenario
@@ -559,7 +559,7 @@ fn a_report_of_a_relay_duo_takes_the_endpoint_1_or_2_and_1_by_default() {
 fn an_endpoint_other_than_1_or_2_or_on_another_kind_is_refused_naming_the_event_and_the_field() {
     for value in ["3", "0", "\"2\"", "1.5", "-1", "null", "true"] {
         let error = duo_event(&format!(
-            r#"{{ "at": "5s", "device": "duo", "do": "report", "endpoint": {value}, "light_state": "on" }}"#
+            r#"{{ "at": "5s", "device": "duo", "do": "report", "endpoint": {value}, "on_off_state": "on" }}"#
         ));
         // `null` is a missing field, as for the other fields.
         if value == "null" {
@@ -574,7 +574,7 @@ fn an_endpoint_other_than_1_or_2_or_on_another_kind_is_refused_naming_the_event_
     }
     assert_eq!(
         duo_event(
-            r#"{ "at": "5s", "device": "r", "do": "report", "endpoint": 1, "light_state": "on" }"#
+            r#"{ "at": "5s", "device": "r", "do": "report", "endpoint": 1, "on_off_state": "on" }"#
         )
         .unwrap_err(),
         "scenario: s.json: events[0].endpoint: not allowed for kind relay"
@@ -605,7 +605,7 @@ fn the_new_kind_names_parse_with_their_report_fields() {
         { "at": "1s", "device": "l", "do": "report", "water_leak": true },
         { "at": "1s", "device": "b", "do": "report", "action": "triple" },
         { "at": "1s", "device": "v", "do": "report", "setpoint": 21, "battery": 3000 },
-        { "at": "1s", "device": "o", "do": "report", "light_state": "off" },
+        { "at": "1s", "device": "o", "do": "report", "on_off_state": "off" },
         { "at": "1s", "device": "s", "do": "report", "position": 10 }
       ] }"#;
     let scenario = Scenario::parse(json, "s.json").unwrap();
@@ -636,8 +636,8 @@ fn a_field_a_new_kind_does_not_allow_or_with_a_bad_value_names_the_event_and_the
         ),
         (
             "lumi-contact",
-            r#""light_state": "on""#,
-            "events[0].light_state: not allowed for kind lumi-contact",
+            r#""on_off_state": "on""#,
+            "events[0].on_off_state: not allowed for kind lumi-contact",
         ),
         (
             "lumi-motion",

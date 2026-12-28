@@ -476,7 +476,7 @@ fn an_on_to_endpoint_2_switches_that_output_only_and_answers_and_reports_from_en
     assert!(
         support::measure_lines(&events)
             .iter()
-            .all(|l| l.ends_with("light_state on"))
+            .all(|l| l.ends_with("on_off_state on"))
     );
     // The first output is untouched: a toggle of it makes it on, a toggle of the second off.
     s.radio
@@ -486,7 +486,7 @@ fn an_on_to_endpoint_2_switches_that_output_only_and_answers_and_reports_from_en
     assert!(
         support::measure_lines(&first)
             .iter()
-            .all(|l| l.ends_with("light_state on"))
+            .all(|l| l.ends_with("on_off_state on"))
     );
     assert!(support::measures(&first).iter().all(|m| m.endpoint == 1));
     s.radio
@@ -496,7 +496,7 @@ fn an_on_to_endpoint_2_switches_that_output_only_and_answers_and_reports_from_en
     assert!(
         support::measure_lines(&second)
             .iter()
-            .all(|l| l.ends_with("light_state off"))
+            .all(|l| l.ends_with("on_off_state off"))
     );
     assert!(support::measures(&second).iter().all(|m| m.endpoint == 2));
 }
@@ -510,8 +510,8 @@ fn the_shipped_relay_duo_scenario_reports_output_1_on_then_output_2_off_from_the
     assert_eq!(
         lines,
         vec![
-            "0x00124B00D0102040 light_state on".to_string(),
-            "0x00124B00D0102040 light_state off".to_string()
+            "0x00124B00D0102040 on_off_state on".to_string(),
+            "0x00124B00D0102040 on_off_state off".to_string()
         ]
     );
     let endpoints: Vec<u8> = support::measures(&events)
@@ -577,9 +577,9 @@ fn an_aqara_door_sensors_contact_is_an_on_off_report_0_closed_1_open() {
     assert_eq!(
         measure_lines(&events),
         vec![
-            "0x00124B0000000009 light_state off",
+            "0x00124B0000000009 on_off_state off",
             "0x00124B0000000009 voltage 2.9 V",
-            "0x00124B0000000009 light_state on",
+            "0x00124B0000000009 on_off_state on",
         ]
     );
 }
@@ -633,7 +633,7 @@ fn an_aqara_mini_switch_sends_on_off_for_the_aq2_and_multistate_for_the_b1acn01(
     let (_s, events) = brand("lumi-button", "", &press("single"));
     assert_eq!(
         measure_lines(&events),
-        vec!["0x00124B0000000009 light_state on"]
+        vec!["0x00124B0000000009 on_off_state on"]
     );
     // A click count and a multistate value are the radio's hidden kinds: nothing shown.
     let (_s, events) = brand("lumi-button", "", &press("double"));
@@ -675,16 +675,16 @@ fn the_odace_dimmer_answers_on_endpoint_3_and_the_legrand_shutter_needs_its_code
     let (_s, events) = brand(
         "odace-dimmer",
         "",
-        r#"{ "at": "40s", "device": "d", "do": "report", "light_state": "on" }"#,
+        r#"{ "at": "40s", "device": "d", "do": "report", "on_off_state": "on" }"#,
     );
     assert!(
         events
             .iter()
-            .any(|e| e.line().ends_with("light_state, light_brightness"))
+            .any(|e| e.line().ends_with("on_off_state, light_brightness"))
     );
     let on_endpoint_3 = support::measures(&events)
         .iter()
-        .any(|m| m.endpoint == 3 && m.lines()[0].ends_with("light_state on"));
+        .any(|m| m.endpoint == 3 && m.lines()[0].ends_with("on_off_state on"));
     assert!(on_endpoint_3, "{events:?}");
     let (_s, events) = brand(
         "legrand-shutter",

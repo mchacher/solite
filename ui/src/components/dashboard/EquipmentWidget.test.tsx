@@ -613,3 +613,15 @@ describe("the tile's title", () => {
     expect(screen.getByText("Kitchen")).toBeTruthy();
   });
 });
+
+// Spec 126: a thermostat with its own on/off, its order under `power` and its reading under `state`.
+describe("a thermostat that is on", () => {
+  it("offers Turn off and sends the power off", () => {
+    const on = thermostat("th", "Heating", "z");
+    on.dataBindings.push(dataBinding("state", "on_off_state", true, { equipmentId: "th" }));
+    on.orderBindings.push(orderBinding("th", "power", "boolean", { category: "toggle_power" }));
+    const { execute } = show(on);
+    fireEvent.click(screen.getByTitle("Turn off"));
+    expect(execute).toHaveBeenCalledWith("th", "power", false);
+  });
+});

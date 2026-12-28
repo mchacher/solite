@@ -78,12 +78,12 @@ fn a_light_from_the_relay_binds_the_state_data_and_the_state_order() {
         json!({"name": "Garage light", "type": "light_onoff", "zoneId": zone, "deviceIds": [relay]}),
     );
     assert_eq!(aliases(&body["dataBindings"]), ["state"]);
-    assert_eq!(body["dataBindings"][0]["category"], "light_state");
+    assert_eq!(body["dataBindings"][0]["category"], "on_off_state");
     assert_eq!(body["dataBindings"][0]["type"], "boolean");
     assert_eq!(aliases(&body["orderBindings"]), ["state"]);
     let order = &body["orderBindings"][0];
     assert_eq!(order["key"], "state");
-    assert_eq!(order["category"], "light_toggle");
+    assert_eq!(order["category"], "toggle_power");
     assert_eq!(order["type"], "boolean");
     assert_eq!(order["deviceId"], relay.as_str());
     assert_eq!(order["equipmentId"], body["id"]);
@@ -910,7 +910,7 @@ fn stale_follows_sowels_streaming_windows_strictly() {
         ("motion", ValueType::Number, 2 * day, false),
         ("contact_door", ValueType::Boolean, 2 * day, false),
         ("contact_window", ValueType::Boolean, 2 * day, false),
-        ("light_state", ValueType::Boolean, 2 * day, false),
+        ("on_off_state", ValueType::Boolean, 2 * day, false),
         ("water_leak", ValueType::Boolean, 2 * day, false),
         ("smoke", ValueType::Boolean, 2 * day, false),
         ("battery", ValueType::Number, 2 * day, false),
@@ -2034,7 +2034,7 @@ fn a_light_color_counts_as_a_light_and_a_door_with_a_light_state_does_not() {
             n,
             name,
             false,
-            &[("state", "light_state", "boolean", json!(true), Some(T0))],
+            &[("state", "on_off_state", "boolean", json!(true), Some(T0))],
         )
     };
     let bulb = state(1, "Bulb");
@@ -2206,7 +2206,7 @@ fn a_metering_plug_bound_to_an_energy_meter_gives_power_and_energy() {
         "Plug",
         false,
         &[
-            ("state", "light_state", "boolean", json!(true), Some(T0)),
+            ("state", "on_off_state", "boolean", json!(true), Some(T0)),
             ("power", "power", "number", json!(1257), Some(T0)),
             ("energy", "energy", "number", json!(3.5), Some(T0)),
             ("humidity", "humidity", "number", json!(40), Some(T0)),
@@ -2234,7 +2234,7 @@ fn order_device(n: u8, key: &str) -> Value {
         "deviceId": device["id"],
         "key": key,
         "type": "boolean",
-        "category": "light_toggle"
+        "category": "toggle_power"
     }]);
     device
 }
@@ -2282,7 +2282,7 @@ fn a_gate_created_from_devices_binds_its_order_as_command_and_the_next_fall_back
 fn channels(n: u8, keys: &[&str]) -> Value {
     let data: Vec<(&str, &str, &str, Value, Option<u64>)> = keys
         .iter()
-        .map(|key| (*key, "light_state", "boolean", json!(false), Some(T0)))
+        .map(|key| (*key, "on_off_state", "boolean", json!(false), Some(T0)))
         .collect();
     let mut device = device_json(n, &format!("Relay {n}"), false, &data);
     device["orders"] = keys
@@ -2294,7 +2294,7 @@ fn channels(n: u8, keys: &[&str]) -> Value {
                 "deviceId": device["id"],
                 "key": key,
                 "type": "boolean",
-                "category": "light_toggle"
+                "category": "toggle_power"
             })
         })
         .collect();

@@ -127,6 +127,29 @@ proves the bridge's mechanics, not that the two real secrets are set.
 **On the Mac**, the same files: `sh scripts/release.sh <x.y.z> --key-file <file>` (the ESP32
 toolchain exported, `ui/node_modules` present); they land in `target/solite-release/<x.y.z>`.
 
+## A release that needs another one first (`release/min-version`)
+
+The file `release/min-version` holds one version. While it is in the tree, the workflow passes it to
+`scripts/release.sh --min-version`, and the manifest's `minVersion` says it: a box below that
+version does not install the release from its version badge. An empty file stops the release, and so
+does a version that is not lower than the release's own.
+
+It reads **0.15.0**: the releases after it write the on/off names `on_off_state` and `toggle_power`
+(D158), and a box that goes back must land on a firmware that reads them, the oldest being 0.15.0.
+So 0.15.0 is tagged before the change that writes them is merged; a 0.15.0 tagged with the file in
+its tree is refused.
+
+**What the user of a box on 0.14.x does.** The Version page shows the new version greyed, with no
+update button, and a link to its notes ("This version cannot be installed directly from this one" is
+the tooltip only, which a phone does not show). They install 0.15.0 first: download `solite-0.15.0.sup` from the `v0.15.0` release page on
+GitHub, then choose it in the Updates card of the Version page. Once on 0.15.0, the button offers
+the latest release. `scripts/release.sh` writes these steps at the top of the notes of every release
+that has a minimum. A `.sup` carries
+no minimum: a later one uploaded by hand on 0.14.x is installed, with no way back.
+
+**Removing the file**: in the pull request of a release, once every box in use runs 0.15.0 or later.
+A box below it that updates after that goes straight to the latest release.
+
 ## Rotating the key: a bridging release (spec 040)
 
 The public key is compiled into the image (`SOLITE_UPDATE_PUBLIC_KEY`, committed as

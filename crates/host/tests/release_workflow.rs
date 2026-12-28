@@ -513,3 +513,80 @@ fn the_watch_hooks_feature_is_in_no_release_build() {
         );
     }
 }
+
+/// The shell of the sign job's signing step, as the runner gets it.
+fn signing_script() -> String {
+    let text = read(WORKFLOW);
+    let step = &text[text.find("- name: Sign and check the release").unwrap()..];
+    let body = &step[step.find("        run: |\n").unwrap() + "        run: |\n".len()..];
+    body.lines()
+        .map_while(|line| {
+            line.strip_prefix("          ")
+                .or_else(|| line.is_empty().then_some(""))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Runs the signing step in a tree that holds `files` under `release/`, `scripts/release.sh`
+/// writing its arguments, one per line: (the step succeeded, the arguments).
+fn sign_step(label: &str, files: &[(&str, &str)]) -> (bool, Vec<String>) {
+    let tree = std::env::temp_dir().join(format!("solite-sign-{}-{label}", std::process::id()));
+    let _ = fs::remove_dir_all(&tree);
+    fs::create_dir_all(tree.join("release")).unwrap();
+    fs::create_dir_all(tree.join("scripts")).unwrap();
+    fs::write(
+        tree.join("scripts/release.sh"),
+        "printf '%s\\n' \"$@\" > args\n",
+    )
+    .unwrap();
+    for (name, content) in files {
+        fs::write(tree.join("release").join(name), content).unwrap();
+    }
+    // As the runner: `bash -e`. The script runs a stub that returns at once.
+    let status = std::process::Command::new("bash")
+        .args(["-e", "-c", &signing_script()])
+        .current_dir(&tree)
+        .env("GITHUB_REF_NAME", "v9.0.0")
+        .env("RUNNER_TEMP", &tree)
+        .status()
+        .unwrap();
+    let args = fs::read_to_string(tree.join("args")).unwrap_or_default();
+    fs::remove_dir_all(&tree).unwrap();
+    (status.success(), args.lines().map(str::to_string).collect())
+}
+
+/// Spec 126: the committed `release/min-version` reaches `release.sh`, a bridging release
+/// included; without the file the command is the former one; an empty file stops the release.
+#[test]
+fn the_sign_step_passes_release_min_version_to_the_script_when_the_file_is_there() {
+    let bridge = ("update-key.bridge", "version 9.0.0\n");
+    for (label, files) in [
+        ("normal", vec![("min-version", "0.15.0\n")]),
+        ("bridge", vec![("min-version", "0.15.0\n"), bridge]),
+    ] {
+        let (ok, args) = sign_step(label, &files);
+        assert!(ok, "{label}");
+        assert!(
+            args.windows(2).any(|w| w == ["--min-version", "0.15.0"]),
+            "{label}: {args:?}"
+        );
+    }
+    let (ok, args) = sign_step("none", &[]);
+    assert!(ok && !args.is_empty());
+    assert!(!args.iter().any(|a| a == "--min-version"), "{args:?}");
+    let (ok, args) = sign_step("empty", &[("min-version", "\n")]);
+    assert!(!ok && args.is_empty(), "an empty file is refused: {args:?}");
+    // The value reaches the shell from the file, never by the workflow's `${{ }}`.
+    assert!(!signing_script().contains("${{"));
+}
+
+/// The committed minimum, while there is one, is 0.15.0, the first release that reads both the
+/// former and the current on/off names (D158). The file is removed once no box needs it.
+#[test]
+fn the_committed_minimum_version_is_that_of_d158() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../release/min-version");
+    if fs::exists(path).unwrap() {
+        assert_eq!(read(path), "0.15.0\n");
+    }
+}

@@ -18,11 +18,11 @@ fn order_alias(kind: EquipmentType, key: &str, category: Option<&str>) -> String
 #[test]
 fn a_metered_relay_bound_as_a_water_heater_gets_state_power_energy_and_water_temperature() {
     let kind = EquipmentType::WaterHeater;
-    for category in ["light_state", "temperature", "power", "energy"] {
+    for category in ["on_off_state", "temperature", "power", "energy"] {
         assert!(relevant_data(kind, category), "{category}");
     }
     assert!(!relevant_data(kind, "humidity"));
-    assert_eq!(data_alias(kind, "state", "light_state"), "state");
+    assert_eq!(data_alias(kind, "state", "on_off_state"), "state");
     assert_eq!(data_alias(kind, "power", "power"), "power");
     assert_eq!(data_alias(kind, "energy", "energy"), "energy");
     assert_eq!(
@@ -50,7 +50,7 @@ fn a_water_heater_order_is_aliased_state_by_its_category_and_power_energy_by_the
     assert!(!relevant_order(kind, "brightness"));
     // Sowel's `STANDARD_ALIASES` has no `water_heater` entry: a relay order is `state` through
     // its category (what a device that declares one gives), a bare `R1` keeps its key.
-    assert_eq!(order_alias(kind, "R1", Some("light_toggle")), "state");
+    assert_eq!(order_alias(kind, "R1", Some("toggle_power")), "state");
     assert_eq!(order_alias(kind, "R1", Some("toggle_power")), "state");
     assert_eq!(order_alias(kind, "R1", None), "R1");
     assert_eq!(data_alias(kind, "power", "power"), "power");
@@ -72,14 +72,14 @@ fn a_relay_with_r1_bound_as_a_heater_gets_the_order_aliased_state() {
 #[test]
 fn a_heater_with_light_state_data_gets_the_alias_state() {
     let kind = EquipmentType::Heater;
-    assert!(relevant_data(kind, "light_state"));
+    assert!(relevant_data(kind, "on_off_state"));
     assert!(relevant_data(kind, "generic"));
     assert!(
         !relevant_data(kind, "pilot_wire_mode"),
         "the pilot wire is not ported"
     );
     assert!(!relevant_data(kind, "temperature"));
-    assert_eq!(data_alias(kind, "state", "light_state"), "state");
+    assert_eq!(data_alias(kind, "state", "on_off_state"), "state");
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn a_valve_with_irrigation_duration_current_status_and_valve_toggle_gets_duratio
 #[test]
 fn a_temperature_reading_is_not_relevant_to_a_water_valve() {
     let kind = EquipmentType::WaterValve;
-    for category in ["light_state", "battery", "generic"] {
+    for category in ["on_off_state", "battery", "generic"] {
         assert!(relevant_data(kind, category), "{category}");
     }
     for category in ["temperature", "power", "energy", "water_leak", "motion"] {
@@ -222,7 +222,7 @@ const SHUTTER_ORDERS: [&str; 3] = ["position", "state", "target_position"];
 fn an_awning_binds_a_position_and_the_shutters_orders() {
     let kind = EquipmentType::Awning;
     assert!(relevant_data(kind, "shutter_position"));
-    assert!(!relevant_data(kind, "light_state"));
+    assert!(!relevant_data(kind, "on_off_state"));
     for key in SHUTTER_ORDERS {
         assert!(relevant_order(kind, key), "{key}");
     }
@@ -234,7 +234,7 @@ fn a_door_binds_a_position_or_a_generic_and_the_shutters_orders() {
     let kind = EquipmentType::Door;
     assert!(relevant_data(kind, "shutter_position"));
     assert!(relevant_data(kind, "generic"));
-    assert!(!relevant_data(kind, "light_state"));
+    assert!(!relevant_data(kind, "on_off_state"));
     for key in SHUTTER_ORDERS {
         assert!(relevant_order(kind, key), "{key}");
     }
@@ -259,7 +259,7 @@ fn a_gate_binds_a_trigger_and_a_contact() {
     for category in ["generic", "contact_door"] {
         assert!(relevant_data(kind, category), "{category}");
     }
-    assert!(!relevant_data(kind, "light_state"));
+    assert!(!relevant_data(kind, "on_off_state"));
     for key in ["R1", "R2", "R3", "R4", "command", "gate_trigger"] {
         assert!(relevant_order(kind, key), "{key}");
     }
@@ -272,21 +272,21 @@ fn every_trigger_of_a_gate_is_aliased_command_and_the_type_wins_over_the_global_
     assert_eq!(order_alias(kind, "R2", None), "command");
     assert_eq!(order_alias(kind, "gate_trigger", None), "command");
     assert_eq!(order_alias(kind, "x", Some("gate_trigger")), "command");
-    assert_eq!(order_alias(kind, "x", Some("light_toggle")), "command");
+    assert_eq!(order_alias(kind, "x", Some("toggle_power")), "command");
     assert_eq!(order_alias(kind, "x", Some("toggle_power")), "command");
 }
 
 #[test]
 fn light_toggle_stays_state_on_a_switch_and_a_light() {
     for kind in [EquipmentType::Switch, EquipmentType::LightOnoff] {
-        assert_eq!(order_alias(kind, "R1", Some("light_toggle")), "state");
+        assert_eq!(order_alias(kind, "R1", Some("toggle_power")), "state");
     }
 }
 
 #[test]
 fn a_pool_pump_binds_a_relay() {
     let kind = EquipmentType::PoolPump;
-    assert!(relevant_data(kind, "light_state"));
+    assert!(relevant_data(kind, "on_off_state"));
     assert!(relevant_data(kind, "generic"));
     assert!(!relevant_data(kind, "shutter_position"));
     for key in [
@@ -301,7 +301,7 @@ fn a_pool_pump_binds_a_relay() {
 fn a_pool_pumps_key_r1_keeps_its_key_and_its_categories_give_state() {
     let kind = EquipmentType::PoolPump;
     assert_eq!(order_alias(kind, "R1", None), "R1");
-    assert_eq!(order_alias(kind, "R1", Some("light_toggle")), "state");
+    assert_eq!(order_alias(kind, "R1", Some("toggle_power")), "state");
     assert_eq!(order_alias(kind, "R1", Some("pool_pump_toggle")), "state");
 }
 
@@ -311,7 +311,7 @@ fn a_pool_cover_binds_a_position_and_nine_order_keys() {
     for category in ["shutter_position", "position", "generic"] {
         assert!(relevant_data(kind, category), "{category}");
     }
-    assert!(!relevant_data(kind, "light_state"));
+    assert!(!relevant_data(kind, "on_off_state"));
     for key in [
         "state",
         "position",
@@ -348,7 +348,7 @@ fn a_vmc_has_rules_but_no_relevant_data_or_order_it_is_candidate_based_as_sowels
     let kind = EquipmentType::Vmc;
     assert!(has_rules(kind));
     for category in [
-        "light_state",
+        "on_off_state",
         "generic",
         "power",
         "energy",

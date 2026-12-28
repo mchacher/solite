@@ -32,7 +32,7 @@ function reading(equipment: EquipmentWithDetails, value: unknown): EquipmentWith
   return {
     ...equipment,
     dataBindings: equipment.dataBindings.map((b) =>
-      b.category === "light_state" ? { ...b, value } : b,
+      b.category === "on_off_state" ? { ...b, value } : b,
     ),
   };
 }

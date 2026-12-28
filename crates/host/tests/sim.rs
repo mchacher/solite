@@ -332,7 +332,7 @@ fn the_firmwares_scenario_with_its_home_ends_with_every_device_reported() {
         match receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(line) => {
                 waiting.retain(|eui| !line.starts_with(eui.as_str()));
-                if line.ends_with(" light_state on") {
+                if line.ends_with(" on_off_state on") {
                     let on = shown.iter().filter(|l| **l == line).count();
                     ordered |= on >= 1;
                 }
@@ -419,8 +419,8 @@ fn pair_on_the_relay_duo_scenario_lists_both_outputs_and_keeps_the_first_endpoin
         "{out:#?}"
     );
     // The scenario's reports: output 1 on, output 2 off.
-    assert!(out.contains(&"0x00124B00D0102040 light_state on".to_string()));
-    assert!(out.contains(&"0x00124B00D0102040 light_state off".to_string()));
+    assert!(out.contains(&"0x00124B00D0102040 on_off_state on".to_string()));
+    assert!(out.contains(&"0x00124B00D0102040 on_off_state off".to_string()));
     // The stored device: `state_l1` true, `state_l2` false, no `state`, and the route still on
     // endpoint 1 although the second output reported from endpoint 2.
     let stored: serde_json::Value =
@@ -459,7 +459,7 @@ fn pair_on_the_garage_scenario_gives_the_relay_its_single_output_line_as_before(
     assert_eq!(reporting.len(), 3, "{out:#?}");
     assert!(
         out.iter()
-            .any(|l| l.starts_with("reporting: 0x") && l.ends_with(" light_state")),
+            .any(|l| l.starts_with("reporting: 0x") && l.ends_with(" on_off_state")),
         "{out:#?}"
     );
     assert!(!out.iter().any(|l| l.contains("on/off l")), "{out:#?}");

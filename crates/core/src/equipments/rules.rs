@@ -11,7 +11,7 @@
 //! device of Solite produces them yet (spec 084, a named deviation).
 
 use super::{EquipmentType, MAX_ALIAS_CHARS};
-use crate::devices::{DeviceOrder, ValueType};
+use crate::devices::{DeviceData, DeviceOrder, ValueType};
 
 /// Sowel's `THERMOSTAT_STATE_ALIAS`: a thermostat's boolean run state is bound under it.
 pub const THERMOSTAT_STATE_ALIAS: &str = "state";
@@ -51,10 +51,10 @@ pub fn has_rules(kind: EquipmentType) -> bool {
 /// Sowel's `RELEVANT_DATA` for the twenty-one types: the data categories a type may bind.
 pub fn relevant_data(kind: EquipmentType, category: &str) -> bool {
     let categories: &[&str] = match kind {
-        EquipmentType::LightOnoff | EquipmentType::Switch => &["light_state"],
-        EquipmentType::LightDimmable => &["light_state", "light_brightness"],
+        EquipmentType::LightOnoff | EquipmentType::Switch => &["on_off_state"],
+        EquipmentType::LightDimmable => &["on_off_state", "light_brightness"],
         EquipmentType::LightColor => &[
-            "light_state",
+            "on_off_state",
             "light_brightness",
             "light_color",
             "light_color_temp",
@@ -83,10 +83,12 @@ pub fn relevant_data(kind: EquipmentType, category: &str) -> bool {
             "power",
             "operation_mode",
             "generic",
+            // From a thermostat device alone (`propose::plan`), never from a plug's relay.
+            "on_off_state",
         ],
-        EquipmentType::WaterHeater => &["light_state", "temperature", "power", "energy"],
-        EquipmentType::Heater => &["generic", "light_state"],
-        EquipmentType::WaterValve => &["light_state", "battery", "generic"],
+        EquipmentType::WaterHeater => &["on_off_state", "temperature", "power", "energy"],
+        EquipmentType::Heater => &["generic", "on_off_state"],
+        EquipmentType::WaterValve => &["on_off_state", "battery", "generic"],
         EquipmentType::EnergyMeter
         | EquipmentType::MainEnergyMeter
         | EquipmentType::EnergyProductionMeter => &["energy", "power"],
@@ -94,7 +96,7 @@ pub fn relevant_data(kind: EquipmentType, category: &str) -> bool {
         EquipmentType::Awning => &["shutter_position"],
         EquipmentType::Door => &["shutter_position", "generic"],
         EquipmentType::Gate => &["generic", "contact_door"],
-        EquipmentType::PoolPump => &["light_state", "generic"],
+        EquipmentType::PoolPump => &["on_off_state", "generic"],
         EquipmentType::PoolCover => &["shutter_position", "position", "generic"],
         _ => &[],
     };
@@ -156,7 +158,7 @@ pub fn relevant_order(kind: EquipmentType, key: &str) -> bool {
 /// Sowel's `ORDER_CATEGORY_ALIASES`: the alias of an order category, whatever the type.
 fn order_category_alias(category: &str) -> Option<&'static str> {
     Some(match category {
-        "light_toggle" | "toggle_power" | "valve_toggle" | "pool_pump_toggle" | "shutter_move"
+        "toggle_power" | "valve_toggle" | "pool_pump_toggle" | "shutter_move"
         | "pool_cover_move" => "state",
         "set_shutter_position" | "pool_cover_position" => "position",
         "set_brightness" => "brightness",
@@ -171,7 +173,7 @@ fn order_category_alias(category: &str) -> Option<&'static str> {
 /// Sowel's `DATA_CATEGORY_ALIASES`: the alias of a data category, whatever the type.
 fn data_category_alias(category: &str) -> Option<&'static str> {
     Some(match category {
-        "light_state" | "cover_state" => "state",
+        "on_off_state" | "cover_state" => "state",
         "shutter_position" => "position",
         "light_brightness" => "brightness",
         "light_color_temp" => "color_temp",
@@ -188,7 +190,7 @@ fn data_category_alias(category: &str) -> Option<&'static str> {
 fn type_category_alias(kind: EquipmentType, category: &str) -> Option<&'static str> {
     match (kind, category) {
         // A gate's relay is its trigger: these win over the global `state` (spec 150).
-        (EquipmentType::Gate, "light_toggle" | "toggle_power") => Some("command"),
+        (EquipmentType::Gate, "toggle_power") => Some("command"),
         (EquipmentType::Thermostat, "toggle_power") => Some("power"),
         (EquipmentType::Thermostat, "temperature") => Some("temperature"),
         (EquipmentType::Thermostat, "temperature_outdoor") => Some("outsideTemperature"),
@@ -283,14 +285,25 @@ pub fn alias_fits(alias: &str) -> bool {
     alias.chars().count() <= MAX_ALIAS_CHARS
 }
 
-/// An on/off command channel (Sowel's `isOnOffOrder`): a boolean order of category `light_toggle`
-/// or `toggle_power`. Solite's orders have no enum type, so the ON/OFF enum form has no case.
+/// An on/off command channel (Sowel's `isOnOffOrder`): a boolean order of category
+/// `toggle_power`. Solite's orders have no enum type, so the ON/OFF enum form has no case.
 pub(crate) fn is_on_off_order(order: &DeviceOrder) -> bool {
-    order.value_type == ValueType::Boolean
-        && matches!(
-            order.category.as_deref(),
-            Some("light_toggle" | "toggle_power")
-        )
+    order.value_type == ValueType::Boolean && order.category.as_deref() == Some("toggle_power")
+}
+
+/// Whether the device is itself a thermostat (Sowel's `isThermostatDevice`): it reads or takes a
+/// setpoint.
+pub fn is_thermostat_device(data: &[DeviceData], orders: &[DeviceOrder]) -> bool {
+    data.iter().any(|d| d.category == "setpoint")
+        || orders
+            .iter()
+            .any(|o| o.category.as_deref() == Some("set_setpoint"))
+}
+
+/// Whether the device is a relay (it reads `on_off_state` and is no thermostat): bound on a
+/// thermostat, its `toggle_power` is the plug's beside it, not the thermostat's on/off.
+pub fn is_plug_relay(data: &[DeviceData], orders: &[DeviceOrder]) -> bool {
+    data.iter().any(|d| d.category == "on_off_state") && !is_thermostat_device(data, orders)
 }
 
 /// A ventilation's roles in one device (Sowel's `vmcAlias` over the `vmc` candidate of

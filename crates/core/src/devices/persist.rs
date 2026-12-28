@@ -276,16 +276,16 @@ struct StoredIn {
     endpoint: Option<u8>,
 }
 
-/// Sowel's names of the on/off reading and order since its spec 264, and the box's (issue #237). A
-/// later release of the box stores Sowel's: read back here as the box's, so that going back to
-/// this release loses no relay. The box writes its own.
-const CURRENT_ON_OFF: [(&str, &str); 2] = [
-    ("on_off_state", "light_state"),
-    ("toggle_power", "light_toggle"),
+/// The former names of the on/off reading and order, and those the box writes: Sowel's since its
+/// spec 264. A release before this one stored the former names (issue #237); they are read here,
+/// and nowhere else.
+const FORMER_ON_OFF: [(&str, &str); 2] = [
+    ("light_state", "on_off_state"),
+    ("light_toggle", "toggle_power"),
 ];
 
-fn boxes_name(category: &mut Cow<'static, str>) {
-    if let Some((_, name)) = CURRENT_ON_OFF.iter().find(|(sowel, _)| sowel == category) {
+fn current_name(category: &mut Cow<'static, str>) {
+    if let Some((_, name)) = FORMER_ON_OFF.iter().find(|(former, _)| former == category) {
         *category = Cow::Borrowed(name);
     }
 }
@@ -293,10 +293,10 @@ fn boxes_name(category: &mut Cow<'static, str>) {
 impl From<StoredIn> for DeviceWithDetails {
     fn from(mut item: StoredIn) -> Self {
         for data in &mut item.data {
-            boxes_name(&mut data.category);
+            current_name(&mut data.category);
         }
         for category in item.orders.iter_mut().filter_map(|o| o.category.as_mut()) {
-            boxes_name(category);
+            current_name(category);
         }
         DeviceWithDetails {
             device: item.device,

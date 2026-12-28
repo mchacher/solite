@@ -14,4 +14,8 @@ What a release is signed and built with, apart from the secret.
   to build without it. The private half is on the maintainer's computer and in the secret of the
   recipes' repository, never in this repository.
 
+- `min-version`: while it is there, the lowest version a box may update from, passed to
+  `scripts/release.sh --min-version` by the release workflow (docs/release.md, "A release that needs
+  another one first").
+
 How to make the keys and where they live: [docs/release.md](../docs/release.md).

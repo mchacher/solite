@@ -695,121 +695,121 @@
       "at": "90s",
       "device": "light34",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "91s",
       "device": "light35",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "92s",
       "device": "light36",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "93s",
       "device": "light37",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "94s",
       "device": "light38",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "95s",
       "device": "light39",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "96s",
       "device": "light40",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "97s",
       "device": "light41",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "98s",
       "device": "light42",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "99s",
       "device": "light43",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "100s",
       "device": "light44",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "101s",
       "device": "light45",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "102s",
       "device": "light46",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "103s",
       "device": "light47",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "104s",
       "device": "light48",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "105s",
       "device": "light49",
       "do": "report",
-      "light_state": "on"
+      "on_off_state": "on"
     },
     {
       "at": "110s",
       "device": "light34",
       "do": "report",
-      "light_state": "off"
+      "on_off_state": "off"
     },
     {
       "at": "111s",
       "device": "light35",
       "do": "report",
-      "light_state": "off"
+      "on_off_state": "off"
     },
     {
       "at": "112s",
       "device": "light36",
       "do": "report",
-      "light_state": "off"
+      "on_off_state": "off"
     },
     {
       "at": "113s",
       "device": "light37",
       "do": "report",
-      "light_state": "off"
+      "on_off_state": "off"
     }
   ],
   "radio": {

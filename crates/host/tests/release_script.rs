@@ -402,6 +402,21 @@ fn min_version_is_written_and_must_be_lower_than_the_version() {
     let fx = Fixture::new();
     fx.run_plus(&["--min-version", "0.1.0"]).ok();
     assert_eq!(fx.manifest()["minVersion"], "0.1.0");
+    // A box below it finds the way in the notes, its only link: every such release says it.
+    let notes = fs::read_to_string(fx.out().join("notes.md")).unwrap();
+    let first = notes.lines().next().unwrap();
+    for said in [
+        "install 0.1.0 first",
+        "solite-0.1.0.sup",
+        "/releases/tag/v0.1.0",
+    ] {
+        assert!(first.contains(said), "{said}: {first}");
+    }
+    assert!(
+        notes.lines().count() > 2,
+        "the release's own notes follow: {notes}"
+    );
+    assert_eq!(fx.manifest()["notes"], notes.trim_end());
     for bad in ["0.2.0", "0.2.1", "1.0.0", "0.2", "abc", "0.1.0-rc1"] {
         let fx = Fixture::new();
         fx.run_plus(&["--min-version", bad])
