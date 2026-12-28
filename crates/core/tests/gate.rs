@@ -103,22 +103,83 @@ fn a_gate_with_no_contact_is_unknown() {
     assert_eq!(gate_state(&mut rig, &id), "unknown");
 }
 
-#[test]
-fn with_two_contacts_the_first_boolean_decides() {
-    let mut rig = Rig::new();
+/// A gate with a contact per leaf, bound in this order: contact 1 then contact 2, with these
+/// values; `swapped` binds contact 2 first. Returns the gate's zone and id.
+fn two_leaves(rig: &mut Rig, one: Json, two: Json, swapped: bool) -> (String, String) {
     let zone = rig.zone("Yard");
-    let two = device_json(
-        1,
-        "Two contacts",
-        true,
-        &[
-            ("a", "contact_door", "boolean", Json::Null, Some(T0)),
-            ("b", "contact_door", "boolean", json!(false), Some(T0)),
-            ("c", "contact_door", "boolean", json!(true), Some(T0)),
-        ],
+    let mut leaves = [contact(1, one), contact(2, two)];
+    if swapped {
+        leaves.reverse();
+    }
+    let [first, second] = leaves;
+    let data = data_id(&second, 0);
+    rig.add_devices(vec![second]);
+    let id = gate_on(rig, &zone, vec![first]);
+    let (status, body) = rig.post(
+        &format!("/api/v1/equipments/{id}/data-bindings"),
+        json!({"deviceDataId": data, "alias": "contact_2"}),
     );
-    let id = gate_on(&mut rig, &zone, vec![two]);
-    assert_eq!(gate_state(&mut rig, &id), "open");
+    assert_eq!(status, 201, "{body}");
+    (zone, id)
+}
+
+fn open_doors(rig: &mut Rig, zone: &str) -> Json {
+    rig.get("/api/v1/zones/aggregation").1[zone]["openDoors"].clone()
+}
+
+#[test]
+fn two_contacts_are_open_when_one_is_open_and_closed_only_when_both_say_closed() {
+    // `true` is closed, `false` is open. The third column is what the zone counts.
+    for (one, two, expected, doors) in [
+        (json!(true), json!(true), "closed", 0),
+        (json!(true), json!(false), "open", 1),
+        (json!(false), json!(false), "open", 2),
+        (json!(false), Json::Null, "open", 1),
+        // One closed and one that never reported: the box does not know.
+        (json!(true), Json::Null, "unknown", 0),
+        (json!(true), json!("far"), "unknown", 0),
+        (Json::Null, Json::Null, "unknown", 0),
+    ] {
+        for swapped in [false, true] {
+            let mut rig = Rig::new();
+            let (zone, id) = two_leaves(&mut rig, one.clone(), two.clone(), swapped);
+            let context = format!("{one} and {two}, swapped {swapped}");
+            assert_eq!(gate_state(&mut rig, &id), expected, "{context}");
+            assert_eq!(open_doors(&mut rig, &zone), doors, "{context}");
+        }
+    }
+}
+
+#[test]
+fn the_live_state_of_two_contacts_is_the_apis_and_a_press_stays_unknown_until_either_reports() {
+    for swapped in [false, true] {
+        let mut rig = Rig::new();
+        let (zone, id) = two_leaves(&mut rig, json!(true), json!(true), swapped);
+        let gate_id = solite_core::devices::Id::parse(&id).unwrap();
+        let hub = rig.home.live();
+        let watcher = client(&hub);
+        rig.home.orders().note_command_done(gate_id);
+        rig.home.tick(rig.now);
+        assert_eq!(gate_state(&mut rig, &id), "unknown");
+        events(&hub, watcher);
+        // The second leaf opens: the mark ends, and one open leaf opens the gate.
+        rig.report(&alarm(2, true));
+        let told = events(&hub, watcher);
+        let derived = state_events(&told);
+        assert_eq!(derived.len(), 1);
+        assert_eq!(derived[0]["value"], "open");
+        assert_eq!(gate_state(&mut rig, &id), "open");
+        assert_eq!(open_doors(&mut rig, &zone), 1);
+        // The first leaf reports closed, the second is still open.
+        rig.report(&alarm(1, false));
+        let told = events(&hub, watcher);
+        assert_eq!(state_events(&told)[0]["value"], "open");
+        rig.report(&alarm(2, false));
+        let told = events(&hub, watcher);
+        assert_eq!(state_events(&told)[0]["value"], "closed");
+        assert_eq!(gate_state(&mut rig, &id), "closed");
+        assert_eq!(open_doors(&mut rig, &zone), 0);
+    }
 }
 
 /// The gate of a contact `n` with one order (a relay's), under the alias `command`.
@@ -282,7 +343,7 @@ fn deleting_a_gate_with_a_mark_pending_drops_the_mark_and_a_restart_shows_the_de
 
 #[test]
 fn a_reading_of_any_binding_of_the_gate_clears_the_mark_not_only_the_contact() {
-    // A second data of the gate: a second contact; the first one is what the state reads.
+    // A second data of the gate: a second contact, closed like the first.
     let mut rig = Rig::new();
     let zone = rig.zone("Yard");
     let second = contact(2, json!(true));
@@ -299,11 +360,7 @@ fn a_reading_of_any_binding_of_the_gate_clears_the_mark_not_only_the_contact() {
     assert_eq!(gate_state(&mut rig, &id), "unknown");
     rig.report(&alarm(2, true));
     assert!(rig.home.gate_pending().is_empty());
-    assert_eq!(
-        gate_state(&mut rig, &id),
-        "closed",
-        "the first contact, still closed"
-    );
+    assert_eq!(gate_state(&mut rig, &id), "open", "the second leaf is open");
 }
 
 #[test]

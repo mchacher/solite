@@ -266,8 +266,9 @@ is Sowel's: `id` `virtual:gate_state:<equipmentId>` or `virtual:cover_state:<equ
 and `lastChanged` the read's time, `stale` `false`. A data binding's `type` may be `enum` and its
 `deviceId` and `deviceDataId` empty for these two categories only; the contract test checks it.
 
-- **Gate** (`deriveGateState`): `closed` when the first boolean `contact_door` binding is `true`,
-  `open` when `false`, else `unknown`. After a successful order on the alias `command` the state is
+- **Gate** (`deriveGateState`): `open` when one `contact_door` binding is `false`, `closed` when all
+  of them are `true`, else `unknown` (no contact, or a null or non-boolean value and none open;
+  Sowel also reads LoRa `RS` keys and the values `0` and `1`, which no device of the box gives). After a successful order on the alias `command` the state is
   `unknown` until any data binding of the gate updates (Sowel's `trackGatePending`; the mark is kept
   in RAM, not saved). The engine sends `equipment.data.changed` with alias `state` after each
   update of a data binding of a gate (no `previous`) and when the press is marked (value `unknown`).

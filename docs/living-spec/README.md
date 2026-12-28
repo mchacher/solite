@@ -1258,8 +1258,9 @@ enabled and disabled (see "Shows the home in the browser").
   alias). `POST /api/v1/equipments` with `deviceIds` binds a gate's orders under `command` (the
   first; the next keep their key, a key already taken is skipped). A gate's first data binding is
   a **virtual** `state` (id `virtual:gate_state:<id>`, category `gate_state`, type `enum`, empty
-  `deviceId` and `deviceDataId`): `closed` when its first boolean `contact_door` reading is `true`,
-  `open` when `false`, `unknown` otherwise; after a successful order on `command` it is `unknown`
+  `deviceId` and `deviceDataId`): `open` as soon as one `contact_door` reading is `false`,
+  `closed` only when every `contact_door` reading is `true` (a gate with a contact per leaf),
+  `unknown` otherwise (no contact, or one with no value and none open); after a successful order on `command` it is `unknown`
   until any data binding of the gate updates (the mark lives in RAM, one per gate, and dies with
   the gate or a restart; a failed order marks nothing). `equipment.data.changed` with alias
   `state` is sent when the press is marked (`unknown`) and after each update of a data binding of

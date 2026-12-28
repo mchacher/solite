@@ -133,19 +133,32 @@ struct OrderValue<'a> {
     max: Option<i64>,
 }
 
-/// The gate's state (Sowel's `deriveGateState`): `closed` when the first boolean `contact_door`
-/// binding is `true`, `open` when `false`, else `unknown` (no contact, a null or a non-boolean
-/// value); always `unknown` while a press is pending (`pending`).
+/// The gate's state (Sowel's `deriveGateState`), from every `contact_door` binding (`true` is
+/// closed, `false` is open): `open` when one of them is open, `closed` only when all of them say
+/// closed, else `unknown` (no contact, or one with no boolean value and none open); always
+/// `unknown` while a press is pending (`pending`).
 pub fn gate_state(devices: &Devices, item: &StoredEquipment, pending: bool) -> &'static str {
     if pending {
         return "unknown";
     }
-    item.data_bindings
+    let (mut closed, mut silent) = (false, false);
+    for (_, data) in item
+        .data_bindings
         .iter()
         .filter_map(|binding| resolve(devices, binding))
         .filter(|(_, data)| data.category == "contact_door")
-        .find_map(|(_, data)| data.value.as_bool())
-        .map_or("unknown", |closed| if closed { "closed" } else { "open" })
+    {
+        match data.value.as_bool() {
+            Some(false) => return "open",
+            Some(true) => closed = true,
+            None => silent = true,
+        }
+    }
+    if closed && !silent {
+        "closed"
+    } else {
+        "unknown"
+    }
 }
 
 /// The pool cover's state (Sowel's `deriveCoverState`), from the first `shutter_position`
