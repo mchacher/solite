@@ -28,7 +28,7 @@ fn a_metered_relay_bound_as_a_water_heater_gets_state_power_energy_and_water_tem
     assert_eq!(
         data_alias(kind, "temperature", "temperature"),
         "water_temperature",
-        "kept out of the room's average"
+        "named for the water it measures"
     );
     // A thermostat's temperature stays `temperature`.
     assert_eq!(

@@ -1233,8 +1233,11 @@ enabled and disabled (see "Shows the home in the browser").
   when it reads the list again.
 - **Equipments**: a tracked energy meter's answer has Sowel's `computedData` (see "Counts
   energy"); no other equipment has the field. A device removed takes its bindings away from the
-  equipments, each of which then gets `equipment.updated`. Every one of Sowel's 31 types is accepted, stored, served and filtered
-  by (`GET /api/v1/equipments?type=`); twenty-one have Sowel's binding rules (`light_onoff`,
+  equipments, each of which then gets `equipment.updated`. 31 of Sowel's equipment types are accepted, stored, served and filtered
+  by (`GET /api/v1/equipments?type=`); `home_battery`, `washing_machine` and `window` are left out on
+  purpose: creating or changing an equipment to one of them answers `400 Invalid equipment type: <type>`,
+  and the filter by it answers an empty list. Sowel's fields `annexId` and `cameraNotify` are ignored
+  in a body and never served. Of the 31, twenty-one have Sowel's binding rules (`light_onoff`,
   `light_dimmable`, `light_color`, `shutter`, `sensor`, `switch`, `thermostat`, `button`,
   `water_heater`, `heater`, `water_valve`, `energy_meter`, `main_energy_meter`,
   `energy_production_meter`, `appliance`, `awning`, `door`, `gate`, `pool_pump`, `pool_cover`, `vmc`),
@@ -1277,7 +1280,7 @@ enabled and disabled (see "Shows the home in the browser").
   position above 0), rolled up into the parent zones; its position is not a shutter's, and the
   awnings, the pool covers and the pool pumps are in no shutter or light count. The `water_heater` binds `state` (its relay's
   `state`, `on`, `R1` to `R4` orders), `power`, `energy` (the Wh since the previous report, as in Sowel) and its water temperature, aliased
-  `water_temperature` so that it stays out of the room's average; the `heater` binds its relay
+  `water_temperature` (its category is `temperature_water`, which keeps it out of the room's average); the `heater` binds its relay
   (data `light_state` and `generic`, orders `state`, `on`, `R1` to `R4`, the channels aliased
   `state`), relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
   `battery` and `generic` data and the orders `state`, `irrigation_duration`, `irrigation_interval`,
@@ -1297,9 +1300,26 @@ enabled and disabled (see "Shows the home in the browser").
   interface binds otherwise: see "Shows the home in the browser");
   bindings are added or removed one by one under `.../data-bindings` and `.../order-bindings`.
   Each equipment shows its bindings with their values, `lastChanged`, `stale` (a temperature,
-  humidity, pressure or luminosity silent for 65 minutes), and its `status`: `online`,
+  humidity (of any of their categories but `temperature_device`, a chip's own, which is never
+  stale, as in Sowel), pressure or luminosity silent for 65 minutes), and its `status`: `online`,
   `degraded` (a device offline among several, or a binding stale) or `offline` (all its devices
   offline, or no binding), with the reason. At most 64 equipments, 8 bindings of each kind (a stored equipment over the bound loses first its dangling bindings, then keeps its first 8 valid ones of each kind, logged once, `equipments: <name>: <n> data bindings, <n - 8> not kept (at most 8)`, and is written once).
+- **What a temperature or a humidity measures** (Sowel's spec 245, D149). `temperature` and
+  `humidity` mean the air of the room; the others are `temperature_outdoor`, `temperature_water`,
+  `temperature_soil`, `temperature_device`, `temperature_other`, `humidity_outdoor`,
+  `humidity_soil` and `humidity_other`. The `category` of a data binding is worked out on each
+  read, and everything that reads it (zones, the API, the history, the recipes and their
+  proposals) sees the same: the owner's choice; else `setpoint` for a `temperature` bound as
+  `setpoint`, `temperature_water` for a `temperature` on a `water_heater` or a `pool_heat_pump`,
+  `temperature_device` for one on an `ev_charger`; else the device
+  data's category, corrected by its key (`device_temperature`, `soil_temperature`,
+  `soil_moisture`). The device data keeps the category it declares. An administrator chooses with
+  `PATCH /api/v1/equipments/:id/data-bindings/:bindingId` `{"category"}` (204): a temperature can
+  be any temperature category, a humidity any humidity one, `null` or the default chosen again
+  is no choice; 404 `DataBinding not found`, 400 `A "<default>" reading cannot be a "<category>"`.
+  While there is a choice the binding also carries `defaultCategory`. The choice is stored on the
+  binding in `equipments.json` (`userCategory`), so it survives a restart, a change of the
+  equipment's type and a backup; removing the binding loses it.
 - **Sowel's optional equipment fields** (`energyProfile`, `requireConfirmation`,
   `trackOrderOutcome`, `meteringParentId`, `separateSupply`, `localProduction`, `family`,
   `plugInHybrid`, `usualVehicleId`, `solarProfile`, `invertDirection`, `timedCommand`): kept in
@@ -1409,7 +1429,8 @@ enabled and disabled (see "Shows the home in the browser").
   orders per request (the extra ones count in `errors`) and 30 s for the whole request (an order
   not sent by then counts in `errors`); a device that does not answer costs its 12.5 s at most.
 - **Zone aggregation** (`GET /api/v1/zones/aggregation`), as Sowel computes it, over each zone and
-  its sub-zones: average `temperature` (1 decimal), `humidity`, `luminosity`; `motion`, the
+  its sub-zones: average `temperature` (1 decimal) and `humidity` over every data binding of that
+  category, whatever its alias, `luminosity`; `motion`, the
   number of motion sensors and `motionSince` (none while the clock is not set, that is before
   2020-01-01, as on a box that has not reached the time server: the first computation after the
   clock is set gives the time); open doors and windows; water leak, smoke; lights
@@ -1595,13 +1616,19 @@ Solite is a subset of Sowel: its names and values are Sowel's (`types.ts` wins),
 kept by a decision. `sh scripts/validate.sh` runs the check (step `Sowel contract`,
 `crates/core/tests/sowel_contract.rs`); it compares Solite's code with
 `contract/sowel-snapshot.json` (Sowel's unions, interface fields, recipe slot types, events,
-`home.*` settings keys and routes, with the Sowel commit) and, when Sowel's repository is present
-(`SOWEL_REPO`, else `../sowel`), with that repository too: a snapshot that differs is a warning,
-Solite not fitting Sowel's repository is a failure. It fails on: an equipment type of Sowel's
-missing in Solite or one Sowel does not have; a Sowel equipment field Solite does not keep; a data
+`home.*` settings keys, routes and the category table of `src/shared/category-table.ts`, with the
+Sowel commit) and, when Sowel's repository is present (`SOWEL_REPO`, else `../sowel`), with that
+repository too: a snapshot that differs is a warning, Solite not fitting Sowel's repository is a
+failure. The `Sowel contract` workflow (apart from the CI's nightly run) runs the check every night, and by hand, against Sowel's `main`
+with `SOWEL_STRICT=1`: a snapshot that differs is then a failure that names each difference and how
+to refresh; it never runs on a pull request or a push. It fails on: an equipment type or field of
+Sowel's missing in Solite and not listed under **Left out** of `docs/sowel-subset.md`, or a type
+Sowel does not have; a data or order category of the catalogue whose type, unit, meaning of `true`
+or way of counting is not Sowel's (a unit kept apart is listed under **Meaning deviations**); a data
 or order category, data type, status, power source, family, event, settings key, route or JSON
 field of a device, zone, aggregation, equipment, binding or recipe that Sowel does not have and
-that `docs/sowel-subset.md` does not list as a deviation; a deviation row that is stale or whose
+that `docs/sowel-subset.md` does not list as a deviation or a former name (`light_state` and
+`light_toggle`, issue #237); a deviation row that is stale or whose
 decision does not exist; a table of `docs/sowel-subset.md` that differs from the code. The
 interfaces checked include `ComputedDataEntry` (the energy counters' `computedData`, spec 096). Its last
 line: `sowel contract: OK (...)`, naming what it was checked against.
@@ -2111,8 +2138,10 @@ before an order fails. A stranger (no token, a wrong one) gets neither `version`
 ### Keeps the last 24 hours of the numeric data
 
 The engine records, in RAM, the readings of the numeric data bound to an equipment whose alias is
-`setpoint` or `power` or whose category is `temperature`, `humidity`, `pressure`, `luminosity`,
-`power` or `current` (spec 067, decision D94): the mean of each half hour, 48 half hours (24
+`setpoint` or `power` or whose category is `temperature`, `temperature_water`,
+`temperature_soil`, `temperature_other`, `humidity`, `humidity_soil`, `humidity_other`,
+`pressure`, `luminosity`, `power` or `current`, as the device declares it or as the binding
+measures it (spec 067, decision D94): the mean of each half hour, 48 half hours (24
 hours) for each of at most 8 series, one per (equipment, alias), the first 8 to report. A
 ninth is not recorded; a series whose equipment or binding is gone is dropped when a place is
 wanted. Booleans, texts, `energy` (the Wh delta), `energy_total`, `power_factor`, `battery`, `voltage` and
@@ -2510,6 +2539,10 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   when the power is stale); the card is hidden when neither has anything to show, and the counters
   follow the live events. The
   **Configuration** card, in this order:
+  - **What the sensor measures** (as Sowel): there when a temperature or a humidity of the
+    equipment counts as the room's or was placed by the owner, never on a weather station. Its
+    summary says what each measures; opened, one list per reading (temperatures first) and "Only
+    the air of the room counts in the zone's average."; a refusal is shown under the list.
   - **Activation**: "Enabled" or "Disabled", and, opened, a switch that sends `enabled` to the host
     and waits for its answer; a refusal shows the host's text in the row and the switch goes
     back.
@@ -3628,7 +3661,7 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 024 | Recipes from a room's page (list, form from the slots, enable and disable, journal, settings, delete); a recipe settles when what it uses changes |
 | 025 | Saves held and flushed from the serial console and `box.sh saves`, every flash write counted and checked against a budget, a burst of definition changes written once |
 | 026 | The home's settings (location, time zone, sun offsets) and the sun times on the root zone, so "Inactive during day" works; a Settings page; export and import of the settings and zones |
-| 027 | The Sowel contract checked (snapshot, subset and deviations); Sowel's 31 equipment types and optional equipment fields; `light_color`; a paired device's type and bindings proposed in the core; `GET /api/v1/system/timezone` |
+| 027 | The Sowel contract checked (snapshot, subset and deviations); 31 of Sowel's equipment types and optional equipment fields; `light_color`; a paired device's type and bindings proposed in the core; `GET /api/v1/system/timezone` |
 | 028 | Core fixes: the dates of a device taken before the clock is set move by its jump; a motion-light button without an `action` binding leaves the settings instead of disabling the recipe; a running motion-light follows its zone's motion sensors as they change |
 | 029 | A password at commissioning, confirmed at the box: one account, Sowel's `/auth` routes and bearer token on every route and on `/ws`, the box's pairing route behind the token, a factory reset |
 | 031 | The colour cluster: a colour bulb's colour temperature and colour read, its colour orders sent, proposed as `light_color`; a simulated colour bulb |
@@ -3653,3 +3686,5 @@ live events and the interface over Wi-Fi, behind the home's password.
 | 112 | The box's health over time: 48 half hours of its memories, lock wait and link in RAM, 30 day summaries in `health.json` written once a day, `GET /system/health` and the "Health over time" card with its verdict and its table |
 | 113 | One "Resources" card on the Resources page in place of the Resources and Health over time cards: the lines over time with the memories in % used, a worst figure under each, the Recipes and Storage bars, Daily details and Recipe details, one badge |
 | 114 | The box still hears its devices: the radio's last message and messages per hour in `GET /system/resources` (`radio`), the Zigbee line and the silence in the Resources card's badge, the Devices list's "Last seen" column |
+| 117 | The category alone decides what a room averages; the owner says what a sensor measures |
+| 120 | The Sowel drift seen within a day (the `Sowel contract` workflow); the catalogue held to Sowel's category table; the Sowel types and fields left out |

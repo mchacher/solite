@@ -57,7 +57,7 @@ fn readings<'a>(
             Some(Reading {
                 device,
                 alias: &binding.alias,
-                category: &data.category,
+                category: item.category_of(binding, data),
                 value_type: data.value_type,
                 last_updated: data.last_updated,
             })
@@ -104,6 +104,9 @@ struct DataValue<'a> {
     #[serde(rename = "type")]
     value_type: ValueType,
     category: &'a str,
+    /// Sowel's `defaultCategory`: there only when the owner chose another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default_category: Option<&'a str>,
     value: &'a serde_json::Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     unit: Option<&'a str>,
@@ -274,6 +277,7 @@ impl Serialize for DataList<'_> {
         };
         let real = self.item.data_bindings.iter().filter_map(|binding| {
             let (device, data) = resolve(self.devices, binding)?;
+            let category = self.item.category_of(binding, data);
             Some(Entry::Real(DataValue {
                 equipment_id: self.item.equipment.id,
                 binding,
@@ -281,13 +285,17 @@ impl Serialize for DataList<'_> {
                 device_name: &device.name,
                 key: &data.key,
                 value_type: data.value_type,
-                category: &data.category,
+                category,
+                default_category: self
+                    .item
+                    .choice(binding, data)
+                    .map(|_| self.item.default_category(binding, data)),
                 value: &data.value,
                 unit: data.unit.as_deref(),
                 last_updated: data.last_updated,
                 last_changed: data.last_changed,
                 stale: status::is_stale(
-                    &data.category,
+                    category,
                     data.value_type,
                     data.last_updated,
                     self.now,

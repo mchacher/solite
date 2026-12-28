@@ -63,6 +63,9 @@ pub fn route(
                 Err(e) => failure(&e),
             }
         }
+        (["equipments", id, "data-bindings", binding], "PATCH") => {
+            set_data_category(home, id, binding, request.body, now)
+        }
         (["equipments", _, "data-bindings" | "order-bindings", _], _) => method_not_allowed(),
         _ => error(404, "Not found"),
     }
@@ -113,6 +116,21 @@ fn create(home: &mut Home, body: &[u8], now: u64, random: Random) -> Response {
                 home.computed_data(&item.equipment.id, now),
             ),
         ),
+        Err(e) => failure(&e),
+    }
+}
+
+/// Sowel's `PATCH .../data-bindings/:bindingId` (spec 245): `{ category }`, `null` for the
+/// default.
+fn set_data_category(home: &mut Home, id: &str, binding: &str, body: &[u8], now: u64) -> Response {
+    let result = input::object(body).and_then(|fields| {
+        input::refuse_unknown(&fields, &["category"])?;
+        let category = input::nullable_string(&fields, "category")?
+            .ok_or_else(|| input::missing_field("category"))?;
+        home.set_data_binding_category(id, binding, category.as_deref(), now)
+    });
+    match result {
+        Ok(()) => no_content(),
         Err(e) => failure(&e),
     }
 }

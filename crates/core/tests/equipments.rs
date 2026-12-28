@@ -173,6 +173,27 @@ fn creating_refuses_a_bad_type_an_unknown_zone_with_sowels_texts() {
 }
 
 #[test]
+fn a_sowel_type_left_out_is_refused_400_and_a_left_out_field_is_ignored() {
+    // Spec 120 (D152): the types and fields of the "Left out" table of docs/sowel-subset.md.
+    let (mut rig, zone, th, _, _) = garage();
+    let id = rig.equipment("Climate", "sensor", &zone, &[&th]);
+    let path = format!("/api/v1/equipments/{id}");
+    for kind in ["home_battery", "washing_machine", "window"] {
+        let refusal = (400, format!("Invalid equipment type: {kind}"));
+        let body = json!({"name": "E", "type": kind, "zoneId": zone}).to_string();
+        assert_eq!(rig.refused("POST", "/api/v1/equipments", &body), refusal);
+        let body = json!({"type": kind}).to_string();
+        assert_eq!(rig.refused("PUT", &path, &body), refusal);
+        let (status, list) = rig.get(&format!("/api/v1/equipments?type={kind}"));
+        assert_eq!((status, list), (200, json!([])));
+    }
+    assert_eq!(rig.home.equipments().list().len(), 1, "nothing was created");
+    let (status, body) = rig.put(&path, json!({"annexId": "a", "cameraNotify": {}}));
+    assert_eq!(status, 200);
+    assert!(body.get("annexId").is_none() && body.get("cameraNotify").is_none());
+}
+
+#[test]
 fn every_type_of_decision_d3_is_accepted() {
     let (mut rig, zone, _, _, _) = garage();
     for kind in [

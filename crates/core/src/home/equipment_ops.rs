@@ -3,6 +3,7 @@
 
 use super::{Home, new_id};
 use crate::devices::{Id, Random};
+use crate::equipments::measure;
 use crate::equipments::{
     Alias, DataBinding, Equipment, EquipmentType, Extras, Field, MAX_BINDINGS, MAX_EQUIPMENTS,
     MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, OrderBinding, Piece, StoredEquipment, rules,
@@ -227,6 +228,7 @@ impl Home {
                 updated_at: now,
                 // Sowel's create takes none of the optional fields.
                 extras: None,
+                choices: Default::default(),
             },
             data_bindings: Vec::new(),
             order_bindings: Vec::new(),
@@ -475,10 +477,53 @@ impl Home {
         else {
             return Err(Failure::new(404, "DataBinding not found"));
         };
-        item.data_bindings.remove(index);
+        let removed = item.data_bindings[index].id;
+        item.retain_data_bindings(|b| b.id != removed);
         self.equipments_changed = true;
         self.announce_equipment_updated(equipment);
         self.reconcile_energy(now);
+        self.settle_recipes(Settle::default(), now);
+        Ok(())
+    }
+
+    /// Sowel's `setDataBindingCategory` (spec 245): what the owner says a temperature or a
+    /// humidity measures. `None`, or the default chosen again, is no choice: the binding then
+    /// follows the device and the equipment's type.
+    pub fn set_data_binding_category(
+        &mut self,
+        equipment: &str,
+        binding: &str,
+        category: Option<&str>,
+        now: u64,
+    ) -> Outcome<()> {
+        let missing = || Failure::new(404, "DataBinding not found");
+        let item = self.equipments.get(equipment).ok_or_else(missing)?;
+        let id = Id::parse(binding).ok_or_else(missing)?;
+        let place = item
+            .data_bindings
+            .iter()
+            .position(|b| b.id == id)
+            .ok_or_else(missing)?;
+        let bound = &item.data_bindings[place];
+        let (_, data) = self
+            .devices
+            .data_of(&bound.device_data_id)
+            .ok_or_else(missing)?;
+        let by_default = item.default_category(bound, data);
+        if let Some(category) = category
+            && !measure::choices(by_default).is_some_and(|family| family.contains(&category))
+        {
+            return Err(Failure::new(
+                400,
+                format!("A \"{by_default}\" reading cannot be a \"{category}\""),
+            ));
+        }
+        let choice = category.filter(|c| *c != by_default);
+        if let Some(item) = self.equipments.get_mut(equipment) {
+            item.set_choice(place, choice);
+        }
+        self.equipments_changed = true;
+        self.announce_equipment_updated(equipment);
         self.settle_recipes(Settle::default(), now);
         Ok(())
     }

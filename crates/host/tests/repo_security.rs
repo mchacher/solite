@@ -320,6 +320,26 @@ fn the_audit_job_checks_its_tool_and_cancels_nothing() {
     }
 }
 
+#[test]
+fn the_contract_job_runs_at_night_only_and_reads_sowel() {
+    let read = |name: &str| {
+        fs::read_to_string(root().join(".github/workflows").join(name)).expect("a workflow")
+    };
+    // Apart from the nightly verdict on Solite.
+    assert!(!read("ci.yml").contains("sowel_contract"));
+    let contract = read("contract.yml");
+    assert!(contract.contains("schedule:") && contract.contains("workflow_dispatch:"));
+    assert!(!contract.contains("pull_request:") && !contract.contains("push:"));
+    let body = job(&contract, "contract").join("\n");
+    assert!(body.contains("timeout-minutes: 20"));
+    assert!(body.contains("contents: read") && !body.contains("write"));
+    assert_eq!(body.matches("actions/checkout@").count(), 2);
+    assert_eq!(body.matches("persist-credentials: false").count(), 2);
+    assert!(body.contains("repository: mchacher/sowel") && body.contains("ref: main"));
+    assert!(body.contains("SOWEL_STRICT: \"1\""));
+    assert!(body.contains("--test sowel_contract"));
+}
+
 /// The entries of `deny.toml`'s `ignore = [...]` that are not an inline table with an id and a
 /// non-empty reason (cargo-deny also accepts a bare `"RUSTSEC-..."` string, with no reason).
 fn ignores_without_reason(deny: &str) -> Vec<String> {

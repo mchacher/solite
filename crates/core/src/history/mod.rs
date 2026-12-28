@@ -162,7 +162,17 @@ pub fn recorded(alias: &str, category: &str) -> bool {
     matches!(alias, "setpoint" | "power")
         || matches!(
             category,
-            "temperature" | "humidity" | "pressure" | "luminosity" | "power" | "current"
+            "temperature"
+                | "temperature_water"
+                | "temperature_soil"
+                | "temperature_other"
+                | "humidity"
+                | "humidity_soil"
+                | "humidity_other"
+                | "pressure"
+                | "luminosity"
+                | "power"
+                | "current"
         )
 }
 
