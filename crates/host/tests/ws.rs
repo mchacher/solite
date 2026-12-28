@@ -1497,15 +1497,19 @@ fn a_detach_closes_the_socket_opened_with_sowels_token_and_tells_the_others() {
         ],
     );
     second.welcome();
-    // The detach: the sockets of Sowel's token are closed, the admin's page stays open.
+    // Sowel has one seat (D129): the second socket takes it. The first one's close is awaited
+    // before the detach, which would otherwise race with it for the close code.
+    assert_eq!(
+        stream.closed_with(Duration::from_secs(5)),
+        Some((1001, "Going away".to_string()))
+    );
+    // The detach: the socket of Sowel's token is closed, the admin's page stays open.
     let (status, _, _) = serving.http("DELETE", "/api/v1/system/sowel", &Value::Null);
     assert_eq!(status, 204);
-    for client in [&mut stream, &mut second] {
-        assert_eq!(
-            client.closed_with(Duration::from_secs(5)),
-            Some((4001, "Invalid token".to_string()))
-        );
-    }
+    assert_eq!(
+        second.closed_with(Duration::from_secs(5)),
+        Some((4001, "Invalid token".to_string()))
+    );
     let detached = page.event_of("system.sowel.changed", Duration::from_secs(5));
     assert_eq!(detached.unwrap()["attached"], false);
     // The revoked token opens no new socket.

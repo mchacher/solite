@@ -3642,3 +3642,19 @@ later.
   `history_collision.rs`, `history_logs.rs`, `memory_worst_case.rs` (the ceiling), `sowel_contract.rs`
   (Sowel's `HistoryPoint` and `HistoryQueryResult`), `crates/host/src/store.rs` (the ring calls on a
   file), `ui/src/components/history/` (the panel).
+
+## D146: An npm flaw the parent's range keeps is fixed by an override limited to that parent (completes D107)
+
+- **Date**: 2026-12-28, in autonomy: the nightly CI was red since 2026-12-23 on `npm audit`.
+- **Context**: `@preact/preset-vite` brings `vite-prerender-plugin`, which asks for
+  `node-html-parser` `^6.1.12` and through it a `domutils` with published flaws, one at least
+  "high". No fixed version is in that range, so no Dependabot pull request can bring it, and a red
+  audit blocks every merge. The chain is used at build time only, never on the box.
+- **Decided**: such a flaw is fixed by an entry of `overrides` in the folder's `package.json`: an
+  exact version, at least two weeks old, under the parent that needs it. First case:
+  `node-html-parser` 9.0.20 under `vite-prerender-plugin`. The entry goes away once
+  `vite-prerender-plugin` accepts a fixed version.
+- **Alternatives**: `npm audit fix --force` (it takes `@preact/preset-vite` back to 2.9.4); a
+  higher audit level, or no audit of the development packages (the next real flaw of a build tool
+  would pass unseen); an override of `domutils` alone (`css-select` 5 asks for version 3).
+- **Checked by**: `sh scripts/validate.sh --only audit`, and the interface's build and tests.
