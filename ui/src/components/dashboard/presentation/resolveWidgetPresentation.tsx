@@ -55,12 +55,8 @@ function withCustomIcon(
 }
 
 /** Build the single toggle control, or none when no togglable order exists. */
-function toggleControlOf(
-  equipment: EquipmentWithDetails,
-  on: boolean,
-  categories: Parameters<typeof findToggleBinding>[1],
-): WidgetControl[] {
-  const binding = findToggleBinding(equipment.orderBindings, categories);
+function toggleControlOf(equipment: EquipmentWithDetails, on: boolean): WidgetControl[] {
+  const binding = findToggleBinding(equipment.orderBindings);
   if (!binding) return [];
   return [{ kind: "toggle", alias: binding.alias, on, ...toggleValues(binding) }];
 }
@@ -78,7 +74,7 @@ function resolveSwitch(equipment: EquipmentWithDetails, t: TFunction): WidgetPre
     icon: () => <PlugWidgetIcon on={on} />,
     isActive: on,
     state: { primary: relayWord(relay, t) },
-    controls: toggleControlOf(equipment, on, ["light_toggle", "toggle_power"]),
+    controls: toggleControlOf(equipment, on),
   };
 }
 
@@ -89,9 +85,7 @@ function resolvePoolPump(equipment: EquipmentWithDetails, t: TFunction): WidgetP
     icon: () => <PoolPumpIcon on={on} />,
     isActive: on,
     state: { primary: relayWord(relay, t) },
-    // Category-first, including `pool_pump_toggle`, so an unrelated boolean order on a multi-relay
-    // pump cannot win over the real toggle.
-    controls: toggleControlOf(equipment, on, ["pool_pump_toggle", "light_toggle", "toggle_power"]),
+    controls: toggleControlOf(equipment, on),
   };
 }
 
@@ -115,7 +109,7 @@ function resolveWaterHeater(equipment: EquipmentWithDetails, t: TFunction): Widg
       primary: relayWord(relay, t),
       ...(secondary.length > 0 ? { secondary } : {}),
     },
-    controls: toggleControlOf(equipment, on, ["light_toggle", "toggle_power"]),
+    controls: toggleControlOf(equipment, on),
   };
 }
 
@@ -128,7 +122,7 @@ function resolveWaterValve(equipment: EquipmentWithDetails, t: TFunction): Widge
     state: {
       primary: relay === null ? EMPTY : open ? t("controls.opened") : t("controls.closed"),
     },
-    controls: toggleControlOf(equipment, open, ["valve_toggle", "light_toggle", "toggle_power"]),
+    controls: toggleControlOf(equipment, open),
   };
 }
 

@@ -11,6 +11,7 @@ import { ShutterIcon } from "../icons/ShutterIcons";
 import { getSensorIcon, getSensorBindings, getAllBatteryBindings } from "./sensorUtils";
 import { formatDataValue, formatDuration } from "../../lib/format";
 import { lightRelay } from "../../lib/light-modules";
+import { positionBinding, relayStateBinding } from "../../lib/binding-lookup";
 import { isRunning } from "./equipment-running";
 import { familyOf, tileClasses } from "../../lib/equipment-family";
 import { AwningIcon } from "../icons/AwningIcon";
@@ -54,14 +55,12 @@ export function useEquipmentState(equipment: EquipmentWithDetails) {
 
   // `light_state` is the canonical ON/OFF data category of every relay-style equipment.
   const stateBinding: DataBindingWithValue | null =
-    equipment.dataBindings.find((b) => b.category === "light_state" || b.alias === "state") ?? null;
+    relayStateBinding(equipment.dataBindings) ?? null;
   // A light on several modules is on when one of them is (spec 122).
   const relay = lightRelay(equipment, stateBinding?.value);
   const isOn = relay === true;
 
-  const shutterPositionBinding = isShutterFamily
-    ? equipment.dataBindings.find((db) => db.category === "shutter_position")
-    : null;
+  const shutterPositionBinding = isShutterFamily ? positionBinding(equipment.dataBindings) : null;
   const shutterPosition =
     shutterPositionBinding && typeof shutterPositionBinding.value === "number"
       ? shutterPositionBinding.value

@@ -1,5 +1,5 @@
 // Subset of Sowel ui/src/components/equipments/bindingUtils.ts (Sowel commit 5da84dc1, UI 1.87.0):
-// `findOrderByCategory`, `findMainOnOffOrder`, `relayStateOn` and `allSupportStop` (Sowel's lib/binding-utils.ts), copied unchanged with the
+// `findMainOnOffOrder`, `relayStateOn` and `allSupportStop` (Sowel's lib/binding-utils.ts), copied unchanged with the
 // minimal binding types they take; and, for the twenty-one types that have Sowel's binding rules (specs
 // 019, 027, 084 and 094), the binding plan: `RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`,
 // `STANDARD_ALIASES`, `ORDER_CATEGORY_ALIASES`, `DATA_CATEGORY_ALIASES`, `TYPE_CATEGORY_ALIASES`
@@ -34,6 +34,7 @@ import {
   removeDataBinding,
   removeOrderBinding,
 } from "../../api/equipments";
+import { moveOrder, relayOrder, relayStateBinding } from "../../lib/binding-lookup";
 import {
   CANDIDATE_BASED_TYPES,
   ONE_OUTPUT_TYPES,
@@ -53,49 +54,6 @@ interface MinimalDataBinding {
 }
 
 /**
- * Find an order binding by category, with optional alias and regex fallbacks.
- *
- * Resolution order:
- *   1. First binding whose `category` is in `categories`.
- *   2. First binding whose `alias` is in `aliasFallbacks` (legacy
- *      compatibility for bindings that pre-date category typing).
- *   3. First binding whose `alias` matches any of `aliasPatterns` (e.g.
- *      `^shutter\d*_state$` for indexed channels).
- *
- * Always pass at least one category. The fallbacks are for migration —
- * once every plugin emits a category and every binding carries one,
- * fallbacks can be dropped.
- *
- * @example
- * const move = findOrderByCategory(
- *   eq.orderBindings,
- *   ["pool_cover_move", "shutter_move"],
- *   ["state"],
- *   [/^shutter\d*_state$/],
- * );
- * if (move) await onExecuteOrder(move.alias, "OPEN");
- */
-export function findOrderByCategory<T extends MinimalOrderBinding>(
-  bindings: readonly T[],
-  categories: readonly OrderCategory[],
-  aliasFallbacks?: readonly string[],
-  aliasPatterns?: readonly RegExp[],
-): T | undefined {
-  const byCategory = bindings.find(
-    (b) => b.category !== undefined && categories.includes(b.category),
-  );
-  if (byCategory) return byCategory;
-  if (aliasFallbacks && aliasFallbacks.length > 0) {
-    const byAlias = bindings.find((b) => aliasFallbacks.includes(b.alias));
-    if (byAlias) return byAlias;
-  }
-  if (aliasPatterns && aliasPatterns.length > 0) {
-    return bindings.find((b) => aliasPatterns.some((re) => re.test(b.alias)));
-  }
-  return undefined;
-}
-
-/**
  * Spec 152 — resolve the MAIN on/off command of a light/switch/water_heater,
  * mirroring exactly what `LightControl` binds to (category-first, then the loose
  * boolean/`state`-enum fallback), while never matching the dedicated solar
@@ -107,7 +65,7 @@ export function findMainOnOffOrder<T extends MinimalOrderBinding & { type?: stri
   bindings: readonly T[],
 ): T | undefined {
   return (
-    findOrderByCategory(bindings, ["light_toggle", "toggle_power"], ["state"]) ??
+    relayOrder(bindings) ??
     bindings.find(
       (b) =>
         b.alias !== "solar" &&
@@ -127,20 +85,19 @@ export function relayValue(value: unknown): boolean | null {
 
 /**
  * Whether a relay-style equipment (light, heater, plug, valve, pump) is on: the
- * first binding with alias `state` or category `light_state`, read by
+ * first binding of category `light_state`, else of alias `state`, read by
  * `relayValue`. The controls and the row's tile (spec 208) read it here, so they
  * never disagree. False when there is no such binding.
  */
 export function relayStateOn(
   bindings: readonly (MinimalDataBinding & { value?: unknown })[],
 ): boolean {
-  const state = bindings.find((b) => b.alias === "state" || b.category === "light_state");
-  return relayValue(state?.value) === true;
+  return relayValue(relayStateBinding(bindings)?.value) === true;
 }
 
 /** The minimal shape `allSupportStop` needs. */
 interface EquipmentLikeForStopCheck {
-  orderBindings: readonly { alias: string; category?: string; enumValues?: string[] }[];
+  orderBindings: readonly { alias: string; category?: OrderCategory; enumValues?: string[] }[];
 }
 
 /**
@@ -151,10 +108,7 @@ interface EquipmentLikeForStopCheck {
  */
 export function allSupportStop(equipments: readonly EquipmentLikeForStopCheck[]): boolean {
   for (const eq of equipments) {
-    const moveBinding =
-      eq.orderBindings.find(
-        (ob) => ob.category === "pool_cover_move" || ob.category === "shutter_move",
-      ) ?? eq.orderBindings.find((ob) => ob.alias === "state" || /shutter\d*_state/.test(ob.alias));
+    const moveBinding = moveOrder(eq.orderBindings);
     if (!moveBinding) continue; // no move order at all: irrelevant to Stop
     if (moveBinding.enumValues && !moveBinding.enumValues.some((v) => v.toUpperCase() === "STOP")) {
       return false;

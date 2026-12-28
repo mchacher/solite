@@ -6,7 +6,12 @@ import { useTranslation } from "react-i18next";
 import { Power } from "lucide-react";
 import type { EquipmentWithDetails } from "../../types";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
-import { findOrderByCategory, findMainOnOffOrder } from "./bindingUtils";
+import { findMainOnOffOrder } from "./bindingUtils";
+import {
+  brightnessBinding as brightnessBindingOf,
+  brightnessOrder,
+  relayStateBinding,
+} from "../../lib/binding-lookup";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
 import { EMPTY, formatPercent } from "../../lib/format";
 import { dimmerSends, lightRelay, sendAll, switchSends } from "../../lib/light-modules";
@@ -29,16 +34,10 @@ export function LightControl({
   const [executing, setExecuting] = useState(false);
   const slider = useSliderOverride();
 
-  const brightnessBinding = equipment.dataBindings.find(
-    (db) => db.alias === "brightness" || db.category === "light_brightness",
-  );
+  const brightnessBinding = brightnessBindingOf(equipment.dataBindings);
 
   // The binding `relayStateOn` reads; `null` is a relay that never reported.
-  const relay = lightRelay(
-    equipment,
-    equipment.dataBindings.find((db) => db.alias === "state" || db.category === "light_state")
-      ?.value,
-  );
+  const relay = lightRelay(equipment, relayStateBinding(equipment.dataBindings)?.value);
   const isOn = relay === true;
 
   const deviceBrightness = brightnessBinding
@@ -53,11 +52,7 @@ export function LightControl({
   // heuristic used by lights bound before category typing existed.
   const toggleBinding = findMainOnOffOrder(equipment.orderBindings);
   const hasToggle = !!toggleBinding;
-  const brightnessOrderBinding = findOrderByCategory(
-    equipment.orderBindings,
-    ["set_brightness"],
-    ["brightness"],
-  );
+  const brightnessOrderBinding = brightnessOrder(equipment.orderBindings);
   const hasBrightness = !!brightnessOrderBinding && brightnessOrderBinding.type === "number";
   // Issue #933 — the dimmer's declared range, 0–254 only when none is declared.
   const scale = brightnessScale(brightnessOrderBinding);

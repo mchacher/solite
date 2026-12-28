@@ -3,7 +3,7 @@
 // `gateActionOf` unchanged. Cut: the confirmation (`requireConfirmation`, the slide, the dialog) and
 // the multi-action buttons (`gateValueLabel`): the box has neither.
 import type { EquipmentWithDetails } from "../../types";
-import { findOrderByCategory } from "../equipments/bindingUtils";
+import { findOrderByCategory } from "../../lib/binding-lookup";
 
 /** What `gate_state` can read (equipment-manager): no sensor, or no report yet, is `unknown`. */
 export type GateState = "open" | "closed" | "unknown";

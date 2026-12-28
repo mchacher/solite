@@ -6,10 +6,11 @@
 // light and the switch.
 import type { TFunction } from "i18next";
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
-import { findOrderByCategory } from "../equipments/bindingUtils";
+import { relayStateBinding } from "../../lib/binding-lookup";
 import { lightRelay, sendAll, switchSends } from "../../lib/light-modules";
 import { needsDetailSheet } from "./widget-utils";
 import { gateCommandOf } from "./gate-state";
+import { findToggleBinding, toggleValues } from "./presentation/resolve-helpers";
 import { resolveWidgetPresentation } from "./presentation/resolveWidgetPresentation";
 
 /**
@@ -79,24 +80,18 @@ export function getMobileClickAction(
     // Spec 196: the desktop tile already refuses a disabled light; the phone
     // used to toggle it anyway.
     if (!equipment.enabled) return undefined;
-    const mainRaw = findOrderByCategory(
-      equipment.orderBindings,
-      ["light_toggle", "toggle_power"],
-      ["state"],
-    );
-    const stateBinding =
-      mainRaw && (mainRaw.type === "enum" || mainRaw.type === "boolean") ? mainRaw : undefined;
-    if (stateBinding) {
-      const dataBinding = equipment.dataBindings.find((db) => db.category === "light_state");
+    // The order and the value of the desktop tile.
+    const toggle = findToggleBinding(equipment.orderBindings);
+    if (toggle) {
+      const dataBinding = relayStateBinding(equipment.dataBindings);
       const isOn = lightRelay(equipment, dataBinding?.value) === true;
       return {
         kind: "toggle",
         run: () => {
-          const onVal = stateBinding.enumValues?.find((v) => /^on$/i.test(v)) ?? "ON";
-          const offVal = stateBinding.enumValues?.find((v) => /^off$/i.test(v)) ?? "OFF";
-          const value = isOn ? offVal : onVal;
+          const { onValue, offValue } = toggleValues(toggle);
+          const value = isOn ? offValue : onValue;
           void sendAll(
-            switchSends(equipment, { alias: stateBinding.alias, value }, !isOn),
+            switchSends(equipment, { alias: toggle.alias, value }, !isOn),
             (alias, sent) => onExecuteOrder(equipment.id, alias, sent),
           );
         },

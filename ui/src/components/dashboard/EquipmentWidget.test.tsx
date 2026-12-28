@@ -2,7 +2,7 @@
 // and the order it sends.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dataBinding, equipment as equipmentOf, resetStores } from "../../test-utils";
+import { dataBinding, equipment as equipmentOf, orderBinding, resetStores } from "../../test-utils";
 import { EquipmentWidget } from "./EquipmentWidget";
 import {
   appliance,
@@ -64,6 +64,16 @@ describe("a light tile", () => {
 
   it("toggles on its button, once (the click does not reach the tile as well)", async () => {
     const { execute } = show(light("l", "Lamp", "z", false));
+    fireEvent.click(screen.getByTitle("Turn on"));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("l", "state", "ON"));
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("drives its on/off order, not a yes/no setting listed before it", async () => {
+    const lamp = light("l", "Lamp", "z", false);
+    const lock = orderBinding("l", "child_lock", "boolean");
+    lamp.orderBindings = [lock, ...lamp.orderBindings];
+    const { execute } = show(lamp);
     fireEvent.click(screen.getByTitle("Turn on"));
     await vi.waitFor(() => expect(execute).toHaveBeenCalledWith("l", "state", "ON"));
     expect(execute).toHaveBeenCalledTimes(1);

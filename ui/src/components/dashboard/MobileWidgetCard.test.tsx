@@ -2,7 +2,13 @@
 // a light toggles on a tap, a shutter opens its sheet.
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dataBinding, equipment as equipmentOf, resetStores, zone } from "../../test-utils";
+import {
+  dataBinding,
+  equipment as equipmentOf,
+  orderBinding,
+  resetStores,
+  zone,
+} from "../../test-utils";
 import { WidgetGrid } from "./WidgetGrid";
 import { MobileZoneCard } from "./MobileZoneCard";
 import {
@@ -77,6 +83,18 @@ describe("the phone's tiles", () => {
     const execute = grid([equipmentWidget("w", "l")], [light("l", "Lamp", "z", false)]);
     fireEvent.click(screen.getByRole("button", { name: /Lamp/ }));
     expect(execute).toHaveBeenCalledWith("l", "state", "ON");
+  });
+
+  it("a tap drives the light's order as its tile does: not a setting, and a yes/no one by its value", () => {
+    const lamp = light("l", "Lamp", "z", false);
+    lamp.orderBindings = [orderBinding("l", "child_lock", "boolean"), ...lamp.orderBindings];
+    const relay = light("r", "Relay", "z", false);
+    relay.orderBindings = [orderBinding("r", "state_l1", "boolean")];
+    const execute = grid([equipmentWidget("w", "l"), equipmentWidget("w2", "r")], [lamp, relay]);
+    fireEvent.click(screen.getByRole("button", { name: /Lamp/ }));
+    expect(execute).toHaveBeenLastCalledWith("l", "state", "ON");
+    fireEvent.click(screen.getByRole("button", { name: /Relay/ }));
+    expect(execute).toHaveBeenLastCalledWith("r", "state_l1", true);
   });
 
   it("a shutter tap opens the detail sheet with the shutter's controls", async () => {

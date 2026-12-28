@@ -18,6 +18,11 @@ import {
 import type { DashboardWidget, EquipmentWithDetails, ZoneWithChildren } from "../../types";
 import { executeZoneOrder } from "../../api";
 import { allSupportStop } from "../equipments/bindingUtils";
+import {
+  relayStateBinding,
+  zoneBrightnessBinding,
+  zonePositionBinding,
+} from "../../lib/binding-lookup";
 import { countsAsLit } from "../../lib/light-modules";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
@@ -164,7 +169,7 @@ function ZoneLightsWidget({
       if (countsAsLit(eq)) on++;
       if (eq.type === "light_dimmable" || eq.type === "light_color") {
         dimmableCount++;
-        const brightnessBinding = eq.dataBindings.find((b) => b.category === "light_brightness");
+        const brightnessBinding = zoneBrightnessBinding(eq.dataBindings);
         if (brightnessBinding && typeof brightnessBinding.value === "number") {
           brightnessValues.push(brightnessBinding.value);
         }
@@ -281,7 +286,7 @@ function ZoneShutterWidget({
   const avgPosition = useMemo(() => {
     const positions: number[] = [];
     for (const eq of filteredEquipments) {
-      const binding = eq.dataBindings.find((b) => b.category === "shutter_position");
+      const binding = zonePositionBinding(eq.dataBindings);
       if (binding && typeof binding.value === "number") {
         positions.push(binding.value);
       }
@@ -409,9 +414,7 @@ function ZoneHeatingWidget({
       if (!power) {
         // A submetered thermostat without a state binding (spec 176): read the
         // state's VALUE, its existence would paint the zone warm forever.
-        const state = eq.dataBindings.find(
-          (b) => b.alias === "state" || b.category === "light_state",
-        );
+        const state = relayStateBinding(eq.dataBindings);
         if (state?.value === true || state?.value === "ON") on = true;
       }
     }

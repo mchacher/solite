@@ -9,7 +9,7 @@ import { Flame, Snowflake, Loader2 } from "lucide-react";
 import type { EquipmentWithDetails } from "../../types";
 import { resolveHeaterState, type HeaterState } from "../../lib/heater-contract";
 import { heaterModeKey, heaterModeTint } from "./heaterMode";
-import { findOrderByCategory } from "./bindingUtils";
+import { relayOrder } from "../../lib/binding-lookup";
 
 interface HeaterControlProps {
   equipment: EquipmentWithDetails;
@@ -57,11 +57,7 @@ export function HeaterControl({
   // Category-first resolver: heater toggle is `toggle_power` / `light_toggle`
   // depending on the underlying device, with alias fallback for older
   // bindings (spec 110).
-  const toggleBinding = findOrderByCategory(
-    equipment.orderBindings,
-    ["toggle_power", "light_toggle"],
-    ["state"],
-  );
+  const toggleBinding = relayOrder(equipment.orderBindings);
   const hasToggle =
     !!toggleBinding && (toggleBinding.type === "enum" || toggleBinding.type === "boolean");
 
