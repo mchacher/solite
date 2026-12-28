@@ -167,6 +167,14 @@ fn a_test_of_the_core_runs_the_rust_group_only() {
 }
 
 #[test]
+fn the_binding_plans_shared_with_the_interface_run_both_sides() {
+    assert_eq!(
+        scope(&["crates/core/tests/fixtures/binding-plans.json"]),
+        expect("rust ui", "normal", "none", "no")
+    );
+}
+
+#[test]
 fn a_test_of_the_simulator_runs_the_rust_group_only() {
     assert_eq!(
         scope(&["crates/sim/tests/scenario.rs"]),

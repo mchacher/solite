@@ -1290,8 +1290,9 @@ enabled and disabled (see "Shows the home in the browser").
   `duration`, `interval`, `capacity`, `cycles` and `autoCloseOnShortage` (no device of the box
   produces the irrigation keys yet). On a relay with several outputs, the interface's form binds one
   output to each of these three: its order and the data of the same key, nothing of another
-  output, and the other data and orders above as for any device; two equipments can share the relay,
-  one per output. Recognition proposes a `water_valve` for a device with an irrigation or flow key; a
+  output, and the other data and orders above as for any device, except for a `water_heater`, which
+  takes its output's order and data alone (the module's power, energy and temperature count both
+  outputs); two equipments can share the relay, one per output. Recognition proposes a `water_valve` for a device with an irrigation or flow key; a
   `heater` and a `water_heater` are choices of a relay. As in Sowel, a `weather`
   equipment and a `water_valve`'s bindings stay out of the room's figures, and a valve that is
   not `offline` counts in `waterValvesTotal` (and in `waterValvesOpen` when its binding aliased
@@ -1363,15 +1364,21 @@ enabled and disabled (see "Shows the home in the browser").
   read and driven by its first bindings alone. A light with one module sends one order and reads its
   first binding.
 - **Proposals**: from a paired device's data and orders, the core proposes an equipment type and
-  its bindings, with Sowel's binding rules (every data and order the type may bind; the
-  interface's form instead binds one channel of a lighting relay or shutter, Sowel's candidates).
+  its bindings, the ones the interface's form makes for that device and type, on its first channel:
+  a light, a switch, a shutter, an awning, a door, a gate, a pool pump or cover and a ventilation
+  take the data and orders of one channel (Sowel's candidates), the other types every data and
+  order they may bind (on a relay with several outputs, a heater, a water heater and a valve: those
+  of one output, see above). One file of examples,
+  `crates/core/tests/fixtures/binding-plans.json`, holds the two together: a rule changed on one
+  side only fails a test.
   The type is the first that fits, in Sowel's order: `thermostat` (a setpoint), `water_valve` (a
   data or order key `flow`, `irrigation_capacity`, `irrigation_duration` or
   `irrigation_interval`), `shutter`, `light_color` (an on/off order and a colour data or order),
   `light_dimmable` (an on/off order and a brightness), `switch` (on/off only: a relay, a plug, the
   ZBMINIR2; nothing says it is a light), `button`, `sensor` (a measure of Sowel's sensor
   categories), or none (battery only). A colour bulb (cluster `0x0300`) is `light_color` with
-  `state`, `brightness`, `color_temp` and `color` bound both ways. Bindings are under Sowel's
+  `state` and `brightness` bound both ways and the orders `color_temp` and `color`; its colour and
+  colour temperature readings are not bound. Bindings are under Sowel's
   aliases, `state_2` for a second `state`, at most 8 of each kind. A relay with two outputs or more
   is proposed as one `switch` per output, each bound to its output's `state_l<n>` data and order
   under `state` and named `<device name> L<n>`: the answer is the first one, with a field `more`

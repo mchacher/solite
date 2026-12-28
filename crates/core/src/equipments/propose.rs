@@ -1,11 +1,13 @@
 //! Recognition of a paired device (spec 027 R3): the equipment type and the bindings its data and
-//! orders suggest, the type as Sowel's `suggestedTypes` orders it (spec 118), the bindings as the interface's
-//! equipment form plans them (`computeBindingPlan` for one device, spec 019). Built on demand for
-//! the proposals of a later milestone, never kept and never run per measure.
+//! orders suggest, the type as Sowel's `suggestedTypes` orders it (spec 118), the bindings as the
+//! interface's equipment form plans them for one device (`planAll` of `bindingUtils.ts`, spec 123;
+//! both are held to `tests/fixtures/binding-plans.json`). Built on demand for the proposal of one
+//! device, never kept and never run per measure.
 
+use super::candidates::{self, candidates};
 use super::rules::{self, Side};
 use super::{Alias, EquipmentType, MAX_BINDINGS};
-use crate::devices::{DeviceWithDetails, Id, ValueType};
+use crate::devices::{DeviceWithDetails, Id};
 
 /// Sowel's sensor data categories (`RELEVANT_DATA.sensor` without `battery`): a device that
 /// reads one of them is proposed as a sensor.
@@ -101,57 +103,115 @@ fn kind_of(device: &DeviceWithDetails) -> Option<EquipmentType> {
     None
 }
 
-/// The equipment a device suggests: its type, and a binding for every data whose category the
-/// type may bind and every order whose key it may bind (`rules`), under the alias Sowel's
-/// `resolveAlias` gives, made unique (`<alias>_2`...). An alias past `MAX_ALIAS_CHARS` is left
-/// out, as the form leaves it.
-pub fn propose(device: &DeviceWithDetails) -> Option<Proposal> {
-    kind_of(device).map(|kind| propose_as(device, kind))
+/// Whether a proposal has a binding: a device its type can take nothing from (a shutter that tells
+/// its position and takes no command) suggests no equipment, as the form offers it none.
+fn binds_something(proposal: &Proposal) -> bool {
+    !proposal.data.is_empty() || !proposal.orders.is_empty()
 }
 
-/// The bindings of a device for one type.
-fn propose_as(device: &DeviceWithDetails, kind: EquipmentType) -> Proposal {
+/// The equipment a device suggests: its type, and the bindings the form plans for it on its first
+/// channel.
+pub fn propose(device: &DeviceWithDetails) -> Option<Proposal> {
+    kind_of(device)
+        .map(|kind| plan(device, kind, None))
+        .filter(binds_something)
+}
+
+/// Binds `id` under `base`, made unique (`<alias>_2`...). Past `MAX_BINDINGS` nothing is added;
+/// an alias past `MAX_ALIAS_CHARS` is left out, and does not take the name.
+fn push(bindings: &mut Vec<(Id, Alias)>, id: Id, base: &str) {
+    if bindings.len() >= MAX_BINDINGS {
+        return;
+    }
+    let used: Vec<&str> = bindings.iter().map(|(_, alias)| &**alias).collect();
+    let alias = rules::unique_alias(base, &used);
+    if rules::alias_fits(&alias) {
+        bindings.push((id, Alias::new(&alias)));
+    }
+}
+
+/// The bindings of a device for one type on one of its channels (`candidates`; the first when
+/// `channel` is `None` or unknown), as `planAll` of the interface:
+/// - a candidate-based type takes the data and orders of the channel, nothing without one;
+/// - any other type takes what its rules allow (`rules`); a one-output type on several outputs
+///   takes none of the other outputs', and a water heater its output's alone.
+pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&str>) -> Proposal {
+    let by_channel = candidates::candidate_based(kind);
+    let mut others = if by_channel || candidates::one_output(kind) {
+        candidates(kind, &device.data, &device.orders)
+    } else {
+        Vec::new()
+    };
+    let output = (!others.is_empty()).then(|| {
+        let chosen = others.iter().position(|c| Some(c.id) == channel);
+        others.remove(chosen.unwrap_or(0))
+    });
+    if by_channel {
+        others.clear();
+    }
+    let alone = kind == EquipmentType::WaterHeater && output.is_some();
+    let in_data = |key: &str| output.as_ref().is_some_and(|c| c.data_keys.contains(&key));
+    let in_orders = |key: &str| output.as_ref().is_some_and(|c| c.order_keys.contains(&key));
+    // A ventilation's two channels are the roles `low` and `high`, data and order alike.
+    let roles = if kind == EquipmentType::Vmc {
+        rules::vmc_roles(&device.orders)
+    } else {
+        Vec::new()
+    };
+    let role_of = |key: &str| roles.iter().find(|(k, _)| k == key).map(|(_, r)| *r);
+
     let mut data: Vec<(Id, Alias)> = Vec::new();
     for item in &device.data {
-        if data.len() >= MAX_BINDINGS {
-            break;
-        }
-        if !rules::relevant_data(kind, &item.category) {
+        let taken = if by_channel {
+            in_data(&item.key)
+        } else {
+            !others.iter().any(|c| c.data_keys.contains(&&*item.key))
+                && (!alone || in_data(&item.key))
+                && rules::relevant_data(kind, &item.category)
+        };
+        if !taken {
             continue;
         }
-        let base = rules::resolve_alias(
-            &item.key,
-            kind,
-            Side::Data,
-            Some(&item.category),
-            item.value_type,
-        );
-        let used: Vec<&str> = data.iter().map(|(_, alias)| &**alias).collect();
-        let alias = rules::unique_alias(&base, &used);
-        if rules::alias_fits(&alias) {
-            data.push((item.id, Alias::new(&alias)));
-        }
+        // A door's end-state word is read under `state`, whatever the device calls it.
+        let door_word = kind == EquipmentType::Door
+            && output
+                .as_ref()
+                .is_some_and(|c| candidates::is_door_end_state(item, &c.order_keys));
+        let base = match role_of(&item.key) {
+            Some(role) => role.to_string(),
+            None if door_word => "state".to_string(),
+            None => rules::resolve_alias(
+                &item.key,
+                kind,
+                Side::Data,
+                Some(&item.category),
+                item.value_type,
+            ),
+        };
+        push(&mut data, item.id, &base);
     }
     let mut orders: Vec<(Id, Alias)> = Vec::new();
     for item in &device.orders {
-        if orders.len() >= MAX_BINDINGS {
-            break;
-        }
-        if !rules::relevant_order(kind, &item.key) {
+        let taken = if by_channel {
+            in_orders(&item.key)
+        } else {
+            !others.iter().any(|c| c.order_keys.contains(&&*item.key))
+                && (in_orders(&item.key) || (!alone && rules::relevant_order(kind, &item.key)))
+        };
+        if !taken {
             continue;
         }
-        let base = rules::resolve_alias(
-            &item.key,
-            kind,
-            Side::Order,
-            item.category.as_deref(),
-            item.value_type,
-        );
-        let used: Vec<&str> = orders.iter().map(|(_, alias)| &**alias).collect();
-        let alias = rules::unique_alias(&base, &used);
-        if rules::alias_fits(&alias) {
-            orders.push((item.id, Alias::new(&alias)));
-        }
+        let base = match role_of(&item.key) {
+            Some(role) => role.to_string(),
+            None => rules::resolve_alias(
+                &item.key,
+                kind,
+                Side::Order,
+                item.category.as_deref(),
+                item.value_type,
+            ),
+        };
+        push(&mut orders, item.id, &base);
     }
     Proposal {
         kind,
@@ -161,135 +221,36 @@ fn propose_as(device: &DeviceWithDetails, kind: EquipmentType) -> Proposal {
     }
 }
 
-/// An on/off order, as Sowel's `isOnOffOrder` for the orders Solite has: a boolean order of
-/// category `light_toggle` or `toggle_power`.
-fn is_on_off_order(order: &crate::devices::DeviceOrder) -> bool {
-    order.value_type == ValueType::Boolean
-        && matches!(
-            order.category.as_deref(),
-            Some("light_toggle" | "toggle_power")
-        )
-}
-
-/// What one on/off order gives: its data binding, when the device has the data of its key, and
-/// its order binding.
-type Bound = (Option<(Id, Alias)>, Option<(Id, Alias)>);
-
-/// The proposals of a device (spec 093): one per output for a multi-output relay, as Sowel's
-/// candidates; any other device gives `propose`'s one. With two on/off orders or more:
-/// - `switch`, or one of `RELAY_CHOICES`: one proposal per on/off order, binding that order and the data of the same
-///   key, under the alias `rules::resolve_alias` gives (`state`), named with the channel's suffix
-///   `L<n>`;
-/// - `light_dimmable` and `light_color`: one proposal, the first candidate of the interface's form
-///   (the first on/off order and its data, the brightness orders and data, and for a colour light
-///   the colour temperature and colour orders);
-/// - any other type: `propose`'s.
+/// The proposals of a device (spec 093). A relay with two on/off orders or more, as `switch` or
+/// one of `RELAY_CHOICES`, gives one proposal per output, named with the channel's suffix `L<n>`;
+/// any other device or type gives one, on its first channel.
 pub fn propose_all(device: &DeviceWithDetails) -> Vec<Proposal> {
-    kind_of(device).map_or_else(Vec::new, |kind| propose_all_as(device, kind))
+    let mut found = kind_of(device).map_or_else(Vec::new, |kind| propose_all_as(device, kind));
+    found.retain(binds_something);
+    found
 }
 
 /// `propose_all` for a type the person chooses (spec 118).
 pub fn propose_all_as(device: &DeviceWithDetails, kind: EquipmentType) -> Vec<Proposal> {
-    let on_off: Vec<&crate::devices::DeviceOrder> = device
-        .orders
-        .iter()
-        .filter(|o| is_on_off_order(o))
-        .collect();
-    let single = || vec![propose_as(device, kind)];
-    if on_off.len() < 2 {
+    let single = || vec![plan(device, kind, None)];
+    if kind != EquipmentType::Switch && !RELAY_CHOICES.contains(&kind) {
         return single();
     }
-    let bind = |order: &crate::devices::DeviceOrder| -> Bound {
-        let data = device
-            .data
-            .iter()
-            .find(|d| d.key == order.key)
-            .and_then(|d| {
-                let base =
-                    rules::resolve_alias(&d.key, kind, Side::Data, Some(&d.category), d.value_type);
-                rules::alias_fits(&base).then(|| (d.id, Alias::new(&base)))
-            });
-        let base = rules::resolve_alias(
-            &order.key,
-            kind,
-            Side::Order,
-            order.category.as_deref(),
-            order.value_type,
-        );
-        let order = rules::alias_fits(&base).then(|| (order.id, Alias::new(&base)));
-        (data, order)
-    };
-    match kind {
-        EquipmentType::Switch
-        | EquipmentType::LightOnoff
-        | EquipmentType::Heater
-        | EquipmentType::WaterHeater => on_off
-            .iter()
-            .take(crate::devices::MAX_ORDERS)
-            .enumerate()
-            .map(|(rank, order)| {
-                let (data, order_binding) = bind(order);
-                let channel = crate::devices::catalog::output_endpoint(&order.key)
-                    .map_or(rank + 1, usize::from);
-                Proposal {
-                    kind,
-                    data: data.into_iter().collect(),
-                    orders: order_binding.into_iter().collect(),
-                    suffix: Some(format!("L{channel}")),
-                }
-            })
-            .collect(),
-        EquipmentType::LightDimmable | EquipmentType::LightColor => {
-            // The first candidate: the on/off order, then the orders the type attaches to it.
-            let first = on_off[0];
-            let mut wanted: Vec<(&crate::devices::DeviceOrder, bool)> = vec![(first, true)];
-            // The brightness orders come with their data; the colour ones are orders only, as the
-            // form's candidate has them.
-            let attached = |keep: &dyn Fn(&str) -> bool, with_data: bool| {
-                device
-                    .orders
-                    .iter()
-                    .filter(|o| keep(&o.key))
-                    .map(|o| (o, with_data))
-                    .collect::<Vec<_>>()
-            };
-            wanted.extend(attached(&|k| k.contains("brightness"), true));
-            if kind == EquipmentType::LightColor {
-                let is_temp = |k: &str| k.contains("color_temp") || k.contains("color_temperature");
-                wanted.extend(attached(&is_temp, false));
-                wanted.extend(attached(
-                    &|k| k == "color" || (k.contains("color_") && !is_temp(k)),
-                    false,
-                ));
-            }
-            let mut data: Vec<(Id, Alias)> = Vec::new();
-            let mut orders: Vec<(Id, Alias)> = Vec::new();
-            for (order, with_data) in wanted {
-                let (d, o) = bind(order);
-                let d = d.filter(|_| with_data);
-                // The same unique-alias rule as `propose`.
-                if let Some((id, alias)) = d {
-                    let used: Vec<&str> = data.iter().map(|(_, a)| &**a).collect();
-                    let unique = rules::unique_alias(&alias, &used);
-                    if rules::alias_fits(&unique) && data.len() < MAX_BINDINGS {
-                        data.push((id, Alias::new(&unique)));
-                    }
-                }
-                if let Some((id, alias)) = o {
-                    let used: Vec<&str> = orders.iter().map(|(_, a)| &**a).collect();
-                    let unique = rules::unique_alias(&alias, &used);
-                    if rules::alias_fits(&unique) && orders.len() < MAX_BINDINGS {
-                        orders.push((id, Alias::new(&unique)));
-                    }
-                }
-            }
-            vec![Proposal {
-                kind,
-                data,
-                orders,
-                suffix: None,
-            }]
-        }
-        _ => single(),
+    let channels = candidates(kind, &device.data, &device.orders);
+    if channels.len() < 2 {
+        return single();
     }
+    channels
+        .iter()
+        .take(crate::devices::MAX_ORDERS)
+        .enumerate()
+        .map(|(rank, channel)| {
+            let number =
+                crate::devices::catalog::output_endpoint(channel.id).map_or(rank + 1, usize::from);
+            Proposal {
+                suffix: Some(format!("L{number}")),
+                ..plan(device, kind, Some(channel.id))
+            }
+        })
+        .collect()
 }

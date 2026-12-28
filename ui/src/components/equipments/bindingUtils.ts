@@ -7,7 +7,9 @@
 // `computeBindingPlan` (candidate path for lights, switches, shutters, awnings, doors, gates, pool
 // pumps, pool covers and ventilations, legacy path for the rest). The water heater, the heater and the water valve are key-driven (the legacy path), as the
 // core's `rules.rs` carries them (spec 084), and bind one output of a multi-output relay (decision
-// D148). Changes: no contract, historize or skip
+// D148), a water heater without the module's other readings (D155). The core plans the proposals of
+// a device by the same rules (`propose.rs`); `crates/core/tests/fixtures/binding-plans.json` holds
+// the two together (spec 123). Changes: no contract, historize or skip
 // options (spec 094 adds the ventilation's roles `low` and `high`, Sowel's `vmcAlias`; spec 091 adds the door's end-state word aliased `state`, the gate's `command` aliases and
 // the pool aliases); the heater's `pilot_wire_mode` data, `set_pilot_wire_mode` order category and
 // `HEATER_CATEGORY_ALIASES` are not ported (a named deviation, no device produces them); the plan keeps at most 8 data
@@ -187,7 +189,7 @@ export const MAX_BINDINGS = 8;
 export const MAX_ALIAS = 32;
 
 /** Maps equipment types to relevant data categories for auto-binding. */
-const RELEVANT_DATA: Record<string, string[]> = {
+export const RELEVANT_DATA: Record<string, string[]> = {
   light_onoff: ["light_state"],
   light_dimmable: ["light_state", "light_brightness"],
   light_color: ["light_state", "light_brightness", "light_color", "light_color_temp"],
@@ -235,7 +237,7 @@ const RELEVANT_DATA: Record<string, string[]> = {
 };
 
 /** Maps equipment types to relevant order keys for auto-binding. */
-const RELEVANT_ORDERS: Record<string, string[]> = {
+export const RELEVANT_ORDERS: Record<string, string[]> = {
   light_onoff: ["state", "on", "R1", "R2", "R3", "R4"],
   light_dimmable: ["state", "on", "brightness", "R1", "R2", "R3", "R4"],
   light_color: ["state", "on", "brightness", "color", "color_temp", "R1", "R2", "R3", "R4"],
@@ -279,7 +281,7 @@ const RELEVANT_ORDERS: Record<string, string[]> = {
 const BIND_ALL_ORDER_TYPES: ReadonlySet<EquipmentType> = new Set<EquipmentType>(["thermostat"]);
 
 /** Per-type key aliases (legacy relays and a thermostat's vendor keys). */
-const STANDARD_ALIASES: Record<string, Record<string, string>> = {
+export const STANDARD_ALIASES: Record<string, Record<string, string>> = {
   thermostat: {
     targetTemperature: "setpoint",
     insideTemperature: "temperature",
@@ -317,6 +319,7 @@ export const ORDER_CATEGORY_ALIASES: Record<string, string> = {
   set_color_temp: "color_temp",
   set_color: "color",
   set_setpoint: "setpoint",
+  set_pool_temperature_setpoint: "setpoint",
 };
 
 /** Data category to alias, plugin-agnostic. */
@@ -328,11 +331,13 @@ export const DATA_CATEGORY_ALIASES: Record<string, string> = {
   light_color_temp: "color_temp",
   light_color: "color",
   setpoint: "setpoint",
+  pool_temperature_setpoint: "setpoint",
+  pool_water_temperature: "temperature",
   battery: "battery",
 };
 
 /** Per-type category to alias overrides, applied before the global maps. */
-const TYPE_CATEGORY_ALIASES: Partial<Record<EquipmentType, Record<string, string>>> = {
+export const TYPE_CATEGORY_ALIASES: Partial<Record<EquipmentType, Record<string, string>>> = {
   // Spec 084: on a water heater a `temperature` reading is the WATER temperature, and is named so.
   // Its category (`temperature_water`) is what keeps it out of the room's average.
   water_heater: { temperature: "water_temperature" },
@@ -492,8 +497,9 @@ function planAll(
       }
       continue;
     }
-    // Decision D148: on a relay with several outputs, a one-output type takes the chosen output's
-    // order and data, none of the other outputs', and everything else the rules give it.
+    // Decisions D148 and D155: on a relay with several outputs, a one-output type takes the chosen
+    // output's order and data and none of the other outputs'; a heater and a valve also take
+    // everything else the rules give them, a water heater nothing else.
     const channels = ONE_OUTPUT_TYPES.has(equipmentType as EquipmentType)
       ? computeBindingCandidates(equipmentType as EquipmentType, data, orders)
       : [];
@@ -501,8 +507,11 @@ function planAll(
     const others = channels.filter((c) => c !== output);
     const otherData = new Set(others.flatMap((c) => c.dataKeys));
     const otherOrders = new Set(others.flatMap((c) => c.orderKeys));
+    // The module counts both outputs: a water heater on one of them takes no shared reading.
+    const alone = equipmentType === "water_heater" ? output : undefined;
     for (const d of data) {
       if (otherData.has(d.key) || !isRelevantData(d.category, equipmentType)) continue;
+      if (alone && !alone.dataKeys.includes(d.key)) continue;
       push(
         "data",
         device.id,
@@ -512,6 +521,7 @@ function planAll(
     }
     for (const o of orders) {
       if (otherOrders.has(o.key)) continue;
+      if (alone && !alone.orderKeys.includes(o.key)) continue;
       if (!output?.orderKeys.includes(o.key) && !isRelevantOrder(o.key, equipmentType)) continue;
       push(
         "order",
