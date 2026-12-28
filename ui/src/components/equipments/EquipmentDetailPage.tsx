@@ -60,6 +60,7 @@ import { HashLink } from "../ui/HashLink";
 import { AddBindingModal } from "./AddBindingModal";
 import { DeviceSelector, pickDevices } from "./DeviceSelector";
 import { EnabledRow } from "./EnabledRow";
+import { MeasurePanel } from "./MeasurePanel";
 import { EquipmentForm } from "./EquipmentForm";
 import { EquipmentStatusBadge } from "./EquipmentStatusBadge";
 import { LightControl } from "./LightControl";
@@ -135,7 +136,12 @@ const HISTORY_ALIASES = new Set(["setpoint", "power"]);
 /** The categories the engine records (`history::recorded`): the numeric measures, not the counters. */
 const HISTORY_CATEGORIES = new Set([
   "temperature",
+  "temperature_water",
+  "temperature_soil",
+  "temperature_other",
   "humidity",
+  "humidity_soil",
+  "humidity_other",
   "pressure",
   "luminosity",
   "power",
@@ -308,7 +314,10 @@ export function EquipmentDetailPage({
   const sensorBindings = getSensorBindings(equipment.dataBindings);
   // The data the box keeps 24 hours of (spec 067): the numbers of these categories.
   const historyBindings = equipment.dataBindings.filter(
-    (b) => HISTORY_ALIASES.has(b.alias) || HISTORY_CATEGORIES.has(b.category),
+    (b) =>
+      HISTORY_ALIASES.has(b.alias) ||
+      HISTORY_CATEGORIES.has(b.category) ||
+      HISTORY_CATEGORIES.has(b.defaultCategory ?? b.category),
   );
   const showLight =
     SWITCHABLE.includes(equipment.type) &&
@@ -493,6 +502,12 @@ export function EquipmentDetailPage({
           </div>
 
           <EnabledRow equipmentId={equipment.id} enabled={equipment.enabled} />
+
+          {/* A thermometer: what it measures, the room's air or something else (spec 245) */}
+          <MeasurePanel
+            equipment={equipment}
+            onUpdated={() => void useEquipments.getState().fetchEquipments()}
+          />
 
           <DevicesSection equipment={equipment} onChangeDevice={() => setShowChangeDevice(true)} />
 

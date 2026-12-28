@@ -537,6 +537,26 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         );
     }
 
+    // Spec 117: a choice on every data binding of equipments 28 to 31, the longest name.
+    let chosen: Vec<String> = equipment_ids[28..32]
+        .iter()
+        .flat_map(|id| {
+            let item = home.equipments().get(id).unwrap();
+            item.data_bindings
+                .iter()
+                .map(move |b| format!("/api/v1/equipments/{id}/data-bindings/{}", b.id))
+        })
+        .collect();
+    assert_eq!(chosen.len(), 4 * MAX_BINDINGS);
+    for path in &chosen {
+        let body = r#"{"category":"temperature_outdoor"}"#;
+        exchange(&mut home, &mut random, "PATCH", path, body, 204);
+    }
+    drop(chosen);
+    let saved = home.equipments().to_json().unwrap();
+    assert_eq!(saved.matches("\"userCategory\"").count(), 4 * MAX_BINDINGS);
+    drop(saved);
+
     // The meters' unforced short keys (the `energy` data's key and the `energy_total` binding's
     // alias could be 32 characters, 5 x (32 + 48) bytes), given back: the worst case is never lighter.
     let energy_ballast = vec![0x55u8; 400];

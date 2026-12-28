@@ -921,6 +921,26 @@ fn equipments_are_created_updated_deleted_and_a_binding_added_is_an_update() {
     assert_eq!(status, 201, "{body}");
     let events = batch(&hub, c);
     assert_eq!(types(&events), ["equipment.updated"]);
+    // What a reading measures (spec 117).
+    let (_, details) = rig.get(&format!("/api/v1/equipments/{equipment}"));
+    let temperature = details["dataBindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["alias"] == "temperature")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, _) = rig.call(
+        "PATCH",
+        &format!("/api/v1/equipments/{equipment}/data-bindings/{temperature}"),
+        r#"{"category":"temperature_other"}"#,
+    );
+    assert_eq!(status, 204);
+    let events = batch(&hub, c);
+    assert_eq!(types(&events), ["equipment.updated"]);
+    assert_eq!(events[0]["equipment"]["id"], equipment.as_str());
     // And removed.
     let binding = body["id"].as_str().unwrap();
     let (status, _) = rig.delete(&format!(

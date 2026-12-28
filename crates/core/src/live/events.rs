@@ -360,6 +360,7 @@ mod tests {
             created_at: 0,
             updated_at: 0,
             extras: None,
+            choices: Default::default(),
         };
         let aggregated = compute(&zones, &Equipments::new(), &Devices::new(), 0)
             .into_iter()

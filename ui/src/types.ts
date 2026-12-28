@@ -47,6 +47,11 @@ export type DataCategory =
   | "setpoint"
   | "temperature_outdoor"
   | "temperature_device"
+  | "temperature_water"
+  | "temperature_soil"
+  | "temperature_other"
+  | "humidity_soil"
+  | "humidity_other"
   | "humidity_outdoor"
   | "media_volume"
   | "media_mute"
@@ -390,6 +395,8 @@ export interface DataBindingWithValue extends DataBinding {
   key: string;
   type: DataType;
   category: DataCategory;
+  /** What the category would be without the owner's choice; there only when they chose. */
+  defaultCategory?: DataCategory;
   value: unknown;
   unit?: string;
   enumValues?: string[];

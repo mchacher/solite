@@ -203,14 +203,11 @@ fn unavailable_categories(index: &Index<'_>, item: &StoredEquipment) -> BTreeSet
         let Some((_, data)) = index.resolve(binding) else {
             continue;
         };
-        let category: &str = &data.category;
+        let category = item.category_of(binding, data);
         if category == "light_state" && !item.equipment.kind.is_light() {
             continue;
         }
         if category == "shutter_position" && item.equipment.kind != EquipmentType::Shutter {
-            continue;
-        }
-        if category == "temperature" && binding.alias != "temperature" {
             continue;
         }
         categories.insert(category.to_string());
@@ -229,9 +226,11 @@ fn accumulate(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipment) {
             continue;
         };
         let value = &data.value;
-        match &*data.category {
+        // The category alone decides (Sowel's spec 245): `temperature` and `humidity` are the
+        // air of the room, whatever the alias.
+        match item.category_of(binding, data) {
             "temperature" => {
-                if let (Some(v), true) = (value.as_f64(), binding.alias == "temperature") {
+                if let Some(v) = value.as_f64() {
                     sum.temperature += v;
                     sum.temperatures += 1;
                 }
