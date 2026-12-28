@@ -1,7 +1,7 @@
 // Ported from Sowel ui/src/components/layout/admin-nav-items.ts (Sowel UI 1.92.0, spec 220): the
 // four captioned groups, cut to the items the box has (the Energy group and the pages of features
-// the box lacks are absent; decision D100). Solite's own items stand in Sowel's groups: Discovery
-// and Sowel under Connections, Resources under System. `to` is a hash (Solite has no router) and
+// the box lacks are absent; decision D100). Solite's own items stand in Sowel's groups: Sowel
+// under Connections, Resources under System. `to` is a hash (Solite has no router) and
 // `page` the page it shows; `adminOnly` (spec 077) is Sowel's: Topology and Equipments stay for a
 // standard user, the rest is the administrator's. Users is Sowel's System item; Sowel's Settings
 // entry (My account, `CircleUser`) sits under the Administration block, above Log out.
@@ -22,7 +22,6 @@ import {
   Link2,
   Map,
   Package,
-  Radar,
   Radio,
   Users,
   type LucideIcon,
@@ -36,7 +35,6 @@ export type AdminPage =
   | "equipments"
   | "zones"
   | "modes"
-  | "discovery"
   | "plugins"
   | "sowel"
   | "version"
@@ -96,14 +94,6 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     labelKey: "nav.devices",
     icon: Radio,
     group: "property",
-    adminOnly: true,
-  },
-  {
-    to: "#/discovery/solite",
-    page: "discovery",
-    labelKey: "nav.discovery",
-    icon: Radar,
-    group: "connections",
     adminOnly: true,
   },
   {
@@ -251,7 +241,6 @@ export function detailOriginFromHash(hash: string): "dashboard" | null {
  */
 export function adminPageFromHash(hash: string): AdminPage | null {
   if (hash.startsWith("#/zone/")) return null;
-  if (hash === "#/discovery" || hash.startsWith("#/discovery/")) return "discovery";
   if (hash.startsWith("#/equipments/")) return "equipments";
   if (hash.startsWith("#/devices/")) return "devices";
   // A page's own `?query` is not part of its address.

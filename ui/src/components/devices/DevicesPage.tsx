@@ -11,7 +11,7 @@ import { useDevices } from "../../store/useDevices";
 import { usePairing } from "../../store/usePairing";
 import { PageHeader, PageHeaderButton } from "../layout/PageHeader";
 import { TabButton } from "../ui/TabButton";
-import { INTEGRATIONS } from "../discovery/integrations";
+import { INTEGRATIONS } from "./integrations";
 import { DeviceList } from "./DeviceList";
 import { PairingStrip } from "./PairingStrip";
 import { SetupModal } from "./SetupModal";

@@ -3568,3 +3568,17 @@ states and no order (issue 234).
 - **Alternatives**: Sowel's rule as it is (its heater takes every point of the device, its valve
   is key-driven: both outputs end in one equipment); making the three types candidate-based (a water
   heater made of a temperature sensor and a relay could no longer take the sensor).
+
+## D151: No Discovery entry: pairing is the Devices page's alone (amends D144)
+
+- **Date**: 2026-12-11, the maintainer's decision (issue #222), applied on 2026-12-28.
+- **Decided**: the sidebar and the drawer have no "Discovery" entry, and there is no `discovery` page:
+  `#/discovery` and `#/discovery/<integration>` name no page and open the dashboard, like any such
+  address. The Connections group holds Plugins and Sowel. "Allow pairing" on the Devices page is the
+  way to pair from the interface; the rest of D144 stands.
+- **Why**: since D144 the entry did what the Devices header button does. Sowel's Discovery lists one
+  screen per integration; the box has one integration, its radio, paired from Devices.
+- **Alternatives**: keep the shortcut (a duplicate that makes the menu harder to read); keep the old
+  address redirecting to Devices (a route kept for no screen).
+- **Checked by**: `ui/src/App.test.tsx`, `ui/src/components/layout/Sidebar.test.tsx`,
+  `ui/src/components/layout/admin-nav-items.test.ts`.

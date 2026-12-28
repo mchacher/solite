@@ -46,7 +46,6 @@ describe("admin-nav-items addresses (spec 030, R1)", () => {
     expect(adminPageFromHash("#/equipments")).toBe("equipments");
     expect(adminPageFromHash("#/devices")).toBe("devices");
     expect(adminPageFromHash("#/zone/x")).toBeNull();
-    expect(adminPageFromHash("#/discovery/solite")).toBe("discovery");
     expect(adminPageFromHash("#/house")).toBe("house");
     expect(adminPageFromHash("#/sowel")).toBe("sowel");
     expect(adminPageFromHash("#/version")).toBe("version");
@@ -60,7 +59,16 @@ describe("admin-nav-items addresses (spec 030, R1)", () => {
   });
 
   it("opens the dashboard for an empty or bare address and #/dashboard, a room for #/zone/ (spec 075)", () => {
-    for (const hash of ["", "#", "#/", "#/dashboard", "#/dashboard?x=1", "#/nowhere"]) {
+    for (const hash of [
+      "",
+      "#",
+      "#/",
+      "#/dashboard",
+      "#/dashboard?x=1",
+      "#/nowhere",
+      "#/discovery",
+      "#/discovery/solite",
+    ]) {
       expect(adminPageFromHash(hash)).toBe("dashboard");
     }
     expect(adminPageFromHash("#/zone/garage")).toBeNull();
@@ -74,7 +82,7 @@ describe("admin-nav-items addresses (spec 030, R1)", () => {
   it("groups the items as Sowel's, Energy absent, Modes and Settings out of the list", () => {
     expect(groupAdminNavItems().map((g) => [g.id, g.items.map((i) => i.page)])).toEqual([
       ["property", ["house", "zones", "equipments", "devices"]],
-      ["connections", ["discovery", "plugins", "sowel"]],
+      ["connections", ["plugins", "sowel"]],
       ["system", ["users", "version", "resources", "backup"]],
     ]);
     expect(ADMIN_NAV_ITEMS.map((i) => i.page)).not.toContain("modes");
