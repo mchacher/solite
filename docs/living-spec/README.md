@@ -1682,14 +1682,14 @@ line: `sowel contract: OK (...)`, naming what it was checked against.
 ### Runs the motion-light recipe
 
 `motion-light` is a **script recipe** (next section), the port of Sowel's `sowel-recipe-motion-light`
-1.1.2 (`recipes/scripts/motion-light.js`): Sowel's id, settings, messages and behaviour, version
-`1.1.2`, through Sowel's routes. No recipe is built in: the box runs it once it is installed from
+1.1.4 (`recipes/scripts/motion-light.js`): Sowel's id, settings, messages and behaviour, version
+`1.1.4`, through Sowel's routes. No recipe is built in: the box runs it once it is installed from
 the catalogue or from a file, and the host (Mac) when given `--recipe-script
 recipes/scripts/motion-light.js`. With nothing installed `GET /api/v1/recipes` lists `[]` and an
 instance of `motion-light` is refused 404 `Recipe not found: motion-light`. Five behaviours are
 Solite's engine's own, the adaptations of decision D81: a deleted equipment leaves the settings by
 the generic settle; a button that loses its `action` data binding disables the instance; the legacy
-`light` setting is not read; a refused order's reason is logged; the 2 s echo window is counted on
+`light` setting is not read; a refused order's reason is logged; the echo windows are counted on
 the wall clock.
 
 - **What it does**: when motion is seen in its zone, it switches its lights on (`light_onoff`
@@ -1698,7 +1698,14 @@ the wall clock.
   A light switched off by hand while motion lasts, or on by hand above the threshold, puts it in
   override until the zone has been still for the timeout; a light switched on by hand with no
   motion goes off after the timeout. The safety auto-off forces the lights off after its duration
-  without fresh motion. A button press switches the lights off (override) or on. "Inactive during
+  without fresh motion (each report of motion by a sensor of the zone postpones it), also for a light
+  switched on by hand during motion; once it has fired, motion does not switch the lights on again
+  until the zone has been still, a sensor that was still sees somebody, or a button is pressed, so a sensor
+  stuck on motion leaves them off. The recipe's own orders are not taken for somebody at the switch:
+  a light it has just ordered on counts as on until it reports it, for 5 s at most, and an off
+  reported after that is a manual one; an off is not read as a manual one for 2 s after the
+  recipe's own. In override, "Motion detected but override mode active — ignoring" is logged once.
+  A button press switches the lights off (override) or on. "Inactive during
   day" keeps the lights off, on motion and at the start, while the root zone's `isDaylight` is
   true (sunrise + offset to sunset − offset, from the home's settings); with no location, or the
   clock not set, it is `null`, read as night. At every start it sets the lights to what the zone calls for (off with no
@@ -1728,7 +1735,7 @@ the wall clock.
   after the restart; a stop and start later begins empty. A file that is missing, cannot be read, is over 128 KB or is not an array
   is no state, an entry that is not whole or names no instance is dropped, and a state over its
   bound is dropped: the start never stops for it. The file is not in the `/backup` archive.
-- **Validation texts**: a refused setting answers Sowel's 1.1.2 text, the script's own `validate`
+- **Validation texts**: a refused setting answers Sowel's 1.1.4 text, the script's own `validate`
   running before the host's check of the slots: `Zone parameter is required`, `At least one light
   is required`, `At most 16 lights`, `Light equipment not found: <id>`, `Light "<name>" has no
   "state" order binding`, `Invalid duration format: <v>. Use e.g. "10m", "30s", "1h"`, `luxThreshold
@@ -1795,9 +1802,9 @@ texts and behaviour, version `1.0.0`, from the catalogue (or a signed file), or 
 ### Runs the motion-light-dimmable recipe
 
 `motion-light-dimmable` is a script recipe, the port of Sowel's `sowel-recipe-motion-light-dimmable`
-1.0.2 (`recipes/scripts/motion-light-dimmable.js`): Sowel's id, name, icon, settings (a slot may
+1.0.4 (`recipes/scripts/motion-light-dimmable.js`): Sowel's id, name, icon, settings (a slot may
 carry Sowel's `group`, served in the info, with the French `groups`), French texts, validation
-texts and behaviour, version `1.0.2`, from the catalogue (or a signed file), or on the Mac through
+texts and behaviour, version `1.0.4`, from the catalogue (or a signed file), or on the Mac through
 `--recipe-script recipes/scripts/motion-light-dimmable.js`. It is `motion-light`'s behaviour for
 dimmable lights (`light_dimmable` or `light_color`), with a brightness.
 
@@ -1811,8 +1818,9 @@ dimmable lights (`light_dimmable` or `light_color`), with a brightness.
   (`now().localTime`, its time zone: the one adaptation of Sowel's behaviour, which reads the
   server's clock). The brightness is chosen when the lights are switched on, not while they stay
   on. The off timer, the lux threshold, the safety auto-off, the daylight rule, the buttons and
-  the override are `motion-light`'s (the echo window is 5 s); a brightness reported with the
-  lights on, other than the one sent and after the window, puts the instance in override. While
+  the override are `motion-light`'s (the echo window of an off is 5 s too); a brightness reported
+  with the lights on, other than the one sent and more than 5 s after the recipe's own switch-on
+  or switch-off, puts the instance in override. While
   the clock is not set (the box before its first sync) `now().localTime` is `null` and no slot
   holds the time: the plain `brightness` is used.
 - **Validation texts** (Sowel's, in its order): those of `motion-light` for the zone, the lights
@@ -1820,7 +1828,7 @@ dimmable lights (`light_dimmable` or `light_color`), with a brightness.
   then `brightness must be between 1 and 254`, `Slot <n>: start, end, and brightness must all be
   provided or all omitted`, `slot<n>Start must be in HH:MM format`, `slot<n>End must be in HH:MM
   format`, `slot<n>Brightness must be between 1 and 254`.
-- **Bounds**: those of any script recipe; 4 instances use about 218 KB on the Mac.
+- **Bounds**: those of any script recipe; 4 instances use about 148 KB on the Mac.
 
 ### Runs the schedule-on-off recipe
 
@@ -1974,8 +1982,8 @@ same routes and from a room's page, with the same log, state and events.
   `min` or `max` is served without a decimal point (`0`, as Sowel's TypeScript recipes).
 - **What a script may do**: `on(slot, alias, fn)` when a data of an equipment of a slot is updated;
   `onZone(alias, fn)` at each change of its zone's aggregate (`motion`, `luminosity`,
-  `motionSensors`); `onMotionReport(fn)` at each report of a motion sensor of the zone, which
-  Sowel's draft does not have; `get(slot, alias)`; `order(slot, alias, value)`, to every enabled
+  `motionSensors`); `onMotionReport(fn)` at each report of a motion sensor of the zone (its
+  value, its equipment's id, whether it said motion before or `null`), which Sowel's draft does not have; `get(slot, alias)`; `order(slot, alias, value)`, to every enabled
   equipment of the slot, answering the ones refused (on a light, `state` and `brightness` cover every
   module: "A light on several modules is one light"); timers `after` (at least 100 ms), `every` (at
   least 1 s), `at("HH:MM")` in the home's time zone, `cancel`, at most 16; at most 32 handlers (`on`,

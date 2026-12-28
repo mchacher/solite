@@ -21,7 +21,7 @@ use solite_core::recipes::locked_host::Exclusive;
 use solite_core::recipes::runners::RecipeRunners;
 use solite_core::recipes::task::{RecipeTask, TaskClocks};
 
-/// The `motion-light` script recipe, Sowel's 1.1.2 (spec 046).
+/// The `motion-light` script recipe, Sowel's 1.1.4 (spec 046).
 pub const MOTION_LIGHT: &str = include_str!("../../../../recipes/scripts/motion-light.js");
 pub const T0: u64 = 1_795_252_323_120; // 2026-11-21T09:12:03.120Z
 pub const MINUTE: u64 = 60_000;
