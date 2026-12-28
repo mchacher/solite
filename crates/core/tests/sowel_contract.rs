@@ -1,6 +1,7 @@
 //! The Sowel contract check (spec 027, R1; spec 120): Solite's names and values are Sowel's, or a
 //! documented deviation, and its catalogue gives each category the type, unit and direction of
-//! Sowel's `src/shared/category-table.ts`. Three inputs:
+//! Sowel's `src/shared/category-table.ts`, and what each equipment type binds is what Sowel's
+//! `src/shared/equipment-contracts.ts` says, or a listed difference (spec 127). Three inputs:
 //!
 //! - the snapshot `contract/sowel-snapshot.json`, extracted from the Sowel repository (its
 //!   `src/shared/types.ts`, `src/core/timezone.ts`, its routes and its `home.*` keys) and checked
@@ -25,6 +26,7 @@ use serde_json::Value;
 use solite_core::api::{ROUTES, Reach, Request, Response, handle};
 use solite_core::devices::catalog::{DataSpec, OrderSpec};
 use solite_core::devices::{DeviceStatus, Devices, PowerSource, ValueType, catalog};
+use solite_core::equipments::contracts::CONTRACTS;
 use solite_core::equipments::{EquipmentFamily, EquipmentType, rules};
 use solite_core::home::Home;
 use solite_core::live::EngineEvent;
@@ -32,7 +34,7 @@ use solite_core::settings;
 
 mod category_table;
 
-use category_table::{Meaning, meanings};
+use category_table::{Contracts, Meaning, Points, contracts, meanings};
 
 // ---------------------------------------------------------------- the snapshot and its extractor
 
@@ -95,6 +97,9 @@ struct Snapshot {
     /// Sowel's `DATA_CATEGORIES` and `ORDER_CATEGORIES`: what each category means.
     data_meanings: BTreeMap<String, Meaning>,
     order_meanings: BTreeMap<String, Meaning>,
+    /// Sowel's `EQUIPMENT_CONTRACTS`; empty for a Sowel that has none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    contracts: Contracts,
 }
 
 /// The text with its `//` and `/* */` comments removed, string literals kept whole.
@@ -464,6 +469,17 @@ fn extract(repo: &Path) -> Result<Snapshot, String> {
     };
     let data_meanings = rules("DATA_CATEGORIES", "DataCategory")?;
     let order_meanings = rules("ORDER_CATEGORIES", "OrderCategory")?;
+    let file = "src/shared/equipment-contracts.ts";
+    let contracts = if repo.join(file).is_file() {
+        let out = contracts(&read(repo, file)?).map_err(|e| format!("{file}: {e}"))?;
+        // Sowel's record is exhaustive: a type the reader missed fails here.
+        if unions.get("EquipmentType") != Some(&out.keys().cloned().collect()) {
+            return Err(format!("{file}: does not list the values of EquipmentType"));
+        }
+        out
+    } else {
+        Contracts::new()
+    };
     let commit = fs::read_to_string(repo.join(".git/HEAD"))
         .ok()
         .and_then(|head| {
@@ -485,6 +501,7 @@ fn extract(repo: &Path) -> Result<Snapshot, String> {
         routes,
         data_meanings,
         order_meanings,
+        contracts,
     })
 }
 
@@ -551,6 +568,21 @@ fn differences(old: &Snapshot, new: &Snapshot) -> Vec<String> {
     set("events", &old.events, &new.events, &mut out);
     set("settings", &old.settings, &new.settings, &mut out);
     set("routes", &old.routes, &new.routes, &mut out);
+    if !new.contracts.is_empty() {
+        let empty = BTreeMap::new();
+        let types: BTreeSet<&String> = old.contracts.keys().chain(new.contracts.keys()).collect();
+        for kind in types {
+            let before = old.contracts.get(kind).unwrap_or(&empty);
+            let after = new.contracts.get(kind).unwrap_or(&empty);
+            let roles: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+            for role in roles {
+                let (was, is) = (before.get(role), after.get(role));
+                if was != is {
+                    out.push(format!("contract {kind}.{role}: {was:?} became {is:?}"));
+                }
+            }
+        }
+    }
     for (kind, old, new) in [
         ("data category", &old.data_meanings, &new.data_meanings),
         ("order category", &old.order_meanings, &new.order_meanings),
@@ -1412,7 +1444,7 @@ fn check_meaning(
     for category in VIRTUAL_CATEGORIES {
         let accepted = sowel
             .data_meanings
-            .get(category)
+            .get(&now("union DataCategory", category))
             .is_some_and(|m| m.types.iter().any(|t| t == "enum"));
         if !accepted {
             failures.insert(format!("virtual `{category}`: Sowel accepts no enum"));
@@ -1443,6 +1475,97 @@ fn check_meaning(
         }
     }
     failures.into_iter().collect()
+}
+
+/// The failures of the box's contracts against Sowel's (spec 127). A role the box has must read and
+/// accept what Sowel's role of the same name does, the former names translated; a role of Sowel's the
+/// box does not have, or one that differs, is in a row of **Contract differences** (types, roles,
+/// why), which must differ for each of its types and roles.
+fn check_contracts(sowel: &Snapshot, doc: &str) -> Vec<String> {
+    if sowel.contracts.is_empty() {
+        return Vec::new();
+    }
+    let former = former_names(doc);
+    let now = |kind: &str, categories: &[&str]| -> BTreeSet<String> {
+        categories
+            .iter()
+            .map(|category| {
+                former
+                    .iter()
+                    .find(|f| f.kind == kind && f.name == *category)
+                    .map_or_else(|| category.to_string(), |f| f.now.clone())
+            })
+            .collect()
+    };
+    let mut failures = Vec::new();
+    // What differs, and how, by type and role.
+    let mut found: BTreeMap<(String, String), String> = BTreeMap::new();
+    for contract in &CONTRACTS {
+        let kind = contract.kind.as_str().to_string();
+        let Some(theirs) = sowel.contracts.get(&kind) else {
+            failures.push(format!("contract {kind}: Sowel has none"));
+            continue;
+        };
+        for role in contract.roles {
+            // A role told by the device's keys alone has no category to compare.
+            if role.data.is_empty() && role.orders.is_empty() {
+                continue;
+            }
+            let mine = Points {
+                data: now("union DataCategory", role.data),
+                orders: now("union OrderCategory", role.orders),
+            };
+            let fits = theirs.get(role.role).is_some_and(|points| {
+                mine.data.is_subset(&points.data) && mine.orders.is_subset(&points.orders)
+            });
+            if !fits {
+                found.insert(
+                    (kind.clone(), role.role.to_string()),
+                    format!("{mine:?}, Sowel has {:?}", theirs.get(role.role)),
+                );
+            }
+        }
+        for role in theirs.keys() {
+            if !contract.roles.iter().any(|r| r.role == role) {
+                found.insert((kind.clone(), role.clone()), "missing in Solite".into());
+            }
+        }
+    }
+    let names = |cell: &str| -> Vec<String> {
+        cell.split(',')
+            .map(|n| n.trim().trim_matches('`').to_string())
+            .collect()
+    };
+    let mut listed = BTreeSet::new();
+    for row in tables(doc)
+        .remove("Contract differences")
+        .unwrap_or_default()
+    {
+        if row.len() < 3 || row[2].is_empty() {
+            failures.push(format!("Contract differences row {row:?}: no reason"));
+            continue;
+        }
+        for kind in names(&row[0]) {
+            for role in names(&row[1]) {
+                let pair = (kind.clone(), role);
+                if !found.contains_key(&pair) {
+                    failures.push(format!(
+                        "Contract differences row `{}` `{}`: Solite and Sowel agree (stale row)",
+                        pair.0, pair.1
+                    ));
+                }
+                listed.insert(pair);
+            }
+        }
+    }
+    for ((kind, role), what) in &found {
+        if !listed.contains(&(kind.clone(), role.clone())) {
+            failures.push(format!(
+                "contract {kind}.{role}: {what}, and no row in Contract differences"
+            ));
+        }
+    }
+    failures
 }
 
 /// The failures of one subset table against the code's list.
@@ -1557,6 +1680,7 @@ fn check_all(sowel: &Snapshot) -> Vec<String> {
         &catalog_orders(),
         &doc,
     ));
+    failures.extend(check_contracts(sowel, &doc));
     failures.extend(check_subset(&doc));
     failures
 }
@@ -1748,6 +1872,7 @@ fn tiny_sowel() -> Snapshot {
         routes: ["GET /api/v1/zones".to_string()].into_iter().collect(),
         data_meanings: BTreeMap::new(),
         order_meanings: BTreeMap::new(),
+        contracts: BTreeMap::new(),
     }
 }
 
@@ -2082,4 +2207,114 @@ fn a_difference_with_sowel_fails_in_strict_mode_only_and_names_itself() {
         "{failures:?}"
     );
     assert!(drift_failures(true, &differences(&old, &old)).is_empty());
+}
+
+/// A few contracts written as Sowel writes them.
+const CONTRACT_SAMPLE: &str = r#"
+const role = (name: string, data: readonly DataCategory[] | null) => ({ role: name });
+const ON_OFF = role("state", ["on_off_state"], ["toggle_power"], "required");
+const METERING = [reading("power", "power"), reading("energy", "energy")];
+const METER: EquipmentContract = {
+  roles: [reading("power", "power")],
+  offeredFor: ["energy"],
+};
+export const EQUIPMENT_CONTRACTS: Readonly<Record<EquipmentType, EquipmentContract>> = {
+  switch: { roles: [ON_OFF, ...METERING] },
+  thermostat: {
+    roles: [always("power", null, ["toggle_power"]), reading("power", "power")],
+    extras: "all",
+  },
+  energy_meter: METER,
+  main_energy_meter: { ...METER, offeredFor: ["energy"] },
+};
+"#;
+
+#[test]
+fn the_contracts_are_read_with_their_calls_constants_and_spreads() {
+    let read = contracts(CONTRACT_SAMPLE).unwrap();
+    let set =
+        |names: &[&str]| -> BTreeSet<String> { names.iter().map(|n| n.to_string()).collect() };
+    let points = |data: &[&str], orders: &[&str]| Points {
+        data: set(data),
+        orders: set(orders),
+    };
+    assert_eq!(
+        read["switch"]["state"],
+        points(&["on_off_state"], &["toggle_power"])
+    );
+    assert_eq!(read["switch"]["energy"], points(&["energy"], &[]));
+    // One alias for an order and a reading.
+    assert_eq!(
+        read["thermostat"]["power"],
+        points(&["power"], &["toggle_power"])
+    );
+    assert_eq!(read["main_energy_meter"], read["energy_meter"]);
+    assert_eq!(read.len(), 4);
+    let lost = CONTRACT_SAMPLE.replace("...METERING", "...METERS");
+    assert!(contracts(&lost).unwrap_err().contains("METERS"));
+}
+
+#[test]
+fn a_contract_that_differs_from_sowels_fails_unless_its_row_says_why() {
+    let sowel = snapshot();
+    let doc = subset_doc();
+    assert_eq!(check_contracts(&sowel, &doc), Vec::<String>::new());
+
+    // Sowel's switch no longer takes the on/off order: named, with the role.
+    let mut moved = sowel.clone();
+    let state = moved
+        .contracts
+        .get_mut("switch")
+        .and_then(|roles| roles.get_mut("state"))
+        .expect("Sowel's switch has a state");
+    state.orders.clear();
+    let failures = check_contracts(&moved, &doc);
+    assert!(
+        failures.len() == 1 && failures[0].starts_with("contract switch.state:"),
+        "{failures:?}"
+    );
+
+    // A role Sowel adds is told too.
+    let mut richer = sowel.clone();
+    richer
+        .contracts
+        .get_mut("sensor")
+        .expect("a sensor")
+        .insert("radon".into(), Points::default());
+    let failures = check_contracts(&richer, &doc);
+    assert!(
+        failures.len() == 1 && failures[0].contains("sensor.radon: missing in Solite"),
+        "{failures:?}"
+    );
+
+    // A row that says a difference there is none is stale; a row without a reason counts for nothing.
+    let stale = doc.replace("| `door` | `state` |", "| `door`, `switch` | `state` |");
+    let failures = check_contracts(&sowel, &stale);
+    assert!(
+        failures
+            .iter()
+            .any(|f| f.contains("row `switch` `state`: Solite and Sowel agree")),
+        "{failures:?}"
+    );
+    let row = doc
+        .lines()
+        .find(|line| line.starts_with("| `gate` | `state` |"))
+        .expect("the row of a gate's state");
+    let silent = doc.replace(row, "| `gate` | `state` | |");
+    let failures = check_contracts(&sowel, &silent);
+    assert!(
+        failures.iter().any(|f| f.contains("no reason")),
+        "{failures:?}"
+    );
+    assert!(
+        failures
+            .iter()
+            .any(|f| f.starts_with("contract gate.state:")),
+        "{failures:?}"
+    );
+
+    // A Sowel without contracts has nothing to compare.
+    let mut older = sowel;
+    older.contracts.clear();
+    assert!(check_contracts(&older, &doc).is_empty());
 }

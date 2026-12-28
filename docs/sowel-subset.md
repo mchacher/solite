@@ -14,7 +14,7 @@ recipes are checked against Sowel's interfaces (`ComputedDataEntry` among them) 
 real answers; they need no table.
 Solite has 31 of Sowel's equipment types, each accepted, stored and served, and Sowel's optional
 equipment fields are kept; the types and fields it does not have are listed in **Left out**, the
-names Sowel renamed in **Former names**.
+names Sowel renamed in **Former names**, what a type binds otherwise in **Contract differences**.
 
 The same test holds the device catalog to Sowel's category table (`src/shared/category-table.ts`,
 in the snapshot): each category's accepted types, its unit, what `true` says and what a quantity
@@ -273,7 +273,7 @@ accepted, stored and served, without rules. Recognition proposes the first eight
 | `pool_pump` | A pool pump on a relay: on/off; out of the light counts (spec 091) |
 | `pool_cover` | A pool cover on a shutter device: a position, the shutter's orders; its first data binding is the virtual `cover_state`; out of the shutter counts (spec 091) |
 | `vmc` | A two-speed ventilation on one or two on/off relays bound as `low` (required) and `high` (optional): its speed is off, V1 or V2, set by the logical order `speed` (below); candidate-based, its two roles are told by the order of the relays' keys, not by a category, as Sowel; picked by hand (spec 094, D120) |
-| `appliance` | A washing machine or a dryer on a plug: it binds `generic` and `energy`, no order; its tile shows its power and its state, on or off from the power; the job phase, progress and remaining time are not ported (spec 091) |
+| `appliance` | A washing machine or a dryer on a plug: it binds `generic`, `power` and `energy`, no order; its tile shows its power and its state, on or off from the power; the job phase, progress and remaining time are not ported (spec 091) |
 
 ### Virtual data bindings
 
@@ -375,6 +375,40 @@ catalog is held to.
 | ---- | ---- | ------------ | ----- |
 | union DataCategory | `light_state` | `on_off_state` | #237 |
 | union OrderCategory | `light_toggle` | `toggle_power` | #237 |
+| union DataCategory | `gate_state` | `opening_state` | #237 |
+| union DataCategory | `cover_state` | `opening_state` | #237 |
+
+The last two are of virtual bindings, which no device holds: Sowel's mirror of a box skips a binding
+without a device and derives its own, so neither name reaches it. The interface reads a gate's state under
+`opening_state` too (spec 127). The other names Sowel's spec 271 merged (`pool_water_temperature`,
+`home_battery_level`, `cycle_energy`, `display_wake`...) are given by no device of the box and written in no
+file.
+
+## Contract differences
+
+What a type binds here (`equipments::contracts`) and not in Sowel's `EQUIPMENT_CONTRACTS`, or the
+reverse, role by role: the contract test compares the categories each role reads and accepts, and every
+row must differ for each of its types and roles.
+
+| Types | Roles | Why |
+| ----- | ----- | --- |
+| `light_onoff`, `light_dimmable`, `light_color`, `heater`, `water_valve`, `pool_pump`, `vmc` | `power`, `energy` | In Sowel's spec 271 (FR2) and not in its table (D161) |
+| `thermostat` | `energy`, `humidity`, `battery` | As above |
+| `shutter`, `awning` | `battery` | As above |
+| `main_energy_meter`, `energy_production_meter` | `voltage`, `current` | As above |
+| `switch`, `water_heater` | `voltage`, `current` | By hand here: each takes one of the 32 series of the history (D145, D161) |
+| `switch`, `water_heater` | `solar`, `solar_state` | The second relay that the solar surplus drives, bound by hand in Sowel: the box has no such recipe |
+| `thermostat` | `state` | Here too: a boolean `power` reading takes it (`THERMOSTAT_STATE_ALIAS`), told by its type and not by a category |
+| `sensor` | `sensitivity` | No device of the box gives this setting |
+| `heater` | `pilot_wire_mode` | The pilot wire is not ported (D112) |
+| `water_valve` | `flow` | No device of the box gives this category |
+| `gate` | `state` | Virtual, derived on read (see "Virtual data bindings") |
+| `pool_cover` | `cover_state` | As above |
+| `pool_cover` | `state`, `position` | A pool cover of the box is a shutter device, with a shutter's orders |
+| `vmc` | `speed` | A logical order here (see "The `speed` order of a ventilation"), a computed reading in Sowel |
+| `pool_pump` | `runtime_daily` | Computed by Sowel from its history: not ported |
+| `door` | `state` | Its word is also read from a `generic` reading, Sowel's name of before |
+| `appliance` | `state`, `on`, `phase`, `progress`, `remaining_time`, `cycle_energy`, `cycle_water`, `door` | A connected machine's cycle: no Zigbee device of the box reports one, an appliance is a machine on a plug |
 
 ## Meaning deviations
 
