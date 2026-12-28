@@ -221,6 +221,10 @@ fn accumulate(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipment) {
     // A light counts once, per equipment: on when any of its channels is on.
     let mut has_light_state = false;
     let mut light_on = false;
+    // A shutter counts once too: one with two motors is one shutter, open when one of them is. The
+    // mean position stays per motor (Sowel, 1fea8672).
+    let mut has_shutter = false;
+    let mut shutter_open = false;
     for binding in &item.data_bindings {
         let Some((_, data)) = index.resolve(binding) else {
             continue;
@@ -260,11 +264,11 @@ fn accumulate(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipment) {
                 light_on |= active(value);
             }
             "shutter_position" if kind == EquipmentType::Shutter => {
-                sum.shutters_total += 1;
+                has_shutter = true;
                 if let Some(v) = value.as_f64() {
                     sum.shutter_position += v;
                     sum.shutter_positions += 1;
-                    sum.shutters_open += u32::from(v > 0.0);
+                    shutter_open |= v > 0.0;
                 }
             }
             _ => {}
@@ -273,6 +277,10 @@ fn accumulate(sum: &mut Sum, index: &Index<'_>, item: &StoredEquipment) {
     if has_light_state {
         sum.lights_total += 1;
         sum.lights_on += u32::from(light_on);
+    }
+    if has_shutter {
+        sum.shutters_total += 1;
+        sum.shutters_open += u32::from(shutter_open);
     }
 }
 

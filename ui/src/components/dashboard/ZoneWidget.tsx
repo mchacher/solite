@@ -28,6 +28,7 @@ import { LightBulbIcon, ShutterWidgetIcon, ThermometerIcon, MultiSensorIcon } fr
 import { shutterLevel } from "./widget-icons";
 import { WidgetCard } from "./WidgetCard";
 import { formatTemperature } from "../../lib/format";
+import { SENSOR_ALERT_LABELS, summarizeZoneSensors, zoneHasThermostatSwitch } from "./zone-sensors";
 import { equipmentsOfZoneFamily } from "./widget-zone";
 
 interface ZoneWidgetProps {
@@ -441,25 +442,29 @@ function ZoneHeatingWidget({
           ) : (
             <span className="text-title text-text-tertiary">{"\u2013"}</span>
           )}
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => onCommand(anyOn ? "allThermostatsPowerOff" : "allThermostatsPowerOn")}
-              disabled={commandLoading !== null}
-              className={`w-7 h-7 flex items-center justify-center rounded-sm transition-all duration-150 cursor-pointer border border-border bg-surface text-text-secondary active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed ${
-                anyOn
-                  ? "!border-heat/40 !text-heat !bg-heat/5 hover:!bg-heat/10"
-                  : "hover:border-primary/40 hover:text-primary hover:bg-primary/5"
-              }`}
-              title={anyOn ? t("controls.turnOff") : t("controls.turnOn")}
-            >
-              {commandLoading === "allThermostatsPowerOn" ||
-              commandLoading === "allThermostatsPowerOff" ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <Power size={14} strokeWidth={1.5} />
-              )}
-            </button>
-          </div>
+          {zoneHasThermostatSwitch(filteredEquipments) && (
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() =>
+                  onCommand(anyOn ? "allThermostatsPowerOff" : "allThermostatsPowerOn")
+                }
+                disabled={commandLoading !== null}
+                className={`w-7 h-7 flex items-center justify-center rounded-sm transition-all duration-150 cursor-pointer border border-border bg-surface text-text-secondary active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed ${
+                  anyOn
+                    ? "!border-heat/40 !text-heat !bg-heat/5 hover:!bg-heat/10"
+                    : "hover:border-primary/40 hover:text-primary hover:bg-primary/5"
+                }`}
+                title={anyOn ? t("controls.turnOff") : t("controls.turnOn")}
+              >
+                {commandLoading === "allThermostatsPowerOn" ||
+                commandLoading === "allThermostatsPowerOff" ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Power size={14} strokeWidth={1.5} />
+                )}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -497,54 +502,43 @@ function ZoneSensorsWidget({
   label: string;
   filteredEquipments: EquipmentWithDetails[];
 }) {
-  // Aggregate key sensor values: avg temperature, avg humidity
-  const aggregates = useMemo(() => {
-    const temps: number[] = [];
-    const humidities: number[] = [];
-
-    for (const eq of filteredEquipments) {
-      for (const b of eq.dataBindings) {
-        if (b.category === "temperature" && typeof b.value === "number") {
-          temps.push(b.value);
-        }
-        if (b.category === "humidity" && typeof b.value === "number") {
-          humidities.push(b.value);
-        }
-      }
-    }
-
-    const avg = (arr: number[]) =>
-      arr.length > 0 ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
-
-    return {
-      avgTemp: avg(temps),
-      avgHumidity: avg(humidities),
-    };
-  }, [filteredEquipments]);
+  const { t } = useTranslation();
+  const { alerts, avgTemp, avgHumidity } = useMemo(
+    () => summarizeZoneSensors(filteredEquipments),
+    [filteredEquipments],
+  );
 
   return (
     <ZoneWidgetCard label={label} empty={filteredEquipments.length === 0}>
       {/* Zone 2: Picto + Etat horizontal */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center h-[104px] my-auto">
         <div />
-        <MultiSensorIcon />
+        <MultiSensorIcon alert={alerts.length > 0} />
         <div className="flex flex-col items-start gap-1 pl-2">
-          {aggregates.avgTemp !== null && (
+          {alerts.map((alert) => (
+            <span
+              key={alert}
+              className="text-body font-semibold text-error leading-none whitespace-nowrap"
+            >
+              {t(SENSOR_ALERT_LABELS[alert])}
+            </span>
+          ))}
+          {avgTemp !== null && (
             <div className="flex items-baseline gap-0.5">
               <span className="text-title font-semibold text-text tabular-nums leading-none">
-                {formatTemperature(aggregates.avgTemp, { style: "compact" })}
+                {formatTemperature(avgTemp, { style: "compact" })}
               </span>
             </div>
           )}
-          {aggregates.avgHumidity !== null && (
+          {avgHumidity !== null && (
             <div className="flex items-baseline gap-0.5">
               <span className="text-body font-semibold text-text tabular-nums leading-none">
-                {Math.round(aggregates.avgHumidity)}
+                {Math.round(avgHumidity)}
               </span>
               <span className="text-caption font-medium text-text-tertiary">%</span>
             </div>
           )}
-          {aggregates.avgTemp === null && aggregates.avgHumidity === null && (
+          {alerts.length === 0 && avgTemp === null && avgHumidity === null && (
             <span className="text-title text-text-tertiary">{"\u2013"}</span>
           )}
         </div>

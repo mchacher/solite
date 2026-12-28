@@ -2,7 +2,14 @@
 // counts and the means over the zone and its sub-zones, the zone orders each control sends.
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { equipment as equipmentOf, mockApi, resetStores, zone } from "../../test-utils";
+import {
+  dataBinding,
+  equipment as equipmentOf,
+  mockApi,
+  orderBinding,
+  resetStores,
+  zone,
+} from "../../test-utils";
 import { ZoneWidget } from "./ZoneWidget";
 import { dimmable, light, sensor, shutter, thermostat, zoneWidget } from "./tile-fixtures";
 import type { EquipmentWithDetails, WidgetFamily } from "../../types";
@@ -13,6 +20,19 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+/** A thermostat its zone can switch: it has an order of category `toggle_power`. */
+const switched = (id: string, name: string, zoneId: string) => {
+  const th = thermostat(id, name, zoneId);
+  th.orderBindings.push(orderBinding(id, "power", "boolean", { category: "toggle_power" }));
+  return th;
+};
+/** A detector whose reading is this. */
+const detector = (id: string, category: "smoke" | "water_leak", value: unknown, extra = {}) =>
+  equipmentOf(id, id, "sensor", "z", {
+    dataBindings: [dataBinding(category, category, value, { equipmentId: id })],
+    ...extra,
+  });
 
 const flat = (text: string | null) => (text ?? "").replace(/[\u202f\u00a0]/g, " ");
 const rangeOf = (container: Element) =>
@@ -110,7 +130,7 @@ describe("the shutters tile", () => {
 describe("the heating tile", () => {
   it("shows the mean temperature and sends power on and off", async () => {
     const api = mockApi(orderRoutes(["allThermostatsPowerOn", "allThermostatsPowerOff"]));
-    const warm = thermostat("a", "A", "z");
+    const warm = switched("a", "A", "z");
     const cold = thermostat("b", "B", "sub", {
       dataBindings: [
         ...thermostat("b", "B", "sub").dataBindings.filter((b) => b.alias !== "temperature"),
@@ -127,7 +147,7 @@ describe("the heating tile", () => {
 
   it("sends the power off order when a thermostat is on", async () => {
     const api = mockApi(orderRoutes(["allThermostatsPowerOff"]));
-    const on = thermostat("a", "A", "z");
+    const on = switched("a", "A", "z");
     on.dataBindings.push({
       ...on.dataBindings[0],
       id: "db-state",
@@ -141,6 +161,13 @@ describe("the heating tile", () => {
     await vi.waitFor(() =>
       expect(api.count("POST /api/v1/zones/z/orders/allThermostatsPowerOff")).toBe(1),
     );
+  });
+
+  it("offers no Turn on when no thermostat has an order that switches it", () => {
+    const { container } = show("heating", [thermostat("a", "A", "z")]);
+    expect(flat(container.textContent)).toContain("20.5");
+    expect(screen.queryByTitle("Turn on")).toBeNull();
+    expect(screen.queryByTitle("Turn off")).toBeNull();
   });
 
   it("the setpoint stepper sends the zone's setpoint once", async () => {
@@ -162,6 +189,35 @@ describe("the sensors tile", () => {
     const text = flat(container.textContent);
     expect(text).toContain("12.6");
     expect(text).toContain("59");
+  });
+
+  it("tells a smoke alert, then a leak, before the values", () => {
+    const { container } = show("sensors", [
+      sensor("a", "A", "z"),
+      detector("leak", "water_leak", true),
+      detector("smoke", "smoke", true),
+    ]);
+    const text = flat(container.textContent);
+    expect(text.indexOf("Smoke")).toBeGreaterThan(-1);
+    expect(text.indexOf("Smoke")).toBeLessThan(text.indexOf("Water leak"));
+    expect(text.indexOf("Water leak")).toBeLessThan(text.indexOf("12.6"));
+    expect(container.querySelector("svg")!.getAttribute("class")).toContain("text-error");
+  });
+
+  it("a detector alone tells its alert, not a dash", () => {
+    const { container } = show("sensors", [detector("smoke", "smoke", true)]);
+    expect(flat(container.textContent)).toContain("Smoke");
+    expect(container.textContent).not.toContain("\u2013");
+  });
+
+  it.each([
+    ["all is well", false, {}],
+    ["it never reported", null, {}],
+    ["it is offline", true, { status: "offline" }],
+  ] as const)("tells no alert when %s", (_, value, extra) => {
+    const { container } = show("sensors", [detector("smoke", "smoke", value, extra)]);
+    expect(container.textContent).not.toContain("Smoke");
+    expect(container.querySelector("svg")!.getAttribute("class")).not.toContain("text-error");
   });
 });
 

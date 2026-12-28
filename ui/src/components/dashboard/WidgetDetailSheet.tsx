@@ -46,6 +46,7 @@ import { BottomSheet } from "./BottomSheet";
 import { CardModePills } from "./CardModePills";
 import { EQUIPMENT_ZONE_SEPARATOR } from "../../lib/zone-path";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
+import { SENSOR_ALERT_LABELS, summarizeZoneSensors, zoneHasThermostatSwitch } from "./zone-sensors";
 import {
   countsAsLit,
   dimmerSends,
@@ -550,23 +551,25 @@ function ZoneHeatingDetail({
         />
       )}
 
-      <button
-        onClick={() => onCommand(anyOn ? "allThermostatsPowerOff" : "allThermostatsPowerOn")}
-        disabled={commandLoading !== null}
-        className={`h-12 flex items-center justify-center gap-2 rounded-sm text-body font-medium transition-all cursor-pointer ${
-          anyOn
-            ? "bg-heat/10 text-heat border border-heat/30 hover:bg-heat/20"
-            : "bg-primary/10 text-primary border border-primary/30 hover:bg-primary/20"
-        }`}
-      >
-        {commandLoading === "allThermostatsPowerOn" ||
-        commandLoading === "allThermostatsPowerOff" ? (
-          <Loader2 size={18} className="animate-spin" />
-        ) : (
-          <Power size={18} strokeWidth={1.5} />
-        )}
-        {anyOn ? t("controls.turnOff") : t("controls.turnOn")}
-      </button>
+      {zoneHasThermostatSwitch(equipments) && (
+        <button
+          onClick={() => onCommand(anyOn ? "allThermostatsPowerOff" : "allThermostatsPowerOn")}
+          disabled={commandLoading !== null}
+          className={`h-12 flex items-center justify-center gap-2 rounded-sm text-body font-medium transition-all cursor-pointer ${
+            anyOn
+              ? "bg-heat/10 text-heat border border-heat/30 hover:bg-heat/20"
+              : "bg-primary/10 text-primary border border-primary/30 hover:bg-primary/20"
+          }`}
+        >
+          {commandLoading === "allThermostatsPowerOn" ||
+          commandLoading === "allThermostatsPowerOff" ? (
+            <Loader2 size={18} className="animate-spin" />
+          ) : (
+            <Power size={18} strokeWidth={1.5} />
+          )}
+          {anyOn ? t("controls.turnOff") : t("controls.turnOn")}
+        </button>
+      )}
     </div>
   );
 }
@@ -576,45 +579,42 @@ function ZoneHeatingDetail({
 // ============================================================
 
 function ZoneSensorsDetail({ equipments }: { equipments: EquipmentWithDetails[] }) {
-  const aggregates = useMemo(() => {
-    const temps: number[] = [];
-    const humidities: number[] = [];
-    for (const eq of equipments) {
-      for (const b of eq.dataBindings) {
-        if (b.category === "temperature" && typeof b.value === "number") temps.push(b.value);
-        if (b.category === "humidity" && typeof b.value === "number") humidities.push(b.value);
-      }
-    }
-    const avg = (arr: number[]) =>
-      arr.length > 0 ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
-    return { avgTemp: avg(temps), avgHumidity: avg(humidities) };
-  }, [equipments]);
+  const { t } = useTranslation();
+  const { alerts, avgTemp, avgHumidity } = useMemo(
+    () => summarizeZoneSensors(equipments),
+    [equipments],
+  );
 
   if (equipments.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex justify-center">
-        <MultiSensorIcon />
+        <MultiSensorIcon alert={alerts.length > 0} />
       </div>
       <div className="flex flex-col items-center gap-2">
-        {aggregates.avgTemp !== null && (
+        {alerts.map((alert) => (
+          <span key={alert} className="text-title font-semibold text-error leading-none">
+            {t(SENSOR_ALERT_LABELS[alert])}
+          </span>
+        ))}
+        {avgTemp !== null && (
           <div className="flex items-baseline gap-1">
             <span className="text-display font-semibold text-text tabular-nums leading-none">
-              {formatNumber(aggregates.avgTemp, { decimals: 1 })}
+              {formatNumber(avgTemp, { decimals: 1 })}
             </span>
             <span className="text-body font-medium text-text-tertiary">°C</span>
           </div>
         )}
-        {aggregates.avgHumidity !== null && (
+        {avgHumidity !== null && (
           <div className="flex items-baseline gap-1">
             <span className="text-title font-semibold text-text tabular-nums leading-none">
-              {Math.round(aggregates.avgHumidity)}
+              {Math.round(avgHumidity)}
             </span>
             <span className="text-body font-medium text-text-tertiary">%</span>
           </div>
         )}
-        {aggregates.avgTemp === null && aggregates.avgHumidity === null && (
+        {alerts.length === 0 && avgTemp === null && avgHumidity === null && (
           <span className="text-title text-text-tertiary">{"\u2013"}</span>
         )}
       </div>
