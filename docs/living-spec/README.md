@@ -1337,6 +1337,26 @@ enabled and disabled (see "Shows the home in the browser").
   equipment's fields take at most 1024 bytes of JSON, all equipments' 8192: past either, 400
   `Equipment fields too large (1024 bytes each, 8192 in all)`; at load, a field of the wrong shape
   or past a bound is dropped with a warning.
+- **A light on several modules is one light** (spec 122, Sowel's rule). A module of a
+  `light_onoff`, `light_dimmable` or `light_color` equipment is a device's `light_toggle` /
+  `toggle_power` order (the button) or its numeric `set_brightness` one (the slider), one per alias.
+  With two modules or more, the light is on when one of them is, on every surface (page, row, tile,
+  sheet, phone, the room's card) and in a recipe's `get(slot, "state")`; a module's reading is the
+  data of the same device and key as its order, else that device's only `light_state`; an offline
+  module's reading is left out unless all are offline; with no reading that says on or off, the
+  light is read as its first binding (a dash when unknown). One press, or a recipe's
+  `order(slot, "state", "ON" | "OFF")`, sends the same target to every module, the first one first
+  on an ON and last on an OFF. The slider, or a recipe's `order(slot, "brightness", v)`, keeps the
+  first dimmer's scale and value and gives each other dimmer the same share of its own scale, never
+  its minimum when the share is above 0. Every module is tried: when one refuses, the others have
+  their order and the first failure is shown (a recipe's call answers it). A mode, a button action
+  or an API client that names one alias drives that one. **The plug that meters the light** is not a
+  module: when the light's orders come from two devices or more, a device that measures (power,
+  energy, voltage or current) and takes no brightness, colour or colour temperature order is the
+  plug, unless every device of the light is such a relay; its on/off order binding is served with
+  `ofPlug: true` (Sowel's field). When the light's first on/off order is the plug's, the light is
+  read and driven by its first bindings alone. A light with one module sends one order and reads its
+  first binding.
 - **Proposals**: from a paired device's data and orders, the core proposes an equipment type and
   its bindings, with Sowel's binding rules (every data and order the type may bind; the
   interface's form instead binds one channel of a lighting relay or shutter, Sowel's candidates).
@@ -1411,7 +1431,8 @@ enabled and disabled (see "Shows the home in the browser").
   order to every enabled equipment of the zone and of the zones under it, as Sowel's
   `executeZoneOrder`, and answers 200 `{"executed": n, "errors": n}`. The keys and what they send:
   `allLightsOn` / `allLightsOff` (lights; `ON` / `OFF` on every `light_toggle` binding),
-  `allLightsBrightness` (dimmable and colour lights; `set_brightness`, the value from the body),
+  `allLightsBrightness` (dimmable and colour lights; `set_brightness`, the value from the body,
+  to every dimmer of a light, each at its share: see "A light on several modules is one light"),
   `allShuttersOpen` / `allShuttersStop` / `allShuttersClose` (shutters; the first `shutter_move`;
   `OPEN`, `STOP`, `CLOSE`), `allAwningsRetract` / `allAwningsStop` / `allAwningsExtend` (awnings; the
   same `shutter_move` and values: an awning is no shutter and a shutter no awning) and
@@ -1930,7 +1951,8 @@ same routes and from a room's page, with the same log, state and events.
   `onZone(alias, fn)` at each change of its zone's aggregate (`motion`, `luminosity`,
   `motionSensors`); `onMotionReport(fn)` at each report of a motion sensor of the zone, which
   Sowel's draft does not have; `get(slot, alias)`; `order(slot, alias, value)`, to every enabled
-  equipment of the slot, answering the ones refused; timers `after` (at least 100 ms), `every` (at
+  equipment of the slot, answering the ones refused (on a light, `state` and `brightness` cover every
+  module: "A light on several modules is one light"); timers `after` (at least 100 ms), `every` (at
   least 1 s), `at("HH:MM")` in the home's time zone, `cancel`, at most 16; at most 32 handlers (`on`,
   `onZone` and `onMotionReport` together; the 33rd answers `Too many handlers (at most 32)`); the distinct aliases of `on` hold at most 512 bytes in all; `now()` (`time`, the home's time of day `localTime` as `HH:MM` in its time zone (UTC when it has none, `null` while the clock is not set) and its weekday `localWeekday` (0 = Sunday, as `Date.getDay()`, `null` then too), and the sun);
   `state.set/get/delete` (at most 512 bytes, served as the instance's `state`, kept in memory only: it goes when the instance stops, as Sowel's `stop()` clears it, and a script has no stop hook); `log`, `log.warn`,

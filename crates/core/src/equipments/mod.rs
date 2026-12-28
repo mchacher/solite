@@ -5,6 +5,7 @@
 
 pub mod door;
 mod extras;
+pub mod light_modules;
 pub mod measure;
 pub mod propose;
 pub mod rules;

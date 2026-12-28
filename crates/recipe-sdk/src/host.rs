@@ -40,6 +40,24 @@ pub trait Host {
     }
     /// Sends `value` through that one order binding of that equipment.
     fn order(&self, equipment: &str, binding: &str, value: &Value) -> OrderStatus;
+
+    /// Whether one module of a light on several modules is on (spec 122). `None` for any other
+    /// equipment, or with no reading: the caller then keeps its own rule.
+    fn light_on(&self, _equipment: &str) -> Option<bool> {
+        None
+    }
+
+    /// What an order to `binding` becomes on a light on several modules (spec 122): the binding
+    /// and the value of each send, in their order, at most the equipment's bindings. `None`: the
+    /// order itself and nothing else.
+    fn light_sends(
+        &self,
+        _equipment: &str,
+        _binding: &str,
+        _value: &Value,
+    ) -> Option<Vec<(String, Value)>> {
+        None
+    }
     /// A line for the instance's log.
     fn log(&self, level: Level, message: &str);
 }

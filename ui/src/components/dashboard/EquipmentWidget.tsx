@@ -33,6 +33,7 @@ import { vmcSpeedOf } from "../equipments/vmcSpeed";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { formatTemperature, EMPTY } from "../../lib/format";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
+import { dimmerSends, lightIsOn, sendAll, switchSends } from "../../lib/light-modules";
 import {
   LightBulbIcon,
   ShutterWidgetIcon,
@@ -213,7 +214,8 @@ function LightEquipmentWidget({
   const stateBinding = equipment.dataBindings.find(
     (db) => db.alias === "state" || db.category === "light_state",
   );
-  const relay = relayValue(stateBinding?.value);
+  // A light on several modules is on when one of them is (spec 122).
+  const relay = lightIsOn(equipment) ?? relayValue(stateBinding?.value);
   const isOn = relay === true;
 
   const brightnessBinding = equipment.dataBindings.find(
@@ -249,14 +251,19 @@ function LightEquipmentWidget({
       const offVal = toggleBinding.enumValues?.find((v) => /^off$/i.test(v)) ?? "OFF";
       const value =
         toggleBinding.type === "boolean" && alias !== "state" ? !isOn : isOn ? offVal : onVal;
-      await onExecuteOrder(alias, value);
+      await sendAll(switchSends(equipment, { alias, value }, !isOn), onExecuteOrder);
     } finally {
       setExecuting(false);
     }
   };
 
   const handleBrightnessCommit = () =>
-    slider.onCommit((v) => onExecuteOrder(brightnessOrder?.alias ?? "brightness", v));
+    slider.onCommit((v) =>
+      sendAll(
+        dimmerSends(equipment, { alias: brightnessOrder?.alias ?? "brightness", value: v }),
+        onExecuteOrder,
+      ),
+    );
 
   const canToggle = hasToggle && equipment.enabled;
 

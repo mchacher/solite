@@ -150,6 +150,19 @@ impl<H: HomeAccess> Host for LockedHost<'_, H> {
         self.short(|host| host.order(equipment, binding, value))
     }
 
+    fn light_on(&self, equipment: &str) -> Option<bool> {
+        self.short(|host| host.light_on(equipment))
+    }
+
+    fn light_sends(
+        &self,
+        equipment: &str,
+        binding: &str,
+        value: &Value,
+    ) -> Option<Vec<(String, Value)>> {
+        self.short(|host| host.light_sends(equipment, binding, value))
+    }
+
     fn log(&self, level: Level, message: &str) {
         self.lines.borrow_mut().push((level, message.to_string()));
     }

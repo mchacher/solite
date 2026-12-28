@@ -64,6 +64,7 @@ import { MeasurePanel } from "./MeasurePanel";
 import { EquipmentForm } from "./EquipmentForm";
 import { EquipmentStatusBadge } from "./EquipmentStatusBadge";
 import { LightControl } from "./LightControl";
+import { lightIsOn } from "../../lib/light-modules";
 import { HeaterControl } from "./HeaterControl";
 import { AppliancePanel } from "./AppliancePanel";
 import { GateControl } from "./GateControl";
@@ -333,7 +334,7 @@ export function EquipmentDetailPage({
         <div className="flex items-center gap-3 min-w-0">
           <div
             aria-hidden="true"
-            className={`w-10 h-10 shrink-0 rounded-md flex items-center justify-center ${tileClasses(familyOf(equipment), relayStateOn(equipment.dataBindings))}`}
+            className={`w-10 h-10 shrink-0 rounded-md flex items-center justify-center ${tileClasses(familyOf(equipment), lightIsOn(equipment) ?? relayStateOn(equipment.dataBindings))}`}
           >
             {TYPE_ICONS[equipment.type] ?? <Box size={18} strokeWidth={1.5} />}
           </div>

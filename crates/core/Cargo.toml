@@ -188,5 +188,9 @@ name = "watch_hooks"
 required-features = ["watch-hooks"]
 
 [[test]]
+name = "light_modules"
+required-features = ["script-recipes"]
+
+[[test]]
 name = "shim_golden"
 required-features = ["script-recipes"]

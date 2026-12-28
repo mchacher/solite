@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use serde::{Serialize, Serializer};
 
 use super::status::{self, EquipmentStatus, Reading, StatusReason};
-use super::{DataBinding, Equipment, EquipmentType, OrderBinding, StoredEquipment};
+use super::{DataBinding, Equipment, EquipmentType, OrderBinding, StoredEquipment, light_modules};
 use crate::devices::{
     Device, DeviceData, DeviceOrder, Devices, Id, ValueType, format_iso, iso_option,
 };
@@ -134,6 +134,10 @@ struct OrderValue<'a> {
     min: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max: Option<i64>,
+    /// Sowel's `ofPlug`: the relay of the plug that meters this light (spec 122), absent
+    /// otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    of_plug: bool,
 }
 
 /// The gate's state (Sowel's `deriveGateState`), from every `contact_door` binding (`true` is
@@ -327,6 +331,7 @@ impl Serialize for OrderList<'_> {
                 category: order.category.as_deref(),
                 min: order.min,
                 max: order.max,
+                of_plug: light_modules::of_plug(self.devices, self.item, binding),
             })
         }))
     }

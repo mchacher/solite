@@ -16,6 +16,7 @@ use solite_recipe_sdk::{
 
 use crate::devices::Id;
 use crate::equipments::StoredEquipment;
+use crate::equipments::light_modules;
 use crate::home::Home;
 use crate::orders::{OrderRequest, OrderSource, commands_for};
 
@@ -200,6 +201,38 @@ impl Host for NativeHost<'_> {
             return OrderStatus::QueueFull;
         }
         OrderStatus::Sent
+    }
+
+    fn light_on(&self, equipment: &str) -> Option<bool> {
+        light_modules::light_is_on(&self.home.devices, self.home.equipments().get(equipment)?)
+    }
+
+    fn light_sends(
+        &self,
+        equipment: &str,
+        binding: &str,
+        value: &Value,
+    ) -> Option<Vec<(String, Value)>> {
+        let devices = &self.home.devices;
+        let item = self.home.equipments().get(equipment)?;
+        let id = Id::parse(binding)?;
+        let first = item.order_bindings.iter().find(|b| b.id == id)?;
+        let (_, order) = devices.order_of(&first.device_order_id)?;
+        let sends = if order.category.as_deref() == Some("set_brightness") {
+            light_modules::dimmer_sends(devices, item, &first.alias, value)
+        } else {
+            light_modules::switch_sends(devices, item, &first.alias, value)
+        }?;
+        // A send names an alias: every binding under it, as an order of the API reaches them.
+        let mut list = Vec::new();
+        for (alias, value) in sends {
+            for binding in &item.order_bindings {
+                if &*binding.alias == alias && !light_modules::of_plug(devices, item, binding) {
+                    list.push((binding.id.to_string(), value.clone()));
+                }
+            }
+        }
+        Some(list)
     }
 
     fn log(&self, level: Level, message: &str) {

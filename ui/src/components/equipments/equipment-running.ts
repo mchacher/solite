@@ -7,6 +7,7 @@ import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { isHeaterRunning, resolveHeaterState } from "../../lib/heater-contract";
 import { relayStateOn } from "./bindingUtils";
 import { vmcSpeedOf } from "./vmcSpeed";
+import { lightIsOn } from "../../lib/light-modules";
 
 /**
  * Spec 208 (FR4): the equipment is running now, its tile takes the full colour of its family. Each
@@ -23,7 +24,8 @@ export function isRunning(equipment: EquipmentWithDetails): boolean {
     case "water_valve":
     case "pool_pump":
     case "water_heater":
-      return relayStateOn(bindings);
+      // A light on several modules runs when one of them does (spec 122).
+      return lightIsOn(equipment) ?? relayStateOn(bindings);
     // Spec 217 in Sowel: the comfort mode, the relay off. A relay with no reading is unknown, so
     // not running (#1331).
     case "heater":
