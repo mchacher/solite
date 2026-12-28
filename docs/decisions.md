@@ -3860,7 +3860,10 @@ states and no order (issue 234).
 - **Decided**: the contracts have these readings (the table is in spec 127, R3). An equipment that exists
   changes only when its owner accepts the missing bindings. On a relay with several outputs, the
   power and energy of the whole module go to no equipment on one output; a ventilation on both outputs
-  has them. `voltage` and `current` are bound on the main
+  has them. A heater does not take what its relay measures, which drives the pilot wire. A type whose job
+  is not to measure leaves out the power and energy of a device when another equipment reads one of them.
+  An order with a category other than an on/off is told by it, not by its key. These rules are those of
+  Sowel's `binding-plan.ts`. `voltage` and `current` are bound on the main
   and the production meter only, whose number is one each. A meter made on purpose that finds no
   place takes that of the last light, relay, pump, ventilation, valve or thermostat counted; the types that
   could already be counted by a rule keep the order of D121.

@@ -23,9 +23,12 @@ of the engine's memory does not move.
 | Module | Scenario | Expected |
 | ------ | -------- | -------- |
 | binding_plans | The 600 plans of the example devices, before and after the table | Equal but for the three of R2 |
-| binding_plans | The same before and after R3 | None loses a binding |
+| binding_plans | The same before and after R3 | Six lose the motor's order bound to a heater, a water heater or a valve; no other loses a binding |
 | binding_plans | The table and the interface's file | Equal |
 | propose, bindingUtils | A metering relay with two outputs, each type | No power on one output; the ventilation has it |
+| propose, bindingUtils | A heater on a metering relay, then on a meter | No power, then the meter's |
+| bindingUtils | A relay whose energy a meter reads, made a light, then a plug | No power nor energy, then both |
+| rules, bindingUtils | The `state` order of a motor, on a heater | Not bound |
 | propose, bindingUtils | A device that measures and takes no command | Nothing for a plug or a shutter |
 | propose | A door's word by the category `opening_state` | Bound as `state` |
 | energy_counters | Five places taken, a meter made; then a plug | The last light gives its place; the plug has none |

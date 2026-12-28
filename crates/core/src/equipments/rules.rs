@@ -35,9 +35,16 @@ pub fn own_reading(kind: EquipmentType, category: &str) -> bool {
         .any(|r| r.own_key && r.data.contains(&category))
 }
 
-/// The order keys a type may bind (a thermostat binds every order its device has).
-pub fn relevant_order(kind: EquipmentType, key: &str) -> bool {
-    takes(kind, |e| e == Besides::All) || roles(kind).iter().any(|r| r.keys.contains(&key))
+/// The orders a type may bind by their key (a thermostat binds every order its device has). A key
+/// speaks for an order without a category, or for an on/off: the `state` of a shutter's module is no
+/// command of a heater, as Sowel.
+pub fn relevant_order(kind: EquipmentType, key: &str, category: Option<&str>) -> bool {
+    let by_key = matches!(
+        category,
+        None | Some("generic" | "light_toggle" | "toggle_power")
+    );
+    takes(kind, |e| e == Besides::All)
+        || by_key && roles(kind).iter().any(|r| r.keys.contains(&key))
 }
 
 /// Which categories `resolve_alias` reads: those of the data or those of the orders.

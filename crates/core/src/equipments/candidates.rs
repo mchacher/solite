@@ -59,7 +59,7 @@ fn on_off_channels<'a>(data: &'a [DeviceData], orders: &'a [DeviceOrder]) -> Vec
 /// An order that can trigger a gate (Sowel's `isGateTriggerOrder`).
 fn is_gate_trigger(order: &DeviceOrder) -> bool {
     rules::is_on_off_order(order)
-        || rules::relevant_order(EquipmentType::Gate, &order.key)
+        || rules::relevant_order(EquipmentType::Gate, &order.key, None)
         || order.category.as_deref() == Some("gate_trigger")
 }
 
@@ -84,7 +84,7 @@ pub fn candidates<'a>(
         }
         EquipmentType::LightDimmable | EquipmentType::LightColor => {
             // An on/off order, with the brightness orders and the data of the same keys, and for a
-            // colour light the colour temperature (its data too) and colour orders.
+            // colour light the colour temperature and the colour, both ways.
             let is_temp =
                 |key: &str| key.contains("color_temp") || key.contains("color_temperature");
             let mut channels = on_off_channels(data, orders);
@@ -94,14 +94,13 @@ pub fn candidates<'a>(
                     channel.data_keys.extend(data_key(data, &order.key));
                 }
                 if kind == EquipmentType::LightColor {
-                    for order in orders.iter().filter(|o| is_temp(&o.key)) {
+                    let is_colour =
+                        |key: &str| key == "color" || (key.contains("color_") && !is_temp(key));
+                    let temperature = orders.iter().filter(|o| is_temp(&o.key));
+                    for order in temperature.chain(orders.iter().filter(|o| is_colour(&o.key))) {
                         channel.order_keys.push(&order.key);
                         channel.data_keys.extend(data_key(data, &order.key));
                     }
-                    let colour = orders.iter().filter(|o| {
-                        o.key == "color" || (o.key.contains("color_") && !is_temp(&o.key))
-                    });
-                    channel.order_keys.extend(colour.map(|o| &*o.key));
                 }
             }
             channels

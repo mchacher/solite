@@ -392,11 +392,7 @@ row must differ for each of its types and roles.
 
 | Types | Roles | Why |
 | ----- | ----- | --- |
-| `light_onoff`, `light_dimmable`, `light_color`, `heater`, `water_valve`, `pool_pump`, `vmc` | `power`, `energy` | In Sowel's spec 271 (FR2) and not in its table (D161) |
-| `thermostat` | `energy`, `humidity`, `battery` | As above |
-| `shutter`, `awning` | `battery` | As above |
-| `main_energy_meter`, `energy_production_meter` | `voltage`, `current` | As above |
-| `switch`, `water_heater` | `voltage`, `current` | By hand here: each takes one of the 32 series of the history (D145, D161) |
+| `light_onoff`, `light_dimmable`, `light_color`, `switch`, `thermostat`, `heater`, `water_heater`, `water_valve`, `pool_pump`, `vmc`, `energy_meter`, `appliance` | `voltage`, `current` | By hand here: each takes one of the 32 series of the history (D145, D161). The main and the production meters have them |
 | `switch`, `water_heater` | `solar`, `solar_state` | The second relay that the solar surplus drives, bound by hand in Sowel: the box has no such recipe |
 | `thermostat` | `state` | Here too: a boolean `power` reading takes it (`THERMOSTAT_STATE_ALIAS`), told by its type and not by a category |
 | `sensor` | `sensitivity` | No device of the box gives this setting |
@@ -404,7 +400,6 @@ row must differ for each of its types and roles.
 | `water_valve` | `flow` | No device of the box gives this category |
 | `gate` | `state` | Virtual, derived on read (see "Virtual data bindings") |
 | `pool_cover` | `cover_state` | As above |
-| `pool_cover` | `state`, `position` | A pool cover of the box is a shutter device, with a shutter's orders |
 | `vmc` | `speed` | A logical order here (see "The `speed` order of a ventilation"), a computed reading in Sowel |
 | `pool_pump` | `runtime_daily` | Computed by Sowel from its history: not ported |
 | `door` | `state` | Its word is also read from a `generic` reading, Sowel's name of before |

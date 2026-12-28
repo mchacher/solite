@@ -1,7 +1,8 @@
 //! Reads Sowel's `src/shared/category-table.ts` (its spec 268), what each category means, and its
 //! `src/shared/equipment-contracts.ts` (its spec 271), the roles of each equipment type, as the
 //! snapshot keeps them (specs 120 and 127). Only the literals the two are written with are
-//! understood: objects, arrays, spreads of a constant, calls, strings and words.
+//! understood: objects, arrays, spreads of a constant, calls, strings, words, and the two ways Sowel
+//! derives a list of roles from another (`Parser::derived`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -97,11 +98,52 @@ impl Parser<'_> {
         self.take('.');
         self.take('.');
         let name = self.word();
+        if let Some(derived) = self.derived(&name)? {
+            return Ok(Some(derived));
+        }
         self.constants
             .get(&name)
             .cloned()
             .map(Some)
             .ok_or_else(|| format!("unknown spread ...{name}"))
+    }
+
+    /// The list `name` makes from a constant one: `LIST.map(...)` that only marks each role
+    /// `ownUse`, or `LIST.filter(...)` that leaves one role out. Anything else done to a constant
+    /// is refused, not guessed; `None` when `name` is no method of a constant.
+    fn derived(&mut self, name: &str) -> Result<Option<Literal>, String> {
+        let Some((list, method)) = name.split_once('.') else {
+            return Ok(None);
+        };
+        let Some(Literal::Array(roles)) = self.constants.get(list) else {
+            return Ok(None);
+        };
+        let mut depth = 0;
+        let mut written = String::new();
+        while let Some(c) = self.peek() {
+            self.at += 1;
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            written.push(c);
+            if depth == 0 {
+                break;
+            }
+        }
+        if method == "map" && written == "((r):ContractRole=>({...r,ownUse:true}))" {
+            return Ok(Some(Literal::Array(roles.clone())));
+        }
+        let left_out = written
+            .strip_prefix("((r)=>r.role!==\"")
+            .and_then(|rest| rest.strip_suffix("\")"));
+        match left_out {
+            Some(role) if method == "filter" => {
+                let kept = roles.iter().filter(|r| match r {
+                    Literal::Call(_, args) => text_of(args.first()).as_deref() != Some(role),
+                    _ => true,
+                });
+                Ok(Some(Literal::Array(kept.cloned().collect())))
+            }
+            _ => Err(format!("{list}.{method}{written} is not understood")),
+        }
     }
 
     fn items(&mut self, end: char) -> Result<Vec<Literal>, String> {
@@ -158,6 +200,9 @@ impl Parser<'_> {
                 let word = self.word();
                 if word.is_empty() {
                     return Err(format!("no value near position {}", self.at));
+                }
+                if let Some(derived) = self.derived(&word)? {
+                    return Ok(derived);
                 }
                 if self.take('(') {
                     return Ok(Literal::Call(word, self.items(')')?));

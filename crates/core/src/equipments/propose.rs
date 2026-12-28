@@ -125,7 +125,8 @@ fn push(bindings: &mut Vec<(Id, Alias)>, id: Id, base: &str) {
 /// - any other type takes what its rules allow (`rules`); a one-output type on several outputs
 ///   takes none of the other outputs', and a water heater its output's alone.
 ///
-/// A device with several channels counts them together: no equipment takes its readings (D161).
+/// A device with several channels counts them together: no equipment takes its readings (D161). Nor
+/// does a heater those of its relay.
 pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&str>) -> Proposal {
     let by_channel = candidates::candidate_based(kind);
     let mut others = if by_channel || candidates::one_output(kind) {
@@ -137,7 +138,10 @@ pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&st
         let chosen = others.iter().position(|c| Some(c.id) == channel);
         others.remove(chosen.unwrap_or(0))
     });
-    let shared = !others.is_empty();
+    // What a relay with several outputs measures belongs to none of them, and what a heater's relay
+    // measures is not the radiator: it only drives the pilot wire.
+    let shared = !others.is_empty()
+        || kind == EquipmentType::Heater && device.orders.iter().any(rules::is_on_off_order);
     let channel_found = output.is_some();
     if by_channel {
         others.clear();
@@ -191,7 +195,8 @@ pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&st
             in_orders(&item.key)
         } else {
             !others.iter().any(|c| c.order_keys.contains(&&*item.key))
-                && (in_orders(&item.key) || (!alone && rules::relevant_order(kind, &item.key)))
+                && (in_orders(&item.key)
+                    || (!alone && rules::relevant_order(kind, &item.key, item.category.as_deref())))
         };
         if !taken {
             continue;

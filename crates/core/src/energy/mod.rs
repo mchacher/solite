@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::devices::{Devices, Id, MAX_DELTA_WH, format_iso, parse_iso};
+use crate::equipments::contracts;
 use crate::equipments::{ComputedDataEntry, EquipmentType, Equipments};
 use crate::home::CLOCK_SET_AFTER_MS;
 use crate::settings::tz::TimeZone;
@@ -244,21 +245,10 @@ fn kind_of(equipments: &Equipments, id: &Id) -> Option<EquipmentType> {
 /// Whether an equipment gives its place to a meter that finds none: what comes with an `energy`
 /// because its device measures it, not because its owner made a meter (spec 127, D161).
 fn gives_way(kind: Option<EquipmentType>) -> bool {
-    use EquipmentType::*;
-    matches!(
-        kind,
-        Some(
-            LightOnoff
-                | LightDimmable
-                | LightColor
-                | Switch
-                | Heater
-                | WaterValve
-                | PoolPump
-                | Vmc
-                | Thermostat
-        )
-    )
+    kind.is_some_and(|kind| {
+        kind == EquipmentType::Switch
+            || contracts::of(kind).is_some_and(|c| c.roles.iter().any(|r| r.own_use))
+    })
 }
 
 /// The tracked meters and what is known about the writing and the sending of their counters.

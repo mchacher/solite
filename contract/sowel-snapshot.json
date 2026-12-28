@@ -1,5 +1,5 @@
 {
-  "commit": "346b6fd0",
+  "commit": "44e84b02",
   "unions": {
     "DataCategory": [
       "action",
@@ -1596,6 +1596,11 @@
   },
   "contracts": {
     "appliance": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
       "cycle_energy": {
         "data": [
           "session_energy"
@@ -1645,9 +1650,19 @@
         "data": [
           "appliance_state"
         ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
       }
     },
     "awning": {
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      },
       "position": {
         "data": [
           "shutter_position"
@@ -1867,6 +1882,11 @@
       }
     },
     "energy_meter": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
       "energy": {
         "data": [
           "energy"
@@ -1875,10 +1895,20 @@
       "power": {
         "data": [
           "power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
         ]
       }
     },
     "energy_production_meter": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
       "energy": {
         "data": [
           "energy"
@@ -1887,6 +1917,11 @@
       "power": {
         "data": [
           "power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
         ]
       }
     },
@@ -1964,6 +1999,16 @@
       }
     },
     "heater": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
       "pilot_wire_mode": {
         "data": [
           "pilot_wire_mode"
@@ -1972,12 +2017,22 @@
           "set_pilot_wire_mode"
         ]
       },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
       "state": {
         "data": [
           "on_off_state"
         ],
         "orders": [
           "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
         ]
       }
     },
@@ -2024,12 +2079,32 @@
           "set_color_temp"
         ]
       },
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
       "state": {
         "data": [
           "on_off_state"
         ],
         "orders": [
           "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
         ]
       }
     },
@@ -2042,26 +2117,11 @@
           "set_brightness"
         ]
       },
-      "state": {
+      "current": {
         "data": [
-          "on_off_state"
-        ],
-        "orders": [
-          "toggle_power"
+          "current"
         ]
-      }
-    },
-    "light_onoff": {
-      "state": {
-        "data": [
-          "on_off_state"
-        ],
-        "orders": [
-          "toggle_power"
-        ]
-      }
-    },
-    "main_energy_meter": {
+      },
       "energy": {
         "data": [
           "energy"
@@ -2071,12 +2131,82 @@
         "data": [
           "power"
         ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "light_onoff": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "main_energy_meter": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
       }
     },
     "media_player": {
       "channel": {
         "data": [
           "media_channel"
+        ]
+      },
+      "current": {
+        "data": [
+          "current"
         ]
       },
       "energy": {
@@ -2118,6 +2248,11 @@
           "toggle_power"
         ]
       },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      },
       "volume": {
         "data": [
           "media_volume"
@@ -2138,16 +2273,28 @@
           "shutter_position"
         ],
         "orders": [
-          "pool_cover_position"
+          "pool_cover_position",
+          "set_shutter_position"
         ]
       },
       "state": {
         "orders": [
-          "pool_cover_move"
+          "pool_cover_move",
+          "shutter_move"
         ]
       }
     },
     "pool_heat_pump": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
       "mode": {
         "data": [
           "operation_mode"
@@ -2156,6 +2303,11 @@
       "outdoor_temperature": {
         "data": [
           "temperature_outdoor"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
         ]
       },
       "setpoint": {
@@ -2175,9 +2327,29 @@
         "data": [
           "temperature_water"
         ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
       }
     },
     "pool_pump": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
       "runtime_daily": {
         "data": [
           "runtime_daily"
@@ -2189,6 +2361,11 @@
         ],
         "orders": [
           "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
         ]
       }
     },
@@ -2269,6 +2446,11 @@
       }
     },
     "shutter": {
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      },
       "position": {
         "data": [
           "shutter_position"
@@ -2351,6 +2533,26 @@
       }
     },
     "thermostat": {
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      },
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "humidity": {
+        "data": [
+          "humidity"
+        ]
+      },
       "operationMode": {
         "data": [
           "operation_mode"
@@ -2389,6 +2591,11 @@
         "data": [
           "temperature"
         ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
       }
     },
     "ups": {
@@ -2424,6 +2631,16 @@
       }
     },
     "vmc": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
       "high": {
         "data": [
           "on_off_state"
@@ -2440,13 +2657,28 @@
           "toggle_power"
         ]
       },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
       "speed": {
         "data": [
           "generic"
         ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
       }
     },
     "washing_machine": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
       "cycle_energy": {
         "data": [
           "session_energy"
@@ -2495,6 +2727,11 @@
       "state": {
         "data": [
           "appliance_state"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
         ]
       }
     },
@@ -2550,9 +2787,24 @@
           "battery"
         ]
       },
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
       "flow": {
         "data": [
           "water_flow"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
         ]
       },
       "state": {
@@ -2562,12 +2814,22 @@
         "orders": [
           "toggle_power"
         ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
       }
     },
     "weather": {
       "battery": {
         "data": [
           "battery"
+        ]
+      },
+      "co2": {
+        "data": [
+          "co2"
         ]
       },
       "humidity": {
