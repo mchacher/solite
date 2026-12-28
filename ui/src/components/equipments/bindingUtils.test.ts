@@ -712,7 +712,17 @@ describe("one output of a multi-output relay (issue 234)", () => {
     }
   });
 
-  it("keeps the other readings and a valve's irrigation orders", () => {
+  it("keeps a heater's other readings", () => {
+    const device = duo();
+    device.data.push(...deviceWithData("duo", "MINI DUO", [["total", "generic"]]).data);
+    expect(summary(computeBindingPlan([device], "heater", { duo: "state_l2" }))).toEqual([
+      "data:state_l2>state",
+      "data:total>total",
+      "order:state_l2>state",
+    ]);
+  });
+
+  it("keeps a valve's other readings and irrigation orders, none for a water heater", () => {
     const device = duo();
     const extra = deviceWithData(
       "duo",
@@ -729,8 +739,6 @@ describe("one output of a multi-output relay (issue 234)", () => {
     device.orders.push(...extra.orders);
     expect(summary(computeBindingPlan([device], "water_heater", { duo: "state_l2" }))).toEqual([
       "data:state_l2>state",
-      "data:power>power",
-      "data:temperature>water_temperature",
       "order:state_l2>state",
     ]);
     expect(summary(computeBindingPlan([device], "water_valve", { duo: "state_l2" }))).toEqual([

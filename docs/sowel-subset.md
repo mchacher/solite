@@ -245,8 +245,9 @@ interface's files).
 
 ## Equipment types with behaviour
 
-The types with Sowel's binding rules (`equipments::rules`); the other ten are accepted, stored
-and served, without rules. Recognition proposes the first eight; the other thirteen are picked by hand
+The types with Sowel's binding rules (`equipments::rules` in the core, `bindingUtils.ts` in the
+interface, held together by `crates/core/tests/fixtures/binding-plans.json`); the other ten are
+accepted, stored and served, without rules. Recognition proposes the first eight; the other thirteen are picked by hand
 (D112, D118, D120).
 
 | Type | Why |
@@ -417,8 +418,8 @@ outputs; the equipment form's picker does not hide a channel already bound (Sowe
 `freeCandidates`), ticks the first channel of a device with several until another is picked
 (Sowel ticks none), and its solar-panel labels are not ported. A `heater` and a `water_valve` bind
 one output of such a relay, with the same picker, where Sowel's heater takes every point of the
-device and its valve is key-driven; a `water_heater` binds one output as Sowel's, and keeps the
-device's other readings (D148).
+device and its valve is key-driven (D148); a `water_heater` binds one output and its data alone,
+as Sowel's (D155).
 
 Differences of value in the authentication (D47 to D49, D105), none a new name: up to 8 accounts
 (see **Users**; no API token, no MFA: `trustedDeviceToken` is accepted and ignored); `preferences`

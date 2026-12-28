@@ -146,7 +146,8 @@ fn a_colour_bulb_is_light_color_with_sowels_aliases() {
     );
     let p = proposal(&device);
     assert_eq!(p.kind, EquipmentType::LightColor);
-    assert_eq!(aliases(&p.data), ["state", "brightness", "color_temp"]);
+    // The colour temperature is commanded, not read, as the form plans it (spec 123).
+    assert_eq!(aliases(&p.data), ["state", "brightness"]);
     assert_eq!(aliases(&p.orders), ["state", "brightness", "color_temp"]);
     // A colour order alone, with no colour data, is enough; its key is renamed by its category.
     let device = synthetic(
@@ -219,7 +220,14 @@ fn a_device_with_only_a_battery_or_nothing_read_gets_no_proposal() {
 }
 
 #[test]
-fn two_state_data_get_state_and_state_2() {
+fn a_shutter_that_takes_no_command_gets_no_empty_proposal() {
+    let device = synthetic(8, &[("position", "shutter_position", "number")], &[]);
+    assert_eq!(propose(&device), None);
+    assert!(propose_all(&device).is_empty());
+}
+
+#[test]
+fn a_relay_takes_the_data_of_its_channel_only() {
     let device = synthetic(
         9,
         &[
@@ -230,7 +238,9 @@ fn two_state_data_get_state_and_state_2() {
     );
     let p = proposal(&device);
     assert_eq!(p.kind, EquipmentType::Switch);
-    assert_eq!(aliases(&p.data), ["state", "state_2"]);
+    // No data carries the order's key: none is bound, as the form plans it (spec 123).
+    assert!(p.data.is_empty());
+    assert_eq!(aliases(&p.orders), ["state"]);
 }
 
 #[test]
@@ -259,7 +269,7 @@ fn an_alias_past_32_characters_is_left_out() {
 }
 
 #[test]
-fn a_paired_colour_bulb_is_a_light_color_with_its_four_data_and_four_orders() {
+fn a_paired_colour_bulb_is_a_light_color_with_two_data_and_four_orders() {
     // The registry's own device for the clusters 0x0006, 0x0008 and 0x0300 (spec 031).
     let mut rig = Rig::new();
     let e = eui(0x7D);
@@ -275,10 +285,7 @@ fn a_paired_colour_bulb_is_a_light_color_with_its_four_data_and_four_orders() {
     let device = held(&rig, &rig.device(0x7D));
     let p = proposal(&device);
     assert_eq!(p.kind, EquipmentType::LightColor);
-    assert_eq!(
-        aliases(&p.data),
-        ["state", "brightness", "color_temp", "color"]
-    );
+    assert_eq!(aliases(&p.data), ["state", "brightness"]);
     assert_eq!(
         aliases(&p.orders),
         ["state", "brightness", "color_temp", "color"]
@@ -336,7 +343,10 @@ fn a_thermostat_or_a_shutter_with_an_on_off_order_is_not_a_light() {
     let shutter = synthetic(
         6,
         &[("position", "shutter_position", "number")],
-        &[ON_OFF_ORDER],
+        &[
+            ON_OFF_ORDER,
+            ("position", Some("set_shutter_position"), "number"),
+        ],
     );
     assert_eq!(proposal(&shutter).kind, EquipmentType::Shutter);
 }

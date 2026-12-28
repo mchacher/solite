@@ -3783,3 +3783,20 @@ states and no order (issue 234).
   every read, on a memory-bounded engine).
 - **Checked by**: `crates/core/tests/light_modules.rs`, `crates/core/tests/zone_orders.rs`,
   `ui/src/lib/light-modules.test.ts`, `ui/src/components/equipments/lightModules.test.tsx`.
+
+## D155: One binding plan, written twice and held by one file of examples
+
+- **Date**: 2026-12-28 (first part of issue #240).
+- **Context**: what a type may bind, and under which alias, was written in the core ("Set up") and
+  in the interface (the form), with no test comparing them, and the two planned a device
+  differently. Sowel settled it with its spec 267: the plan of the form is the reference.
+- **Decided**: the core plans as the form does (the channels, then the key rules). Both keep their
+  own code; `crates/core/tests/fixtures/binding-plans.json` holds the rules and the plans of
+  example devices, written by the Rust test and read by both. A colour light proposed by "Set up"
+  no longer binds its colour and colour temperature readings, as Sowel. This amends D148 for the
+  water heater: on a relay with several outputs it takes its output's data and order alone, as
+  Sowel (the module's power and energy count both outputs, each heater would show the other's
+  watts); a heater and a water valve keep the device's other data and orders.
+- **Alternatives**: one plan computed by the box and asked by the interface (the form needs the
+  channels, the counts and the plan of several devices at each tick: a request each, on the box).
+- **Checked by**: `crates/core/tests/binding_plans.rs`, `ui/src/lib/binding-plans.test.ts`.

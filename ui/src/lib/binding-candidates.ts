@@ -11,7 +11,8 @@
 // the awning, the door, the gate, the pool pump and the pool cover: the pump as `light_onoff`; the
 // awning, the door and the pool cover as `shutter`, the door with its end-state word; spec 094 brings
 // the VMC back: one candidate for all the on/off channels of a device). Structural
-// input types, as in Sowel.
+// input types, as in Sowel. The core ports this module (`equipments/candidates.rs`, spec 123); the
+// examples of `crates/core/tests/fixtures/binding-plans.json` hold the two together.
 import type { DataCategory, DataType, EquipmentType, OrderCategory } from "../types";
 
 /** Structural subset of a device data this module needs. */

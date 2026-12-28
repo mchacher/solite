@@ -130,6 +130,8 @@ while IFS= read -r f; do
     # The script phase of the QEMU image embeds these (firmware/src/script_phase.rs, include_str!).
     crates/core/tests/fixtures/scripts/*) rule "rust firmware qemu" code critical no ;;
     crates/core/tests/*memory* | crates/sim/tests/*memory*) rule "rust firmware qemu" code critical no ;;
+    # Read by the interface's binding-plans.test.ts too (spec 123).
+    crates/core/tests/fixtures/binding-plans.json) rule "rust ui" none normal no ;;
     crates/core/tests/* | crates/sim/tests/*) rule "rust" none normal no ;;
     crates/core/src/update/* | crates/core/src/backup/* | crates/core/src/radio/* \
       | crates/core/src/recipes/script/* | crates/core/src/recipes/install/* \

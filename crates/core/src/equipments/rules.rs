@@ -2,7 +2,8 @@
 //! `ui/src/components/equipments/bindingUtils.ts`: which data categories and order keys a type
 //! may bind (`RELEVANT_DATA`, `RELEVANT_ORDERS`, `BIND_ALL_ORDER_TYPES`), and the alias a binding
 //! gets (`resolveAlias` and its maps, `uniqueAlias`). The other ten types have no rules here:
-//! nothing is proposed for them, their bindings are added by hand.
+//! nothing is proposed for them, their bindings are added by hand. The interface's tables are
+//! held to these by `tests/fixtures/binding-plans.json` (spec 123).
 //!
 //! Cut from Sowel's tables: every entry of the ten other types, the LoRa `RS*` rule of the
 //! gate, the per-type alias entries of `media_player`, `ev_charger` and `electric_vehicle`, and the heater's pilot wire
@@ -284,7 +285,7 @@ pub fn alias_fits(alias: &str) -> bool {
 
 /// An on/off command channel (Sowel's `isOnOffOrder`): a boolean order of category `light_toggle`
 /// or `toggle_power`. Solite's orders have no enum type, so the ON/OFF enum form has no case.
-fn is_on_off_order(order: &DeviceOrder) -> bool {
+pub(crate) fn is_on_off_order(order: &DeviceOrder) -> bool {
     order.value_type == ValueType::Boolean
         && matches!(
             order.category.as_deref(),

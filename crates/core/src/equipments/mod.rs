@@ -3,6 +3,7 @@
 //! equipment-manager.ts`. An equipment binds device data and orders under aliases; recipes, the
 //! interface and the zone aggregation read equipments, never devices. No I/O: the caller writes.
 
+pub mod candidates;
 pub mod door;
 mod extras;
 pub mod light_modules;

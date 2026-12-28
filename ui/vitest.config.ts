@@ -31,6 +31,8 @@ export default defineConfig({
       ),
     },
   },
+  // binding-plans.test.ts reads the examples it shares with the core, outside `ui/` (spec 123).
+  server: { fs: { allow: [fileURLToPath(new URL("..", import.meta.url))] } },
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
