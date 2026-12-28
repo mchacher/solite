@@ -1,5 +1,5 @@
 {
-  "commit": "2285891f",
+  "commit": "e31d6644",
   "unions": {
     "DataCategory": [
       "action",
@@ -258,6 +258,7 @@
       "lastChanged",
       "lastUpdated",
       "missing",
+      "ofMeter",
       "stale",
       "suspect",
       "type",
