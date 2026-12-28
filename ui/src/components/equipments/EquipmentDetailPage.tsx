@@ -60,6 +60,7 @@ import { HashLink } from "../ui/HashLink";
 import { AddBindingModal } from "./AddBindingModal";
 import { DeviceSelector, pickDevices } from "./DeviceSelector";
 import { EnabledRow } from "./EnabledRow";
+import { MeasurePanel } from "./MeasurePanel";
 import { EquipmentForm } from "./EquipmentForm";
 import { EquipmentStatusBadge } from "./EquipmentStatusBadge";
 import { LightControl } from "./LightControl";
@@ -506,6 +507,12 @@ export function EquipmentDetailPage({
           </div>
 
           <EnabledRow equipmentId={equipment.id} enabled={equipment.enabled} />
+
+          {/* A thermometer: what it measures, the room's air or something else (spec 245) */}
+          <MeasurePanel
+            equipment={equipment}
+            onUpdated={() => void useEquipments.getState().fetchEquipments()}
+          />
 
           <DevicesSection equipment={equipment} onChangeDevice={() => setShowChangeDevice(true)} />
 

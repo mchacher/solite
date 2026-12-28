@@ -1,16 +1,20 @@
-//! The Sowel contract check (spec 027, R1): Solite's names and values are Sowel's, or a documented
-//! deviation. Three inputs:
+//! The Sowel contract check (spec 027, R1; spec 120): Solite's names and values are Sowel's, or a
+//! documented deviation, and its catalogue gives each category the type, unit and direction of
+//! Sowel's `src/shared/category-table.ts`. Three inputs:
 //!
 //! - the snapshot `contract/sowel-snapshot.json`, extracted from the Sowel repository (its
 //!   `src/shared/types.ts`, `src/core/timezone.ts`, its routes and its `home.*` keys) and checked
 //!   in, so CI checks without Sowel;
 //! - the Sowel repository itself when it is present (`SOWEL_REPO`, else `../sowel` beside this
 //!   repository): Solite is then checked against it too, and a snapshot that differs is a warning;
-//! - `docs/sowel-subset.md`: what Solite has (its tables must equal the code) and the deviations,
-//!   each with its decision.
+//! - `docs/sowel-subset.md`: what Solite has (its tables must equal the code), what of Sowel it
+//!   leaves out on purpose, the former names it still has, and the deviations, each with its reason.
 //!
 //! `SOWEL_SNAPSHOT=write cargo test -p solite-core --features script-recipes --test sowel_contract` rewrites the snapshot
 //! from the Sowel repository.
+//!
+//! `SOWEL_STRICT=1` (the `Sowel contract` workflow, on Sowel's `main`): the repository must be there,
+//! and a snapshot that differs from it is a failure.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -19,11 +23,16 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use solite_core::api::{ROUTES, Reach, Request, Response, handle};
+use solite_core::devices::catalog::{DataSpec, OrderSpec};
 use solite_core::devices::{DeviceStatus, Devices, PowerSource, ValueType, catalog};
 use solite_core::equipments::{EquipmentFamily, EquipmentType, rules};
 use solite_core::home::Home;
 use solite_core::live::EngineEvent;
 use solite_core::settings;
+
+mod category_table;
+
+use category_table::{Meaning, meanings};
 
 // ---------------------------------------------------------------- the snapshot and its extractor
 
@@ -83,6 +92,9 @@ struct Snapshot {
     settings: BTreeSet<String>,
     /// `GET /api/v1/zones/:`: the method in capitals, a parameter written `:`.
     routes: BTreeSet<String>,
+    /// Sowel's `DATA_CATEGORIES` and `ORDER_CATEGORIES`: what each category means.
+    data_meanings: BTreeMap<String, Meaning>,
+    order_meanings: BTreeMap<String, Meaning>,
 }
 
 /// The text with its `//` and `/* */` comments removed, string literals kept whole.
@@ -437,6 +449,21 @@ fn extract(repo: &Path) -> Result<Snapshot, String> {
             repo.join("src").display()
         ));
     }
+    let table = read(repo, "src/shared/category-table.ts")?;
+    let rules = |name: &str, union: &str| {
+        let out =
+            meanings(&table, name).map_err(|e| format!("src/shared/category-table.ts: {e}"))?;
+        // Sowel's table is exhaustive: a category the reader missed fails here.
+        let read: BTreeSet<String> = out.keys().cloned().collect();
+        if unions.get(union) != Some(&read) {
+            return Err(format!(
+                "src/shared/category-table.ts: {name} does not list the values of {union}"
+            ));
+        }
+        Ok(out)
+    };
+    let data_meanings = rules("DATA_CATEGORIES", "DataCategory")?;
+    let order_meanings = rules("ORDER_CATEGORIES", "OrderCategory")?;
     let commit = fs::read_to_string(repo.join(".git/HEAD"))
         .ok()
         .and_then(|head| {
@@ -456,6 +483,8 @@ fn extract(repo: &Path) -> Result<Snapshot, String> {
         events,
         settings,
         routes,
+        data_meanings,
+        order_meanings,
     })
 }
 
@@ -522,8 +551,32 @@ fn differences(old: &Snapshot, new: &Snapshot) -> Vec<String> {
     set("events", &old.events, &new.events, &mut out);
     set("settings", &old.settings, &new.settings, &mut out);
     set("routes", &old.routes, &new.routes, &mut out);
+    for (kind, old, new) in [
+        ("data category", &old.data_meanings, &new.data_meanings),
+        ("order category", &old.order_meanings, &new.order_meanings),
+    ] {
+        for (name, meaning) in new {
+            // A category added or removed is already told by its union.
+            if let Some(before) = old.get(name).filter(|before| *before != meaning) {
+                out.push(format!("{kind} {name}: {before:?} became {meaning:?}"));
+            }
+        }
+    }
     out
 }
+
+/// What the strict mode makes of the differences between the snapshot and Sowel: failures.
+fn drift_failures(strict: bool, drift: &[String]) -> Vec<String> {
+    if !strict {
+        return Vec::new();
+    }
+    drift
+        .iter()
+        .map(|line| format!("Sowel moved: {line}"))
+        .collect()
+}
+
+const REFRESH: &str = "align Solite or list the difference in docs/sowel-subset.md, then rewrite the snapshot: SOWEL_REPO=<Sowel's repository at main> SOWEL_SNAPSHOT=write cargo test -p solite-core --features script-recipes --test sowel_contract";
 
 // ---------------------------------------------------------------- Solite's side
 
@@ -1152,6 +1205,246 @@ fn check_names(
     failures
 }
 
+/// The failures of the equipment types and fields Sowel has and Solite has not, but for those the
+/// **Left out** table lists with a reason; a row Solite has, or Sowel has not, is stale.
+fn check_left_out(
+    kind: &str,
+    what: &str,
+    sowel: &BTreeSet<String>,
+    solite: &BTreeSet<String>,
+    rows: &[Vec<String>],
+) -> Vec<String> {
+    let mut failures = Vec::new();
+    let listed: BTreeMap<&str, &str> = rows
+        .iter()
+        .filter(|row| row.len() >= 3 && row[0] == kind)
+        .map(|row| (row[1].as_str(), row[2].as_str()))
+        .collect();
+    let prefix = if kind == "field" { "Equipment." } else { "" };
+    for missing in sowel.difference(solite) {
+        if !listed.contains_key(format!("{prefix}{missing}").as_str()) {
+            failures.push(format!("{what} `{missing}` missing in Solite"));
+        }
+    }
+    for (name, reason) in &listed {
+        let short = name.strip_prefix(prefix).unwrap_or(name);
+        if !sowel.contains(short) || solite.contains(short) {
+            failures.push(format!(
+                "Left out row {kind} `{name}`: Sowel does not have it, or Solite does (stale row)"
+            ));
+        }
+        if reason.is_empty() {
+            failures.push(format!("Left out row {kind} `{name}`: no reason"));
+        }
+    }
+    failures
+}
+
+/// A row of **Former names**: a name Solite still has and Sowel renamed.
+#[derive(Debug, Clone)]
+struct Former {
+    kind: String,
+    name: String,
+    now: String,
+    issue: String,
+}
+
+fn former_names(doc: &str) -> Vec<Former> {
+    tables(doc)
+        .remove("Former names")
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|row| row.len() >= 4)
+        .map(|row| Former {
+            kind: row[0].clone(),
+            name: row[1].clone(),
+            now: row[2].clone(),
+            issue: row[3].clone(),
+        })
+        .collect()
+}
+
+/// A former name must still be Solite's, no longer Sowel's, renamed to a name Sowel has, with the
+/// issue that follows it.
+fn check_former(solite: &[Name], sowel: &Snapshot, former: &[Former]) -> Vec<String> {
+    let mut failures = Vec::new();
+    for row in former {
+        let old = name(&row.kind, &row.name);
+        if !solite.contains(&old)
+            || sowel_has(sowel, &old)
+            || !sowel_has(sowel, &name(&row.kind, &row.now))
+        {
+            failures.push(format!(
+                "Former names row {} `{}`: not Solite's, still Sowel's, or `{}` is not Sowel's (stale row)",
+                row.kind, row.name, row.now
+            ));
+        }
+        if !row.issue.starts_with('#') {
+            failures.push(format!(
+                "Former names row {} `{}`: no issue",
+                row.kind, row.name
+            ));
+        }
+    }
+    failures
+}
+
+// ---------------------------------------------------------------- the meaning of the categories
+
+/// What the box's booleans say when `true`, by Sowel's category: what its decoders do.
+const WHEN_TRUE: [(&str, &str); 5] = [
+    ("motion", "someone is there"),
+    ("contact_door", "closed"),
+    ("water_leak", "water detected"),
+    ("smoke", "smoke detected"),
+    ("on_off_state", "on"),
+];
+
+/// How the box's quantities accumulate: `energy` is the Wh since the previous report (spec 090).
+const COUNTS: [(&str, &str); 1] = [("energy", "increment")];
+
+/// The `generic` data, told apart by their key only (Sowel reads `battery_low` and `power_factor`
+/// by it): Sowel's table promises nothing about them, so their type and unit are held here.
+const GENERIC: [(&str, &str, Option<&str>); 4] = [
+    ("tamper", "boolean", None),
+    ("battery_low", "boolean", None),
+    ("energy_total", "number", Some("kWh")),
+    ("power_factor", "number", None),
+];
+
+fn catalog_data() -> Vec<DataSpec> {
+    catalog::all_data()
+        .chain((1..=8).filter_map(catalog::output_data))
+        .copied()
+        .collect()
+}
+
+fn catalog_orders() -> Vec<OrderSpec> {
+    catalog::all_orders()
+        .chain((1..=8).filter_map(catalog::output_order))
+        .copied()
+        .collect()
+}
+
+/// The failures of the catalogue against Sowel's table (spec 120): a type Sowel does not accept, a
+/// unit that is not the category's (a missing one counts), a direction that is not the box's. A
+/// unit kept on purpose is a row of **Meaning deviations** (category, key, unit or `none`, why).
+fn check_meaning(
+    sowel: &Snapshot,
+    data: &[DataSpec],
+    orders: &[OrderSpec],
+    doc: &str,
+) -> Vec<String> {
+    let former = former_names(doc);
+    let now = |kind: &str, category: &str| {
+        former
+            .iter()
+            .find(|f| f.kind == kind && f.name == category)
+            .map_or_else(|| category.to_string(), |f| f.now.clone())
+    };
+    let rows = tables(doc).remove("Meaning deviations").unwrap_or_default();
+    let mut used = vec![false; rows.len()];
+    let mut failures = BTreeSet::new();
+    let lookup = |list: &[(&str, &'static str)], category: &str| {
+        list.iter()
+            .find(|(c, _)| *c == category)
+            .map(|(_, v)| v.to_string())
+    };
+    for spec in data {
+        let category = now("union DataCategory", spec.category);
+        let value_type = spec.value_type.as_str();
+        let what = format!("data `{}` (`{}`)", spec.key, spec.category);
+        let Some(meaning) = sowel.data_meanings.get(&category) else {
+            failures.insert(format!("{what}: no rule in Sowel's category table"));
+            continue;
+        };
+        if !meaning.types.is_empty() && !meaning.types.iter().any(|t| t == value_type) {
+            failures.insert(format!(
+                "{what}: type {value_type}, Sowel accepts {}",
+                meaning.types.join(", ")
+            ));
+        }
+        if category == "generic" {
+            if !GENERIC.contains(&(spec.key, value_type, spec.unit)) {
+                failures.insert(format!(
+                    "{what}: {value_type} in {:?} is not the generic data of this key",
+                    spec.unit
+                ));
+            }
+            continue;
+        }
+        let fits = match (&meaning.unit, spec.unit) {
+            (None, None) => true,
+            (Some(unit), Some(mine)) => mine == unit || meaning.accepts.contains(mine),
+            _ => false,
+        };
+        if !fits {
+            let mine = spec.unit.unwrap_or("none");
+            let row = rows.iter().position(|r| {
+                r.len() >= 4 && r[0] == spec.category && r[1] == spec.key && r[2] == mine
+            });
+            match row {
+                Some(at) => used[at] = true,
+                None => {
+                    failures.insert(format!(
+                        "{what}: unit {mine}, Sowel's is {}, and no row in Meaning deviations",
+                        meaning.unit.as_deref().unwrap_or("none")
+                    ));
+                }
+            }
+        }
+        if value_type == "boolean" && meaning.when_true != lookup(&WHEN_TRUE, &category) {
+            failures.insert(format!(
+                "{what}: `true` means {:?} to Sowel, {:?} to the box",
+                meaning.when_true,
+                lookup(&WHEN_TRUE, &category)
+            ));
+        }
+        if meaning.counts != lookup(&COUNTS, &category) {
+            failures.insert(format!(
+                "{what}: Sowel counts {:?}, the box {:?}",
+                meaning.counts,
+                lookup(&COUNTS, &category)
+            ));
+        }
+    }
+    // The virtual bindings (spec 091) are no data of the catalogue: an `enum`.
+    for category in VIRTUAL_CATEGORIES {
+        let accepted = sowel
+            .data_meanings
+            .get(category)
+            .is_some_and(|m| m.types.iter().any(|t| t == "enum"));
+        if !accepted {
+            failures.insert(format!("virtual `{category}`: Sowel accepts no enum"));
+        }
+    }
+    for spec in orders {
+        let category = now("union OrderCategory", spec.category);
+        let value_type = spec.value_type.as_str();
+        let what = format!("order `{}` (`{}`)", spec.key, spec.category);
+        match sowel.order_meanings.get(&category) {
+            None => {
+                failures.insert(format!("{what}: no rule in Sowel's category table"));
+            }
+            Some(m) if !m.types.is_empty() && !m.types.iter().any(|t| t == value_type) => {
+                failures.insert(format!(
+                    "{what}: type {value_type}, Sowel accepts {}",
+                    m.types.join(", ")
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    for (row, used) in rows.iter().zip(used) {
+        if !used {
+            failures.insert(format!(
+                "Meaning deviations row {row:?}: the catalogue does not differ there (stale row)"
+            ));
+        }
+    }
+    failures.into_iter().collect()
+}
+
 /// The failures of one subset table against the code's list.
 fn check_table(
     heading: &str,
@@ -1209,42 +1502,60 @@ fn check_subset(doc: &str) -> Vec<String> {
 
 /// Everything that fails Solite against one snapshot.
 fn check_all(sowel: &Snapshot) -> Vec<String> {
-    let mut failures = Vec::new();
+    let doc = subset_doc();
+    let left_out = tables(&doc).remove("Left out").unwrap_or_default();
+    let union = |name: &str| sowel.unions.get(name).cloned().unwrap_or_default();
     let types: BTreeSet<String> = EquipmentType::ALL
         .iter()
         .map(|t| t.as_str().to_string())
         .collect();
-    let sowel_types = sowel
-        .unions
-        .get("EquipmentType")
-        .cloned()
-        .unwrap_or_default();
-    for missing in sowel_types.difference(&types) {
-        failures.push(format!(
-            "EquipmentType: Sowel's `{missing}` missing in Solite"
-        ));
-    }
+    let sowel_types = union("EquipmentType");
+    let mut failures = check_left_out(
+        "union EquipmentType",
+        "EquipmentType: Sowel's",
+        &sowel_types,
+        &types,
+        &left_out,
+    );
     for extra in types.difference(&sowel_types) {
         failures.push(format!("EquipmentType: `{extra}` is not Sowel's"));
     }
-    let equipment = solite_equipment_keys();
     let sowel_equipment = sowel
         .interfaces
         .get("Equipment")
         .cloned()
         .unwrap_or_default();
-    for missing in sowel_equipment.difference(&equipment) {
-        failures.push(format!(
-            "Equipment: Sowel's field `{missing}` not kept by Solite"
-        ));
+    failures.extend(check_left_out(
+        "field",
+        "Equipment: Sowel's field",
+        &sowel_equipment,
+        &solite_equipment_keys(),
+        &left_out,
+    ));
+    for row in &left_out {
+        if !matches!(
+            row.first().map(String::as_str),
+            Some("union EquipmentType" | "field")
+        ) {
+            failures.push(format!("Left out row {row:?}: an unknown kind"));
+        }
     }
-    let doc = subset_doc();
     let decisions = fs::read_to_string(root().join("docs/decisions.md")).expect("decisions");
-    failures.extend(check_names(
-        &solite_names(),
+    let former = former_names(&doc);
+    // A former name is checked by its own table, not by Deviations.
+    let names = solite_names();
+    let others: Vec<Name> = names
+        .iter()
+        .filter(|n| !former.iter().any(|f| f.kind == n.kind && f.name == n.name))
+        .cloned()
+        .collect();
+    failures.extend(check_names(&others, sowel, &deviations(&doc), &decisions));
+    failures.extend(check_former(&names, sowel, &former));
+    failures.extend(check_meaning(
         sowel,
-        &deviations(&doc),
-        &decisions,
+        &catalog_data(),
+        &catalog_orders(),
+        &doc,
     ));
     failures.extend(check_subset(&doc));
     failures
@@ -1256,6 +1567,11 @@ fn check_all(sowel: &Snapshot) -> Vec<String> {
 fn solite_is_a_subset_of_sowel() {
     let snapshot_file = snapshot_path();
     let repo = sowel_repo().unwrap_or_else(|e| panic!("sowel contract: {e}"));
+    let strict = std::env::var("SOWEL_STRICT").as_deref() == Ok("1");
+    assert!(
+        !strict || repo.is_some(),
+        "sowel contract: SOWEL_STRICT needs the Sowel repository (SOWEL_REPO)"
+    );
     if std::env::var("SOWEL_SNAPSHOT").as_deref() == Ok("write") {
         let repo = repo
             .as_ref()
@@ -1279,7 +1595,8 @@ fn solite_is_a_subset_of_sowel() {
         Some(repo) => {
             let live = extract(&repo).unwrap_or_else(|e| panic!("sowel contract: {e}"));
             let drift = differences(&snapshot, &live);
-            if !drift.is_empty() {
+            failures.extend(drift_failures(strict, &drift));
+            if !strict && !drift.is_empty() {
                 println!(
                     "sowel contract: warning, the snapshot ({}) differs from {} ({}); rewrite it with SOWEL_SNAPSHOT=write cargo test -p solite-core --features script-recipes --test sowel_contract:",
                     snapshot.commit,
@@ -1306,7 +1623,7 @@ fn solite_is_a_subset_of_sowel() {
     };
     if !failures.is_empty() {
         panic!(
-            "sowel contract: {} deviation(s):\n  {}",
+            "sowel contract: {} deviation(s):\n  {}\nTo fix: {REFRESH}",
             failures.len(),
             failures.join("\n  ")
         );
@@ -1429,6 +1746,8 @@ fn tiny_sowel() -> Snapshot {
         events: ["device.discovered".to_string()].into_iter().collect(),
         settings: BTreeSet::new(),
         routes: ["GET /api/v1/zones".to_string()].into_iter().collect(),
+        data_meanings: BTreeMap::new(),
+        order_meanings: BTreeMap::new(),
     }
 }
 
@@ -1607,4 +1926,160 @@ fn the_metering_data_have_the_names_types_categories_and_units_of_sowels_plugin(
             spec.category
         );
     }
+}
+
+fn snapshot() -> Snapshot {
+    serde_json::from_str(&fs::read_to_string(snapshot_path()).expect("the snapshot file"))
+        .expect("a snapshot")
+}
+
+#[test]
+fn the_category_table_is_read_with_its_constants_and_spreads() {
+    let text = strip_comments(
+        r#"
+const CELSIUS = { types: ["number"], unit: "°C", accepts: ["C"] } as const;
+const ANY: readonly DataType[] = [];
+export const DATA_CATEGORIES: Readonly<Record<DataCategory, Rule>> = {
+  // a comment, with { braces }
+  temperature: { ...CELSIUS, meaning: "Inside a room: \"only\", { nothing } else." },
+  motion: { types: ["boolean"], whenTrue: "someone is there", meaning: "Motion." },
+  energy: { types: ["number"], unit: "Wh", counts: "increment", values: SOMETHING },
+  generic: {
+    types: ANY,
+    tolerant: true,
+  },
+};
+"#,
+    );
+    let read = meanings(&text, "DATA_CATEGORIES").expect("read");
+    assert_eq!(read.len(), 4);
+    assert_eq!(read["temperature"].types, ["number"]);
+    assert_eq!(read["temperature"].unit.as_deref(), Some("°C"));
+    assert!(read["temperature"].accepts.contains("C"));
+    assert_eq!(
+        read["motion"].when_true.as_deref(),
+        Some("someone is there")
+    );
+    assert_eq!(read["energy"].counts.as_deref(), Some("increment"));
+    assert!(read["generic"].types.is_empty());
+    assert_eq!(
+        meanings(&text, "ORDER_CATEGORIES").unwrap_err(),
+        "const ORDER_CATEGORIES not found"
+    );
+}
+
+/// The catalogue with one data changed, against the snapshot.
+fn with_data(key: &str, change: impl Fn(&mut DataSpec)) -> Vec<String> {
+    let mut data = catalog_data();
+    data.iter_mut().filter(|d| d.key == key).for_each(change);
+    check_meaning(&snapshot(), &data, &catalog_orders(), &subset_doc())
+}
+
+#[test]
+fn a_unit_or_a_type_that_is_not_the_tables_fails() {
+    for (key, unit) in [
+        ("temperature", Some("°F")),
+        ("temperature", None),
+        ("humidity", Some("g/m³")),
+        ("energy", Some("kWh")),
+        ("energy_total", Some("Wh")),
+        ("battery_low", Some("%")),
+    ] {
+        let failures = with_data(key, |d| d.unit = unit);
+        assert!(
+            failures
+                .iter()
+                .any(|f| f.contains(&format!("data `{key}`"))),
+            "{key} {unit:?}: {failures:?}"
+        );
+    }
+    for key in ["temperature", "contact", "tamper"] {
+        let failures = with_data(key, |d| d.value_type = ValueType::Text);
+        assert!(
+            failures
+                .iter()
+                .any(|f| f.contains(&format!("data `{key}`"))),
+            "{key}: {failures:?}"
+        );
+    }
+    let mut orders = catalog_orders();
+    orders[0].value_type = ValueType::Json;
+    let failures = check_meaning(&snapshot(), &catalog_data(), &orders, &subset_doc());
+    assert!(
+        failures.iter().any(|f| f.contains("type json")),
+        "{failures:?}"
+    );
+}
+
+#[test]
+fn a_direction_sowel_changes_fails() {
+    let mut sowel = snapshot();
+    if let Some(m) = sowel.data_meanings.get_mut("contact_door") {
+        m.when_true = Some("open".into());
+    }
+    if let Some(m) = sowel.data_meanings.get_mut("energy") {
+        m.counts = Some("total".into());
+    }
+    let failures = check_meaning(&sowel, &catalog_data(), &catalog_orders(), &subset_doc());
+    assert_eq!(failures.len(), 2, "{failures:?}");
+}
+
+#[test]
+fn a_meaning_deviation_that_no_longer_differs_is_stale() {
+    let failures = with_data("voltage", |d| d.unit = Some("V"));
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].contains("stale row"), "{failures:?}");
+}
+
+#[test]
+fn a_type_left_out_is_accepted_only_when_listed_with_its_reason() {
+    let set =
+        |names: &[&str]| -> BTreeSet<String> { names.iter().map(|s| s.to_string()).collect() };
+    let row = |name: &str, reason: &str| {
+        vec![
+            "union EquipmentType".to_string(),
+            name.to_string(),
+            reason.to_string(),
+        ]
+    };
+    let run = |rows: &[Vec<String>]| {
+        check_left_out(
+            "union EquipmentType",
+            "type",
+            &set(&["a", "window"]),
+            &set(&["a"]),
+            rows,
+        )
+    };
+    assert!(run(&[row("window", "no device")]).is_empty());
+    assert_eq!(run(&[]).len(), 1);
+    assert_eq!(run(&[row("window", "")]).len(), 1);
+    // A row for a type Solite has, and one Sowel does not have.
+    assert_eq!(
+        run(&[row("window", "x"), row("a", "x"), row("gone", "x")]).len(),
+        2
+    );
+}
+
+#[test]
+fn a_difference_with_sowel_fails_in_strict_mode_only_and_names_itself() {
+    let old = snapshot();
+    let mut new = old.clone();
+    new.unions
+        .entry("DataCategory".into())
+        .or_default()
+        .insert("teleport_distance".into());
+    if let Some(m) = new.data_meanings.get_mut("pressure") {
+        m.unit = Some("Pa".into());
+    }
+    let drift = differences(&old, &new);
+    assert!(drift_failures(false, &drift).is_empty());
+    let failures = drift_failures(true, &drift);
+    assert_eq!(failures.len(), 2, "{failures:?}");
+    assert!(failures[0].contains("+ teleport_distance"), "{failures:?}");
+    assert!(
+        failures[1].contains("data category pressure"),
+        "{failures:?}"
+    );
+    assert!(drift_failures(true, &differences(&old, &old)).is_empty());
 }

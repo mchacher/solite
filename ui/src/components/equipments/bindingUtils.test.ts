@@ -671,3 +671,93 @@ describe("computeBindingPlan with a picked channel (spec 093)", () => {
     });
   });
 });
+
+describe("one output of a multi-output relay (issue 234)", () => {
+  const TYPES = ["heater", "water_heater", "water_valve"] as const;
+  const onOff = (key: string) => ({ key, category: "light_toggle" as const });
+  const single = () =>
+    deviceWithData("one", "Relay", [["state", "light_state", "boolean"]], {}, [onOff("state")]);
+  const duo = () =>
+    deviceWithData(
+      "duo",
+      "MINI DUO",
+      [
+        ["state_l1", "light_state", "boolean"],
+        ["state_l2", "light_state", "boolean"],
+      ],
+      {},
+      [onOff("state_l1"), onOff("state_l2")],
+    );
+
+  it("binds a one-output relay as before", () => {
+    for (const type of TYPES) {
+      expect(summary(computeBindingPlan([single()], type))).toEqual([
+        "data:state>state",
+        "order:state>state",
+      ]);
+    }
+  });
+
+  it("binds only the chosen output, its order and the state of the same key", () => {
+    for (const type of TYPES) {
+      expect(summary(computeBindingPlan([duo()], type, { duo: "state_l2" }))).toEqual([
+        "data:state_l2>state",
+        "order:state_l2>state",
+      ]);
+      expect(summary(computeBindingPlan([duo()], type))).toEqual([
+        "data:state_l1>state",
+        "order:state_l1>state",
+      ]);
+      expect(countPlanned([duo()], type, { duo: "state_l2" })).toEqual({ data: 1, orders: 1 });
+    }
+  });
+
+  it("keeps the other readings and a valve's irrigation orders", () => {
+    const device = duo();
+    const extra = deviceWithData(
+      "duo",
+      "MINI DUO",
+      [
+        ["power", "power"],
+        ["temperature", "temperature"],
+        ["battery", "battery"],
+      ],
+      {},
+      [{ key: "irrigation_duration", type: "number" }],
+    );
+    device.data.push(...extra.data);
+    device.orders.push(...extra.orders);
+    expect(summary(computeBindingPlan([device], "water_heater", { duo: "state_l2" }))).toEqual([
+      "data:state_l2>state",
+      "data:power>power",
+      "data:temperature>water_temperature",
+      "order:state_l2>state",
+    ]);
+    expect(summary(computeBindingPlan([device], "water_valve", { duo: "state_l2" }))).toEqual([
+      "data:state_l2>state",
+      "data:battery>battery",
+      "order:state_l2>state",
+      "order:irrigation_duration>duration",
+    ]);
+  });
+
+  it("offers the missing bindings of the output already bound, not of the other one", () => {
+    for (const type of ["switch", ...TYPES]) {
+      expect(
+        summary(
+          computeMissingBindings([duo()], type, [], [orderBinding("duo-o-state_l2", "state")]),
+        ),
+      ).toEqual(["data:state_l2>state"]);
+    }
+  });
+
+  it("offers no output's binding when the states of both are bound and no order", () => {
+    const bound = [
+      dataBinding("state", "light_state", true, { deviceDataId: "duo-state_l1" }),
+      dataBinding("state_2", "light_state", true, { deviceDataId: "duo-state_l2" }),
+    ];
+    for (const type of TYPES) {
+      expect(computeMissingBindings([duo()], type, bound, [])).toEqual([]);
+    }
+  });
+});

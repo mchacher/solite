@@ -144,6 +144,11 @@ fn sowels_default_rule_decides_what_is_recorded() {
         ("power", "measure"),
         ("co2", "co2"),
         ("humidity", "humidity"),
+        ("temperature", "temperature_water"),
+        ("temperature", "temperature_soil"),
+        ("temperature", "temperature_other"),
+        ("humidity", "humidity_soil"),
+        ("humidity", "humidity_other"),
     ] {
         assert!(recorded(alias, category), "{alias}/{category}");
     }

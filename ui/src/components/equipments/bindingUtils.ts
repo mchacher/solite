@@ -6,7 +6,8 @@
 // (the entries of those types), `resolveAlias`, `isRelevantData`, `isRelevantOrder`, `uniqueAlias` and
 // `computeBindingPlan` (candidate path for lights, switches, shutters, awnings, doors, gates, pool
 // pumps, pool covers and ventilations, legacy path for the rest). The water heater, the heater and the water valve are key-driven (the legacy path), as the
-// core's `rules.rs` carries them (spec 084). Changes: no contract, historize or skip
+// core's `rules.rs` carries them (spec 084), and bind one output of a multi-output relay (decision
+// D148). Changes: no contract, historize or skip
 // options (spec 094 adds the ventilation's roles `low` and `high`, Sowel's `vmcAlias`; spec 091 adds the door's end-state word aliased `state`, the gate's `command` aliases and
 // the pool aliases); the heater's `pilot_wire_mode` data, `set_pilot_wire_mode` order category and
 // `HEATER_CATEGORY_ALIASES` are not ported (a named deviation, no device produces them); the plan keeps at most 8 data
@@ -16,6 +17,7 @@
 // unique against the bound ones, the 8 per kind counting the bound ones), `fetchDevices` and
 // `removeAllBindings` (which stops at the first refusal, as `applyBindingPlan`). The rest of
 // Sowel's file (the EV contracts) is not used by Solite's screens.
+import { isBooleanActive, isBooleanKnown } from "./sensorUtils";
 import type {
   DataBindingWithValue,
   DataCategory,
@@ -32,6 +34,7 @@ import {
 } from "../../api/equipments";
 import {
   CANDIDATE_BASED_TYPES,
+  ONE_OUTPUT_TYPES,
   THERMOSTAT_STATE_ALIAS,
   computeBindingCandidates,
   isDoorEndStateData,
@@ -113,17 +116,24 @@ export function findMainOnOffOrder<T extends MinimalOrderBinding & { type?: stri
 }
 
 /**
+ * A relay's reading: on, off, or `null` when it has none (never reported, or a word the box does
+ * not know). An unknown relay is shown as a dash, never as off.
+ */
+export function relayValue(value: unknown): boolean | null {
+  return isBooleanKnown("light_state", value) ? isBooleanActive("light_state", value) : null;
+}
+
+/**
  * Whether a relay-style equipment (light, heater, plug, valve, pump) is on: the
- * first binding with alias `state` or category `light_state`, `true` or « ON »
- * in any case. The controls and the row's tile (spec 208) read it here, so they
+ * first binding with alias `state` or category `light_state`, read by
+ * `relayValue`. The controls and the row's tile (spec 208) read it here, so they
  * never disagree. False when there is no such binding.
  */
 export function relayStateOn(
   bindings: readonly (MinimalDataBinding & { value?: unknown })[],
 ): boolean {
   const state = bindings.find((b) => b.alias === "state" || b.category === "light_state");
-  if (!state) return false;
-  return state.value === true || String(state.value).toUpperCase() === "ON";
+  return relayValue(state?.value) === true;
 }
 
 /** The minimal shape `allSupportStop` needs. */
@@ -323,8 +333,8 @@ export const DATA_CATEGORY_ALIASES: Record<string, string> = {
 
 /** Per-type category to alias overrides, applied before the global maps. */
 const TYPE_CATEGORY_ALIASES: Partial<Record<EquipmentType, Record<string, string>>> = {
-  // Spec 084: on a water heater a `temperature` reading is the WATER temperature, so it stays out
-  // of the room's average (the zone only folds the alias exactly `temperature`).
+  // Spec 084: on a water heater a `temperature` reading is the WATER temperature, and is named so.
+  // Its category (`temperature_water`) is what keeps it out of the room's average.
   water_heater: { temperature: "water_temperature" },
   // Spec 091 (Sowel's spec 150): on a gate an on/off relay order is the gate command; this wins
   // over the global `state`.
@@ -482,8 +492,17 @@ function planAll(
       }
       continue;
     }
+    // Decision D148: on a relay with several outputs, a one-output type takes the chosen output's
+    // order and data, none of the other outputs', and everything else the rules give it.
+    const channels = ONE_OUTPUT_TYPES.has(equipmentType as EquipmentType)
+      ? computeBindingCandidates(equipmentType as EquipmentType, data, orders)
+      : [];
+    const output = channels.find((c) => c.id === candidateByDevice?.[device.id]) ?? channels[0];
+    const others = channels.filter((c) => c !== output);
+    const otherData = new Set(others.flatMap((c) => c.dataKeys));
+    const otherOrders = new Set(others.flatMap((c) => c.orderKeys));
     for (const d of data) {
-      if (!isRelevantData(d.category, equipmentType)) continue;
+      if (otherData.has(d.key) || !isRelevantData(d.category, equipmentType)) continue;
       push(
         "data",
         device.id,
@@ -492,7 +511,8 @@ function planAll(
       );
     }
     for (const o of orders) {
-      if (!isRelevantOrder(o.key, equipmentType)) continue;
+      if (otherOrders.has(o.key)) continue;
+      if (!output?.orderKeys.includes(o.key) && !isRelevantOrder(o.key, equipmentType)) continue;
       push(
         "order",
         device.id,
@@ -559,14 +579,37 @@ export function computeMissingBindings(
   dataBindings: readonly DataBindingWithValue[],
   orderBindings: readonly OrderBindingWithDetails[],
 ): PlannedBinding[] {
-  const all = planAll(devices, equipmentType, {
-    usedDataAliases: dataBindings.map((b) => b.alias),
-    usedOrderAliases: orderBindings.map((b) => b.alias),
-    skipSourceIds: new Set([
-      ...dataBindings.map((b) => b.deviceDataId),
-      ...orderBindings.map((b) => b.deviceOrderId),
-    ]),
-  });
+  const bound = new Set([
+    ...dataBindings.map((b) => b.deviceDataId),
+    ...orderBindings.map((b) => b.deviceOrderId),
+  ]);
+  // A device with several channels: the missing items are those of the channel already bound;
+  // with several bound, none of a channel's (which one the user means is not known).
+  const candidateByDevice: Record<string, string> = {};
+  const skip = new Set(bound);
+  for (const device of devices) {
+    const data = device.data ?? [];
+    const orders = device.orders ?? [];
+    const candidates = computeBindingCandidates(equipmentType as EquipmentType, data, orders);
+    if (candidates.length < 2) continue;
+    const items = candidates.map((c) => [
+      ...data.filter((d) => c.dataKeys.includes(d.key)).map((d) => d.id),
+      ...orders.filter((o) => c.orderKeys.includes(o.key)).map((o) => o.id),
+    ]);
+    const used = candidates.filter((_, i) => items[i].some((id) => bound.has(id)));
+    if (used.length === 1) candidateByDevice[device.id] = used[0].id;
+    if (used.length > 1) for (const id of items.flat()) skip.add(id);
+  }
+  const all = planAll(
+    devices,
+    equipmentType,
+    {
+      usedDataAliases: dataBindings.map((b) => b.alias),
+      usedOrderAliases: orderBindings.map((b) => b.alias),
+      skipSourceIds: skip,
+    },
+    candidateByDevice,
+  );
   return [
     ...all
       .filter((b) => b.kind === "data")

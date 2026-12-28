@@ -809,6 +809,20 @@ fn a_standard_session_never_gets_sowels_detach() {
     assert_eq!((status, error(&body)), (403, ADMIN_ONLY));
 }
 
+#[test]
+fn a_standard_session_never_says_what_a_sensor_measures() {
+    let server = Server::with_users(&[local(1, "lea", Role::Standard, true)]);
+    let path = "/api/v1/equipments/x/data-bindings/y";
+    let body = json!({"category": "temperature_other"});
+    let lea = server.token("lea");
+    let (status, answer) = server.call("PATCH", path, &lea, body.clone());
+    assert_eq!((status, error(&answer)), (403, ADMIN_ONLY));
+    // The same request of the administrator reaches the route.
+    let admin = server.admin();
+    let (status, answer) = server.call("PATCH", path, &admin, body);
+    assert_eq!((status, error(&answer)), (404, "DataBinding not found"));
+}
+
 // ---- /me ----
 
 #[test]

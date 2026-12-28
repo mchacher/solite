@@ -1,7 +1,8 @@
 // Ported from Sowel's `src/shared/binding-candidates.ts` and `thermostat-contract.ts` (Sowel
 // commit 5da84dc1), for the types that have Sowel's binding rules and a candidate path (specs 019
-// and 027); the water heater, the heater and the water valve (spec 084) are key-driven in Solite, as
-// the core carries them (`bindingUtils.ts`), and have none here; the three energy meters and the
+// and 027); the water heater, the heater and the water valve (spec 084) are key-driven
+// (`bindingUtils.ts`) and have candidates only for a device with several on/off outputs, one per
+// output (`ONE_OUTPUT_TYPES`, decision D148); the three energy meters and the
 // appliance (spec 091) have Sowel's single "all" candidate, and are key-driven in the plan. Cut:
 // every type but `light_onoff`, `light_dimmable`, `light_color`, `switch` and `shutter`; the
 // metering attach of a single-channel switch; the
@@ -70,6 +71,30 @@ export const CANDIDATE_BASED_TYPES: ReadonlySet<EquipmentType> = new Set<Equipme
   "vmc",
 ]);
 
+/**
+ * The key-driven types that bind one output of a multi-output relay (decision D148): their
+ * candidates are its on/off channels, as a switch's. A device with one channel or none has no
+ * candidate, and fits them by its data, not by its channels.
+ */
+export const ONE_OUTPUT_TYPES: ReadonlySet<EquipmentType> = new Set<EquipmentType>([
+  "heater",
+  "water_heater",
+  "water_valve",
+]);
+
+/** One candidate per on/off command channel, with the data of the same key. */
+function onOffChannels(
+  deviceData: readonly CandidateData[],
+  deviceOrders: readonly CandidateOrder[],
+): BindingCandidate[] {
+  return deviceOrders.filter(isOnOffOrder).map((o) => ({
+    id: o.key,
+    label: o.key,
+    dataKeys: deviceData.some((d) => d.key === o.key) ? [o.key] : [],
+    orderKeys: [o.key],
+  }));
+}
+
 const ONOFF_TOKENS = new Set(["ON", "OFF", "TOGGLE"]);
 const POWER_TOGGLE_CATEGORIES = new Set<OrderCategory>(["light_toggle", "toggle_power"]);
 
@@ -99,7 +124,10 @@ function isGateTriggerOrder(order: CandidateOrder): boolean {
   return order.category === "gate_trigger";
 }
 
-/** The candidates of a device for an equipment type (empty for a type that is not candidate-based). */
+/**
+ * The candidates of a device for an equipment type: empty for a type that is neither
+ * candidate-based nor a one-output type on a device with several channels.
+ */
 export function computeBindingCandidates(
   equipmentType: EquipmentType,
   deviceData: readonly CandidateData[],
@@ -108,20 +136,13 @@ export function computeBindingCandidates(
   switch (equipmentType) {
     case "switch":
     case "pool_pump":
-    case "light_onoff": {
-      // One candidate per on/off command channel, with the data of the same key.
-      const candidates: BindingCandidate[] = [];
-      for (const o of deviceOrders) {
-        if (!isOnOffOrder(o)) continue;
-        const matchingData = deviceData.find((d) => d.key === o.key);
-        candidates.push({
-          id: o.key,
-          label: o.key,
-          dataKeys: matchingData ? [matchingData.key] : [],
-          orderKeys: [o.key],
-        });
-      }
-      return candidates;
+    case "light_onoff":
+      return onOffChannels(deviceData, deviceOrders);
+    case "heater":
+    case "water_heater":
+    case "water_valve": {
+      const channels = onOffChannels(deviceData, deviceOrders);
+      return channels.length > 1 ? channels : [];
     }
     case "light_dimmable":
     case "light_color": {

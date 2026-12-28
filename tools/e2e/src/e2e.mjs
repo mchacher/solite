@@ -132,11 +132,10 @@ try {
     await page.getByText("Garage", { exact: true }).first().waitFor();
   });
 
-  await step("discovery-add-a-device", async () => {
-    // The Discovery address is a shortcut (spec 115): Devices, with pairing allowed.
-    await page.goto(`${base}/#/discovery`);
+  await step("pair-add-a-device", async () => {
+    await page.goto(`${base}/#/devices`);
+    await page.getByRole("button", { name: "Allow pairing" }).click();
     await page.getByText("Pairing allowed").waitFor();
-    check(page.url().endsWith("#/devices"), "Discovery did not land on #/devices");
     // The three simulated devices join within 8 simulated seconds (speed 10).
     for (const model of ["ZBMINIR2", "TH01", "MS01"]) {
       await row(model).waitFor();

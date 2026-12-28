@@ -93,7 +93,9 @@ fn series(home: &Home, id: &str, alias: &str, query: &str, now: u64) -> Reply {
     let binding = item.data_bindings.iter().find(|b| *b.alias == *alias);
     let data = binding.and_then(|b| home.devices.data_of(&b.device_data_id));
     let value_type = data.map_or(ValueType::Number, |(_, d)| d.value_type);
-    let category = data.map(|(_, d)| d.category.to_string());
+    let category = binding
+        .zip(data)
+        .map(|(b, (_, d))| item.category_of(b, d).to_string());
     let plan = home.history_plan(&item.equipment.id, alias, now);
     Reply::HistoryRead(HistoryTicket::new(
         plan,

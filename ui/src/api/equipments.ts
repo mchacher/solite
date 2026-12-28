@@ -1,6 +1,7 @@
-// Ported from Sowel ui/src/api/equipments.ts (Sowel commit 5da84dc1, UI 1.87.0). Cuts: everything but `getEquipments`, `createEquipment`, `addDataBinding`, `removeDataBinding`, `addOrderBinding`, `removeOrderBinding`, `updateEquipment` (`enabled` included), `deleteEquipment` and `executeEquipmentOrder`; `getEquipment` is not needed (the store holds every equipment).
+// Ported from Sowel ui/src/api/equipments.ts (Sowel commit 5da84dc1, UI 1.87.0). Cuts: everything but `getEquipments`, `createEquipment`, `addDataBinding`, `setDataBindingCategory`, `removeDataBinding`, `addOrderBinding`, `removeOrderBinding`, `updateEquipment` (`enabled` included), `deleteEquipment` and `executeEquipmentOrder`; `getEquipment` is not needed (the store holds every equipment).
 import type {
   DataBinding,
+  DataCategory,
   Equipment,
   EquipmentType,
   EquipmentWithDetails,
@@ -37,6 +38,18 @@ export async function addDataBinding(
   return fetchJSON<DataBinding>(`${API_BASE}/equipments/${equipmentId}/data-bindings`, {
     method: "POST",
     body: JSON.stringify(data),
+  });
+}
+
+/** What a temperature or a humidity measures (spec 245); `null` goes back to the default. */
+export async function setDataBindingCategory(
+  equipmentId: string,
+  bindingId: string,
+  category: DataCategory | null,
+): Promise<void> {
+  return fetchJSON<void>(`${API_BASE}/equipments/${equipmentId}/data-bindings/${bindingId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ category }),
   });
 }
 

@@ -3658,3 +3658,110 @@ later.
   higher audit level, or no audit of the development packages (the next real flaw of a build tool
   would pass unseen); an override of `domutils` alone (`css-select` 5 asks for version 3).
 - **Checked by**: `sh scripts/validate.sh --only audit`, and the interface's build and tests.
+
+## D148: A heater, a water heater or a water valve binds one output of a multi-output relay
+
+2026-12-28. On a relay whose orders are `state_l<n>` (D119), these three key-driven types bound both
+states and no order (issue 234).
+
+- **Decided**: a device with two on/off orders or more offers them as channels, with the switch's
+  picker (the first picked until another is); the plan takes the chosen order and the data of its
+  key, nothing of the other outputs, and the rest of the type's rules as before (water temperature,
+  power, battery, irrigation orders). A device with one output or none is bound by the key rules
+  alone. The missing bindings offered on an equipment's page are those of the output already bound;
+  with several outputs bound, none of an output's. The core is unchanged: its rules serve the
+  proposals, which never give these three types, and `POST /equipments` with `deviceIds` binds
+  everything, as Sowel's create.
+- **Why**: one radiator, one tank or one valve is wired to one output, and the other output is free
+  for another equipment.
+- **Alternatives**: Sowel's rule as it is (its heater takes every point of the device, its valve
+  is key-driven: both outputs end in one equipment); making the three types candidate-based (a water
+  heater made of a temperature sensor and a relay could no longer take the sensor).
+
+## D149: A binding's temperature or humidity category is computed on read, and stored only when the owner chose (spec 117)
+
+- **Date**: 2026-12-28, in autonomy (issue #239).
+- **Context**: Sowel's spec 245 lets the category alone decide what a room averages. It writes the
+  corrected categories in its database and repairs them at each start. On the box the homes and
+  backups already stored say `temperature` for a water heater's tank, and a firmware may be rolled
+  back.
+- **Decided**: the effective category of a data binding is worked out on each read (choice, type
+  rule, key correction), never written over the device data's. Only the owner's choice is stored,
+  as `userCategory` on the binding in `equipments.json`, which older firmwares skip. In RAM it is
+  4 bits per binding held in the equipment, not a field of the binding (which would grow by a
+  word). The history records a reading by its declared or its effective category, so nothing
+  recorded before stops being. Sowel's type rules are applied to the water heater, the pool heat
+  pump and the EV charger: the API accepts the three types. A firmware older than this one skips
+  `userCategory` but drops it at its next write of `equipments.json`: after a rollback, the
+  owner's choices are lost.
+- **Alternatives**: Sowel's repair at each start (a migration of every old file, nothing left of
+  the declared category, a rollback that keeps the new names); a field on the binding (8 bytes each
+  on the host, 4 on the ESP32, over the memory ceiling's room).
+- **Checked by**: `crates/core/tests/measure_categories.rs`.
+
+## D150: A plain relay is proposed as a `switch`, and the person says what it is (amends D112, D90)
+
+- **Date**: 2026-12-28, issue #233.
+- **Context**: any on/off device was proposed as a light, a valve or a pump too; "all lights on"
+  would then open or start it.
+- **Decided**: the proposed type follows Sowel's `suggestedTypes`: a relay with neither brightness
+  nor colour is a `switch`; a device with an irrigation or flow key (data or order) is a
+  `water_valve`; thermostat and shutter come before the on/off rules. "Set up" offers `light_onoff`,
+  `heater` and `water_heater` for a relay, their bindings given by the proposal (`otherTypes`).
+  D112's "recognition never proposes them" no longer holds for the valve. Existing equipments are
+  unchanged.
+- **Alternatives**: the Zigbee simple descriptor's device id (on/off light, smart plug, on/off
+  output): rejected for now, Sowel does not use it, devices already stored do not have it, and
+  makers set it loosely. Recomputing the bindings in the interface for the chosen type: a second
+  copy of the core's rules.
+- **Checked by**: `crates/core/tests/propose.rs`, `proposals.rs`, `zone_orders.rs`,
+  `ui/src/components/devices/SetupModal.test.tsx`.
+
+## D151: No Discovery entry: pairing is the Devices page's alone (amends D144)
+
+- **Date**: 2026-12-11, the maintainer's decision (issue #222), applied on 2026-12-28.
+- **Decided**: the sidebar and the drawer have no "Discovery" entry, and there is no `discovery` page:
+  `#/discovery` and `#/discovery/<integration>` name no page and open the dashboard, like any such
+  address. The Connections group holds Plugins and Sowel. "Allow pairing" on the Devices page is the
+  way to pair from the interface; the rest of D144 stands.
+- **Why**: since D144 the entry did what the Devices header button does. Sowel's Discovery lists one
+  screen per integration; the box has one integration, its radio, paired from Devices.
+- **Alternatives**: keep the shortcut (a duplicate that makes the menu harder to read); keep the old
+  address redirecting to Devices (a route kept for no screen).
+- **Checked by**: `ui/src/App.test.tsx`, `ui/src/components/layout/Sidebar.test.tsx`,
+  `ui/src/components/layout/admin-nav-items.test.ts`.
+
+## D152: Sowel's drift fails a nightly job, a Sowel type or field may be left out, and the catalog follows Sowel's category table (amends D43)
+
+- **Date**: 2026-12-28, in autonomy (issue #238).
+- **Context**: CI had no copy of Sowel, so the check compared the box with an old snapshot and
+  passed while Sowel had moved (three equipment types, two fields, two renamed categories). It
+  compared names only, not what a category means.
+- **Decided**: (1) a workflow of its own, `Sowel contract`, runs at night and by hand against
+  Sowel's `main`, where any difference from the snapshot fails; it never runs on a pull request or a
+  push, and Sowel moves often: apart from `ci.yml`, its red never hides the verdict on Solite. (2) Amending D43,
+  Solite may leave a Sowel equipment type or field out when `docs/sowel-subset.md` lists it with its
+  reason; no equipment type is added for the check's sake. The API keeps refusing such a type with
+  400 `Invalid equipment type: <type>`. (3) A name Sowel renamed is listed as a former name with the
+  issue that follows it. (4) The snapshot holds Sowel's category table (its spec 268) and the check
+  holds the catalog's types, units, meaning of `true` and way of counting to it; a unit kept apart
+  is listed (`voltage` in mV for a battery, `brightness` without unit). The `generic` data stay
+  `generic`, as the table says, and their type and unit are held by key.
+- **Alternatives**: fail pull requests when Sowel moved (an unrelated change would be blocked);
+  write Solite's own table of meanings (a second source, that would drift too); rename `voltage`'s
+  unit or give `brightness` a `%` (a stored or displayed value would change).
+- **Checked by**: `crates/core/tests/sowel_contract.rs`,
+  `crates/host/tests/repo_security.rs::the_contract_job_runs_at_night_only_and_reads_sowel`,
+  `crates/core/tests/equipments.rs::a_sowel_type_left_out_is_refused_400_and_a_left_out_field_is_ignored`.
+
+## D153: Sowel's on/off names are translated where the devices are read, in the release before the one that writes them
+
+- **Date**: 2026-12-28, in autonomy (first part of issue #237).
+- **Context**: Sowel renamed `light_state` to `on_off_state` and `light_toggle` to `toggle_power`.
+  The categories are stored in `devices.json` and in the backups, and a box can go back to its
+  previous firmware, which would then lose the on/off state of every relay.
+- **Decided**: one release reads both names and writes the box's; a later one writes Sowel's. The
+  translation is at the read of `devices.json` (a restored backup goes through it), not in each reader.
+- **Alternatives**: both names known by every reader (about forty places in the core and the
+  interface, to undo at the second release); both parts in one release (no way back).
+- **Checked by**: `crates/core/tests/on_off_names.rs`.

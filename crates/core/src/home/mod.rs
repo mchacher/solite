@@ -265,7 +265,7 @@ impl Home {
             }
             let bindings = item.data_bindings.len() + item.order_bindings.len();
             let mut aliases: Vec<Alias> = Vec::new();
-            item.data_bindings.retain(|b| {
+            item.retain_data_bindings(|b| {
                 let keep =
                     devices.data_of(&b.device_data_id).is_some() && !aliases.contains(&b.alias);
                 if keep {
@@ -710,8 +710,14 @@ impl Home {
             {
                 for item in equipments.list() {
                     for binding in &item.data_bindings {
+                        // By what the device says or by what the binding measures: a water
+                        // heater's water stays recorded, a probe moved out of the room too.
                         if binding.device_data_id == data.id
-                            && crate::history::recorded(&binding.alias, &data.category)
+                            && (crate::history::recorded(&binding.alias, &data.category)
+                                || crate::history::recorded(
+                                    &binding.alias,
+                                    item.category_of(binding, data),
+                                ))
                         {
                             history.record(
                                 &item.equipment.id,
@@ -921,8 +927,7 @@ impl Home {
         let mut touched = Vec::new();
         for item in self.equipments.list_mut() {
             let before = item.data_bindings.len() + item.order_bindings.len();
-            item.data_bindings
-                .retain(|b| !data.contains(&b.device_data_id));
+            item.retain_data_bindings(|b| !data.contains(&b.device_data_id));
             item.order_bindings
                 .retain(|b| !orders.contains(&b.device_order_id));
             if before != item.data_bindings.len() + item.order_bindings.len() {

@@ -5,6 +5,7 @@
 
 pub mod door;
 mod extras;
+pub mod measure;
 pub mod propose;
 pub mod rules;
 mod status;
@@ -16,13 +17,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::devices::{Id, iso};
+use crate::devices::{DeviceData, Id, iso};
 
 pub use extras::{
     EquipmentFamily, Extras, Field, MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, MAX_ID_CHARS, Piece,
     RawObject,
 };
-pub use propose::{Proposal, propose, propose_all};
+pub use propose::{Proposal, RELAY_CHOICES, propose, propose_all, propose_all_as};
 pub use status::{EquipmentStatus, StatusReason, counts_virtual, is_stale, stale_window_ms};
 pub use status_tracker::{StatusTracker, Transition};
 pub use view::status_of;
@@ -196,6 +197,10 @@ pub struct Equipment {
     /// Sowel's optional fields (`requireConfirmation`, `family`...), written flat in the JSON.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub extras: Option<Box<Extras>>,
+    /// What the owner says the data bindings measure; written with each binding in the file
+    /// (`userCategory`), not on the equipment.
+    #[serde(skip)]
+    pub(crate) choices: measure::Choices,
 }
 
 /// Sowel's `DataBinding` (`historize` is left out), without its `equipmentId`: the equipment
@@ -235,14 +240,43 @@ pub struct OrderBindingOut<'a> {
     pub binding: &'a OrderBinding,
 }
 
-struct DataBindings<'a>(Id, &'a [DataBinding]);
+struct DataBindings<'a>(Id, &'a [DataBinding], measure::Choices);
+
+/// A data binding in `equipments.json`: with the owner's choice, when there is one.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredBindingOut<'a> {
+    #[serde(flatten)]
+    out: DataBindingOut<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user_category: Option<&'static str>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredBindingIn {
+    id: Id,
+    device_data_id: Id,
+    alias: Alias,
+    /// Any JSON: a value that is no known category is no choice.
+    #[serde(default)]
+    user_category: Option<serde_json::Value>,
+}
 
 impl Serialize for DataBindings<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.1.iter().map(|binding| DataBindingOut {
-            equipment_id: self.0,
-            binding,
-        }))
+        serializer.collect_seq(
+            self.1
+                .iter()
+                .enumerate()
+                .map(|(place, binding)| StoredBindingOut {
+                    out: DataBindingOut {
+                        equipment_id: self.0,
+                        binding,
+                    },
+                    user_category: self.2.get(place),
+                }),
+        )
     }
 }
 
@@ -267,6 +301,60 @@ pub struct StoredEquipment {
     pub order_bindings: Vec<OrderBinding>,
 }
 
+impl StoredEquipment {
+    fn place_of(&self, binding: &DataBinding) -> Option<usize> {
+        self.data_bindings.iter().position(|b| b.id == binding.id)
+    }
+
+    /// The category of a binding without the owner's choice (`measure::default_category`).
+    pub fn default_category<'a>(&self, binding: &DataBinding, data: &'a DeviceData) -> &'a str {
+        measure::default_category(
+            self.equipment.kind,
+            &binding.alias,
+            &data.key,
+            &data.category,
+        )
+    }
+
+    /// The owner's choice for a binding, while it is one of what the reading can be.
+    pub fn choice(&self, binding: &DataBinding, data: &DeviceData) -> Option<&'static str> {
+        let choice = self.equipment.choices.get(self.place_of(binding)?)?;
+        measure::choices(self.default_category(binding, data))?
+            .contains(&choice)
+            .then_some(choice)
+    }
+
+    /// The effective category of a binding: what every reader of a binding's category uses.
+    pub fn category_of<'a>(&self, binding: &DataBinding, data: &'a DeviceData) -> &'a str {
+        match self.choice(binding, data) {
+            Some(choice) => choice,
+            None => self.default_category(binding, data),
+        }
+    }
+
+    /// Stores the owner's choice for the binding at `place`, `None` for the default.
+    pub(crate) fn set_choice(&mut self, place: usize, category: Option<&str>) {
+        self.equipment.choices.set(place, category);
+    }
+
+    /// `Vec::retain` on the data bindings, the owner's choices following their bindings.
+    pub(crate) fn retain_data_bindings(&mut self, mut keep: impl FnMut(&DataBinding) -> bool) {
+        let before = self.equipment.choices;
+        let mut after = measure::Choices::default();
+        let (mut place, mut kept) = (0, 0);
+        self.data_bindings.retain(|binding| {
+            let keeps = keep(binding);
+            if keeps {
+                after.set(kept, before.get(place));
+                kept += 1;
+            }
+            place += 1;
+            keeps
+        });
+        self.equipment.choices = after;
+    }
+}
+
 /// The fields of an equipment but its twelve optional ones (`RawExtras` reads those).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -285,7 +373,7 @@ struct StoredIn {
     created_at: u64,
     #[serde(with = "iso")]
     updated_at: u64,
-    data_bindings: Vec<DataBinding>,
+    data_bindings: Vec<StoredBindingIn>,
     order_bindings: Vec<OrderBinding>,
 }
 
@@ -299,6 +387,19 @@ impl<'de> Deserialize<'de> for StoredEquipment {
         let core: StoredIn = serde_json::from_str(text.get()).map_err(D::Error::custom)?;
         let raw: extras::RawExtras = serde_json::from_str(text.get()).map_err(D::Error::custom)?;
         let extras = Extras::from_raw(&raw, &core.name);
+        let mut choices = measure::Choices::default();
+        let mut data_bindings = Vec::with_capacity(core.data_bindings.len());
+        for (place, stored) in core.data_bindings.into_iter().enumerate() {
+            choices.set(
+                place,
+                stored.user_category.as_ref().and_then(|v| v.as_str()),
+            );
+            data_bindings.push(DataBinding {
+                id: stored.id,
+                device_data_id: stored.device_data_id,
+                alias: stored.alias,
+            });
+        }
         Ok(StoredEquipment {
             equipment: Equipment {
                 id: core.id,
@@ -311,8 +412,9 @@ impl<'de> Deserialize<'de> for StoredEquipment {
                 created_at: core.created_at,
                 updated_at: core.updated_at,
                 extras,
+                choices,
             },
-            data_bindings: core.data_bindings,
+            data_bindings,
             order_bindings: core.order_bindings,
         })
     }
@@ -332,7 +434,7 @@ impl Serialize for StoredEquipment {
         let id = self.equipment.id;
         StoredOut {
             equipment: &self.equipment,
-            data_bindings: DataBindings(id, &self.data_bindings),
+            data_bindings: DataBindings(id, &self.data_bindings, self.equipment.choices),
             order_bindings: OrderBindings(id, &self.order_bindings),
         }
         .serialize(serializer)

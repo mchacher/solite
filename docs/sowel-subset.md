@@ -12,11 +12,20 @@ repository) and, when it is present, with Sowel's repository itself (`SOWEL_REPO
 `../sowel`). The JSON fields of devices, zones, the zone aggregation, equipments, bindings and
 recipes are checked against Sowel's interfaces (`ComputedDataEntry` among them) from the API's
 real answers; they need no table.
-Every one of Sowel's 31 equipment types is accepted, stored and served; Sowel's optional
-equipment fields are kept.
+Solite has 31 of Sowel's equipment types, each accepted, stored and served, and Sowel's optional
+equipment fields are kept; the types and fields it does not have are listed in **Left out**, the
+names Sowel renamed in **Former names**.
+
+The same test holds the device catalog to Sowel's category table (`src/shared/category-table.ts`,
+in the snapshot): each category's accepted types, its unit, what `true` says and what a quantity
+counts. A unit kept apart is a row of **Meaning deviations**. The `generic` data are told apart by
+their key, as Sowel reads them: `tamper` and `battery_low` booleans without unit, `energy_total` a
+number in kWh, `power_factor` a number without unit.
 
 To rewrite the snapshot after Sowel moved: `SOWEL_SNAPSHOT=write cargo test -p solite-core
---features script-recipes --test sowel_contract` with Sowel's repository beside this one.
+--features script-recipes --test sowel_contract` with Sowel's repository beside this one. The
+`Sowel contract` workflow runs the test every night, and by hand, against Sowel's `main` with `SOWEL_STRICT=1`:
+any difference from the snapshot fails it, named.
 
 ## Data categories
 
@@ -47,6 +56,14 @@ The categories the device catalog gives a device's data (Sowel's `DataCategory`)
 | `generic` | IAS zone flags (`tamper`, `battery_low`), `energy_total` (the Metering counter, kWh) and `power_factor` (PowerFactor `0x0510`, 0 to 1) |
 | `gate_state` | Virtual: a gate's `state` binding, derived on read (see "Virtual data bindings") |
 | `cover_state` | Virtual: a pool cover's `cover_state` binding, derived on read (see "Virtual data bindings") |
+
+A data binding also takes, without any device of the box declaring them, `temperature_water`,
+`temperature_soil`, `temperature_other`, `humidity_soil`, `humidity_other`, `temperature_outdoor`,
+`temperature_device` and `humidity_outdoor` (Sowel's spec 245, D149): the binding's category is
+worked out on read from the owner's choice, the equipment's type (a water heater's or a pool heat
+pump's `temperature` is `temperature_water`, an EV charger's `temperature_device`), a `setpoint`
+alias and the data's key, and the device data keeps the category it declares. Sowel writes the
+corrected category on the device data and repairs its stored overrides at each start.
 
 Differences from Sowel's Zigbee2MQTT plugin (D117): `energy_total` has 3 decimals of kWh where the
 plugin passes the counter through (the box's baseline is the rounded stored value, so the deltas
@@ -131,7 +148,7 @@ interface's files).
 | ----- | --- |
 | `GET /api/v1/devices` | Devices |
 | `GET /api/v1/devices/:id` | Devices |
-| `GET /api/v1/devices/:id/equipment-proposal` | The equipment a device suggests (deviation, D90; the answer may carry `more`, spec 093) |
+| `GET /api/v1/devices/:id/equipment-proposal` | The equipment a device suggests (deviation, D90; the answer may carry `more`, spec 093, and `otherTypes` on a `switch`, spec 118) |
 | `PUT /api/v1/devices/:id` | Devices |
 | `DELETE /api/v1/devices/:id` | Devices |
 | `GET /api/v1/zones` | Zones |
@@ -163,6 +180,7 @@ interface's files).
 | `PUT /api/v1/equipments/:id` | Equipments |
 | `DELETE /api/v1/equipments/:id` | Equipments |
 | `POST /api/v1/equipments/:id/data-bindings` | Bindings |
+| `PATCH /api/v1/equipments/:id/data-bindings/:bindingId` | What a reading measures (Sowel's spec 245) |
 | `DELETE /api/v1/equipments/:id/data-bindings/:bindingId` | Bindings |
 | `POST /api/v1/equipments/:id/order-bindings` | Bindings |
 | `DELETE /api/v1/equipments/:id/order-bindings/:bindingId` | Bindings |
@@ -241,7 +259,7 @@ and served, without rules. Recognition proposes the first eight; the other thirt
 | `sensor` | Temperature, motion, contact, leak, smoke sensors |
 | `button` | Remotes |
 | `thermostat` | Thermostats |
-| `water_heater` | A water heater on a relay: on/off, its power, its energy, its water temperature (aliased `water_temperature`, out of the room's average); picked by hand (D112) |
+| `water_heater` | A water heater on a relay: on/off, its power, its energy, its water temperature (aliased `water_temperature`, category `temperature_water`, out of the room's average); picked by hand (D112) |
 | `heater` | An electric heater on a relay, eco when on and comfort when off; picked by hand (D112) |
 | `water_valve` | A water or irrigation valve: on/off, the zone counts it (`waterValvesTotal`, `waterValvesOpen`); its irrigation keys are bound and aliased, nothing produces them yet; picked by hand (D112) |
 | `energy_meter` | A plug or a clamp on a circuit: it binds `power` and `energy`, no order; its tile shows the live power and never an energy figure (spec 091); its page has the counters (spec 096) |
@@ -266,8 +284,9 @@ is Sowel's: `id` `virtual:gate_state:<equipmentId>` or `virtual:cover_state:<equ
 and `lastChanged` the read's time, `stale` `false`. A data binding's `type` may be `enum` and its
 `deviceId` and `deviceDataId` empty for these two categories only; the contract test checks it.
 
-- **Gate** (`deriveGateState`): `closed` when the first boolean `contact_door` binding is `true`,
-  `open` when `false`, else `unknown`. After a successful order on the alias `command` the state is
+- **Gate** (`deriveGateState`): `open` when one `contact_door` binding is `false`, `closed` when all
+  of them are `true`, else `unknown` (no contact, or a null or non-boolean value and none open;
+  Sowel also reads LoRa `RS` keys and the values `0` and `1`, which no device of the box gives). After a successful order on the alias `command` the state is
   `unknown` until any data binding of the gate updates (Sowel's `trackGatePending`; the mark is kept
   in RAM, not saved). The engine sends `equipment.data.changed` with alias `state` after each
   update of a data binding of a gate (no `previous`) and when the press is marked (value `unknown`).
@@ -328,6 +347,39 @@ Not ported from Sowel's heater contract (`src/shared/heater-contract.ts`, spec 2
 pilot-wire wiring (`pilot_wire_mode` data, `set_pilot_wire_mode` order category,
 `HEATER_CATEGORY_ALIASES`), as no device of Solite produces them yet.
 
+## Left out
+
+Sowel's equipment types and equipment fields that Solite does not have, on purpose. A create or an
+update with such a type answers `400 {"error": "Invalid equipment type: <type>"}`, a list filtered
+by it is empty; such a field is ignored in a body and never served.
+
+| Kind | Name | Reason |
+| ---- | ---- | ------ |
+| union EquipmentType | `home_battery` | Sowel's read-only home battery (its spec 258): no device of the box reports one |
+| union EquipmentType | `washing_machine` | A connected machine that reports its cycle (Sowel's spec 246): no Zigbee device of the box does; a machine on a plug is `appliance` |
+| union EquipmentType | `window` | A motorised window (Sowel's spec 257): not ported; it takes a shutter device's orders |
+| field | `Equipment.annexId` | Set by a Sowel on what one of its annexes brought (Sowel's spec 230), read-only there: the box is the annex |
+| field | `Equipment.cameraNotify` | The camera detections that notify (Sowel's spec 251): the box has no camera and no notification |
+
+## Former names
+
+Names Solite has that Sowel renamed, until Solite follows. The new name gives the meaning the
+catalog is held to.
+
+| Kind | Name | Sowel's name | Issue |
+| ---- | ---- | ------------ | ----- |
+| union DataCategory | `light_state` | `on_off_state` | #237 |
+| union OrderCategory | `light_toggle` | `toggle_power` | #237 |
+
+## Meaning deviations
+
+Units of the catalog that are not those of Sowel's category table (`none`: no unit).
+
+| Category | Key | Unit | Why |
+| -------- | --- | ---- | --- |
+| `voltage` | `voltage` | `mV` | A battery's voltage, stored and served in mV; the mains' is in V, the table's unit. Sowel's table tolerates it (battery devices declare their cell in mV) |
+| `light_brightness` | `brightness` | `none` | The raw level, 0 to 254, on the order's `min` and `max` scale, which is the table's meaning; a `%` would change what is displayed |
+
 ## Deviations
 
 Names Solite has and Sowel does not, each kept by a decision. Differences of value (bounds,
@@ -363,7 +415,10 @@ Differences of value in the multi-output relays (D119), no new name: a relay's o
 model-specific names (`left`, `right`, Tuya's remapped channels) are not produced; at most 4
 outputs; the equipment form's picker does not hide a channel already bound (Sowel's
 `freeCandidates`), ticks the first channel of a device with several until another is picked
-(Sowel ticks none), and its solar-panel labels are not ported.
+(Sowel ticks none), and its solar-panel labels are not ported. A `heater` and a `water_valve` bind
+one output of such a relay, with the same picker, where Sowel's heater takes every point of the
+device and its valve is key-driven; a `water_heater` binds one output as Sowel's, and keeps the
+device's other readings (D148).
 
 Differences of value in the authentication (D47 to D49, D105), none a new name: up to 8 accounts
 (see **Users**; no API token, no MFA: `trustedDeviceToken` is accepted and ignored); `preferences`

@@ -92,11 +92,13 @@ pub fn device(index: usize, counter: &mut u32) -> DeviceWithDetails {
                 } else {
                     ValueType::Number
                 },
+                // Spec 117: the devices of equipments 28 to 31 give temperatures only, so that the
+                // owner can choose on all their bindings.
                 category: Cow::Borrowed(if colour {
                     "light_color"
                 } else if meter_key == Some("energy") {
                     "energy"
-                } else if temperature {
+                } else if temperature || (28..32).contains(&index) {
                     "temperature"
                 } else if humidity {
                     "humidity"

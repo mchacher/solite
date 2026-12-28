@@ -1,6 +1,6 @@
 // Solite's own (spec 063): the flow after a pairing, in one dialog. Step 1: the equipment the box
 // proposes for the device (one per output for a relay with two outputs or more, spec 093, each
-// with its name), and the room to put it in (an existing one, or a new one). Step 2: the
+// with its name, and its type for a relay, spec 118), and the room to put it in (an existing one, or a new one). Step 2: the
 // recipes of the catalogue that fit that room, each added in one click (the box installs the
 // recipe first when it does not hold it yet).
 import { useEffect, useState } from "react";
@@ -22,7 +22,7 @@ import { flattenZonesWithPath } from "../../lib/zone-path";
 import { useEquipments } from "../../store/useEquipments";
 import { useRecipes } from "../../store/useRecipes";
 import { useZones } from "../../store/useZones";
-import type { Device } from "../../types";
+import type { Device, EquipmentType } from "../../types";
 import { TYPE_LABELS } from "../equipments/equipment-type-meta";
 import { Modal } from "../ui/Modal";
 
@@ -42,6 +42,8 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
   // The room this dialog made, kept so a retry after a failure reuses it.
   const [made, setMade] = useState<{ id: string; name: string } | null>(null);
   const [names, setNames] = useState<string[]>([device.name]);
+  // The type picked for each proposed relay; the proposed one (`switch`) while none is.
+  const [types, setTypes] = useState<EquipmentType[]>([]);
   // How many of the proposed equipments were made, so a retry after a failure does not make them twice.
   const [madeCount, setMadeCount] = useState(0);
   const [room, setRoom] = useState("");
@@ -71,7 +73,13 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
     };
   }, [device.id]);
 
+  const typeLabel = (type: EquipmentType) => t(TYPE_LABELS[type] ?? type);
+
   const roomReady = room === NEW_ROOM ? roomName.trim() !== "" : room !== "";
+
+  // The type and bindings of the proposed equipment `i`, as picked (spec 118).
+  const picked = (proposal: EquipmentProposal, i: number) =>
+    proposal.otherTypes?.find((o) => o.type === types[i]) ?? proposal;
 
   const create = async () => {
     if (!proposals || !roomReady) return;
@@ -92,14 +100,15 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
       for (const [i, proposal] of proposals.entries()) {
         if (i < madeCount) continue;
         equipmentId = null;
+        const chosen = picked(proposal, i);
         const equipment = await createEquipment({
           name: (names[i] ?? proposal.name).trim(),
-          type: proposal.type,
+          type: chosen.type,
           zoneId: target,
         });
         equipmentId = equipment.id;
-        for (const b of proposal.dataBindings) await addDataBinding(equipment.id, b);
-        for (const b of proposal.orderBindings) await addOrderBinding(equipment.id, b);
+        for (const b of chosen.dataBindings) await addDataBinding(equipment.id, b);
+        for (const b of chosen.orderBindings) await addOrderBinding(equipment.id, b);
         equipmentId = null;
         setMadeCount(i + 1);
       }
@@ -161,8 +170,10 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
                 <div key={i} className="flex flex-col gap-2">
                   <p className="text-small text-text-secondary">
                     {t("setup.proposed", {
-                      type: TYPE_LABELS[proposal.type] ?? proposal.type,
-                      count: proposal.dataBindings.length + proposal.orderBindings.length,
+                      type: typeLabel(proposal.type),
+                      count:
+                        picked(proposal, i).dataBindings.length +
+                        picked(proposal, i).orderBindings.length,
                     })}
                   </p>
                   <label className="flex flex-col gap-1 text-small text-text">
@@ -176,6 +187,29 @@ export function SetupModal({ device, onClose }: { device: Device; onClose: () =>
                       }}
                     />
                   </label>
+                  {proposal.otherTypes && (
+                    <label className="flex flex-col gap-1 text-small text-text">
+                      {t("setup.type")}
+                      <select
+                        className={INPUT}
+                        value={picked(proposal, i).type}
+                        onChange={(e) => {
+                          const value = e.currentTarget.value as EquipmentType;
+                          setTypes((list) => {
+                            const next = [...list];
+                            next[i] = value;
+                            return next;
+                          });
+                        }}
+                      >
+                        {[proposal, ...(proposal.otherTypes ?? [])].map((o) => (
+                          <option key={o.type} value={o.type}>
+                            {typeLabel(o.type)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 </div>
               ))}
               <label className="flex flex-col gap-1 text-small text-text">

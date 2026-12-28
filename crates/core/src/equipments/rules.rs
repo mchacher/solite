@@ -183,7 +183,7 @@ fn data_category_alias(category: &str) -> Option<&'static str> {
 }
 
 /// Sowel's `TYPE_CATEGORY_ALIASES` for the twenty-one types: a gate's trigger, a thermostat's, and the
-/// water heater's water temperature (kept out of the room's average).
+/// water heater's water temperature (named so; its category keeps it out of the room's average).
 fn type_category_alias(kind: EquipmentType, category: &str) -> Option<&'static str> {
     match (kind, category) {
         // A gate's relay is its trigger: these win over the global `state` (spec 150).

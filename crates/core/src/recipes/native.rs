@@ -76,7 +76,7 @@ impl<'a> NativeHost<'a> {
                     DataBindingView {
                         id: binding.id.to_string(),
                         alias: binding.alias.to_string(),
-                        category: data.map(|(_, d)| d.category.to_string()),
+                        category: data.map(|(_, d)| item.category_of(binding, d).to_string()),
                         device_id: data.map(|(device, _)| device.id.to_string()),
                         key: data.map(|(_, d)| d.key.to_string()),
                         value: data

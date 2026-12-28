@@ -40,12 +40,11 @@ describe("Sidebar, Administration section", () => {
   it("opens and closes on a click of its title, entries in order", () => {
     show();
     fireEvent.click(title());
-    expect(entries().slice(-12, -1)).toEqual([
+    expect(entries().slice(-11, -1)).toEqual([
       "Property",
       "Home Topology",
       "Equipments",
       "Devices",
-      "Discovery",
       "Plugins",
       "Sowel",
       "Users",
@@ -157,7 +156,6 @@ describe("Sidebar, Administration section", () => {
     ["devices", "Devices"],
     ["equipments", "Equipments"],
     ["zones", "Home Topology"],
-    ["discovery", "Discovery"],
     ["plugins", "Plugins"],
     ["sowel", "Sowel"],
     ["version", "Version"],
@@ -185,8 +183,16 @@ describe("Sidebar, Administration section", () => {
     expect(hrefs.Sowel).toBe("#/sowel");
     expect(hrefs.Version).toBe("#/version");
     expect(hrefs.Resources).toBe("#/resources");
-    expect(hrefs.Discovery).toBe("#/discovery/solite");
     expect(hrefs.Backup).toBe("#/backup");
+  });
+
+  it("has no Discovery entry in the sidebar nor in the drawer (spec 119)", () => {
+    show("devices");
+    expect(screen.queryByRole("link", { name: "Discovery" })).toBeNull();
+    cleanup();
+    render(<MobileDrawer zones={flat} activeId="garage" page="devices" onClose={() => {}} />);
+    expect(screen.getByRole("link", { name: "Plugins" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Discovery" })).toBeNull();
   });
 
   it("closes the drawer when an entry is picked, after setting the hash", () => {

@@ -130,7 +130,7 @@ fn the_temperature_is_the_mean_with_one_decimal() {
 }
 
 #[test]
-fn only_a_temperature_binding_with_the_alias_temperature_counts() {
+fn a_temperature_binding_counts_whatever_its_alias() {
     let mut rig = Rig::new();
     let th = rig.sensor(1);
     let zone = rig.zone("Room");
@@ -144,8 +144,8 @@ fn only_a_temperature_binding_with_the_alias_temperature_counts() {
     rig.measure(&support::temperature(1, 18.0));
     assert_eq!(
         aggregate(&mut rig, &zone)["temperature"],
-        Value::Null,
-        "alias `temp` is not the temperature of the room"
+        json!(18),
+        "the category alone decides (spec 117)"
     );
     rig.post(
         &format!("/api/v1/equipments/{eq}/data-bindings"),
@@ -661,7 +661,7 @@ fn unavailable_categories_follow_the_online_rules_and_names_are_sorted() {
         mains(3, "L", &state),
     );
     place(&mut rig, &zone, "switch", "Plug", mains(4, "P", &state));
-    // A temperature under another alias than `temperature` is not listed.
+    // A temperature bound as `setpoint` is a setpoint, not the room's air.
     let setpoint = [("setpoint", "temperature", "number", json!(19), Some(T0))];
     place(
         &mut rig,
@@ -697,13 +697,14 @@ fn unavailable_categories_follow_the_online_rules_and_names_are_sorted() {
     assert_eq!(
         data["unavailableEquipmentNamesByCategory"],
         json!({
+            "setpoint": ["Thermostat"],
             "light_state": ["A light", "b light", "c light"],
             "shutter_position": ["Shutter"]
         })
     );
     assert_eq!(
         data["unavailableEquipmentsByCategory"],
-        json!({"light_state": 3, "shutter_position": 1})
+        json!({"light_state": 3, "setpoint": 1, "shutter_position": 1})
     );
     assert_eq!(
         data["lightsTotal"], 0,

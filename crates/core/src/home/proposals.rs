@@ -118,7 +118,7 @@ impl Home {
                 .push((item.equipment.id, item.equipment.kind.as_str()));
             for binding in &item.data_bindings {
                 if let Some((_, data)) = self.devices.data_of(&binding.device_data_id) {
-                    room.categories.push(&data.category);
+                    room.categories.push(item.category_of(binding, data));
                 }
             }
         }
@@ -210,6 +210,14 @@ mod tests {
 
     fn needs(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_light_recipe_waits_until_the_relay_is_said_to_be_a_light() {
+        // Spec 118: a relay proposed as `switch` meets no light need.
+        let light = needs(&["light_onoff", "light_dimmable", "light_color"]);
+        assert!(!need_met(&light, &room(&["switch"], &[])));
+        assert!(need_met(&light, &room(&["light_onoff"], &[])));
     }
 
     #[test]

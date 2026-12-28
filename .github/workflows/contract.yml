@@ -1,0 +1,53 @@
+# The Sowel contract test against Sowel's `main` (spec 120, D152): red when Sowel moved since the
+# snapshot (contract/sowel-snapshot.json), each difference named. At night and by hand only. Apart
+# from ci.yml, so that a move of Sowel never makes the nightly verdict on Solite red.
+# Every action is pinned by its commit hash (crates/host/tests/repo_security.rs).
+name: Sowel contract
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    name: contract (Sowel main)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sowel's main (public repository)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mchacher/sowel
+          ref: main
+          path: sowel
+          persist-credentials: false
+
+      - name: Rust, at the version pinned in rust-toolchain.toml
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+          shared-key: rust
+          save-if: false
+
+      - name: Compare with Sowel's main
+        env:
+          SOWEL_REPO: ${{ github.workspace }}/sowel
+          SOWEL_STRICT: "1"
+        run: cargo test -p solite-core --features script-recipes --test sowel_contract -- --nocapture
