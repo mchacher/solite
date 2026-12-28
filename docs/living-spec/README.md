@@ -1271,7 +1271,7 @@ enabled and disabled (see "Shows the home in the browser").
   `door` also a `generic` reading, its end-state word) and the shutter's orders (`position`,
   `state`); the `gate` binds its trigger
   (`R1` to `R4`, `command`, `gate_trigger`, or an on/off relay order) under the alias `command` and
-  a `contact_door` or `generic` reading; the `pool_pump` binds its relay (the order `state` and the
+  a `contact_door` reading; the `pool_pump` binds its relay (the order `state` and the
   data of the same key). `POST /api/v1/equipments` with `deviceIds` binds a gate's orders under `command` (the
   first; the next keep their key, a key already taken is skipped). A gate's first data binding is
   a **virtual** `state` (id `virtual:gate_state:<id>`, category `gate_state`, type `enum`, empty
