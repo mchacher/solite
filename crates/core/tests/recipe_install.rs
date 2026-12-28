@@ -1850,7 +1850,7 @@ fn kept_instance(id: &str, params: &Value) -> RecipeInstance {
 #[test]
 fn the_real_motion_light_installed_by_an_upload_starts_the_three_instances_a_native_home_kept() {
     // Spec 046 R6: a home saved with native `motion-light` instances, flashed with its storage
-    // kept: they are stopped (no recipe), then the signed 1.1.2 is uploaded and they start.
+    // kept: they are stopped (no recipe), then the signed 1.1.4 is uploaded and they start.
     let mut rig = support::Rig::new();
     let g = rig.garage();
     let params = json!({"zone": g.zone, "lights": [g.light], "timeout": "20s"});
@@ -1870,7 +1870,7 @@ fn the_real_motion_light_installed_by_an_upload_starts_the_three_instances_a_nat
             "Failed to restore: Recipe not found: motion-light"
         );
     }
-    let file = signed_with(&world.signing.clone(), "1.1.2", MOTION_LIGHT);
+    let file = signed_with(&world.signing.clone(), "1.1.4", MOTION_LIGHT);
     let (status, body) = world.upload(&file);
     assert_eq!((status, &body["success"]), (200, &json!(true)), "{body}");
     for id in ids {
@@ -1917,11 +1917,11 @@ fn a_boot_by_day_with_the_installed_file_starts_with_the_daylight_before_any_agg
     // started before the first aggregate.
     let loaded = load_home(&&saved, JUNE_NOON + 1_000).unwrap();
     let mut world = World::over(loaded, JUNE_NOON + 1_000);
-    let file = signed_with(&world.signing.clone(), "1.1.2", MOTION_LIGHT);
+    let file = signed_with(&world.signing.clone(), "1.1.4", MOTION_LIGHT);
     world.storage.put("scripts/motion-light.srs", &file);
     let lines = world.boot();
     assert!(
-        lines[0].contains("motion-light 1.1.2 installed"),
+        lines[0].contains("motion-light 1.1.4 installed"),
         "{lines:?}"
     );
     let now = JUNE_NOON + 1_000;
@@ -2422,8 +2422,8 @@ fn the_motion_light_script_given_by_the_program_is_built_in_for_every_source() {
     world
         .load_script(MOTION_LIGHT, Arc::new(SystemRuntimes), clock)
         .unwrap();
-    let file = signed_with(&signing, "1.1.2", MOTION_LIGHT);
-    world.serve(&[("motion-light", "1.1.2", &file)]);
+    let file = signed_with(&signing, "1.1.4", MOTION_LIGHT);
+    world.serve(&[("motion-light", "1.1.4", &file)]);
     refused(
         world.install_id("motion-light"),
         409,

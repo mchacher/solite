@@ -55,7 +55,7 @@ use crate::settings::sun::Sunlight;
 use crate::supervisor::Status;
 use crate::update::UpdateStatus;
 use crate::update::release::Releases;
-use crate::zones::aggregate::{ZoneAggregatedData, compute};
+use crate::zones::aggregate::{ZoneAggregatedData, active as motion_active, compute};
 use crate::zones::{NewZone, Zone, ZoneUpdate, Zones};
 use events::{Event, EventQueue, EventValue, Interest};
 
@@ -787,11 +787,12 @@ impl Home {
                 return;
             }
             let value = EventValue::from_json(&data.value);
-            if interest.wants_device(&device.id, &data.key) {
+            if let Some(key) = interest.wanted_device(&device.id, &data.key) {
                 events.push(Event::Device {
                     device: device.id,
-                    key: data.key.clone(),
+                    key: key.clone(),
                     value: value.clone(),
+                    was_active: (!previous.is_null()).then(|| motion_active(previous)),
                 });
             }
             for item in equipments.list() {

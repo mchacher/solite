@@ -982,7 +982,12 @@ impl Recipe for ScriptRecipe {
                 b: Arg::Bool(*motion),
                 c: luminosity.map_or(Arg::Null, |l| Arg::Number(l as f64)),
             }],
-            Event::Device { device, key, value } => self
+            Event::Device {
+                device,
+                key,
+                value,
+                was_active,
+            } => self
                 .instances
                 .iter()
                 .find(|i| i.handle == handle)
@@ -994,7 +999,7 @@ impl Recipe for ScriptRecipe {
                             kind: 3,
                             a: Arg::Text(s.equipment.clone()),
                             b: arg_of(value),
-                            c: Arg::Null,
+                            c: was_active.map_or(Arg::Null, Arg::Bool),
                         })
                         .collect()
                 })

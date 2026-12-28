@@ -1,11 +1,12 @@
-// motion-light: the port of Sowel's `sowel-recipe-motion-light` 1.1.2 to the script API (spec 046):
+// motion-light: the port of Sowel's `sowel-recipe-motion-light` 1.1.4 to the script API (spec 046):
 // Sowel's id, slots, info, texts and behaviour, adapted for Solite where its engine differs (a
 // deleted equipment leaves the settings by the generic settle, a button that loses its `action`
 // binding disables the instance, the legacy `light` key is not read, a refused order's reason is
-// logged, the 2 s echo window is counted on the wall clock). The top level is shared by the
+// logged, the echo windows are counted on the wall clock). The top level is shared by the
 // instances, so it holds functions only: each takes the instance's data `c` (made in `start`),
 // which keeps an instance down to a few small closures.
 var GRACE_MS = 2000;
+var ECHO_MS = 5000;
 var HYSTERESIS = 0.1;
 
 // ---- What the home says ----
@@ -56,8 +57,8 @@ function syncState(c) {
 }
 // A handler of the instance, then the state.
 function bind(c, fn) {
-  return function (a) {
-    fn(c, a);
+  return function (value, id, before) {
+    fn(c, value, id, before);
     syncState(c);
   };
 }
@@ -118,21 +119,43 @@ function startGrace(c) {
 function inGrace(c) {
   return Date.now() < c.graceUntil;
 }
+// Just before the recipe's own OFF orders.
+function markOwnOff(c) {
+  c.byRecipe = false;
+  c.lastOn = false;
+  c.awaiting = [];
+  startGrace(c);
+}
+function clearOverride(c) {
+  c.override = false;
+  c.ignoringLogged = false;
+}
+// The lights just ordered ON that have not said ON yet: until they do, or for ECHO_MS, what they
+// show is from before the order, and says nothing of somebody at the switch.
+function awaitingEcho(c) {
+  return c.awaiting.length > 0 && Date.now() < c.echoUntil;
+}
+function awaitEchoes(c) {
+  var ids = c.api.params.lights, values = c.api.get("lights", "state");
+  c.awaiting = ids.filter(function (id, i) {
+    return !isOn(values[i]);
+  });
+  c.echoUntil = Date.now() + ECHO_MS;
+}
 function turnOn(c) {
   c.byRecipe = true;
   c.lastOn = true;
+  awaitEchoes(c);
   sent(c, true, "on");
   c.api.log("Motion detected — " + c.count + " light(s) turned on");
   startFailsafeTimer(c);
 }
 function turnOff(c, reason) {
-  c.byRecipe = false;
-  c.lastOn = false;
-  startGrace(c);
+  markOwnOff(c);
   sent(c, false, "off");
   c.api.log(reason);
   cancelFailsafe(c);
-  c.override = false;
+  clearOverride(c);
 }
 
 // ---- Timers firing ----
@@ -145,24 +168,21 @@ function fireOverrideClear(c) {
   c.offId = null;
   deleteTimerKey(c);
   if (anyLightOn(c)) {
-    c.byRecipe = false;
-    c.lastOn = false;
-    startGrace(c);
+    markOwnOff(c);
     send(c, false); // the refusals are ignored on this path
   }
-  c.override = false;
+  clearOverride(c);
   cancelFailsafe(c);
   c.api.log("No motion for " + formatDuration(c.timeout) + " — override cleared, lights off");
 }
 function fireFailsafe(c) {
   c.failsafeId = null;
+  c.latched = true;
   cancelFailsafe(c);
   cancelOffTimer(c);
   deleteTimerKey(c);
   // Like turning off, but the override mode is left as it is.
-  c.byRecipe = false;
-  c.lastOn = false;
-  startGrace(c);
+  markOwnOff(c);
   sent(c, false, "off");
   c.api.log.warn("Failsafe: lights forced off after " + formatDuration(c.maxOn) + " max on duration");
 }
@@ -170,18 +190,20 @@ function fireFailsafe(c) {
 // ---- Handlers ----
 function onZoneChanged(c, motion) {
   var api = c.api, l = c.zoneLux;
+  if (!motion) c.latched = false;
   if (c.override) {
     if (motion) {
       cancelOffTimer(c);
       deleteTimerKey(c);
       resetFailsafeTimer(c);
-      api.log("Motion detected but override mode active — ignoring");
+      if (!c.ignoringLogged) api.log("Motion detected but override mode active — ignoring");
+      c.ignoringLogged = true;
     } else if (c.offId === null) {
       startOffTimerForOverrideClear(c);
     }
     return;
   }
-  var lightsOn = anyLightOn(c);
+  var lightsOn = anyLightOn(c) || awaitingEcho(c);
   if (lightsOn && isBrightEnoughToTurnOff(c, l)) {
     if (!c.byRecipe) {
       if (inGrace(c)) return;
@@ -197,6 +219,7 @@ function onZoneChanged(c, motion) {
   }
   if (motion && !lightsOn) {
     if (inGrace(c)) return;
+    if (c.latched) return; // the failsafe cut the lights, the zone still says motion
     if (c.byRecipe) {
       c.byRecipe = false;
       c.override = true;
@@ -222,8 +245,15 @@ function onZoneChanged(c, motion) {
   }
 }
 
-function onLightChanged(c, value) {
-  var api = c.api, lightOn = isOn(value);
+function onLightChanged(c, value, id) {
+  var api = c.api, lightOn = isOn(value), at = c.awaiting.indexOf(id);
+  if (lightOn) {
+    if (at >= 0) c.awaiting.splice(at, 1);
+  } else if (at >= 0 && awaitingEcho(c)) {
+    return; // its state from before the order
+  } else {
+    c.awaiting = []; // a real off: the other lights are not waited for either
+  }
   if (lightOn === c.lastOn) return;
   c.lastOn = lightOn;
   if (c.override) return;
@@ -235,6 +265,7 @@ function onLightChanged(c, value) {
   } else if (lightOn) {
     cancelOffTimer(c);
     deleteTimerKey(c);
+    startFailsafeTimer(c); // else a stuck sensor leaves it on for ever
   } else {
     if (inGrace(c)) return;
     if (c.byRecipe && motion) {
@@ -257,11 +288,22 @@ function onLightChanged(c, value) {
   }
 }
 
+// A motion report of one sensor, with whether it said motion before: it postpones the failsafe.
+// After the failsafe, a sensor that was still and sees somebody ends the latch; one stuck on motion
+// does not. An engine that does not say it (Solite 0.14) leaves the latch to the zone and the buttons.
+function onMotionReport(c, value, id, before) {
+  if (!isMotionActive(value)) return;
+  if (c.latched && before === false) {
+    c.latched = false;
+    onZoneChanged(c, c.api.get("zone", "motion") === true);
+  }
+  resetFailsafeTimer(c);
+}
+
 function onButtonAction(c) {
+  c.latched = false;
   if (anyLightOn(c)) {
-    c.byRecipe = false;
-    c.lastOn = false;
-    startGrace(c);
+    markOwnOff(c);
     sent(c, false, "off");
     cancelOffTimer(c);
     cancelFailsafe(c);
@@ -270,7 +312,7 @@ function onButtonAction(c) {
     c.api.log("Button pressed — lights off, entering override mode");
     startOffTimerForOverrideClear(c);
   } else {
-    c.override = false;
+    clearOverride(c);
     turnOn(c);
   }
 }
@@ -291,7 +333,7 @@ function syncLightsOnStart(c, motion, l) {
 recipe({
   api: 1,
   id: "motion-light",
-  version: "1.1.2",
+  version: "1.1.4",
   name: "Motion Light",
   description:
     "Turns on lights when motion is detected, turns off after a timeout with no motion. Supports lux threshold, failsafe max-on duration, and button override.",
@@ -422,6 +464,10 @@ recipe({
       byRecipe: false,
       lastOn: false,
       graceUntil: 0, // wall clock
+      awaiting: [], // the lights ordered ON whose echo is awaited until `echoUntil` (wall clock): 16 at most
+      echoUntil: 0,
+      ignoringLogged: false, // the "ignoring" line, once per override
+      latched: false, // the failsafe fired and the zone has said motion since
       timerAt: null, // the state keys, as ISO texts
       failsafeAt: null,
       zoneLux: null // the zone's luminosity, as the last zone event said
@@ -443,12 +489,7 @@ recipe({
     api.on("lights", "state", bind(c, onLightChanged));
     if ((p.buttons || []).length > 0) api.on("buttons", "action", bind(c, onButtonAction));
     if (maxOn !== null) {
-      api.onMotionReport(function (value) {
-        if (isMotionActive(value)) {
-          resetFailsafeTimer(c);
-          syncState(c);
-        }
-      });
+      api.onMotionReport(bind(c, onMotionReport));
     }
   },
 });
