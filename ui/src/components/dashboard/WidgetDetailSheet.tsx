@@ -23,7 +23,17 @@ import {
 import type { DashboardWidget, EquipmentWithDetails, ZoneWithChildren } from "../../types";
 import { executeZoneOrder } from "../../api";
 import { useEquipmentState } from "../equipments/useEquipmentState";
-import { findOrderByCategory, allSupportStop } from "../equipments/bindingUtils";
+import { allSupportStop, findMainOnOffOrder } from "../equipments/bindingUtils";
+import {
+  brightnessBinding as brightnessBindingOf,
+  brightnessOrder,
+  moveOrder,
+  positionBinding as positionBindingOf,
+  positionOrder,
+  relayStateBinding,
+  zoneBrightnessBinding,
+  zonePositionBinding,
+} from "../../lib/binding-lookup";
 import { thermostatPowerStateBinding } from "../../lib/thermostat-state";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
 import { useSetpointCommitDelay } from "../../hooks/useSetpointCommit";
@@ -82,7 +92,7 @@ export function EquipmentDetailSheet({
   const { isLight, isShutter, isShutterFamily, isPoolCover, isThermostat, isSensor, isOn } =
     useEquipmentState(equipment);
   // Solite's hook does not return the position (Sowel's does): read from the binding.
-  const positionBinding = equipment.dataBindings.find((b) => b.category === "shutter_position");
+  const positionBinding = positionBindingOf(equipment.dataBindings);
   const shutterPosition = typeof positionBinding?.value === "number" ? positionBinding.value : null;
   // A full-width sheet header has room for the joined form, unlike the cards.
   const label =
@@ -300,7 +310,7 @@ function ZoneLightsDetail({
       if (countsAsLit(eq)) on++;
       if (eq.type === "light_dimmable" || eq.type === "light_color") {
         dimmableCount++;
-        const bb = eq.dataBindings.find((b) => b.category === "light_brightness");
+        const bb = zoneBrightnessBinding(eq.dataBindings);
         if (bb && typeof bb.value === "number") brightnessValues.push(bb.value);
       }
     }
@@ -405,7 +415,7 @@ function ZoneShuttersDetail({
   const avgPosition = useMemo(() => {
     const positions: number[] = [];
     for (const eq of equipments) {
-      const binding = eq.dataBindings.find((b) => b.category === "shutter_position");
+      const binding = zonePositionBinding(eq.dataBindings);
       if (binding && typeof binding.value === "number") positions.push(binding.value);
     }
     if (positions.length === 0) return null;
@@ -637,16 +647,12 @@ function LightDetailContent({
   const [executing, setExecuting] = useState(false);
   const slider = useSliderOverride();
 
-  const stateBinding = equipment.dataBindings.find(
-    (db) => db.alias === "state" || db.category === "light_state",
-  );
+  const stateBinding = relayStateBinding(equipment.dataBindings);
   // A light on several modules is on when one of them is (spec 122).
   const relay = lightRelay(equipment, stateBinding?.value);
   const isOn = relay === true;
 
-  const brightnessBinding = equipment.dataBindings.find(
-    (db) => db.alias === "brightness" || db.category === "light_brightness",
-  );
+  const brightnessBinding = brightnessBindingOf(equipment.dataBindings);
   const deviceBrightness =
     brightnessBinding && typeof brightnessBinding.value === "number"
       ? brightnessBinding.value
@@ -654,16 +660,8 @@ function LightDetailContent({
   const brightness = slider.displayValue(deviceBrightness);
 
   // Category-first resolver, see spec 110.
-  const toggleBinding =
-    findOrderByCategory(equipment.orderBindings, ["light_toggle", "toggle_power"], ["state"]) ??
-    equipment.orderBindings.find(
-      (ob) => ob.type === "boolean" || (ob.alias === "state" && ob.type === "enum"),
-    );
-  const brightnessOrderBinding = findOrderByCategory(
-    equipment.orderBindings,
-    ["set_brightness"],
-    ["brightness"],
-  );
+  const toggleBinding = findMainOnOffOrder(equipment.orderBindings);
+  const brightnessOrderBinding = brightnessOrder(equipment.orderBindings);
   // Issue #933: the dimmer's declared range; Zigbee's only when none is declared.
   const scale = brightnessScale(brightnessOrderBinding);
   const brightnessPct = brightness !== null ? brightnessPercent(brightness, scale) : null;
@@ -760,7 +758,7 @@ function ShutterDetailContent({
   const slider = useSliderOverride();
   const { t } = useTranslation();
 
-  const positionBinding = equipment.dataBindings.find((db) => db.category === "shutter_position");
+  const positionBinding = positionBindingOf(equipment.dataBindings);
   const devicePosition =
     positionBinding && typeof positionBinding.value === "number" ? positionBinding.value : null;
   const position = slider.displayValue(devicePosition);
@@ -788,16 +786,8 @@ function ShutterDetailContent({
   // to the conventional alias (`state`, `position`) and finally to any
   // shutter-flavoured key. Matches EquipmentWidget's resolver so manually
   // rebound shutters (alias defaulting to the device key) keep working here.
-  const moveBinding =
-    equipment.orderBindings.find(
-      (ob) => ob.category === "pool_cover_move" || ob.category === "shutter_move",
-    ) ??
-    equipment.orderBindings.find((ob) => ob.alias === "state" || /shutter\d*_state/.test(ob.alias));
-  const positionOrderBinding =
-    equipment.orderBindings.find((ob) => ob.category === "set_shutter_position") ??
-    equipment.orderBindings.find(
-      (ob) => ob.alias === "position" || /shutter\d*_position/.test(ob.alias),
-    );
+  const moveBinding = moveOrder(equipment.orderBindings);
+  const positionOrderBinding = positionOrder(equipment.orderBindings);
   const hasState = !!moveBinding;
   const hasPosition = !!positionOrderBinding;
   // Some bridges cannot actually stop the shutter mid-travel. The integration

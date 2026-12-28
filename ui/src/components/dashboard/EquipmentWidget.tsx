@@ -22,7 +22,14 @@ import {
 import type { DashboardWidget, EquipmentWithDetails } from "../../types";
 import { useEquipmentState, formatValue } from "../equipments/useEquipmentState";
 import { doorState, isDoorOpenForCount } from "../../lib/door-state";
-import { findOrderByCategory } from "../equipments/bindingUtils";
+import { findMainOnOffOrder } from "../equipments/bindingUtils";
+import {
+  brightnessBinding as brightnessBindingOf,
+  brightnessOrder as brightnessOrderOf,
+  moveOrder,
+  positionBinding as positionBindingOf,
+  relayStateBinding,
+} from "../../lib/binding-lookup";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
 import { useSetpointCommitDelay } from "../../hooks/useSetpointCommit";
 import { SetpointStepper } from "../equipments/SetpointStepper";
@@ -211,35 +218,26 @@ function LightEquipmentWidget({
   const [executing, setExecuting] = useState(false);
   const slider = useSliderOverride();
 
-  const stateBinding = equipment.dataBindings.find(
-    (db) => db.alias === "state" || db.category === "light_state",
-  );
+  const stateBinding = relayStateBinding(equipment.dataBindings);
   // A light on several modules is on when one of them is (spec 122).
   const relay = lightRelay(equipment, stateBinding?.value);
   const isOn = relay === true;
 
-  const brightnessBinding = equipment.dataBindings.find(
-    (db) => db.alias === "brightness" || db.category === "light_brightness",
-  );
+  const brightnessBinding = brightnessBindingOf(equipment.dataBindings);
   const deviceBrightness =
     brightnessBinding && typeof brightnessBinding.value === "number"
       ? brightnessBinding.value
       : null;
   const brightness = slider.displayValue(deviceBrightness);
   // Issue #933: the dimmer's declared range; Zigbee's only when none is declared.
-  const brightnessOrder = findOrderByCategory(
-    equipment.orderBindings,
-    ["set_brightness"],
-    ["brightness"],
-  );
+  const brightnessOrder = brightnessOrderOf(equipment.orderBindings);
   const scale = brightnessScale(brightnessOrder);
   const brightnessPct = brightness !== null ? brightnessPercent(brightness, scale) : null;
 
   const isDimmable = equipment.type === "light_dimmable" || equipment.type === "light_color";
 
-  const toggleBinding = equipment.orderBindings.find(
-    (ob) => ob.type === "boolean" || (ob.alias === "state" && ob.type === "enum"),
-  );
+  // By category first, as the page and the sheet: a setting that is a yes/no order is not the switch.
+  const toggleBinding = findMainOnOffOrder(equipment.orderBindings);
   const hasToggle = !!toggleBinding;
 
   const handleToggle = async () => {
@@ -361,7 +359,7 @@ function ShutterEquipmentWidget({
   const doorPill = doorWordPill(equipment);
   const doorOpen = isDoor && isDoorOpenForCount(doorState(equipment.dataBindings));
 
-  const positionBinding = equipment.dataBindings.find((db) => db.category === "shutter_position");
+  const positionBinding = positionBindingOf(equipment.dataBindings);
   const devicePosition =
     positionBinding && typeof positionBinding.value === "number" ? positionBinding.value : null;
   const position = slider.displayValue(devicePosition);
@@ -369,12 +367,7 @@ function ShutterEquipmentWidget({
   // Category-first resolver, mirrors the detail variant (spec 110).
   // Without this, manually re-bound shutters (alias = device key) lose the
   // command buttons.
-  const moveBinding = findOrderByCategory(
-    equipment.orderBindings,
-    ["pool_cover_move", "shutter_move"],
-    ["state"],
-    [/^shutter\d*_state$/],
-  );
+  const moveBinding = moveOrder(equipment.orderBindings);
   const hasState = !!moveBinding;
   // Some bridges cannot actually stop the shutter mid-travel. The integration
   // signals this by omitting "STOP" from the move order's enumValues.
@@ -662,24 +655,14 @@ function PoolCoverEquipmentWidget({
 
   // By binding category, not by alias, so it works whether the alias was rewritten to
   // `state` / `position` or kept as the device key.
-  const positionBinding = equipment.dataBindings.find(
-    (db) =>
-      db.category === "shutter_position" ||
-      db.category === ("position" as never) ||
-      db.alias === "position",
-  );
+  const positionBinding = positionBindingOf(equipment.dataBindings);
   const devicePosition =
     positionBinding && typeof positionBinding.value === "number" ? positionBinding.value : null;
   const position = slider.displayValue(devicePosition);
 
   // The move order: by category, then by alias, then by an enum that looks like OPEN / CLOSE.
   const moveBinding =
-    equipment.orderBindings.find(
-      (ob) => ob.category === "pool_cover_move" || ob.category === "shutter_move",
-    ) ??
-    equipment.orderBindings.find(
-      (ob) => ob.alias === "state" || /shutter\d*_state/.test(ob.alias),
-    ) ??
+    moveOrder(equipment.orderBindings) ??
     equipment.orderBindings.find((ob) => {
       if (ob.type !== "enum" || !ob.enumValues) return false;
       const upper = ob.enumValues.map((v) => (typeof v === "string" ? v.toUpperCase() : ""));

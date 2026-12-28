@@ -9,6 +9,7 @@ import { ShutterIcon } from "../icons/ShutterIcons";
 import { AwningIcon } from "../icons/AwningIcon";
 import { gateStateOf } from "../dashboard/gate-state";
 import { doorState } from "../../lib/door-state";
+import { positionBinding } from "../../lib/binding-lookup";
 import { formatPercent } from "../../lib/format";
 
 /** Types whose row reading is an open / closed or position pill (#1163). */
@@ -32,9 +33,7 @@ export interface RowState {
 }
 
 function positionOf(equipment: EquipmentWithDetails): number | null {
-  const binding = equipment.dataBindings.find(
-    (db) => db.category === "shutter_position" || db.alias === "position",
-  );
+  const binding = positionBinding(equipment.dataBindings);
   return binding && typeof binding.value === "number" ? binding.value : null;
 }
 

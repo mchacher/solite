@@ -33,7 +33,7 @@ import { resolveWidgetPresentation } from "./presentation/resolveWidgetPresentat
 import { renderWidgetStateIcon, shutterLevel } from "./widget-icons";
 import { EMPTY, formatPercent } from "../../lib/format";
 import { brightnessPercent, brightnessScale } from "../../lib/brightness";
-import { findOrderByCategory } from "../equipments/bindingUtils";
+import { brightnessBinding, brightnessOrder, positionBinding } from "../../lib/binding-lookup";
 import {
   resolveSetpoint,
   setpointLevel,
@@ -163,13 +163,9 @@ function useMobileState(
   }
 
   if (isLight) {
-    const brightness = equipment.dataBindings.find(
-      (b) => b.alias === "brightness" || b.category === "light_brightness",
-    );
+    const brightness = brightnessBinding(equipment.dataBindings);
     // Issue #933: the dimmer's declared range; Zigbee's only when none is declared.
-    const scale = brightnessScale(
-      findOrderByCategory(equipment.orderBindings, ["set_brightness"], ["brightness"]),
-    );
+    const scale = brightnessScale(brightnessOrder(equipment.orderBindings));
     const pct =
       brightness && typeof brightness.value === "number"
         ? brightnessPercent(brightness.value, scale)
@@ -190,7 +186,7 @@ function useMobileState(
   }
 
   if (isShutter) {
-    const pos = equipment.dataBindings.find((b) => b.category === "shutter_position");
+    const pos = positionBinding(equipment.dataBindings);
     const position = pos && typeof pos.value === "number" ? pos.value : null;
     const level = position !== null ? shutterLevel(position) : null;
     const text =
@@ -208,7 +204,7 @@ function useMobileState(
   }
 
   if (isAwning) {
-    const pos = equipment.dataBindings.find((b) => b.category === "shutter_position");
+    const pos = positionBinding(equipment.dataBindings);
     const position = pos && typeof pos.value === "number" ? pos.value : null;
     const text =
       position === 100
@@ -230,7 +226,7 @@ function useMobileState(
   // The door's own word first, then its position (Sowel's spec 190).
   if (isDoor) {
     const pill = doorWordPill(equipment);
-    const pos = equipment.dataBindings.find((b) => b.category === "shutter_position");
+    const pos = positionBinding(equipment.dataBindings);
     const position = pos && typeof pos.value === "number" ? pos.value : null;
     const text = pill
       ? t(pill.key)
@@ -285,9 +281,7 @@ function useMobileState(
   }
 
   if (isPoolCover) {
-    const pos = equipment.dataBindings.find(
-      (b) => b.category === "shutter_position" || b.alias === "position",
-    );
+    const pos = positionBinding(equipment.dataBindings);
     const position = pos && typeof pos.value === "number" ? pos.value : null;
     const text =
       position === 100

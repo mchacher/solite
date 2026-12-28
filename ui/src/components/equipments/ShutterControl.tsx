@@ -10,6 +10,11 @@ import type { EquipmentWithDetails } from "../../types";
 import { useSliderOverride } from "../../hooks/useSliderOverride";
 import { formatPercent } from "../../lib/format";
 import { allSupportStop } from "./bindingUtils";
+import {
+  moveOrder,
+  positionBinding as positionBindingOf,
+  positionOrder,
+} from "../../lib/binding-lookup";
 import { doorWordPill } from "./door-pill";
 
 interface ShutterControlProps {
@@ -35,9 +40,7 @@ export function ShutterStatePill({
   position?: number | null;
 }) {
   const { t } = useTranslation();
-  const binding = equipment.dataBindings.find(
-    (db) => db.category === "shutter_position" || db.alias === "position",
-  );
+  const binding = positionBindingOf(equipment.dataBindings);
   const position =
     positionOverride !== undefined
       ? positionOverride
@@ -98,9 +101,7 @@ export function ShutterControl({
   const [executing, setExecuting] = useState(false);
   const slider = useSliderOverride();
 
-  const positionBinding = equipment.dataBindings.find(
-    (db) => db.category === "shutter_position" || db.alias === "position",
-  );
+  const positionBinding = positionBindingOf(equipment.dataBindings);
   const devicePosition =
     positionBinding && typeof positionBinding.value === "number" ? positionBinding.value : null;
 
@@ -108,16 +109,8 @@ export function ShutterControl({
 
   // Resolve the move + position-set bindings by category first, falling back to the conventional
   // alias (`state`, `position`) and finally to any shutter-flavoured key.
-  const moveBinding =
-    equipment.orderBindings.find(
-      (ob) => ob.category === "pool_cover_move" || ob.category === "shutter_move",
-    ) ??
-    equipment.orderBindings.find((ob) => ob.alias === "state" || /shutter\d*_state/.test(ob.alias));
-  const positionOrderBinding =
-    equipment.orderBindings.find((ob) => ob.category === "set_shutter_position") ??
-    equipment.orderBindings.find(
-      (ob) => ob.alias === "position" || /shutter\d*_position/.test(ob.alias),
-    );
+  const moveBinding = moveOrder(equipment.orderBindings);
+  const positionOrderBinding = positionOrder(equipment.orderBindings);
 
   const hasState = !!moveBinding;
   const hasPositionOrder = !!positionOrderBinding;

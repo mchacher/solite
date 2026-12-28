@@ -1123,6 +1123,21 @@ fn throw<'js>(ctx: &Ctx<'js>, message: &str) -> rquickjs::Error {
     Exception::throw_message(ctx, message)
 }
 
+/// The binding a recipe names, as the interface finds it (`binding-lookup.ts`, spec 124): for
+/// `state`, the first of the `state` categories; else the first under the alias.
+fn named<'a, T>(
+    bindings: &'a [T],
+    alias: &str,
+    state: &[&str],
+    of: impl for<'b> Fn(&'b T) -> (&'b str, Option<&'b str>),
+) -> Option<&'a T> {
+    let by_category = |b: &&T| of(b).1.is_some_and(|c| state.contains(&c));
+    (alias == "state")
+        .then(|| bindings.iter().find(by_category))
+        .flatten()
+        .or_else(|| bindings.iter().find(|b| of(b).0 == alias))
+}
+
 /// What `get` reads of an equipment: the value under the alias; for `state`, the data of the
 /// category `light_state` first, as Sowel's `isAnyLightOn` does. The `state` of a light on
 /// several modules is on when one of them is (spec 122).
@@ -1136,16 +1151,11 @@ fn read(host: &dyn Host, id: &str, alias: &str) -> EventValue {
     {
         return state;
     }
-    let by_category = (alias == "state")
-        .then(|| {
-            view.data_bindings
-                .iter()
-                .find(|b| b.category.as_deref() == Some("light_state"))
-        })
-        .flatten();
-    by_category
-        .or_else(|| view.data_bindings.iter().find(|b| b.alias == alias))
-        .map_or(EventValue::Null, |b| b.value.clone())
+    let state = ["light_state"];
+    named(&view.data_bindings, alias, &state, |b| {
+        (&b.alias, b.category.as_deref())
+    })
+    .map_or(EventValue::Null, |b| b.value.clone())
 }
 
 /// What `order` does for one equipment: the order binding of the alias, for `state` a
@@ -1159,14 +1169,10 @@ fn order_one(host: &dyn Host, id: &str, alias: &str, value: &serde_json::Value) 
     if !view.enabled {
         return OrderStatus::Disabled;
     }
-    let by_category = (alias == "state")
-        .then(|| {
-            view.order_bindings
-                .iter()
-                .find(|b| matches!(b.category.as_deref(), Some("light_toggle" | "toggle_power")))
-        })
-        .flatten();
-    let binding = by_category.or_else(|| view.order_bindings.iter().find(|b| b.alias == alias));
+    let toggle = ["light_toggle", "toggle_power"];
+    let binding = named(&view.order_bindings, alias, &toggle, |b| {
+        (&b.alias, b.category.as_deref())
+    });
     let Some(binding) = binding else {
         return OrderStatus::NoBinding;
     };
