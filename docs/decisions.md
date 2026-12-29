@@ -516,7 +516,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   active) and the reset sequence; the firmware runs it after the ESP32's boot, each level written
   before the pin becomes an output, GPIO12 low before GPIO15 (both strapping pins). GPIO12 and
   GPIO15 are named in `firmware/src/radio_uart.rs` only (a test). Pairing opens for 180 s at a
-  power-on boot when the marker `/data/booting` (removed after 10 minutes of running) is absent: a
+  power-on boot when the marker `/data/booting` (in NVS since D165; removed after 10 minutes of running) is absent: a
   crash, a watchdog, a brown-out or a boot loop opens nothing. The Zigbee backup is
   `/data/zigbee.json`, the network and trust-centre keys in plain text on a flash that is not
   encrypted, accepted until flash encryption is decided. Only a radio error restarts the radio
@@ -595,7 +595,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Date**: 2026-11-22
 - **Choice**: the radio image's serial console (spec 022 R9) takes a third line, `pair`, sent by
   `sh scripts/box.sh pair` over the USB cable: the engine opens the pairing window for 180 s
-  (`PAIR_AT_BOOT_SECONDS`), whatever the boot was and whether the marker `/data/booting` is there,
+  (`PAIR_AT_BOOT_SECONDS`), whatever the boot was and whether the marker `/data/booting` (in NVS since D165) is there,
   and logs `pairing: open for 180 s` (or `pairing: failed: <reason>`). It completes D32's window
   at a power-on boot, which stays as it is, and keeps D28's rule for the box: the pairing route
   answers 404 on the network until J4's password. D32's "a console command shares the log's port"
@@ -3952,3 +3952,110 @@ states and no order (issue 234).
 - **Alternatives**: one release after spec 127, so that every open page knows the name; both names at once
   (two bindings for one state, counted twice by the status rule).
 - **Checked by**: `crates/core/tests/gate.rs`, `ui/src/components/dashboard/gate-state.test.ts`.
+
+## D163: The live link is open at `connected`, and its reads leave a worker free (audit of 2026-12-29)
+
+- **Date**: 2026-12-29, decided in autonomy, as D164 to D174.
+- **Context**: the box refuses a token or a fifth screen after the handshake, so a link counted open
+  at the handshake read the whole home again every second. A read refused twice was lost, and an older
+  answer could undo a newer event.
+- **Decided**: a link counts as open at the box's `connected` message (or after 10 s). The reads of a
+  reconnection go three at a time, and one with no answer is tried again a bounded number of times. The
+  screen sends a `ping` when it comes back to the front, and the box answers `pong`.
+- **Alternatives**: a fixed wait after 1013 only (the token's refusal stays open to the loop); one read
+  at a time (a hung one blocks the others); all thirteen at once (the box has four workers, and none
+  is left for an order).
+- **Checked by**: `ui/src/store/useLive.test.ts`, `crates/core/tests/live.rs`.
+
+## D164: An offline equipment shows Sowel's offline tile, and a refused order one line (amends D104)
+
+- **Date**: 2026-12-29.
+- **Context**: the dashboard kept the last values and the controls of an equipment that is offline, and
+  said nothing of an order the box refused. Sowel has an offline tile since 2026-12-27.
+- **Decided**: Sowel's tile, ported. A refused order is said for 5 s at the bottom of the screen.
+- **Alternatives**: a badge over the stale values (they still read as true); Sowel's line for the outcome
+  of an order (far larger, and the box answers after the outcome); an `equipment.order.failed` shown on
+  the screen (it can only be about somebody else's order).
+- **Checked by**: `ui/src/components/dashboard/OfflineTile.test.tsx`, `ui/src/pages/DashboardPage.test.tsx`.
+
+## D165: The boot marker and a witness of the home are kept in NVS (amends the decisions that name `/data/booting`)
+
+- **Date**: 2026-12-29.
+- **Context**: the boot marker was a file made at each start and removed 10 minutes later. Each time, the
+  one sector of the FAT that names every file was rewritten: a power cut then could lose them all, and the
+  box showed an ordinary first install.
+- **Decided**: three flags in the `nvs` partition, namespace `solite`, written only when they change:
+  `booting`, `home` (the box holds an account or a device) and `lost`. The home is lost when `home` is set
+  and both `auth.json` and `devices.json` are gone; the first-start page says so until an account is made.
+  The partition is erased only when ESP-IDF says that it cannot be used. The radio's calibration stays
+  out of it (`CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n`): starting NVS would otherwise change how the
+  Wi-Fi starts.
+- **Consequences**: the marker is no longer one of the writes `box.sh saves` counts. A box cut from power
+  before an update is confirmed goes back to an image that finds no marker file, so pairing opens for
+  180 s.
+- **Alternatives**: RTC memory (lost with the power, the case that matters); a file in the image slots
+  (still a FAT); refusing the first install of a lost home (it must stay possible).
+- **Checked by**: `crates/core/tests/flags.rs`, the `flags check:` line of `scripts/qemu.sh`.
+
+## D166: A device with no order does not rewrite its endpoint
+
+- **Date**: 2026-12-29.
+- **Context**: each button of a remote can speak from its own endpoint: `devices.json` was rewritten
+  at each change of button.
+- **Decided**: the endpoint of a device with no order is followed in RAM and saved with the next change of the
+  definitions.
+- **Alternatives**: never remembering it (a ping, or an order added later, would go to endpoint 1); keeping
+  the first one (stale afterwards).
+- **Checked by**: `crates/core/tests/devices.rs`.
+
+## D167: An installed box that has only its cable keeps it (amends D138)
+
+- **Date**: 2026-12-29.
+- **Context**: after a general power cut the router starts later than the box. With no link within 5 s
+  the box went to a Wi-Fi it has no settings for, until the next power-on.
+- **Decided**: on `auto`, with an account and no `wifi.json`, the box starts the Ethernet and waits for it
+  without limit. It opens no hotspot. A damaged `wifi.json` keeps the former path, whose hotspot repairs it.
+- **Consequence**: such a box is moved to Wi-Fi by USB (`box.sh wifi`) or by a factory reset.
+- **Left**: a box with old Wi-Fi settings, whose router gives no link within 5 s of a power cut, still goes
+  to Wi-Fi until the next power-on.
+- **Alternatives**: a hotspot at each power cut (an installed box open to the street); both links at once
+  (against D138).
+- **Checked by**: `crates/core/tests/network_return.rs`.
+
+## D168: The cable is tried again from a Wi-Fi with no address (amends D138)
+
+- **Date**: 2026-12-29.
+- **Context**: a box that a lost cable put on Wi-Fi stayed there until the next power-on, even with a Wi-Fi
+  that no longer exists.
+- **Decided**: after 10 minutes with no address it restarts to test the cable, then waits 1 h, 2 h and
+  4 h between two tries. A box that never lost a cable since its power-on never does it. The restart has
+  the reason `cable-lost`, which 0.14 knows.
+- **Alternatives**: a try every hour (48 restarts a day at worst); a restart for any silent Wi-Fi (a router
+  switched off would restart every box).
+- **Checked by**: `crates/core/tests/{network_return,supervisor}.rs`.
+
+## D169: A calm day forgets the safe modes, and a server held from the network is not the engine's fault (amends D58, D109)
+
+- **Date**: 2026-12-29.
+- **Context**: the third safe mode since the power-on lasted 24 h, however old the first two were. And a
+  client that sends a byte a second, with no password, could hold the server until the box entered it.
+- **Decided**: 24 h of normal running with no counted restart start the waits again at 1 h. An ordinary
+  body has 10 s in total to arrive. The reasons `workers-stuck` and `server-stuck` restart the box but are
+  not counted toward the safe mode; they are spaced by 10 min, 1 h, then 4 h (10 min in safe mode). A live
+  thread still while the health call fails is given 420 ticks, then the restart is `server-stuck`. The
+  record in RTC memory grows from 24 to 32 words; 0.14 reads the first 24.
+- **Consequence**: a real fault of the server, and not an attack, can leave the interface down for up to 4 h
+  at a time. The automations run.
+- **Alternatives**: no restart at all (a real hang would last); a new format of the record (0.14 would
+  drop it).
+- **Checked by**: `crates/core/tests/{supervisor,watch,body_drain}.rs`.
+
+## D170: A box that serves no home says "come back", and its devices are offline (amends D129)
+
+- **Date**: 2026-12-29.
+- **Context**: the bare safe mode knows no token, and closed Sowel's link with 4001, which Sowel takes as
+  revoked for good. In every safe mode the radio is stopped, and the devices still read online.
+- **Decided**: while the home is not loaded, `/ws` closes with 1013 and the routes behind the gate answer
+  503. Out of the normal mode, a device heard once reads `offline`, in memory only.
+- **Alternatives**: saving that status (flash writes, and a false one after the restart).
+- **Checked by**: `crates/core/tests/{sowel_link,safe_mode_devices}.rs`, `crates/host/tests/ws.rs`.
