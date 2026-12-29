@@ -25,7 +25,7 @@ use periods::{
 
 /// The most meters tracked: one main meter and four others (the user, 2026-12-01).
 pub const MAX_ENERGY_METERS: usize = 5;
-/// The places a light, a pump or any type that measures beside its job leaves to the meters of the
+/// The places a plug, a light, a pump or any type that measures beside its job leaves to the meters of the
 /// house, the main and the production one, less those that have theirs (D161).
 pub const HOUSE_METER_PLACES: usize = 2;
 /// The most `energy.json` holds, in bytes: two sectors less the 64-byte header of a slot (5 meters
@@ -246,10 +246,12 @@ fn is_house_meter(kind: Option<EquipmentType>) -> bool {
 }
 
 /// An equipment that comes with an `energy` because its device measures it, beside its job: a
-/// light, a pump (spec 127, D161).
+/// plug, a light, a pump (spec 127, D161).
 fn measures_beside(kind: Option<EquipmentType>) -> bool {
-    kind.and_then(contracts::of)
-        .is_some_and(|c| c.roles.iter().any(|r| r.own_use))
+    kind == Some(EquipmentType::Switch)
+        || kind
+            .and_then(contracts::of)
+            .is_some_and(|c| c.roles.iter().any(|r| r.own_use))
 }
 
 /// The tracked meters and what is known about the writing and the sending of their counters.

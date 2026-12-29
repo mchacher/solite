@@ -704,13 +704,63 @@ fn the_first_start_on_an_older_file_changes_no_counter_whatever_the_types() {
     }
 }
 
+/// A box of an older release with four or five plugs counted and no meter of the house: each keeps
+/// its counter at the update, at a later change of the equipments and at the next restart.
+#[test]
+fn the_plugs_an_older_release_counts_are_counted_for_good() {
+    for count in [4, 5] {
+        let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6, 7], at("2026-12-01T10:00"));
+        let all = many(&mut bench, &format!("Held {count} plug"), count);
+        for id in &all {
+            bench.rig.put(
+                &format!("/api/v1/equipments/{id}"),
+                json!({"type": "switch"}),
+            );
+        }
+        for last in 1..=count {
+            bench.report(at("2026-12-01T10:10"), last, 5.0 + 0.1 * f64::from(last));
+        }
+        let held = &HELD[..usize::from(count)];
+        let mut saver = Saver::new(bench.storage, 1);
+        bench.save(&mut saver, at("2026-12-01T10:11"), true);
+        let content = bench.storage.text(ENERGY_FILE).unwrap();
+        let storage = bench.storage;
+
+        bench.rig.home = load_home(&storage, at("2026-12-01T10:12")).unwrap();
+        assert_eq!(totals(&bench.rig.home, &all), held, "{count}: the update");
+        assert!(
+            !bench.rig.home.energy_unsaved(),
+            "{count}: nothing to write"
+        );
+
+        // One more plug waits, and nothing it changes touches the others.
+        bench.rig.now = at("2026-12-01T10:13");
+        let waiting = bench.meter(&format!("Held {count} more"), "switch", 6);
+        let (status, _) = bench.rig.put(
+            &format!("/api/v1/equipments/{}", all[0]),
+            json!({"name": "Held again"}),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(bench.values(&waiting), None, "{count}");
+        assert_eq!(totals(&bench.rig.home, &all), held, "{count}: a change");
+        assert_eq!(bench.rig.home.energy_json(), content, "{count}");
+        assert!(!bench.rig.home.energy_unsaved(), "{count}");
+
+        let mut saver = Saver::new(bench.storage, 1);
+        bench.save(&mut saver, at("2026-12-01T10:14"), true);
+        let home = load_home(&storage, at("2026-12-01T10:15")).unwrap();
+        assert_eq!(totals(&home, &all), held, "{count}: a restart");
+        assert_eq!(home.energy_json(), content, "{count}: a restart");
+        assert!(!home.energy_unsaved(), "{count}: a restart");
+    }
+}
+
 /// D161: what measures beside its job leaves two places to the main and the production meter.
 #[test]
 fn a_type_that_measures_beside_its_job_leaves_two_places_and_the_others_do_not() {
     let start = at("2026-12-01T10:00");
     for kind in COUNTED {
-        let beside =
-            !METERS.contains(&kind) && !["switch", "water_heater", "appliance"].contains(&kind);
+        let beside = !METERS.contains(&kind) && !["water_heater", "appliance"].contains(&kind);
         let mut bench = Bench::new(&[1, 2, 3, 4], start);
         many(&mut bench, &format!("Beside {kind}"), 3);
         bench.report(start, 4, 5.000);
@@ -737,17 +787,23 @@ fn a_type_that_measures_beside_its_job_leaves_two_places_and_the_others_do_not()
 }
 
 #[test]
-fn a_light_takes_a_place_the_meters_of_the_house_do_not_wait_for() {
+fn a_plug_or_a_light_takes_a_place_the_meters_of_the_house_do_not_wait_for() {
+    for (name, kind) in [("Lamp", "light_onoff"), ("Plug", "switch")] {
+        places_left(name, kind);
+    }
+}
+
+fn places_left(name: &str, kind: &str) {
     let start = at("2026-12-01T10:00");
     let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6], start);
     for last in 1..=6u8 {
         bench.report(start, last, 5.000);
     }
     let lights: Vec<String> = (1..=4)
-        .map(|n| bench.meter(&format!("Lamp {n}"), "light_onoff", n))
+        .map(|n| bench.meter(&format!("{name} {n}"), kind, n))
         .collect();
     assert_eq!(bench.tracked(), lights[..3]);
-    let said = lines("Lamp 4");
+    let said = lines(&format!("{name} 4"));
     assert!(
         said.len() == 1 && said[0].contains("2 left for the meters of the house"),
         "{said:?}"
@@ -755,8 +811,8 @@ fn a_light_takes_a_place_the_meters_of_the_house_do_not_wait_for() {
     // The light without a place keeps its bindings.
     let body = bench.api(&lights[3]);
     assert!(body.to_string().contains("\"alias\":\"energy\""), "{body}");
-    let main = bench.meter("Lamp main", "main_energy_meter", 5);
-    let production = bench.meter("Lamp sun", "energy_production_meter", 6);
+    let main = bench.meter(&format!("{name} main"), "main_energy_meter", 5);
+    let production = bench.meter(&format!("{name} sun"), "energy_production_meter", 6);
     let mut wanted = lights[..3].to_vec();
     wanted.extend([main, production]);
     assert_eq!(bench.tracked(), wanted);

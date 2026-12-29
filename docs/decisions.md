@@ -3868,7 +3868,7 @@ states and no order (issue 234).
   Sowel's `binding-plan.ts`. `voltage` and `current` are bound on the main
   and the production meter only, whose number is one each.
 - **The five energy places**: an equipment that is counted is never displaced, so D121's precedence of the
-  main meter goes. The types that have an `energy` beside their job leave two places
+  main meter goes. `switch` and the types that have an `energy` beside their job leave two places
   (`HOUSE_METER_PLACES`), less those the main and the production meter hold: a home has one of each at
   most. An equipment already counted keeps its place, whatever its type.
 - **Why**: a total is kept in `energy.json` alone. A meter that took the place of another erased its hour, day,
@@ -3879,8 +3879,9 @@ states and no order (issue 234).
   to the first equipment of the relay (each output would show the watts of both). For
   the places: a meter displaces the last light or relay counted (the first form of this change; it erased a
   total); no places kept (five lights, and the main meter waits); more places (each is memory and
-  file, D121). With five relays or meters counted, a main meter made after them waits: its owner frees a place
-  by removing an `energy` binding.
+  file, D121). A home whose five places are taken when its main meter is made (by an
+  older release, or by meters) keeps it waiting: its owner frees a place by removing an `energy` binding.
+  The page of an equipment that waits shows no total and does not say why, as before; the log does.
 - **Compatibility**: the categories sent are known to every Sowel that attaches a box. `gate_state` and
   `cover_state` are still sent, and `opening_state` is read: a box and the interface in a browser's cache
   can be one version apart.
