@@ -1088,11 +1088,12 @@ this hour, today, this month and this year, in Sowel's names, kept across a rest
   one is free, the equipments that qualify and have none take it in the equipments' order
   (creation order). When the 5 are taken, a sixth is not tracked and the box logs `energy:
   <name>: not counted, 5 meters already counted` once per change of the equipments that leaves it
-  out. A meter that is counted is never displaced: its totals are kept nowhere else (D161). A light, a
-  `heater`, a `water_valve`, a `pool_pump`, a `vmc` or a `thermostat`, which come with an `energy` because
+  out. A meter that is counted is never displaced: its totals are kept nowhere else (D161). A `switch`, a
+  light, a `heater`, a `water_valve`, a `pool_pump`, a `vmc` or a `thermostat`, which come with an `energy` because
   their device measures it, leave two places free for the main meter and the production meter, less those
   these two hold (`energy: <name>: not counted, 2 left for the meters of the house`). An equipment that
-  is not counted keeps its bindings and its live values. The places are
+  is not counted keeps its bindings and its live values; its page shows no total and does not say why,
+  only the log does. The places are
   checked at the start, after every change of the equipments (created, updated, deleted, a binding
   added or removed), after a device is deleted, and when a device gets its first `energy_total`
   (a meter bound before its plug's first counter report is tracked from that report, which sets

@@ -107,11 +107,13 @@ the history.
 
 1. An equipment that is counted stays counted, whatever is made, changed or started after it. A main
    meter no longer takes the place of another meter (it did since D121).
-2. The types that gain an `energy` beside their job (the lights, `heater`, `water_valve`, `pool_pump`, `vmc`,
-   `thermostat`) leave two places free, for the main meter and the production meter: a home has one of
-   each at most. A place taken by one of them is no longer kept. A `switch`, a `water_heater`, an `appliance`
-   and an `energy_meter` take any free place, as before.
-3. An equipment without a place keeps its bindings and its live values. It takes the next place that is free
+2. The types that gain an `energy` beside their job (the lights, `switch`, `heater`, `water_valve`,
+   `pool_pump`, `vmc`, `thermostat`) leave two places free, for the main meter and the production meter: a home has one of
+   each at most. A place taken by one of them is no longer kept. A `water_heater`, an `appliance` and an
+   `energy_meter` take any free place, as before. A plug that an older release counts keeps its place and its
+   totals, even when four or five of them hold the places.
+3. An equipment without a place keeps its bindings and its live values. Its page shows no total (hour, day,
+   month, year), without saying why; the box's log says it. It takes the next place that is free
    for it, at 0.
 
 The first start after the update changes no counter and writes nothing.
@@ -148,8 +150,9 @@ box does not have, and one that differs, is a row of `docs/sowel-subset.md` with
 - [x] AC4: a relay with two outputs gives its power to no single-output equipment, on both sides.
 - [x] AC5: with five equipments counted, whatever their types, a sixth meter waits: at the first start on an
   older file, when it is made and at a later change. The five totals and the file do not change.
+  The same for four or five plugs and no meter of the house, then at a change and at the next restart.
 - [x] AC6: a gate reads the same with `opening_state` as with `gate_state`, and a door binds its word under both.
 - [x] AC7: a category changed in a contract makes the contract test fail.
 - [x] AC8: the firmware and the interface stay within their budgets; the figures are in the plan.
 - [x] AC9: a heater on a relay has no power; a light on a relay that a meter reads has none either.
-- [x] AC10: a fourth light waits while there is no main and no production meter; both find a place.
+- [x] AC10: a fourth plug or light waits while there is no main and no production meter; both find a place.

@@ -11,7 +11,7 @@
 
 | | Before | After |
 | - | ------ | ----- |
-| Radio firmware image | 3,328,192 bytes | 3,329,696 bytes, 63 % of the slot, ceiling 90 % |
+| Radio firmware image | 3,328,192 bytes | 3,329,712 bytes, 63 % of the slot, ceiling 90 % |
 | Static RAM (`bss`) | 22,233 bytes | 22,233 bytes |
 | Interface, first load | 159.4 KB gzip | 159.7 KB, budget 200 |
 
@@ -32,8 +32,9 @@ of the engine's memory does not move.
 | propose, bindingUtils | A device that measures and takes no command | Nothing for a plug or a shutter |
 | propose | A door's word by the category `opening_state` | Bound as `state` |
 | energy_counters | An older file with five counters, a sixth meter waiting, 14 mixes of types | The same totals, nothing to write |
+| energy_counters | An older file with four, then five plugs and no meter of the house; a change; a restart | The same totals, nothing to write |
 | energy_counters | Five places taken, a meter made, then other changes | The five totals stay |
-| energy_counters | Each type asks for the fourth place; four lights, then the meters of the house | A light waits, the house's meters do not |
+| energy_counters | Each type asks for the fourth place; four plugs or lights, then the meters of the house | The fourth waits, the house's meters do not |
 | DeviceSelector | A meter whose energy another equipment reads | Its count is the plan's |
 | gate-state | `opening_state`, any case | The state of `gate_state` |
 | sowel_contract | A role moved, added, or a stale or silent row | A failure that names the type and the role |
