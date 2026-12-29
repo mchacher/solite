@@ -317,6 +317,7 @@ export function resetStores(): void {
     user: authTokens().user,
     isAuthenticated: false,
     setupRequired: null,
+    homeLost: false,
     loading: true,
     unreachable: false,
     languageApplied: false,

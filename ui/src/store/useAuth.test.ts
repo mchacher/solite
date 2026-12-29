@@ -9,6 +9,19 @@ afterEach(() => {
 });
 
 describe("auth store", () => {
+  it("a lost home is forgotten once an account is made", async () => {
+    mockApi({
+      "GET /api/v1/auth/status": { body: { setupRequired: true, homeLost: true } },
+      "POST /api/v1/auth/setup": { status: 201, body: authTokens() },
+    });
+    await useAuth.getState().checkStatus();
+    expect(useAuth.getState().homeLost).toBe(true);
+    await useAuth
+      .getState()
+      .setup({ username: "a", password: "synthetic-pass-1", displayName: "A" });
+    expect(useAuth.getState().homeLost).toBe(false);
+  });
+
   it("setup required: the status says so, tokens left over are dropped", async () => {
     storeSession();
     mockApi({ "GET /api/v1/auth/status": { body: { setupRequired: true } } });

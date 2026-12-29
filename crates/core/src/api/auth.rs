@@ -108,7 +108,12 @@ pub(super) fn route(
     match *action {
         "status" => access.with(|home| {
             home.observe_wall(now);
-            json(200, &json!({"setupRequired": home.setup_required()}))
+            let mut status = json!({"setupRequired": home.setup_required()});
+            // Not Sowel's: the box had a home and its files are gone.
+            if home.home_lost() {
+                status["homeLost"] = json!(true);
+            }
+            json(200, &status)
         }),
         "setup" => match access.with(|home| prepare_setup(home, request, now, &mut *random)) {
             Prepared::Done(response) => response,

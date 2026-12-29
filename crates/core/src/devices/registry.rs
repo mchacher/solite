@@ -924,8 +924,12 @@ impl Devices {
             },
         };
         if *route != new {
+            // The endpoint of a device with no order (a remote, whose buttons have their own) is
+            // followed in RAM only: nothing is sent to it, and it would rewrite `devices.json` at
+            // each change of button. It is written with the next change of definitions.
+            let moved = route.nwk != new.nwk;
             *route = new;
-            self.definitions = true;
+            self.definitions |= moved || !self.items[index].orders.is_empty();
         }
     }
 

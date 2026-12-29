@@ -5,7 +5,8 @@
 import type { AuthTokens, User, UserPreferences } from "../types";
 import { API_BASE, fetchJSON, fetchPublic, fetchSession } from "./client";
 
-export async function getAuthStatus(): Promise<{ setupRequired: boolean }> {
+export async function getAuthStatus(): Promise<{ setupRequired: boolean; homeLost?: boolean }> {
+  // `homeLost` is Solite's: the box had a home and its files are gone.
   return fetchPublic(`${API_BASE}/auth/status`);
 }
 

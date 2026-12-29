@@ -596,6 +596,14 @@ impl<S: Storage> Saver<S> {
     ) -> Result<(), String> {
         self.feed();
         self.store
-            .write(name, &mut || cursor.next_chunk(&lock(home)))
+            .write(name, &mut || cursor.next_chunk(&lock(home)))?;
+        if name == AUTH_FILE || name == DEVICES_FILE {
+            // Taken on its own line: the flash write of the flag is made with no lock held.
+            let due = lock(home).witness_due();
+            if let Some(due) = due {
+                due.write();
+            }
+        }
+        Ok(())
     }
 }

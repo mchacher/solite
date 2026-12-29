@@ -11,7 +11,6 @@
 //! files before the ESP32 restarts. The logic (probe, reset steps, boot window, restart, report timing and lines) is in the core,
 //! tested on the Mac; this file gives it the hardware.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -39,13 +38,14 @@ use solite_core::engine::{
     self, Clocks, DEFINITION_DELAY_MS, Doorbell, LoadMeter, LoopSaves, RunError, SaveControl,
     Saver, Storage, load_home, load_line,
 };
+use solite_core::flags::{Flag, boot_pairing, check_home, put};
 use solite_core::heap_line;
 use solite_core::home::Home;
 use solite_core::live::LiveHandle;
 use solite_core::radio::backup;
 use solite_core::radio::serial::{
     BootPairing, PAIR_AT_BOOT_SECONDS, RADIO_BAUD, ResetReason, RestartSteps, Restarted, Restarts,
-    marker_wait_ms, pairing_at_boot, probe, probe_order, restart,
+    marker_wait_ms, probe, probe_order, restart,
 };
 use solite_core::radio::{
     Network, NetworkSettings, Radio, RadioError, RadioTransport, TransportError,
@@ -63,7 +63,7 @@ use crate::ota::ENGINE_RUNNING;
 use crate::radio_uart::{UartTransport, reset_radio};
 use crate::saver_thread::{self, SaverThread, SharedSaver, with_saver};
 use crate::serving::{CLOCK_SET, Event};
-use crate::storage::{self, BASE, FatStorage};
+use crate::storage::{self, FatStorage};
 use crate::supervisor;
 use crate::wifi::WIFI_STARTED;
 
@@ -87,9 +87,6 @@ static LOAD: LoadMeter = LoadMeter::new();
 /// The pair-watch thread's ticks (500 ms) between two asks of the automatic release check (spec
 /// 039 R6): about once a minute.
 const RELEASE_ASK_TICKS: u32 = 120;
-
-/// The marker written at each boot and removed after `STABLE_MS` of running.
-const MARKER_FILE: &str = "booting";
 
 /// Set by the console to stop the engine (its files are then saved) before a restart.
 pub static STOP: AtomicBool = AtomicBool::new(false);
@@ -338,17 +335,6 @@ fn make_radio(link: &Link, start: Instant) -> Result<Wired, RadioError> {
     Ok(radio)
 }
 
-/// Marks the boot, and decides whether pairing opens: the marker of an earlier boot within the
-/// last `STABLE_MS` of running, or a reset that is not a power-on, says no.
-fn boot_pairing() -> BootPairing {
-    let marker = Path::new(BASE).join(MARKER_FILE);
-    let present = marker.exists();
-    if let Err(e) = storage::touch(MARKER_FILE) {
-        log::warn!("boot: cannot write the marker: {e}");
-    }
-    pairing_at_boot(present, reset_reason())
-}
-
 /// Starts the radio's network as `--pair` does on the Mac: resumed, or formed on channel 15 with
 /// the backup written the moment the radio accepts it.
 fn start_network(radio: &mut Wired) -> Result<(Network, bool), String> {
@@ -437,6 +423,7 @@ fn run(events: Option<&Sender<Event>>, home_sent: &mut bool) -> Result<(), Failu
         // The recipes' timers and the orders' deadlines run on the same monotonic clock from the
         // first moment, API calls included (as `crates/host/src/serve.rs` does).
         let mut guard = lock(&home);
+        check_home(&FatStorage::new(), &mut guard, crate::flags::flags());
         guard.orders().set_clock(Arc::new(mono));
         // The box asks for a first password only within ten minutes of a power-on (spec 029 R6):
         // a software restart or a crash never opens the setup to the home's network.
@@ -521,7 +508,7 @@ fn drive(
     start: Instant,
 ) -> Result<(), Failure> {
     let mono = move || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let boot = boot_pairing();
+    let boot = boot_pairing(&*crate::flags::flags(), &FatStorage::new(), reset_reason());
 
     reset_radio().map_err(radio_start)?;
     // No answer at any speed: the probe said so; the box restarts (the last rung) and tries
@@ -740,7 +727,7 @@ fn start_marker_timer() {
         .stack_size(4096)
         .spawn(|| {
             std::thread::sleep(Duration::from_millis(marker_wait_ms(0)));
-            match storage::remove(MARKER_FILE) {
+            match put(&*crate::flags::flags(), Flag::Booting, false) {
                 Ok(()) => log::info!("boot: marker removed after 10 min of running"),
                 Err(e) => log::warn!("boot: cannot remove the marker: {e}"),
             }

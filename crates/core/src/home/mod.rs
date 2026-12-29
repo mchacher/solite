@@ -216,6 +216,10 @@ pub struct Home {
     trends: crate::trends::HealthTrends,
     /// The box's flash writes and RSSI for the samples; `None` on the Mac.
     health_feed: Option<Arc<dyn crate::trends::HealthFeed>>,
+    /// The witness that a home exists, kept outside the data partition; `None` on the Mac.
+    witness: Option<Arc<dyn crate::flags::Flags>>,
+    /// The witness was set and the home's files were gone at the start; false once set up.
+    lost: bool,
 }
 
 /// The statuses are looked at again after this long with no recompute (a reading goes stale
@@ -366,6 +370,8 @@ impl Home {
             network: None,
             trends: crate::trends::HealthTrends::new(),
             health_feed: None,
+            witness: None,
+            lost: false,
         }
     }
 

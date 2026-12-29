@@ -16,6 +16,10 @@ mod console;
 mod ethernet;
 #[cfg(feature = "radio")]
 mod fetch;
+#[cfg(any(feature = "radio", feature = "sim"))]
+mod flags;
+#[cfg(feature = "sim")]
+mod flags_check;
 #[cfg(feature = "radio")]
 mod health;
 #[cfg(feature = "radio")]
@@ -145,6 +149,7 @@ fn log_network() {
 fn run_engine() {
     update_check::run();
     impacts_check::run();
+    flags_check::run();
     if let Err(e) = simulated::seed() {
         log::error!("{e}");
         return;
@@ -477,7 +482,14 @@ fn safe_home(bare: bool) -> Option<std::sync::Arc<std::sync::Mutex<solite_core::
                 Home::new(wall)
             } else {
                 match load_home(&storage::FatStorage::new(), wall) {
-                    Ok(home) => home,
+                    Ok(mut home) => {
+                        solite_core::flags::check_home(
+                            &storage::FatStorage::new(),
+                            &mut home,
+                            flags::flags(),
+                        );
+                        home
+                    }
                     Err(e) => {
                         log::error!(
                             "safe mode: the home cannot be read ({e}), serving an empty one"

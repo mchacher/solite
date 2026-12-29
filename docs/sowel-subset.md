@@ -201,7 +201,7 @@ interface's files).
 | `GET /api/v1/system/timezone` | The home's time zone |
 | `GET /api/v1/integrations/solite/permit-join` | Pairing window (deviation, D28; behind the token, D49) |
 | `POST /api/v1/integrations/solite/permit-join` | Pairing window (deviation, D28; behind the token, D49) |
-| `GET /api/v1/auth/status` | First start or login (Sowel's, D47) |
+| `GET /api/v1/auth/status` | First start or login (Sowel's, D47); `homeLost: true`, not Sowel's, when the box had a home and its files are gone |
 | `POST /api/v1/auth/setup` | The first account, confirmed at the box (Sowel's, D47, D48) |
 | `POST /api/v1/auth/login` | Tokens (Sowel's, D47) |
 | `POST /api/v1/auth/refresh` | New tokens (Sowel's, D47) |

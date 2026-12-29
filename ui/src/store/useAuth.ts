@@ -25,6 +25,8 @@ interface AuthState {
   isAuthenticated: boolean;
   /** `null` until the first answer of `GET /auth/status`. */
   setupRequired: boolean | null;
+  /** The box had a home and its files are gone (the host says so until an account is made). */
+  homeLost: boolean;
   loading: boolean;
   /** The status could not be read (the host is unreachable). */
   unreachable: boolean;
@@ -101,13 +103,20 @@ export const useAuth = create<AuthState>((set, get) => {
   // A 403 `setupRequired`: the home was reset from elsewhere.
   setOnSetupRequired(() => {
     clearTokens();
-    set({ user: null, isAuthenticated: false, setupRequired: true, loading: false });
+    set({
+      user: null,
+      isAuthenticated: false,
+      setupRequired: true,
+      homeLost: false,
+      loading: false,
+    });
   });
 
   return {
     user: null,
     isAuthenticated: false,
     setupRequired: null,
+    homeLost: false,
     loading: true,
     unreachable: false,
     languageApplied: false,
@@ -128,7 +137,8 @@ export const useAuth = create<AuthState>((set, get) => {
         set({ ...state, loading: false, unreachable: false });
       };
       try {
-        const { setupRequired } = await getAuthStatus();
+        const { setupRequired, homeLost = false } = await getAuthStatus();
+        set({ homeLost });
         if (setupRequired) {
           clearTokens();
           answered({ setupRequired: true, isAuthenticated: false });
@@ -165,6 +175,7 @@ export const useAuth = create<AuthState>((set, get) => {
         user: tokens.user,
         isAuthenticated: true,
         setupRequired: false,
+        homeLost: false,
         loading: false,
         languageApplied: true,
       });
@@ -238,7 +249,13 @@ export const useAuth = create<AuthState>((set, get) => {
     factoryReset: async () => {
       await factoryReset();
       clearTokens();
-      set({ user: null, isAuthenticated: false, setupRequired: true, loading: false });
+      set({
+        user: null,
+        isAuthenticated: false,
+        setupRequired: true,
+        homeLost: false,
+        loading: false,
+      });
     },
   };
 });
