@@ -17,9 +17,8 @@ use solite_core::api::{Reach, host_allowed};
 use solite_core::devices::lock;
 use solite_core::home::Home;
 use solite_core::live::session::{
-    CLOSE_UNAUTHENTICATED, MAX_INCOMING_BYTES, PING_SECONDS, REASON_AUTHENTICATION_REQUIRED,
-    REASON_INVALID_TOKEN, SILENCE_SECONDS, TICK_MS, WRITE_TIMEOUT_SECONDS, bearer_token,
-    close_reason, origin_allowed, pick_subprotocol, welcome,
+    MAX_INCOMING_BYTES, PING_SECONDS, SILENCE_SECONDS, TICK_MS, WRITE_TIMEOUT_SECONDS,
+    bearer_token, close_reason, handshake_refusal, origin_allowed, pick_subprotocol, welcome,
 };
 use solite_core::live::{ClientId, LiveHandle};
 use tungstenite::protocol::frame::coding::{CloseCode, Data, OpCode};
@@ -318,13 +317,8 @@ fn session(
     if !origin_ok {
         return finish(&mut socket, 4003, "Origin not allowed");
     }
-    let reason = match token {
-        None => Some(REASON_AUTHENTICATION_REQUIRED),
-        Some(token) if !token_valid(&ctx.home, &token) => Some(REASON_INVALID_TOKEN),
-        Some(_) => None,
-    };
-    if let Some(reason) = reason {
-        return finish(&mut socket, CLOSE_UNAUTHENTICATED, reason);
+    if let Some((code, reason)) = token_refusal(&ctx.home, token.as_deref()) {
+        return finish(&mut socket, code, reason);
     }
     if socket.send(Message::Text(welcome().into())).is_err() {
         return;
@@ -337,13 +331,14 @@ fn session(
     let _ = socket.get_ref().shutdown(Shutdown::Both);
 }
 
-/// True when the token is a live access token. The wall clock is observed first, as every
-/// request does, so that a clock set since the last request moved the sessions.
-fn token_valid(home: &Mutex<Home>, token: &str) -> bool {
+/// The close of a handshake without a live access token (the core's `handshake_refusal`). The wall
+/// clock is observed first, as every request does, so that a clock set since the last request
+/// moved the sessions.
+fn token_refusal(home: &Mutex<Home>, token: Option<&str>) -> Option<(u16, &'static str)> {
     let now = crate::serve::now_ms();
     let mut home = lock(home);
     home.observe_wall(now);
-    home.access_valid(token, now)
+    handshake_refusal(&home, token, now)
 }
 
 /// The loop; returns when the client must be closed or dropped.

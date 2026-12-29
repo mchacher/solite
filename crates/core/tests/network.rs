@@ -325,8 +325,7 @@ fn the_radio_image_starts_ethernet_for_auto_with_a_cable_and_for_ethernet() {
         boot_lines_radio(None, Cable::LostEarlier),
         [
             "network: no setting, auto".to_string(),
-            "network: wifi (setting auto, cable lost since the power-on: Wi-Fi until the next power-on)"
-                .to_string()
+            "network: wifi (setting auto, cable lost since the power-on)".to_string()
         ]
     );
 }
@@ -348,16 +347,31 @@ fn the_choice_with_and_without_a_cable_for_each_setting() {
 
 #[test]
 fn only_auto_waits_for_the_cable_and_never_after_a_lost_cable_restart() {
-    assert_eq!(cable_test(NetworkSetting::Auto, false), CableTest::Wait);
-    assert_eq!(cable_test(NetworkSetting::Auto, true), CableTest::Off);
     assert_eq!(
-        cable_test(NetworkSetting::Ethernet, false),
+        cable_test(NetworkSetting::Auto, false, false),
+        CableTest::Wait
+    );
+    assert_eq!(
+        cable_test(NetworkSetting::Auto, true, false),
+        CableTest::Off
+    );
+    assert_eq!(
+        cable_test(NetworkSetting::Ethernet, false, false),
         CableTest::Start
     );
     // `ethernet` keeps its link whatever the mark says: it never restarts for a lost cable.
-    assert_eq!(cable_test(NetworkSetting::Ethernet, true), CableTest::Start);
-    assert_eq!(cable_test(NetworkSetting::Wifi, false), CableTest::Off);
-    assert_eq!(cable_test(NetworkSetting::Wifi, true), CableTest::Off);
+    assert_eq!(
+        cable_test(NetworkSetting::Ethernet, true, false),
+        CableTest::Start
+    );
+    assert_eq!(
+        cable_test(NetworkSetting::Wifi, false, false),
+        CableTest::Off
+    );
+    assert_eq!(
+        cable_test(NetworkSetting::Wifi, true, false),
+        CableTest::Off
+    );
     assert_eq!(CABLE_WAIT_MS, 5_000);
 }
 
@@ -387,7 +401,7 @@ const SECOND: u64 = 1_000;
 
 /// An Ethernet on `auto` with Wi-Fi settings, started at 5 s after a software restart, link up.
 fn auto_with_wifi_settings() -> EthernetWatch {
-    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, 5 * SECOND);
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, false, 5 * SECOND);
     watch.link(true, 6 * SECOND);
     watch.address();
     watch
@@ -430,7 +444,7 @@ fn a_cable_lost_without_wifi_settings_or_on_ethernet_waits_for_the_cable() {
         (NetworkSetting::Ethernet, true),
         (NetworkSetting::Ethernet, false),
     ] {
-        let mut watch = EthernetWatch::new(setting, wifi, false, 5 * SECOND);
+        let mut watch = EthernetWatch::new(setting, wifi, false, false, 5 * SECOND);
         watch.link(true, 6 * SECOND);
         watch.address();
         watch.link(false, 100 * SECOND);
@@ -446,19 +460,19 @@ fn a_cable_lost_without_wifi_settings_or_on_ethernet_waits_for_the_cable() {
 #[test]
 fn the_lost_cable_counts_the_link_not_the_address() {
     // The link up with its first address: a lease that is not renewed restarts nothing.
-    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, 5 * SECOND);
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, false, 5 * SECOND);
     watch.link(true, 6 * SECOND);
     watch.address();
     assert_eq!(watch.step(1_000 * SECOND), EthernetStep::Stay);
     // A link that never came up counts from its first report down.
-    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, 5 * SECOND);
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, false, 5 * SECOND);
     watch.link(false, 5 * SECOND);
     assert_eq!(watch.step(65 * SECOND), EthernetStep::RestartOnWifi);
 }
 
 #[test]
 fn no_address_in_60_s_at_a_first_install_opens_the_wifi_setup_once() {
-    let mut watch = EthernetWatch::new(NetworkSetting::Auto, false, true, 5 * SECOND);
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, false, false, true, 5 * SECOND);
     watch.link(true, 6 * SECOND);
     assert_eq!(watch.next_at(), Some(65 * SECOND));
     assert_eq!(watch.step(64 * SECOND), EthernetStep::Stay);
@@ -473,7 +487,7 @@ fn no_address_in_60_s_at_a_first_install_opens_the_wifi_setup_once() {
 #[test]
 fn no_address_opens_no_setup_with_an_address_not_a_power_on_ethernet_or_late_and_says_it_once() {
     // An address in time.
-    let mut watch = EthernetWatch::new(NetworkSetting::Auto, false, true, 5 * SECOND);
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, false, false, true, 5 * SECOND);
     watch.address();
     assert_eq!(watch.step(100 * SECOND), EthernetStep::Stay);
     // Not a power-on, or the choice `ethernet`: waits for DHCP, and says it once.
@@ -482,7 +496,7 @@ fn no_address_opens_no_setup_with_an_address_not_a_power_on_ethernet_or_late_and
         (NetworkSetting::Ethernet, false, true),
         (NetworkSetting::Ethernet, true, true),
     ] {
-        let mut watch = EthernetWatch::new(setting, wifi, power_on, 5 * SECOND);
+        let mut watch = EthernetWatch::new(setting, wifi, false, power_on, 5 * SECOND);
         assert_eq!(watch.step(64 * SECOND), EthernetStep::Stay, "{setting:?}");
         assert_eq!(watch.next_at(), Some(65 * SECOND), "{setting:?}");
         assert_eq!(
@@ -495,7 +509,8 @@ fn no_address_opens_no_setup_with_an_address_not_a_power_on_ethernet_or_late_and
     }
     // Outside the first account's 10 minutes after the power-on.
     let late = solite_core::portal::SETUP_WINDOW_MS;
-    let mut watch = EthernetWatch::new(NetworkSetting::Auto, false, true, late - 30 * SECOND);
+    let mut watch =
+        EthernetWatch::new(NetworkSetting::Auto, false, false, true, late - 30 * SECOND);
     assert_eq!(watch.step(late + 30 * SECOND), EthernetStep::NoAddressYet);
     assert_eq!(
         NO_ADDRESS_YET_LINE,
@@ -506,7 +521,7 @@ fn no_address_opens_no_setup_with_an_address_not_a_power_on_ethernet_or_late_and
 #[test]
 fn no_address_in_60_s_on_auto_with_wifi_settings_restarts_onto_wifi_once() {
     // The trap of a first install's fallback: Wi-Fi settings saved, the cable gives no address.
-    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, true, 5 * SECOND);
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, true, 5 * SECOND);
     watch.link(true, 6 * SECOND);
     assert_eq!(watch.next_at(), Some(65 * SECOND));
     assert_eq!(watch.step(64 * SECOND), EthernetStep::Stay);
@@ -518,7 +533,7 @@ fn no_address_in_60_s_on_auto_with_wifi_settings_restarts_onto_wifi_once() {
         "ethernet: no address in 60 s, restarting on Wi-Fi"
     );
     // Also after a software restart (the same mark caps it per power-on).
-    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, 5 * SECOND);
+    let mut watch = EthernetWatch::new(NetworkSetting::Auto, true, false, false, 5 * SECOND);
     assert_eq!(watch.step(65 * SECOND), EthernetStep::RestartNoAddress);
 }
 

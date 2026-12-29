@@ -9,7 +9,9 @@ use std::sync::Mutex;
 use serde_json::json;
 
 use super::input::{self, Fields};
-use super::{Request, Response, error, failure, json, method_not_allowed, no_content};
+use super::{
+    NOT_LOADED_MESSAGE, Request, Response, error, failure, json, method_not_allowed, no_content,
+};
 use crate::auth::{
     Account, Identity, Language, MAX_PASSWORD_BYTES, PBKDF2_ITERATIONS, PasswordHash, Role, ct_eq,
     display_name_ok, password_ok, pbkdf2_sha256, username_ok,
@@ -64,13 +66,17 @@ fn invalid_credentials() -> Response {
     error(401, "Invalid credentials")
 }
 
-/// Sowel's gate, in its order: no account 403 `Setup required`; no `Authorization: Bearer
+/// Sowel's gate, in its order: a home that is not loaded (the bare safe mode) 503, whatever the
+/// token (Sowel reads a 401 as a link revoked for good); no account 403 `Setup required`; no `Authorization: Bearer
 /// <token>` 401 `Authentication required`; a token that is not a live access token 401 `Invalid
 /// or expired token`. `Ok`: the request may go on, as this identity (spec 077: its role decides
 /// what a write may do, see `users::standard_refusal`).
 pub(super) fn gate(home: &mut Home, request: &Request, now: u64) -> Result<Identity, Response> {
     // The clock may have been set since the last turn: sessions move first (D45).
     home.observe_wall(now);
+    if home.not_loaded() {
+        return Err(error(503, NOT_LOADED_MESSAGE));
+    }
     if home.setup_required() {
         return Err(setup_required());
     }

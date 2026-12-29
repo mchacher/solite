@@ -1,5 +1,5 @@
 //! The supervisor (spec 036, D58): why the box restarted, kept across the restart in a record of
-//! 24 words that the firmware puts in RTC memory (no flash write); the boot-loop guard that turns
+//! 32 words that the firmware puts in RTC memory (no flash write); the boot-loop guard that turns
 //! too many restarts into a safe mode; the last rung of the engine's restart ladder; the figures
 //! of the engine's watchdog. The hardware (the RTC words, the watchdog, the restart) is behind
 //! `SupervisorAdapter`; nothing here touches it. The watch of the other permanent threads (spec
@@ -8,8 +8,9 @@
 mod watch;
 
 pub use watch::{
-    API_LIMIT, HealthFigures, LIVE_LIMIT, RECIPE_LIMIT, SCRIPT_LIMIT, SERVER_FAILURES,
-    SERVER_SILENT_LIMIT, Snapshot, Stuck, WORKERS_ALL_TAKEN, WORKERS_LIMIT, Watch, Watched,
+    API_LIMIT, HealthFigures, LIVE_DOUBT_LIMIT, LIVE_LIMIT, RECIPE_LIMIT, SCRIPT_LIMIT,
+    SERVER_FAILURES, SERVER_SILENT_LIMIT, Snapshot, Stuck, Turn, WORKERS_ALL_TAKEN, WORKERS_LIMIT,
+    Watch, Watched,
 };
 
 use std::collections::VecDeque;
@@ -21,8 +22,12 @@ use serde::{Serialize, Serializer};
 use crate::devices::lock;
 use crate::radio::serial::ResetReason;
 
-/// Words of the record kept across a restart (96 bytes).
-pub const RECORD_WORDS: usize = 24;
+/// Words of the record kept across a restart (128 bytes): the 24 of the record as 0.14 reads and
+/// writes it, unchanged since spec 036 (a box may go back one version), then the later ones, with
+/// a checksum of their own.
+pub const RECORD_WORDS: usize = FIRST_WORDS + LATER_WORDS;
+const FIRST_WORDS: usize = 24;
+const LATER_WORDS: usize = 8;
 /// At most this many restart times are kept in the record (bound).
 pub const MAX_KEPT: usize = 6;
 /// Counted restarts within `HOUR_MS` that enter the safe mode.
@@ -31,9 +36,21 @@ pub const RESTARTS_PER_HOUR: usize = 3;
 pub const RESTARTS_PER_DAY: usize = 6;
 pub const HOUR_MS: u64 = 60 * 60 * 1000;
 pub const DAY_MS: u64 = 24 * HOUR_MS;
-/// How long the safe mode lasts before its retry: the first entry since the power-on, the second,
-/// the third and the later ones (supervisor clock, milliseconds).
+/// How long the safe mode lasts before its retry: the first entry since the power-on (or since
+/// `CALM_MS` of normal running), the second, the third and the later ones (supervisor clock,
+/// milliseconds).
 pub const SAFE_RETRIES_MS: [u64; 3] = [HOUR_MS, 4 * HOUR_MS, DAY_MS];
+/// The box ran this long in normal mode without a counted restart: the next safe mode is a first
+/// one again (its retry after an hour).
+pub const CALM_MS: u64 = DAY_MS;
+/// The shortest time between two restarts for a server or workers held from the network
+/// (`Reason::from_the_network`), after the first, the second, the third and each later one of a day.
+/// They are not counted toward the safe mode, so this is what bounds them: 8 in 24 hours of an
+/// attack that never ends. In a safe mode every wait is the first one (`Supervisor::stuck_wait`).
+pub const STUCK_WAITS_MS: [u64; 3] = [10 * 60 * 1000, HOUR_MS, 4 * HOUR_MS];
+/// The shortest time between two restarts that try the cable again (`network::WifiWatch`), after
+/// the first, the second, the third and each later one of a day.
+pub const CABLE_RETRY_WAITS_MS: [u64; 3] = [HOUR_MS, 2 * HOUR_MS, 4 * HOUR_MS];
 /// Counted restarts since the safe mode began that make it the bare safe mode.
 pub const BARE_AFTER: usize = 3;
 /// The clock goes to the record at most this often, in milliseconds (a crash loses at most this).
@@ -51,6 +68,10 @@ const POWER_ON: &str = "power-on";
 /// The lost cable's mark in word 8, above the count of restart times (at most `MAX_KEPT`): a
 /// record written before spec 109 reads without it.
 const CABLE_LOST_BIT: u32 = 1 << 31;
+/// Word 26: the count of the restarts for a held server in its low half, the count of the cable's
+/// retries in the 15 bits above it, and the retry asked in the last bit.
+const CABLE_RETRY_BIT: u32 = 1 << 31;
+const MAX_PACED: u32 = 0x7FFF;
 
 /// Why the box restarted (spec 036 R1): a stable code and a text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,8 +95,9 @@ pub enum Reason {
     /// The `api` thread (spec 099): the API's requests that change something.
     ApiStuck = 16,
     /// The Ethernet cable lost for a minute on the choice `auto` with Wi-Fi settings stored (spec
-    /// 109 R4): the box restarts on Wi-Fi. Not counted, and at most once per power-on (the record's
-    /// mark).
+    /// 109 R4): the box restarts on Wi-Fi; or that Wi-Fi without an address for 10 minutes: it
+    /// restarts to try the cable again. Not counted; the record's mark and the waits between two
+    /// tries (`CABLE_RETRY_WAITS_MS`) bound them.
     CableLost = 17,
 }
 
@@ -133,12 +155,20 @@ impl Reason {
     }
 
     /// True when the restart counts toward the safe mode: a brown-out, a restart asked, the
-    /// safe mode's retry and a lost cable do not.
+    /// safe mode's retry and a lost cable do not, nor does a server or workers held from the
+    /// network (`from_the_network`): the engine is sound, and stopping it would let any device of
+    /// the network stop the automations.
     pub fn counts(self) -> bool {
         !matches!(
             self,
             Reason::BrownOut | Reason::Asked | Reason::SafeModeRetry | Reason::CableLost
-        )
+        ) && !self.from_the_network()
+    }
+
+    /// True for the two reasons a client of the network can cause without a password, by sending
+    /// its request a byte at a time: restarts bounded by `STUCK_WAITS_MS` instead of counted.
+    pub fn from_the_network(self) -> bool {
+        matches!(self, Reason::WorkersStuck | Reason::ServerStuck)
     }
 
     /// The reason a reset gives when nothing of Solite wrote one; `None` for a power-on.
@@ -219,11 +249,66 @@ pub struct Record {
     pub restarts: VecDeque<u64>,
     /// Boots since the power-on.
     pub boots: u32,
-    /// Safe-mode entries since the power-on.
+    /// Safe-mode entries since the power-on, or since the last `CALM_MS` of normal running.
     pub safe_entries: u32,
     /// The box restarted for a lost cable since the power-on (spec 109 R8): the choice `auto`
-    /// stays on Wi-Fi until the next power-on. Kept in the high bit of the count's word.
+    /// stays on Wi-Fi until the next power-on or the next try of the cable. Kept in the high bit of
+    /// the count's word.
     pub cable_lost: bool,
+    /// The clock when the normal running without a counted restart began.
+    pub calm_since: u64,
+    /// The restarts for a server or workers held from the network.
+    pub stuck: Paced,
+    /// The restarts that tried the cable again.
+    pub cable_retries: Paced,
+    /// The pending `cable-lost` is one of them: the next boot clears the mark and tests the cable.
+    pub cable_retry: bool,
+}
+
+/// Restarts that are spaced out instead of counted toward the safe mode: how many, and the clock
+/// at the last one. A day without one starts the count again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Paced {
+    pub count: u32,
+    pub at: u64,
+}
+
+impl Paced {
+    /// One more at `clock`.
+    fn note(&mut self, clock: u64) {
+        if clock.saturating_sub(self.at) >= DAY_MS {
+            self.count = 0;
+        }
+        self.count = self.count.saturating_add(1).min(MAX_PACED);
+        self.at = clock;
+    }
+
+    /// How long the next one must still wait at `clock`; 0 when it may come now.
+    fn wait(&self, clock: u64, waits: &[u64; 3]) -> u64 {
+        let since = clock.saturating_sub(self.at);
+        if self.count == 0 || since >= DAY_MS {
+            return 0;
+        }
+        nth(waits, self.count).saturating_sub(since)
+    }
+
+    /// Read back from words that may be older than `clock`'s power-on: a time ahead of the clock
+    /// is not of this run.
+    fn known_at(self, clock: u64) -> Paced {
+        if self.at > clock {
+            Paced::default()
+        } else {
+            self
+        }
+    }
+}
+
+/// The value for the `n`-th time (from 1), the last one for every later time.
+fn nth(waits: &[u64; 3], n: u32) -> u64 {
+    let index = usize::try_from(n.max(1) - 1)
+        .unwrap_or(usize::MAX)
+        .min(waits.len() - 1);
+    waits[index]
 }
 
 fn fnv1a(words: &[u32]) -> u32 {
@@ -247,7 +332,8 @@ fn join(low: u32, high: u32) -> u64 {
 }
 
 impl Record {
-    /// The words of the record, the checksum last.
+    /// The words of the record: the first 24 as 0.14 knows them, their checksum last, then the
+    /// later ones and theirs.
     pub fn encode(&self) -> [u32; RECORD_WORDS] {
         let mut words = [0u32; RECORD_WORDS];
         words[0] = MAGIC;
@@ -267,11 +353,20 @@ impl Record {
         words[21] = self.boots;
         words[22] = self.safe_entries;
         words[23] = fnv1a(&words[..23]);
+        (words[24], words[25]) = split(self.calm_since);
+        words[26] = self.stuck.count.min(MAX_PACED)
+            | (self.cable_retries.count.min(MAX_PACED) << 16)
+            | if self.cable_retry { CABLE_RETRY_BIT } else { 0 };
+        (words[27], words[28]) = split(self.stuck.at);
+        (words[29], words[30]) = split(self.cable_retries.at);
+        words[31] = fnv1a(&words[FIRST_WORDS..31]);
         words
     }
 
     /// The record of these words; `None` when the magic, the version, the checksum, a reason code
-    /// or the count is wrong (the caller starts a fresh record).
+    /// or the count is wrong (the caller starts a fresh record). Later words that are not there (a
+    /// record 0.14 wrote) or of another run give their defaults, the normal running counted from
+    /// the record's clock.
     pub fn decode(words: &[u32; RECORD_WORDS]) -> Option<Record> {
         if words[0] != MAGIC || words[1] != VERSION || words[23] != fnv1a(&words[..23]) {
             return None;
@@ -291,8 +386,21 @@ impl Record {
         } else {
             Some(join(words[6], words[7]))
         };
+        let clock_ms = join(words[4], words[5]);
+        let later = words[31] == fnv1a(&words[FIRST_WORDS..31]);
+        let paced = |count: u32, low: u32, high: u32| {
+            let read = Paced {
+                count: count & MAX_PACED,
+                at: join(low, high),
+            };
+            if later {
+                read.known_at(clock_ms)
+            } else {
+                Paced::default()
+            }
+        };
         Some(Record {
-            clock_ms: join(words[4], words[5]),
+            clock_ms,
             safe_since,
             pending,
             last,
@@ -302,6 +410,14 @@ impl Record {
             boots: words[21],
             safe_entries: words[22],
             cable_lost,
+            calm_since: if later {
+                join(words[24], words[25]).min(clock_ms)
+            } else {
+                clock_ms
+            },
+            stuck: paced(words[26], words[27], words[28]),
+            cable_retries: paced(words[26] >> 16, words[29], words[30]),
+            cable_retry: later && words[26] & CABLE_RETRY_BIT != 0,
         })
     }
 }
@@ -350,17 +466,28 @@ impl Supervisor {
             (record, cause)
         };
         record.boots = record.boots.saturating_add(1);
+        let retry = std::mem::take(&mut record.cable_retry);
         if let Some(reason) = cause {
             match reason {
                 Reason::Asked | Reason::SafeModeRetry => {
                     record.restarts.clear();
-                    record.safe_since = None;
+                    if record.safe_since.take().is_some() {
+                        record.calm_since = record.clock_ms;
+                    }
+                }
+                // A restart that tries the cable again: the mark goes, `auto` tests the cable.
+                Reason::CableLost if retry => {
+                    record.cable_lost = false;
+                    record.cable_retries.note(record.clock_ms);
                 }
                 // Not an incident and not counted: the mark keeps `auto` on Wi-Fi until the next
-                // power-on, and the safe mode, if any, goes on.
+                // power-on or the next try, and the safe mode, if any, goes on.
                 Reason::CableLost => record.cable_lost = true,
                 _ => {
                     record.last = Some(reason);
+                    if reason.from_the_network() {
+                        record.stuck.note(record.clock_ms);
+                    }
                     if reason.counts() {
                         // Strictly increasing times: two boots with the same stored clock stay
                         // two restarts, and "since the safe mode began" is exact.
@@ -371,6 +498,7 @@ impl Supervisor {
                             record.restarts.pop_front();
                         }
                         record.restarts.push_back(record.clock_ms);
+                        record.calm_since = record.clock_ms;
                     }
                 }
             }
@@ -445,10 +573,44 @@ impl Supervisor {
         self.mode
     }
 
-    /// True when the box restarted for a lost cable since the power-on (spec 109 R8): the
-    /// choice `auto` runs no cable test and stays on Wi-Fi.
+    /// True when the box restarted for a lost cable since the power-on (spec 109 R8) and has not
+    /// tried the cable again since: the choice `auto` runs no cable test and stays on Wi-Fi.
     pub fn cable_lost_earlier(&self) -> bool {
         self.record.cable_lost
+    }
+
+    /// On Wi-Fi after a cable lost since the power-on, how long the next try of the cable must still
+    /// wait, in milliseconds (0: it may come now); `None` when the cable was not lost since the
+    /// power-on.
+    pub fn cable_retry_wait(&self) -> Option<u64> {
+        let retries = &self.record.cable_retries;
+        (self.record.cable_lost || retries.count > 0)
+            .then(|| retries.wait(self.clock_ms, &CABLE_RETRY_WAITS_MS))
+    }
+
+    /// Restarts the box to try its cable again: the reason is `cable-lost` (not counted; a 0.14
+    /// that would boot next reads it as any lost cable), and the next boot clears the mark, so
+    /// `auto` tests the cable.
+    pub fn cable_retry(
+        &mut self,
+        adapter: &mut dyn SupervisorAdapter,
+        detail: &str,
+        sink: &mut dyn FnMut(&str),
+    ) {
+        self.record.cable_retry = true;
+        self.incident(adapter, Reason::CableLost, detail, sink);
+    }
+
+    /// How long a restart for this stuck thread must still wait, in milliseconds; `None` when the
+    /// box may restart now. Only the reasons a client of the network can cause wait. The growing
+    /// waits protect the automations: in a safe mode, where none run, each wait is the first one.
+    pub fn stuck_wait(&self, reason: Reason) -> Option<u64> {
+        let waits = match self.mode {
+            Mode::Normal => STUCK_WAITS_MS,
+            Mode::Safe | Mode::SafeBare => [STUCK_WAITS_MS[0]; 3],
+        };
+        let wait = self.record.stuck.wait(self.clock_ms, &waits);
+        (reason.from_the_network() && wait > 0).then_some(wait)
     }
 
     /// What the API shows, the counts taken at the current clock.
@@ -479,7 +641,8 @@ impl Supervisor {
     }
 
     /// Called about once a second with the milliseconds this boot has run: moves the clock,
-    /// writes it to the record at most every `TICK_STORE_MS`, and in safe mode restarts the box
+    /// writes it to the record at most every `TICK_STORE_MS`, forgets the past safe modes after
+    /// `CALM_MS` of normal running without a counted restart, and in safe mode restarts the box
     /// once when the retry is due (`safe-mode-retry`; its line goes to `sink` first). Returns
     /// true when it asked the restart.
     pub fn tick(
@@ -497,6 +660,11 @@ impl Supervisor {
             self.store_now(adapter);
             adapter.restart();
             return true;
+        }
+        if self.record.safe_since.is_none()
+            && self.clock_ms.saturating_sub(self.record.calm_since) >= CALM_MS
+        {
+            self.record.safe_entries = 0;
         }
         if self.clock_ms.saturating_sub(self.stored_ms) >= TICK_STORE_MS {
             self.store_now(adapter);
@@ -556,12 +724,9 @@ fn counts_at(restarts: &VecDeque<u64>, clock: u64) -> (usize, usize) {
     (within(HOUR_MS), within(DAY_MS))
 }
 
-/// How long the safe mode lasts before its retry, at its `entries`-th entry since the power-on.
+/// How long the safe mode lasts before its retry, at its `entries`-th entry.
 fn retry_after(entries: u32) -> u64 {
-    let index = usize::try_from(entries.max(1) - 1)
-        .unwrap_or(usize::MAX)
-        .min(SAFE_RETRIES_MS.len() - 1);
-    SAFE_RETRIES_MS[index]
+    nth(&SAFE_RETRIES_MS, entries)
 }
 
 /// The last rung of the engine's restart ladder (spec 036 R2). When a stop was asked meanwhile

@@ -243,8 +243,8 @@ The box has one network link, Wi-Fi or Ethernet, set by `auto`, `wifi` or `ether
 `{"link": "auto"}`, values in lowercase, other fields ignored). `auto` is the default, and the
 setting a missing, empty, over-long (more than 256 bytes), invalid or unknown one falls back to,
 with a one-line reason for the log, for example `network: setting unknown "WiFi", auto`. With
-`auto`, a cable at boot means Ethernet, else Wi-Fi; `wifi` and `ethernet` hold whatever the
-cable says. The choice is made once and holds until the next start (no switch between links while
+`auto`, a cable at boot means Ethernet, else Wi-Fi, except on an installed box that has only its
+cable (below), always on Ethernet; `wifi` and `ethernet` hold whatever the cable says. The choice is made once and holds until the next start (no switch between links while
 running). The core makes this choice (`solite_core::network`); the other images start no link.
 
 - **The cable test** (radio image, spec 109). With `auto`, the box powers the Ethernet PHY (GPIO5
@@ -258,6 +258,17 @@ running). The core makes this choice (`solite_core::network`); the other images 
   before the Wi-Fi starts: the two links never run together. The line says it: `network: ethernet (setting auto, cable)`, `network: wifi
   (setting auto, no cable)`, `network: wifi (setting wifi)`, `network: ethernet (setting
   ethernet)`. The safe mode keeps the cable test.
+- **An installed box that has only its cable.** On `auto`, a box with an account and no
+  `/data/wifi.json` runs on Ethernet whatever the cable says at boot: the link is started without a
+  wait (`network: ethernet (setting auto, no Wi-Fi settings: the cable is waited for)`), never
+  stopped, DHCP goes on, and the box is back as soon as its router is, however late after a general
+  power cut. It opens no setup hotspot. The account is read before the link is chosen, from
+  `auth.json` alone; a file that cannot be read or understood counts as an account
+  (`engine::home_installed`). Such a box moves to Wi-Fi with the console's `wifi-set`
+  (`sh scripts/box.sh wifi`, over USB). A `wifi.json` that is there but refused or unreadable does
+  not make such a box: it keeps the cable test, then the Wi-Fi with the hotspot of a power-on, from
+  which a phone repairs it. Only an Ethernet driver that cannot start leaves it to the
+  Wi-Fi, with the hotspot of a power-on.
 - **On Ethernet** the box takes its address by DHCP with its name as host name (`solite-<6 hex>`,
   read from the Wi-Fi station's MAC address: the same name on both links), and serves the
   interface, the API, the live seat, mDNS and the update checks over the cable; its clock is set
@@ -266,17 +277,26 @@ running). The core makes this choice (`solite_core::network`); the other images 
 - **A lost cable.** On Ethernet with the choice `auto` and Wi-Fi settings stored, the link down for
   60 s in a row restarts the box (`ethernet: no link for 60 s, restarting on Wi-Fi`, the
   supervisor's reason `cable-lost`, not counted toward the safe mode); a link back within the 60 s
-  restarts nothing. That restart is not a power-on (no hotspot, no first-account window), and it
-  happens at most once per power-on: until the next power-on, `auto` runs no cable test and stays
-  on Wi-Fi (`network: wifi (setting auto, cable lost since the power-on: Wi-Fi until the next
-  power-on)`). Without Wi-Fi settings, or with the choice `ethernet`, the box waits for the cable.
+  restarts nothing. That restart is not a power-on (no hotspot, no first-account window). From then
+  on `auto` runs no cable test and stays on Wi-Fi (`network: wifi (setting auto, cable lost since
+  the power-on)`), until the next power-on or the try below. Without Wi-Fi settings, or with the choice `ethernet`, the box waits for the cable.
   The 60 s count the link, not the address.
+- **The cable tried again.** On `auto`, a box that a lost cable put on Wi-Fi and that has no address
+  there for 10 minutes in a row (its stored network is gone, as when the router is replaced)
+  restarts once with the cable test (`wifi: no address for 10 min since the cable was lost,
+  restarting to try the cable again`; the reason is `cable-lost`, not counted toward the safe mode).
+  The mark of the lost cable goes; the cable found with an address keeps the box on Ethernet, else
+  it is on Wi-Fi again and the next try comes at least 1 hour after the first, 2 hours after the
+  second, 4 hours after each later one (a day without a try starts these waits again). With no
+  network at all the box restarts at most 17 times in 24 hours: once for the lost cable, then 8
+  tries, each followed, when a cable is there but gives no address, by the restart onto Wi-Fi. A
+  box whose cable was not lost since the power-on never restarts for a silent Wi-Fi.
 - **No address.** On `auto` with Wi-Fi settings stored, a cable that gives no first address within
   60 s of the Ethernet's start counts as lost: the box restarts onto Wi-Fi (`ethernet: no address in
-  60 s, restarting on Wi-Fi`, the reason `cable-lost`, with the same once-per-power-on mark), so a
+  60 s, restarting on Wi-Fi`, the reason `cable-lost`, with the same mark), so a
   box whose first install fell back to the hotspot is not trapped on a cable without DHCP at the
   next power-on. Without Wi-Fi settings, at a first install, see "Joins Wi-Fi from a phone";
-  otherwise (the choice `ethernet`, or outside the first install's window) DHCP is retried and the
+  otherwise (the choice `ethernet`, an installed box that has only its cable, or outside the first install's window) DHCP is retried and the
   box says it once: `ethernet: no address yet after 60 s, DHCP retried`.
 - **On Wi-Fi**, with valid settings in `/data/wifi.json` the box joins that network, and at a
   power-on boot without them, or without joining them within 2 minutes, it opens its setup
@@ -289,15 +309,20 @@ running). The core makes this choice (`solite_core::network`); the other images 
 ### Joins Wi-Fi from a phone
 
 A box with no network, or whose network is gone, gives itself one from a phone, with no computer
-(spec 101, decision D127). The radio image, when the network choice is Wi-Fi, opens its own
+(spec 101, decision D127). One box does not: an installed box on `auto` with no `/data/wifi.json`
+has only its cable, waits for it and opens no hotspot, even unplugged from it (see "Chooses its
+network"). To move it from the cable to Wi-Fi, unplug the network cable, connect the box to a
+computer by USB and run `sh scripts/box.sh wifi` (with the cable left in, the settings are saved but
+the box restarts on Ethernet, and the command ends on an error after 60 s). The radio image, when the network choice is Wi-Fi, opens its own
 **setup hotspot**, an open Wi-Fi network named `Solite-<6 hex>` (the digits of the box's name:
 `solite-ab12cd` gives `Solite-ab12cd`), only inside the 10 minutes after a power-on boot (the first
 account's window; a software restart, a crash or a watchdog never opens it, and a box with no
 usable settings then logs `wifi-setup: no hotspot (not a power-on: unplug the box and plug it back
 in)`):
 
-- **When it opens.** At once (within 5 s of the `network:` line) when `/data/wifi.json` is missing,
-  refused or unreadable; 120 s after the station starts when the stored network has not been joined
+- **When it opens.** At once (within 5 s of the `network:` line) when `/data/wifi.json` is
+  refused or unreadable, or missing (with the choice `auto`, missing counts only on a box with no
+  account: an installed one keeps its cable, see "Chooses its network"); 120 s after the station starts when the stored network has not been joined
   (the router changed, or is slow to come back), for the rest of the 10 minutes, the stored network
   being retried meanwhile (its retries pause while a phone is on the hotspot or a join runs). A box
   that joined its stored network since the boot never opens it afterwards. A box on Ethernet opens
@@ -567,7 +592,10 @@ A paired device becomes a Sowel device (`Device` of Sowel's `types.ts`): `id` (U
 `manufacturer` and `model` as sent, without trailing NULs and surrounding spaces, `ieeeAddress` and `sourceDeviceId` (`0x` + 16 lowercase hex
 digits), `source` and `integrationId` `solite`, `zoneId` (`null`; an API client may set it, nothing reads it), `powerSource` (`mains`,
 `battery` or `unknown`, from the device's announce), `status` (`online`; `offline` after 10
-minutes of silence for a mains device, 25 hours otherwise; `unknown` before any message). As
+minutes of silence for a mains device, 25 hours otherwise; `unknown` before any message; in the
+safe mode, where the radio is stopped, every device heard once is `offline`, whatever the time, and
+so are its equipments: nothing of it is written, and the next normal start gives the status of the
+last message). As
 Zigbee2MQTT's availability does, a mains device silent for 9 minutes is pinged (its Basic
 cluster's ZCL version read), again 30 s later, then every 10 minutes while it stays silent: any
 answer is a message, so a relay that keeps its state (it reports it once an hour at most) stays
@@ -814,7 +842,7 @@ and a setup cut short at the cap is abandoned. The route needs the token (decisi
 
 #### Live events
 
-`GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token` (the `Host` and `Origin` checks, 4003, come first, the 5th page client's 1013 after); a session that merely expires later does not close an open socket, but the end of its account's sessions does (a role or `enabled` change, a deletion, a password change: closed with 4001 within a second, as a detach closes Sowel's). The first message is `{"type":"connected","message":"Connected to Sowel engine",
+`GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token`, or with 1013 `Try again later` when the box serves no home of its own (the bare safe mode, or a home that cannot be read: it knows no token, the right one included, and Sowel reads 4001 as a link revoked for good) (the `Host` and `Origin` checks, 4003, come first, the 5th page client's 1013 after); a session that merely expires later does not close an open socket, but the end of its account's sessions does (a role or `enabled` change, a deletion, a password change: closed with 4001 within a second, as a detach closes Sowel's). The first message is `{"type":"connected","message":"Connected to Sowel engine",
 "version":"<the running version, the one /api/v1/health gives>"}`. A client sends `{"type":"subscribe","topics":[...]}`, which replaces its
 topics (`system` always included; unknown names ignored), or `{"type":"ping"}`, answered by
 `{"type":"pong"}` in the next batch (one waits, however many were sent), and then receives, every 200 ms when
@@ -858,7 +886,7 @@ except:
   A dead client is found by TCP keep-alive (about 45 s) instead of 60 s of silence.
 - A body sent without a length is answered 411 `Length required` (the update route is the exception: with neither `Content-Length` nor `Transfer-Encoding` its body is empty, which pulls the latest release; a chunked upload to it is 411, and the backup restore keeps its 411); a body over 16 KB, 413 (except
   the update route's, streamed up to 5 MB and a header, see "Updates itself from a signed file", and the backup restore's, streamed up to 2 MiB); a body
-  that stops for 2 s, 408 `Request timeout`, its connection closed; a request head over 4096 bytes,
+  that stops for 2 s, or that is not there whole after 10 s (the update's and the backup restore's have no total), 408 `Request timeout`, its connection closed; a request head over 4096 bytes,
   431 (the backup's password header can need 1536 of them). A method other than GET, POST, PUT, DELETE and PATCH is answered 405 by ESP-IDF itself.
 - A body that nests arrays and objects deeper than 16 levels (`MAX_JSON_DEPTH`) is
   answered 400 `JSON nested too deeply` before any parse, on every route that reads a JSON body, whatever its method or declared type
@@ -871,6 +899,11 @@ except:
 - In safe mode (see "Supervises its engine") every request that is not a `GET` answers 503
   `{"error": "Safe mode: the engine is stopped"}`, except the account's routes (`/auth/*`),
   `POST /api/v1/system/update`, `POST /api/v1/system/version/check`, `POST /api/v1/system/restart`, `POST /api/v1/plugins/:id/uninstall` (the way out of a script that breaks the engine) and the link with Sowel's (`DELETE /api/v1/system/sowel`, `POST /api/v1/system/sowel/pairing-code`, `POST /api/v1/system/sowel/pair`: the link is made and broken from either side in safe mode too, D129); a restore and a factory reset are refused too.
+- A box in safe mode that serves an empty home in place of its own (the bare safe mode, or a home
+  that cannot be read) answers 503 `{"error": "Safe mode: the home is not loaded"}` on every
+  route behind the gate, `GET` included, whatever the token: never a 401, which Sowel reads as a
+  link revoked for good, nor a 403 `Setup required`. `/health`, `/auth/status` and the interface's
+  files answer as usual.
 - At most 12 connections are open; beyond, the least recently used is closed. At most 4 requests
   are answered at once; a 5th gets 503 `{"error":"Busy"}`.
 
@@ -1040,6 +1073,8 @@ them (a known limit).
   A device renamed or moved to a zone on the box is the live event `device.updated` `{device}`
   (topic `devices`, the whole device as `device.discovered` carries it; Solite's own, D129), so
   that the Sowel the box is attached to follows the name without reading the lists again.
+  A box whose home is not loaded (the bare safe mode) never says the token is revoked: it closes
+  `/ws` with 1013 and answers 503, so Sowel tries again until the home is back.
   In safe mode the detach, the pairing code and the pairing pass (the link is breakable from
   either side even then, D129). In every mode a pairing and a detach are written to `sowel.json`
   before they answer (through the home's files: the `impacts` thread on the box), not left to the
@@ -2379,7 +2414,7 @@ first sample.
   once the clock is set, each `{"date", "internalMinKb", "psramMinKb", "lockMaxMs", "uptimeMin",
   "restarts": [{"reason", "count"}], "incidents", "flashWrites", "link": {"kind": "wifi" |
   "ethernet", "worstRssi", "downMin"} | null, "today": true}` (`today` only on today;
-  `incidents` the restarts whose reason the supervisor counts toward the safe mode; in `link`,
+  `incidents` the restarts whose reason is a fault, `server-stuck` and `workers-stuck` included; in `link`,
   `kind` is the day's last link, `worstRssi` is there once Wi-Fi was used that day, `null` while
   never joined, `downMin` once Ethernet was); `verdict`
   `{"kind": "empty"}`, `{"kind": "stable", "days"}` or `{"kind": "watch", "signal", "value",
@@ -3250,24 +3285,30 @@ the flash.
   ended on a panic), `watchdog` (a watchdog reset the chip), `brown-out` (the supply dropped),
   `unexpected` (a software or other reset that nothing of Solite asked for), `asked` (a restart
   asked on purpose: the console's restart, an installed update, a restore, an update's rollback)
-  and `safe-mode-retry`; `cable-lost` (the Ethernet cable lost for 60 s, see "Chooses its
-  network"); and one per watched thread that hung, `script-stuck`, `api-stuck`,
-  `recipe-stuck`, `live-stuck`, `workers-stuck` and `server-stuck` (see "The other threads"), counted like the
-  faults. A power-on (power, reset button, USB reset) is not a restart: its cause
+  and `safe-mode-retry`; `cable-lost` (the Ethernet cable lost for 60 s, or tried again, see
+  "Chooses its network"); and one per watched thread that hung, `script-stuck`, `api-stuck`,
+  `recipe-stuck`, `live-stuck`, `workers-stuck` and `server-stuck` (see "The other threads"); the first four of these are
+  counted like the faults. A power-on (power, reset button, USB reset) is not a restart: its cause
   is `power-on`, and it clears everything the supervisor kept. A brown-out is shown but never
-  counted, nor are `asked`, `safe-mode-retry` and `cable-lost`.
+  counted, nor are `asked`, `safe-mode-retry` and `cable-lost`, nor `workers-stuck` and
+  `server-stuck`: the engine is sound, and any device of the network can cause them without a
+  password, by sending its request a byte at a time.
 - **The last rung.** The radio's ladder runs first (at most 3 restarts of the radio in 10 minutes).
   When it ends (`radio-stopped`, or `radio-silent`), when the loop ends on another error, or when
   the start fails, the engine saves what is due once (an error is logged and does not stop the
   restart), writes the reason, logs `supervisor: restarting the box after <reason>: <detail>`
   and restarts the box one second later. A stop asked by the console or an update is not an error:
   nothing is done, the asked restart wins.
-- **The record.** 24 words (96 bytes) in the ESP32's RTC slow memory, in a section the boot does not
+- **The record.** 32 words (128 bytes) in the ESP32's RTC slow memory, in a section the boot does not
   initialise: it survives a software restart, a panic and a watchdog reset, and is ignored after a
-  power-on or when its magic number, version, checksum, a reason or its count is wrong. It holds
+  power-on or when its magic number, version, checksum, a reason or its count is wrong. Its first 24
+  words are the whole record of 0.14, which reads them as they are; the last 8 have their own
+  checksum and start afresh when 0.14 wrote the record. It holds
   the pending reason, the last incident, the supervisor clock (milliseconds run since the last
   power-on, across restarts, written every 10 s), the start of the safe mode, the times of the last
-  6 counted restarts and two counters. No NVS, no file.
+  6 counted restarts, two counters, the start of the normal running without a counted restart, and
+  the number and the time of the restarts that are spaced out instead of counted (a held server, the
+  cable tried again). No NVS, no file.
 - **The boot-loop guard.** Each boot logs `supervisor: boot after <cause>, <n> restarts in the last
   hour, <m> in the last day` (plus `, safe mode` or `, bare safe mode`). With 3 counted restarts
   within the last 60 minutes of the supervisor clock, or 6 within 24 hours, the box enters the safe
@@ -3286,8 +3327,9 @@ the flash.
   restart and the update are the ways out over the network (a restart asked for clears the safe
   mode), otherwise a USB flash or a power-on. The first-password
   setup follows the reset reason as always, so a safe mode never opens it. The safe mode is
-  retried: after 1 hour the first time since the power-on, 4 hours the second, 24 hours from the
-  third on, the box restarts once with the cause `safe-mode-retry`, the restart times cleared; a
+  retried: after 1 hour the first time, 4 hours the second, 24 hours from the
+  third on (counted since the power-on, or since the box last ran 24 hours in normal mode with no
+  counted restart, which other restarts do not interrupt), the box restarts once with the cause `safe-mode-retry`, the restart times cleared; a
   fault that persists brings the safe mode back after 3 more restarts. A power-on or a restart
   asked also ends it.
 - **Restarts asked.** Before each restart Solite asks for on purpose, the firmware writes `asked`:
@@ -3320,7 +3362,10 @@ the flash.
   calls failed, <s> s of silence`), the reason in the RTC record, `supervisor: restarting the
   box after <reason>: <detail>`, no save first (the stuck thread may hold the home's lock); a stop
   asked by an update or the console wins, and the watch says nothing more once it has named a
-  thread. The `ota` thread (which hosts the tick), the console, `pair-watch` and the short job
+  thread. The `live` thread sends each frame on the server's task and waits for it, so
+  a held server makes it still too: while the server is stuck by its own rule the server is named,
+  and when a health call only failed since the thread stopped moving, its limit is 420 ticks in
+  place of 120 and the restart's reason is `server-stuck` (the log line names the `live` thread). The `ota` thread (which hosts the tick), the console, `pair-watch` and the short job
   threads are not watched.
 - **The health call** (spec 081). Once the HTTP server runs, in normal and in safe mode, a `health`
   thread calls the box's own `GET /api/v1/health` over `127.0.0.1` every 30 seconds (connect,
@@ -3330,6 +3375,14 @@ the flash.
   declared stuck (`server-stuck`) after 4 consecutive failures (about 2 minutes) or when no call has
   ended for 120 ticks, but only once a call has succeeded since the boot: a loopback that never
   answered logs `health: loopback unreachable` once and restarts nothing.
+- **A server held from the network.** `server-stuck` and `workers-stuck` restart the box, and what
+  bounds them is time, not the safe mode: after the first restart the next one comes at least 10
+  minutes later, then 1 hour, then 4 hours each (the two reasons together; a day without one
+  starts again), 8 restarts in 24 hours of an attack that never ends. While a restart waits the box
+  logs once `supervisor: <what is stuck>; no restart for <n> min, the automations keep running`:
+  the engine, its recipes and the radio run on, only the interface does not answer, and the other
+  threads stay watched. In a safe mode, where no automation runs, every wait is 10 minutes and the
+  line ends at `<n> min`.
 - **The test hooks** (spec 081, a build feature). An image built with the feature `watch-hooks`
   (USB flash only, `box.sh flash --image radio --hooks`, never a release or an update; the release scripts and the CI workflow never name
   it) serves `POST /api/v1/test/hang/<thread>` (`script`, `api`, `recipe`, `live`, `workers` or `server`),
@@ -3590,7 +3643,8 @@ Python environment in `firmware/.embuild/`. The port is `--port`, or the only US
   full backup (see "Backs up and restores the whole box"): never restore one onto a second box
   while the first one still runs.
 - A box can also be given its network from a phone, through its setup hotspot, within 10 minutes of
-  a power-on (see "Joins Wi-Fi from a phone"); `wifi [--forget]` stays.
+  a power-on (see "Joins Wi-Fi from a phone"), except an installed box on `auto` with no stored
+  Wi-Fi, which opens none: `wifi` is its way from the cable to Wi-Fi.
 - `wifi [--forget]` asks on the terminal (`/dev/tty`, never standard input; no terminal: `box: no
   terminal to ask for the Wi-Fi settings, nothing done`, exit 1) for the network's name (shown as
   typed) and its password (echo off, restored on any exit, Ctrl-C included, nothing sent then). It

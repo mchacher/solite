@@ -27,9 +27,10 @@ pub use storage::{
     HEALTH_FILE, HISTORY_RING_FILE, MAX_VALUES_FILE_BYTES, MODE_IMPACTS_FILE, MODES_FILE,
     RECIPE_STATE_FILE, RECIPES_FILE, RING_MISSING, SCRIPT_EXTENSION, SCRIPTS_DIR, SETTINGS_FILE,
     SOWEL_FILE, Storage, USERS_FILE, WriteCounter, ZONES_FILE, complete_name, drop_foreign_users,
-    flash_line, load_auth, load_devices, load_energy, load_equipments, load_health, load_home,
-    load_modes, load_recipe_state, load_recipes, load_settings, load_sowel_link, load_zones,
-    recover_interrupted_save, save_sowel_link, script_file, temporary_name, warn_over_cap_once,
+    flash_line, home_installed, load_auth, load_devices, load_energy, load_equipments, load_health,
+    load_home, load_modes, load_recipe_state, load_recipes, load_settings, load_sowel_link,
+    load_zones, recover_interrupted_save, save_sowel_link, script_file, temporary_name,
+    warn_over_cap_once,
 };
 
 pub use slots::{

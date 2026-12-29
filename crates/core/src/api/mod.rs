@@ -706,6 +706,10 @@ fn safe_mode_refusal(home: &Home, request: &Request) -> Option<Response> {
 /// The body's message of the safe mode's 503.
 pub const SAFE_MODE_MESSAGE: &str = "Safe mode: the engine is stopped";
 
+/// The message of the 503 of a home that is not loaded (`Home::not_loaded`), on every route behind
+/// the gate.
+pub const NOT_LOADED_MESSAGE: &str = "Safe mode: the home is not loaded";
+
 /// True for `/api/v1/backup`, with or without a query.
 fn is_backup_path(path: &str) -> bool {
     path.split(['?', '#']).next() == Some("/api/v1/backup")

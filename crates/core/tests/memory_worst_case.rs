@@ -283,7 +283,7 @@
 //!   only while the hotspot is open: not held by the engine, so the worst case does not drive them
 //!   (`tests/portal.rs` tests the bounds).
 //! - `supervisor/mod.rs::MAX_KEPT`: six restart times (48 bytes) in the supervisor's record, which
-//!   lives in RTC memory (96 bytes in all), not in the heap: nothing to drive here.
+//!   lives in RTC memory (128 bytes in all), not in the heap: nothing to drive here.
 
 mod realistic;
 mod worst_case;

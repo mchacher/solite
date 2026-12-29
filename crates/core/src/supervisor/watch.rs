@@ -10,7 +10,7 @@
 //!
 //! ```ignore
 //! let snapshots = [script, recipe, live, workers].map(|(beats, waiting)| Snapshot { beats, waiting });
-//! if let Some(stuck) = watch.check(snapshots, health) {
+//! if let Turn::Restart(stuck) = watch.turn(snapshots, health, &|reason| supervisor.stuck_wait(reason)) {
 //!     log::warn!("supervisor: {} stuck: no progress for {} s with {} waiting",
 //!         stuck.watched.name(), stuck.still_ticks, stuck.waiting);
 //!     // then `last_rung_restart(stuck.reason, &detail, &mut || Ok(()))`; the watch is latched.
@@ -29,6 +29,10 @@ pub const API_LIMIT: u32 = 300;
 pub const RECIPE_LIMIT: u32 = 900;
 /// `Live`'s limit, in ticks: one turn may take about 40 s.
 pub const LIVE_LIMIT: u32 = 120;
+/// `Live`'s limit, in ticks, when a health call failed while it was still: the server is then
+/// likely what holds it, and is named by its own rule well before (`SERVER_FAILURES` calls, about
+/// 140 ticks). Past this limit the box restarts all the same, for a reason that is not counted.
+pub const LIVE_DOUBT_LIMIT: u32 = 420;
 /// `Workers`' limit, in ticks: all the slots taken and none finishing.
 pub const WORKERS_LIMIT: u32 = 120;
 /// The server is stuck after this many consecutive failed health calls.
@@ -135,14 +139,30 @@ pub struct Stuck {
     pub waiting: u32,
 }
 
+/// What a tick decides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// Nothing to do or to say.
+    Quiet,
+    /// This thread is stuck, and its restart must still wait: to be logged. Given once, until no
+    /// thread is stuck any more.
+    Held { stuck: Stuck, wait_ms: u64 },
+    /// The box must restart for this thread; the watch is latched.
+    Restart(Stuck),
+}
+
 /// The check. One per box, kept by the supervisor.
 #[derive(Debug, Clone, Default)]
 pub struct Watch {
     last_beats: [Option<u32>; 5],
     still: [u32; 5],
+    /// A health call failed since the live thread stopped moving.
+    live_in_doubt: bool,
     last_ended: Option<u32>,
     silent: u32,
     latched: bool,
+    /// A held restart was said (`Turn::Held`).
+    held: bool,
 }
 
 impl Watch {
@@ -157,6 +177,14 @@ impl Watch {
         if self.latched {
             return None;
         }
+        if self.last_ended == Some(health.ended) {
+            self.silent = self.silent.saturating_add(1);
+        } else {
+            self.silent = 0;
+        }
+        self.last_ended = Some(health.ended);
+        let server_stuck = health.succeeded_once
+            && (health.failures >= SERVER_FAILURES || self.silent >= SERVER_SILENT_LIMIT);
         let mut found = None;
         for (i, snap) in snapshots.iter().enumerate() {
             let watched = Watched::ALL[i];
@@ -176,25 +204,30 @@ impl Watch {
                 self.still[i] = 0;
             }
             self.last_beats[i] = Some(snap.beats);
-            if found.is_none() && self.still[i] >= watched.limit() {
+            let (mut limit, mut reason) = (watched.limit(), watched.reason());
+            // The live thread sends each frame on the server's task and waits for it: a client that
+            // holds the server makes it still too. When a health call failed meanwhile, the thread
+            // is given longer, and its restart is one the network may have caused; while the
+            // server itself is stuck, the server is named.
+            if watched == Watched::Live {
+                let failing = health.succeeded_once && health.failures > 0;
+                self.live_in_doubt = failing || (self.live_in_doubt && self.still[i] > 0);
+                if server_stuck {
+                    limit = u32::MAX;
+                } else if self.live_in_doubt {
+                    (limit, reason) = (LIVE_DOUBT_LIMIT, Reason::ServerStuck);
+                }
+            }
+            if found.is_none() && self.still[i] >= limit {
                 found = Some(Stuck {
                     watched,
-                    reason: watched.reason(),
+                    reason,
                     still_ticks: self.still[i],
                     waiting: snap.waiting,
                 });
             }
         }
-        if self.last_ended == Some(health.ended) {
-            self.silent = self.silent.saturating_add(1);
-        } else {
-            self.silent = 0;
-        }
-        self.last_ended = Some(health.ended);
-        if found.is_none()
-            && health.succeeded_once
-            && (health.failures >= SERVER_FAILURES || self.silent >= SERVER_SILENT_LIMIT)
-        {
+        if found.is_none() && server_stuck {
             found = Some(Stuck {
                 watched: Watched::Server,
                 reason: Reason::ServerStuck,
@@ -204,5 +237,29 @@ impl Watch {
         }
         self.latched = found.is_some();
         found
+    }
+
+    /// `check`, then the wait of the reason found (`Supervisor::stuck_wait`: `None` for a restart
+    /// that may come now). A restart that must wait does not latch the watch: the threads go on
+    /// being watched, and a fault of the box itself still restarts it at once.
+    pub fn turn(
+        &mut self,
+        snapshots: [Snapshot; 5],
+        health: HealthFigures,
+        wait: &dyn Fn(Reason) -> Option<u64>,
+    ) -> Turn {
+        let Some(stuck) = self.check(snapshots, health) else {
+            self.held = false;
+            return Turn::Quiet;
+        };
+        let Some(wait_ms) = wait(stuck.reason) else {
+            return Turn::Restart(stuck);
+        };
+        self.latched = false;
+        if std::mem::replace(&mut self.held, true) {
+            Turn::Quiet
+        } else {
+            Turn::Held { stuck, wait_ms }
+        }
     }
 }

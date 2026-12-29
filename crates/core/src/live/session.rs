@@ -2,6 +2,8 @@
 //! `ws.rs` unchanged): the `Origin` rule, the subprotocol, the timings and the bounds. The host
 //! (and, from spec 023, the box's server) moves the bytes; these decide.
 
+use crate::home::Home;
+
 /// A client's thread wakes at least this often, in milliseconds: the read timeout of its socket,
 /// and the interval of its flushes.
 pub const TICK_MS: u64 = 200;
@@ -86,10 +88,33 @@ pub fn welcome() -> String {
 
 /// The close code and reason of a socket that came without a token (R5.3).
 pub const CLOSE_UNAUTHENTICATED: u16 = 4001;
+/// The close code that asks the client to come back: no seat free, or a home not loaded.
+pub const CLOSE_TRY_AGAIN: u16 = 1013;
 /// The reason when no token was offered.
 pub const REASON_AUTHENTICATION_REQUIRED: &str = "Authentication required";
 /// The reason when the token is not a live access token.
 pub const REASON_INVALID_TOKEN: &str = "Invalid token";
+
+/// The close of a `/ws` handshake whose token opens nothing, as (code, reason); `None` when the
+/// token is live. Sowel reads 4001 as "the box revoked the link" and stops trying for good: a box
+/// whose home is not loaded (`Home::not_loaded`: the bare safe mode) knows no token at all, the
+/// right one included, and closes with 1013, a loss Sowel tries again.
+pub fn handshake_refusal(
+    home: &Home,
+    token: Option<&str>,
+    now: u64,
+) -> Option<(u16, &'static str)> {
+    let Some(token) = token else {
+        return Some((CLOSE_UNAUTHENTICATED, REASON_AUTHENTICATION_REQUIRED));
+    };
+    if home.access_valid(token, now) {
+        None
+    } else if home.not_loaded() {
+        Some((CLOSE_TRY_AGAIN, close_reason(CLOSE_TRY_AGAIN)))
+    } else {
+        Some((CLOSE_UNAUTHENTICATED, REASON_INVALID_TOKEN))
+    }
+}
 
 /// The reason text of a close frame.
 pub fn close_reason(code: u16) -> &'static str {
@@ -99,7 +124,7 @@ pub fn close_reason(code: u16) -> &'static str {
         1002 => "Protocol error",
         1007 => "Invalid payload",
         1009 => "Message too big",
-        1013 => "Try again later",
+        CLOSE_TRY_AGAIN => "Try again later",
         _ => "",
     }
 }
