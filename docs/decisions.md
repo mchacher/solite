@@ -3819,6 +3819,24 @@ states and no order (issue 234).
 - **Checked by**: `ui/src/lib/binding-lookup.test.ts`,
   `ui/src/components/dashboard/EquipmentWidget.test.tsx`.
 
+## D157: The box says it has no IPv6 address, by a vendored `mdns` component
+
+- **Date**: 2026-12-28 (issue #204, spec 125).
+- **Context**: macOS asks a `.local` name's IPv4 and IPv6 addresses and, with no answer about the
+  second, waits about 5 s before it opens the page. ESP-IDF's `mdns` component 1.8.2 writes no
+  negative answer (RFC 6762, section 6.1), and no setting makes it.
+- **Decided**: the component is vendored in `vendor/mdns` with one change: an NSEC record ("type A
+  alone") takes the place of an AAAA answer that gives no record, when the name has an IPv4 address
+  and no IPv6 one. It covers the box's name and `solite.local`, on Wi-Fi and Ethernet. The copy is
+  dropped when Espressif's component writes the record. Until then an upgrade of the component is a
+  copy of the new release with the change applied again.
+- **Replaces**: D132's sentence that a negative answer for `AAAA` "is not offered by the component
+  and stays out". The rest of D132 stands.
+- **Alternatives**: an IPv6 link-local address announced for both names (Macs would then try IPv6
+  first, the HTTP server answers IPv4 only); a responder of our own on 224.0.0.251:5353 (it shares
+  the port with the component).
+- **Checked by**: `crates/host/tests/mdns_nsec.rs`.
+
 ## D159: A script is told whether a motion sensor saw motion before its report
 
 - **Date**: 2026-12-28 (issue #257).
