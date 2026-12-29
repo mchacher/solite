@@ -578,85 +578,250 @@ fn the_first_five_meters_are_tracked_in_order_and_the_sixth_is_logged_once() {
     assert!(said[0].contains("not counted"), "{said:?}");
 }
 
-#[test]
-fn a_main_meter_takes_the_place_of_the_last_plain_meter() {
-    let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6], at("2026-12-01T10:00"));
-    let all = many(&mut bench, "Plain", 5);
-    bench.report(at("2026-12-01T10:00"), 6, 5.000);
-    let main = bench.meter("Plain main", "main_energy_meter", 6);
-    let mut wanted = all[..4].to_vec();
-    wanted.push(main.clone());
-    assert_eq!(bench.tracked(), wanted);
-    assert!(
-        lines("Plain main")
-            .iter()
-            .any(|l| l.contains("in place of Plain 5")),
-        "{:?}",
-        lines("Plain main")
-    );
-    assert_eq!(bench.values(&all[4]), None, "its counters are dropped");
-}
+/// Every type an equipment can be given an `energy` on, by itself or by hand.
+const COUNTED: [&str; 14] = [
+    "light_onoff",
+    "light_dimmable",
+    "light_color",
+    "switch",
+    "heater",
+    "water_heater",
+    "water_valve",
+    "pool_pump",
+    "vmc",
+    "thermostat",
+    "energy_meter",
+    "main_energy_meter",
+    "energy_production_meter",
+    "appliance",
+];
+const METERS: [&str; 3] = [
+    "energy_meter",
+    "main_energy_meter",
+    "energy_production_meter",
+];
 
-#[test]
-fn a_main_meter_never_takes_the_place_of_a_production_meter() {
-    let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6], at("2026-12-01T10:00"));
-    bench.report(at("2026-12-01T10:00"), 1, 5.000);
-    let production = bench.meter("Prod 1", "energy_production_meter", 1);
-    let mut plain = Vec::new();
-    for last in 2..=5u8 {
-        bench.report(at("2026-12-01T10:00"), last, 5.000);
-        plain.push(bench.meter(&format!("Prod {last}"), "energy_meter", last));
-    }
-    bench.report(at("2026-12-01T10:00"), 6, 5.000);
-    let main = bench.meter("Prod main", "main_energy_meter", 6);
-    let tracked = bench.tracked();
-    assert!(tracked.contains(&production), "the production meter stays");
-    assert!(tracked.contains(&main));
-    assert_eq!(
-        bench.values(&plain[3]),
-        None,
-        "the last plain one is displaced"
-    );
-}
-
-#[test]
-fn when_every_place_holds_a_main_or_production_meter_a_new_main_is_not_counted() {
-    let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6], at("2026-12-01T10:00"));
-    let all = many(&mut bench, "Held", 5);
-    for id in &all {
-        let (status, body) = bench.rig.put(
-            &format!("/api/v1/equipments/{id}"),
-            json!({"type": "energy_production_meter"}),
-        );
+/// Five equipments of these types that have counted 100 to 500 Wh, as a box of any release holds
+/// them (made as meters, then retyped: a place is kept whatever the type), and a sixth, a meter
+/// made when the places are taken. With the content of `energy.json` before it was made.
+fn full(prefix: &str, kinds: [&str; 5], sixth: &str) -> (Bench, Vec<String>, String) {
+    let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6, 7], at("2026-12-01T10:00"));
+    let all = many(&mut bench, prefix, 5);
+    for (id, kind) in all.iter().zip(kinds) {
+        let (status, body) = bench
+            .rig
+            .put(&format!("/api/v1/equipments/{id}"), json!({"type": kind}));
         assert_eq!(status, 200, "{body}");
     }
-    bench.report(at("2026-12-01T10:00"), 6, 5.000);
-    let main = bench.meter("Held main", "main_energy_meter", 6);
-    assert_eq!(bench.tracked(), all, "nobody displaced");
-    assert_eq!(bench.values(&main), None);
-    assert!(
-        lines("Held main").iter().any(|l| l.contains("not counted")),
-        "{:?}",
-        lines("Held main")
-    );
+    for last in 1..=5u8 {
+        bench.report(at("2026-12-01T10:10"), last, 5.0 + 0.1 * f64::from(last));
+    }
+    bench.report(at("2026-12-01T10:10"), 6, 5.000);
+    let content = bench.rig.home.energy_json();
+    bench.meter(&format!("{prefix} sixth"), sixth, 6);
+    (bench, all, content)
+}
+
+fn totals(home: &Home, all: &[String]) -> Vec<Option<[u64; 4]>> {
+    all.iter()
+        .map(|id| home.energy().get(&id_of(id)).map(|m| m.values()))
+        .collect()
+}
+
+const HELD: [Option<[u64; 4]>; 5] = [
+    Some([100; 4]),
+    Some([200; 4]),
+    Some([300; 4]),
+    Some([400; 4]),
+    Some([500; 4]),
+];
+
+/// D161: a counter is kept nowhere else, so nothing that starts to count erases one.
+#[test]
+fn a_meter_made_when_the_places_are_taken_displaces_nothing_nor_does_a_later_change() {
+    for sixth in METERS {
+        let (mut bench, all, _) = full(
+            &format!("Kept {sixth}"),
+            [
+                "switch",
+                "light_onoff",
+                "energy_meter",
+                "pool_pump",
+                "switch",
+            ],
+            sixth,
+        );
+        assert_eq!(totals(&bench.rig.home, &all), HELD, "{sixth}: made");
+        assert!(
+            lines(&format!("Kept {sixth} sixth"))
+                .iter()
+                .any(|l| l.contains("not counted")),
+        );
+        let zone = bench.zone.clone();
+        bench.rig.equipment("Kept other", "sensor", &zone, &[]);
+        let seventh = if sixth == "main_energy_meter" {
+            "energy_production_meter"
+        } else {
+            "main_energy_meter"
+        };
+        bench.meter("Kept seventh", seventh, 7);
+        let (status, _) = bench.rig.put(
+            &format!("/api/v1/equipments/{}", all[4]),
+            json!({"name": "Kept again"}),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(totals(&bench.rig.home, &all), HELD, "{sixth}: later");
+        assert_eq!(bench.tracked(), all);
+    }
+}
+
+/// The file of an older release, five places taken whatever the types and a meter waiting: the
+/// first start of this one changes no counter and has nothing to write.
+#[test]
+fn the_first_start_on_an_older_file_changes_no_counter_whatever_the_types() {
+    for first in 0..COUNTED.len() {
+        let kinds: [&str; 5] = std::array::from_fn(|n| COUNTED[(first + n) % COUNTED.len()]);
+        // A home has one main meter and one production meter.
+        for sixth in METERS
+            .into_iter()
+            .filter(|m| *m == "energy_meter" || !kinds.contains(m))
+        {
+            let (mut bench, all, content) = full(&format!("Old {first} {sixth}"), kinds, sixth);
+            let mut saver = Saver::new(bench.storage, 1);
+            bench.save(&mut saver, at("2026-12-01T10:11"), true);
+            // What the older release kept: the five counters, the sixth meter refused.
+            bench
+                .storage
+                .files
+                .borrow_mut()
+                .insert(ENERGY_FILE.into(), content.clone());
+            let storage = bench.storage;
+            let home = load_home(&storage, at("2026-12-01T10:12")).unwrap();
+            assert_eq!(totals(&home, &all), HELD, "{kinds:?}, then {sixth}");
+            assert_eq!(home.energy_json(), content, "{kinds:?}, then {sixth}");
+            assert!(!home.energy_unsaved(), "{kinds:?}: nothing to write");
+        }
+    }
+}
+
+/// A box of an older release with four or five plugs counted and no meter of the house: each keeps
+/// its counter at the update, at a later change of the equipments and at the next restart.
+#[test]
+fn the_plugs_an_older_release_counts_are_counted_for_good() {
+    for count in [4, 5] {
+        let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6, 7], at("2026-12-01T10:00"));
+        let all = many(&mut bench, &format!("Held {count} plug"), count);
+        for id in &all {
+            bench.rig.put(
+                &format!("/api/v1/equipments/{id}"),
+                json!({"type": "switch"}),
+            );
+        }
+        for last in 1..=count {
+            bench.report(at("2026-12-01T10:10"), last, 5.0 + 0.1 * f64::from(last));
+        }
+        let held = &HELD[..usize::from(count)];
+        let mut saver = Saver::new(bench.storage, 1);
+        bench.save(&mut saver, at("2026-12-01T10:11"), true);
+        let content = bench.storage.text(ENERGY_FILE).unwrap();
+        let storage = bench.storage;
+
+        bench.rig.home = load_home(&storage, at("2026-12-01T10:12")).unwrap();
+        assert_eq!(totals(&bench.rig.home, &all), held, "{count}: the update");
+        assert!(
+            !bench.rig.home.energy_unsaved(),
+            "{count}: nothing to write"
+        );
+
+        // One more plug waits, and nothing it changes touches the others.
+        bench.rig.now = at("2026-12-01T10:13");
+        let waiting = bench.meter(&format!("Held {count} more"), "switch", 6);
+        let (status, _) = bench.rig.put(
+            &format!("/api/v1/equipments/{}", all[0]),
+            json!({"name": "Held again"}),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(bench.values(&waiting), None, "{count}");
+        assert_eq!(totals(&bench.rig.home, &all), held, "{count}: a change");
+        assert_eq!(bench.rig.home.energy_json(), content, "{count}");
+        assert!(!bench.rig.home.energy_unsaved(), "{count}");
+
+        let mut saver = Saver::new(bench.storage, 1);
+        bench.save(&mut saver, at("2026-12-01T10:14"), true);
+        let home = load_home(&storage, at("2026-12-01T10:15")).unwrap();
+        assert_eq!(totals(&home, &all), held, "{count}: a restart");
+        assert_eq!(home.energy_json(), content, "{count}: a restart");
+        assert!(!home.energy_unsaved(), "{count}: a restart");
+    }
+}
+
+/// D161: what measures beside its job leaves two places to the main and the production meter.
+#[test]
+fn a_type_that_measures_beside_its_job_leaves_two_places_and_the_others_do_not() {
+    let start = at("2026-12-01T10:00");
+    for kind in COUNTED {
+        let beside = !METERS.contains(&kind) && !["water_heater", "appliance"].contains(&kind);
+        let mut bench = Bench::new(&[1, 2, 3, 4], start);
+        many(&mut bench, &format!("Beside {kind}"), 3);
+        bench.report(start, 4, 5.000);
+        let zone = bench.zone.clone();
+        let made = bench
+            .rig
+            .equipment(&format!("Beside {kind} last"), kind, &zone, &[]);
+        let device = bench.rig.device(4);
+        let (_, body) = bench.rig.get(&format!("/api/v1/devices/{device}"));
+        let energy = body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["key"] == "energy")
+            .unwrap()["id"]
+            .clone();
+        let (status, body) = bench.rig.post(
+            &format!("/api/v1/equipments/{made}/data-bindings"),
+            json!({"deviceDataId": energy, "alias": "energy"}),
+        );
+        assert_eq!(status, 201, "{body}");
+        assert_eq!(bench.values(&made).is_none(), beside, "{kind}");
+    }
 }
 
 #[test]
-fn the_main_meter_deleted_gives_the_place_back_to_the_plain_one_at_zero() {
-    let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6], at("2026-12-01T10:00"));
-    let all = many(&mut bench, "Back", 5);
-    bench.report(at("2026-12-01T10:00"), 6, 5.000);
-    let main = bench.meter("Back main", "main_energy_meter", 6);
-    assert_eq!(bench.values(&all[4]), None);
-    bench.report(at("2026-12-01T10:10"), 5, 5.050);
-    let (status, _) = bench.rig.delete(&format!("/api/v1/equipments/{main}"));
-    assert_eq!(status, 204);
-    assert_eq!(
-        bench.values(&all[4]),
-        Some([0; 4]),
-        "back at 0, its past gone"
+fn a_plug_or_a_light_takes_a_place_the_meters_of_the_house_do_not_wait_for() {
+    for (name, kind) in [("Lamp", "light_onoff"), ("Plug", "switch")] {
+        places_left(name, kind);
+    }
+}
+
+fn places_left(name: &str, kind: &str) {
+    let start = at("2026-12-01T10:00");
+    let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6], start);
+    for last in 1..=6u8 {
+        bench.report(start, last, 5.000);
+    }
+    let lights: Vec<String> = (1..=4)
+        .map(|n| bench.meter(&format!("{name} {n}"), kind, n))
+        .collect();
+    assert_eq!(bench.tracked(), lights[..3]);
+    let said = lines(&format!("{name} 4"));
+    assert!(
+        said.len() == 1 && said[0].contains("2 left for the meters of the house"),
+        "{said:?}"
     );
-    assert_eq!(bench.tracked().len(), 5);
+    // The light without a place keeps its bindings.
+    let body = bench.api(&lights[3]);
+    assert!(body.to_string().contains("\"alias\":\"energy\""), "{body}");
+    let main = bench.meter(&format!("{name} main"), "main_energy_meter", 5);
+    let production = bench.meter(&format!("{name} sun"), "energy_production_meter", 6);
+    let mut wanted = lights[..3].to_vec();
+    wanted.extend([main, production]);
+    assert_eq!(bench.tracked(), wanted);
+    // Both have theirs: the place of a light that goes is for the light that waits.
+    bench
+        .rig
+        .delete(&format!("/api/v1/equipments/{}", lights[0]));
+    assert_eq!(bench.values(&lights[3]), Some([0; 4]));
+    assert_eq!(bench.tracked().len(), MAX_ENERGY_METERS);
 }
 
 #[test]

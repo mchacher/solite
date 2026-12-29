@@ -1,11 +1,12 @@
 {
-  "commit": "e31d6644",
+  "commit": "44e84b02",
   "unions": {
     "DataCategory": [
       "action",
       "appliance_door",
       "appliance_state",
       "battery",
+      "battery_level",
       "battery_power",
       "battery_runtime",
       "camera_detection",
@@ -18,9 +19,7 @@
       "co2",
       "contact_door",
       "contact_window",
-      "cover_state",
       "current",
-      "cycle_energy",
       "cycle_phase",
       "cycle_progress",
       "cycle_remaining_time",
@@ -28,7 +27,6 @@
       "display_brightness",
       "energy",
       "ev_at_home",
-      "ev_battery_level",
       "ev_charge_current",
       "ev_charge_limit",
       "ev_charge_power",
@@ -37,12 +35,9 @@
       "ev_plugged",
       "ev_range",
       "ev_reported_at",
-      "ev_session_energy",
       "ev_vehicle_state",
       "firmware_version",
-      "gate_state",
       "generic",
-      "home_battery_level",
       "humidity",
       "humidity_other",
       "humidity_outdoor",
@@ -61,19 +56,18 @@
       "motion_sensitivity",
       "noise",
       "on_off_state",
+      "opening_state",
       "operation_mode",
       "pilot_wire_mode",
-      "pool_temperature_setpoint",
-      "pool_water_temperature",
       "power",
       "pressure",
       "rain",
       "rssi",
       "runtime_daily",
+      "session_energy",
       "setpoint",
       "shutter_position",
       "smoke",
-      "solar_radiation",
       "solar_state",
       "temperature",
       "temperature_device",
@@ -84,9 +78,9 @@
       "ups_load",
       "ups_status",
       "uptime",
-      "uv",
       "voc",
       "voltage",
+      "water_flow",
       "water_leak",
       "weather_condition",
       "wind"
@@ -161,10 +155,8 @@
     ],
     "OrderCategory": [
       "delete_camera_preset",
-      "display_wake",
       "ev_charge_start",
       "ev_refresh",
-      "ev_wake",
       "gate_trigger",
       "go_to_camera_preset",
       "media_key",
@@ -186,7 +178,6 @@
       "set_motion_sensitivity",
       "set_operation_mode",
       "set_pilot_wire_mode",
-      "set_pool_temperature_setpoint",
       "set_setpoint",
       "set_shutter_position",
       "set_volume",
@@ -194,7 +185,8 @@
       "solar_toggle",
       "toggle_mute",
       "toggle_power",
-      "trigger_camera_siren"
+      "trigger_camera_siren",
+      "wake"
     ],
     "PowerSource": [
       "battery",
@@ -914,12 +906,16 @@
     "appliance_state": {
       "types": [
         "enum",
-        "text",
-        "boolean"
-      ],
-      "whenTrue": "running"
+        "text"
+      ]
     },
     "battery": {
+      "types": [
+        "number"
+      ],
+      "unit": "%"
+    },
+    "battery_level": {
       "types": [
         "number"
       ],
@@ -994,24 +990,11 @@
       ],
       "whenTrue": "closed"
     },
-    "cover_state": {
-      "types": [
-        "enum",
-        "text"
-      ]
-    },
     "current": {
       "types": [
         "number"
       ],
       "unit": "A"
-    },
-    "cycle_energy": {
-      "types": [
-        "number"
-      ],
-      "unit": "kWh",
-      "counts": "total"
     },
     "cycle_phase": {
       "types": [
@@ -1056,12 +1039,6 @@
         "boolean"
       ],
       "whenTrue": "at home"
-    },
-    "ev_battery_level": {
-      "types": [
-        "number"
-      ],
-      "unit": "%"
     },
     "ev_charge_current": {
       "types": [
@@ -1111,13 +1088,6 @@
         "text"
       ]
     },
-    "ev_session_energy": {
-      "types": [
-        "number"
-      ],
-      "unit": "kWh",
-      "counts": "total"
-    },
     "ev_vehicle_state": {
       "types": [
         "enum",
@@ -1129,21 +1099,8 @@
         "text"
       ]
     },
-    "gate_state": {
-      "types": [
-        "enum",
-        "boolean",
-        "text"
-      ]
-    },
     "generic": {
       "types": []
-    },
-    "home_battery_level": {
-      "types": [
-        "number"
-      ],
-      "unit": "%"
     },
     "humidity": {
       "types": [
@@ -1257,6 +1214,14 @@
       ],
       "whenTrue": "on"
     },
+    "opening_state": {
+      "types": [
+        "enum",
+        "text",
+        "boolean"
+      ],
+      "whenTrue": "closed"
+    },
     "operation_mode": {
       "types": [
         "enum",
@@ -1267,26 +1232,6 @@
       "types": [
         "enum",
         "text"
-      ]
-    },
-    "pool_temperature_setpoint": {
-      "types": [
-        "number"
-      ],
-      "unit": "°C",
-      "accepts": [
-        "C",
-        "℃"
-      ]
-    },
-    "pool_water_temperature": {
-      "types": [
-        "number"
-      ],
-      "unit": "°C",
-      "accepts": [
-        "C",
-        "℃"
       ]
     },
     "power": {
@@ -1327,6 +1272,13 @@
       "unit": "s",
       "counts": "total"
     },
+    "session_energy": {
+      "types": [
+        "number"
+      ],
+      "unit": "kWh",
+      "counts": "total"
+    },
     "setpoint": {
       "types": [
         "number"
@@ -1348,12 +1300,6 @@
         "boolean"
       ],
       "whenTrue": "smoke detected"
-    },
-    "solar_radiation": {
-      "types": [
-        "number"
-      ],
-      "unit": "W/m²"
     },
     "solar_state": {
       "types": [
@@ -1441,11 +1387,6 @@
       "unit": "s",
       "counts": "total"
     },
-    "uv": {
-      "types": [
-        "number"
-      ]
-    },
     "voc": {
       "types": [
         "number"
@@ -1456,6 +1397,11 @@
         "number"
       ],
       "unit": "V"
+    },
+    "water_flow": {
+      "types": [
+        "number"
+      ]
     },
     "water_leak": {
       "types": [
@@ -1485,16 +1431,10 @@
         "text"
       ]
     },
-    "display_wake": {
-      "types": []
-    },
     "ev_charge_start": {
       "types": []
     },
     "ev_refresh": {
-      "types": []
-    },
-    "ev_wake": {
       "types": []
     },
     "gate_trigger": {
@@ -1608,11 +1548,6 @@
         "text"
       ]
     },
-    "set_pool_temperature_setpoint": {
-      "types": [
-        "number"
-      ]
-    },
     "set_setpoint": {
       "types": [
         "number"
@@ -1654,6 +1589,1321 @@
     },
     "trigger_camera_siren": {
       "types": []
+    },
+    "wake": {
+      "types": []
+    }
+  },
+  "contracts": {
+    "appliance": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "cycle_energy": {
+        "data": [
+          "session_energy"
+        ]
+      },
+      "cycle_water": {
+        "data": [
+          "cycle_water"
+        ]
+      },
+      "door": {
+        "data": [
+          "appliance_door"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "on": {
+        "data": [
+          "on_off_state"
+        ]
+      },
+      "phase": {
+        "data": [
+          "cycle_phase"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "progress": {
+        "data": [
+          "cycle_progress"
+        ]
+      },
+      "remaining_time": {
+        "data": [
+          "cycle_remaining_time"
+        ]
+      },
+      "state": {
+        "data": [
+          "appliance_state"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "awning": {
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      },
+      "position": {
+        "data": [
+          "shutter_position"
+        ],
+        "orders": [
+          "set_shutter_position"
+        ]
+      },
+      "state": {
+        "orders": [
+          "shutter_move"
+        ]
+      }
+    },
+    "button": {
+      "action": {
+        "data": [
+          "action"
+        ]
+      },
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      }
+    },
+    "camera": {
+      "detection": {
+        "data": [
+          "camera_detection"
+        ]
+      },
+      "light_mode": {
+        "data": [
+          "camera_light_mode"
+        ],
+        "orders": [
+          "set_camera_light_mode"
+        ]
+      },
+      "monitoring": {
+        "data": [
+          "camera_monitoring"
+        ],
+        "orders": [
+          "set_camera_monitoring"
+        ]
+      },
+      "own_detection": {
+        "data": [
+          "camera_detection_enabled"
+        ],
+        "orders": [
+          "set_camera_detection_enabled"
+        ]
+      },
+      "preset_delete": {
+        "orders": [
+          "delete_camera_preset"
+        ]
+      },
+      "preset_go": {
+        "orders": [
+          "go_to_camera_preset"
+        ]
+      },
+      "preset_save": {
+        "orders": [
+          "save_camera_preset"
+        ]
+      },
+      "presets": {
+        "data": [
+          "camera_presets"
+        ]
+      },
+      "ptz": {
+        "orders": [
+          "move_camera"
+        ]
+      },
+      "siren": {
+        "orders": [
+          "trigger_camera_siren"
+        ]
+      },
+      "snapshot_url": {
+        "data": [
+          "camera_snapshot_url"
+        ]
+      },
+      "stream_url": {
+        "data": [
+          "camera_stream_url"
+        ]
+      }
+    },
+    "display": {
+      "brightness": {
+        "data": [
+          "display_brightness"
+        ],
+        "orders": [
+          "set_display_brightness"
+        ]
+      },
+      "firmware_version": {
+        "data": [
+          "firmware_version"
+        ]
+      },
+      "language": {
+        "data": [
+          "language"
+        ],
+        "orders": [
+          "set_language"
+        ]
+      },
+      "rssi": {
+        "data": [
+          "rssi"
+        ]
+      },
+      "uptime": {
+        "data": [
+          "uptime"
+        ]
+      },
+      "wake": {
+        "orders": [
+          "wake"
+        ]
+      }
+    },
+    "door": {
+      "position": {
+        "data": [
+          "shutter_position"
+        ],
+        "orders": [
+          "set_shutter_position"
+        ]
+      },
+      "state": {
+        "data": [
+          "opening_state"
+        ],
+        "orders": [
+          "shutter_move"
+        ]
+      }
+    },
+    "electric_vehicle": {
+      "at_home": {
+        "data": [
+          "ev_at_home"
+        ]
+      },
+      "battery_level": {
+        "data": [
+          "battery_level"
+        ]
+      },
+      "charge_limit": {
+        "data": [
+          "ev_charge_limit"
+        ],
+        "orders": [
+          "set_ev_charge_limit"
+        ]
+      },
+      "charge_power": {
+        "data": [
+          "ev_charge_power"
+        ]
+      },
+      "charge_start": {
+        "orders": [
+          "ev_charge_start"
+        ]
+      },
+      "charging_state": {
+        "data": [
+          "ev_charging_state"
+        ]
+      },
+      "mileage": {
+        "data": [
+          "ev_mileage"
+        ]
+      },
+      "plugged": {
+        "data": [
+          "ev_plugged"
+        ]
+      },
+      "range": {
+        "data": [
+          "ev_range"
+        ]
+      },
+      "refresh": {
+        "orders": [
+          "ev_refresh"
+        ]
+      },
+      "reported_at": {
+        "data": [
+          "ev_reported_at"
+        ]
+      },
+      "wake": {
+        "orders": [
+          "wake"
+        ]
+      }
+    },
+    "energy_meter": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "energy_production_meter": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "ev_charger": {
+      "charge_current": {
+        "data": [
+          "ev_charge_current"
+        ],
+        "orders": [
+          "set_ev_charge_current"
+        ]
+      },
+      "charger_temperature": {
+        "data": [
+          "temperature",
+          "temperature_device"
+        ]
+      },
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "session_energy": {
+        "data": [
+          "session_energy"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "vehicle": {
+        "data": [
+          "ev_vehicle_state"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "gate": {
+      "command": {
+        "orders": [
+          "gate_trigger",
+          "toggle_power"
+        ]
+      },
+      "contact": {
+        "data": [
+          "contact_door",
+          "contact_window"
+        ]
+      },
+      "state": {
+        "data": [
+          "opening_state"
+        ]
+      }
+    },
+    "heater": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "pilot_wire_mode": {
+        "data": [
+          "pilot_wire_mode"
+        ],
+        "orders": [
+          "set_pilot_wire_mode"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "home_battery": {
+      "battery_level": {
+        "data": [
+          "battery_level"
+        ]
+      },
+      "battery_power": {
+        "data": [
+          "battery_power",
+          "power"
+        ]
+      },
+      "temperature": {
+        "data": [
+          "temperature_device"
+        ]
+      }
+    },
+    "light_color": {
+      "brightness": {
+        "data": [
+          "light_brightness"
+        ],
+        "orders": [
+          "set_brightness"
+        ]
+      },
+      "color": {
+        "data": [
+          "light_color"
+        ],
+        "orders": [
+          "set_color"
+        ]
+      },
+      "color_temp": {
+        "data": [
+          "light_color_temp"
+        ],
+        "orders": [
+          "set_color_temp"
+        ]
+      },
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "light_dimmable": {
+      "brightness": {
+        "data": [
+          "light_brightness"
+        ],
+        "orders": [
+          "set_brightness"
+        ]
+      },
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "light_onoff": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "main_energy_meter": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "media_player": {
+      "channel": {
+        "data": [
+          "media_channel"
+        ]
+      },
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "input_source": {
+        "data": [
+          "media_input"
+        ],
+        "orders": [
+          "set_input"
+        ]
+      },
+      "key": {
+        "orders": [
+          "media_key"
+        ]
+      },
+      "mute": {
+        "data": [
+          "media_mute"
+        ],
+        "orders": [
+          "toggle_mute"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      },
+      "volume": {
+        "data": [
+          "media_volume"
+        ],
+        "orders": [
+          "set_volume"
+        ]
+      }
+    },
+    "pool_cover": {
+      "cover_state": {
+        "data": [
+          "opening_state"
+        ]
+      },
+      "position": {
+        "data": [
+          "shutter_position"
+        ],
+        "orders": [
+          "pool_cover_position",
+          "set_shutter_position"
+        ]
+      },
+      "state": {
+        "orders": [
+          "pool_cover_move",
+          "shutter_move"
+        ]
+      }
+    },
+    "pool_heat_pump": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "mode": {
+        "data": [
+          "operation_mode"
+        ]
+      },
+      "outdoor_temperature": {
+        "data": [
+          "temperature_outdoor"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "setpoint": {
+        "data": [
+          "setpoint"
+        ],
+        "orders": [
+          "set_setpoint"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ]
+      },
+      "temperature": {
+        "data": [
+          "temperature_water"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "pool_pump": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "runtime_daily": {
+        "data": [
+          "runtime_daily"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "sensor": {
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      },
+      "co2": {
+        "data": [
+          "co2"
+        ]
+      },
+      "contact": {
+        "data": [
+          "contact_door",
+          "contact_window"
+        ]
+      },
+      "humidity": {
+        "data": [
+          "humidity",
+          "humidity_other",
+          "humidity_soil"
+        ]
+      },
+      "illuminance": {
+        "data": [
+          "luminosity"
+        ]
+      },
+      "noise": {
+        "data": [
+          "noise"
+        ]
+      },
+      "occupancy": {
+        "data": [
+          "motion"
+        ]
+      },
+      "pressure": {
+        "data": [
+          "pressure"
+        ]
+      },
+      "sensitivity": {
+        "data": [
+          "motion_sensitivity"
+        ],
+        "orders": [
+          "set_motion_sensitivity"
+        ]
+      },
+      "smoke": {
+        "data": [
+          "smoke"
+        ]
+      },
+      "temperature": {
+        "data": [
+          "temperature",
+          "temperature_other",
+          "temperature_soil",
+          "temperature_water"
+        ]
+      },
+      "voc": {
+        "data": [
+          "voc"
+        ]
+      },
+      "water_leak": {
+        "data": [
+          "water_leak"
+        ]
+      }
+    },
+    "shutter": {
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      },
+      "position": {
+        "data": [
+          "shutter_position"
+        ],
+        "orders": [
+          "set_shutter_position"
+        ]
+      },
+      "state": {
+        "orders": [
+          "shutter_move"
+        ]
+      }
+    },
+    "solar_panel": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "temperature": {
+        "data": [
+          "temperature_device"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "switch": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "solar": {
+        "orders": [
+          "solar_toggle"
+        ]
+      },
+      "solar_state": {
+        "data": [
+          "solar_state"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "thermostat": {
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      },
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "humidity": {
+        "data": [
+          "humidity"
+        ]
+      },
+      "operationMode": {
+        "data": [
+          "operation_mode"
+        ],
+        "orders": [
+          "set_operation_mode"
+        ]
+      },
+      "outsideTemperature": {
+        "data": [
+          "temperature_outdoor"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "setpoint": {
+        "data": [
+          "setpoint"
+        ],
+        "orders": [
+          "set_setpoint"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ]
+      },
+      "temperature": {
+        "data": [
+          "temperature"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "ups": {
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      },
+      "battery_runtime": {
+        "data": [
+          "battery_runtime"
+        ]
+      },
+      "input_voltage": {
+        "data": [
+          "voltage"
+        ]
+      },
+      "load": {
+        "data": [
+          "ups_load"
+        ]
+      },
+      "status": {
+        "data": [
+          "ups_status"
+        ]
+      },
+      "ups_temperature": {
+        "data": [
+          "temperature_device"
+        ]
+      }
+    },
+    "vmc": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "high": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "low": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "speed": {
+        "data": [
+          "generic"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "washing_machine": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "cycle_energy": {
+        "data": [
+          "session_energy"
+        ]
+      },
+      "cycle_water": {
+        "data": [
+          "cycle_water"
+        ]
+      },
+      "door": {
+        "data": [
+          "appliance_door"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "on": {
+        "data": [
+          "on_off_state"
+        ]
+      },
+      "phase": {
+        "data": [
+          "cycle_phase"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "progress": {
+        "data": [
+          "cycle_progress"
+        ]
+      },
+      "remaining_time": {
+        "data": [
+          "cycle_remaining_time"
+        ]
+      },
+      "state": {
+        "data": [
+          "appliance_state"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "water_heater": {
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "solar": {
+        "orders": [
+          "solar_toggle"
+        ]
+      },
+      "solar_state": {
+        "data": [
+          "solar_state"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      },
+      "water_temperature": {
+        "data": [
+          "temperature",
+          "temperature_water"
+        ]
+      }
+    },
+    "water_valve": {
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      },
+      "current": {
+        "data": [
+          "current"
+        ]
+      },
+      "energy": {
+        "data": [
+          "energy"
+        ]
+      },
+      "flow": {
+        "data": [
+          "water_flow"
+        ]
+      },
+      "power": {
+        "data": [
+          "power"
+        ]
+      },
+      "state": {
+        "data": [
+          "on_off_state"
+        ],
+        "orders": [
+          "toggle_power"
+        ]
+      },
+      "voltage": {
+        "data": [
+          "voltage"
+        ]
+      }
+    },
+    "weather": {
+      "battery": {
+        "data": [
+          "battery"
+        ]
+      },
+      "co2": {
+        "data": [
+          "co2"
+        ]
+      },
+      "humidity": {
+        "data": [
+          "humidity",
+          "humidity_outdoor"
+        ]
+      },
+      "noise": {
+        "data": [
+          "noise"
+        ]
+      },
+      "pressure": {
+        "data": [
+          "pressure"
+        ]
+      },
+      "rain": {
+        "data": [
+          "rain"
+        ]
+      },
+      "temperature": {
+        "data": [
+          "temperature",
+          "temperature_outdoor"
+        ]
+      },
+      "wind_strength": {
+        "data": [
+          "wind"
+        ]
+      }
+    },
+    "weather_forecast": {
+      "j1_condition": {
+        "data": [
+          "weather_condition"
+        ]
+      },
+      "j1_rain_prob": {
+        "data": [
+          "rain"
+        ]
+      },
+      "j1_temp_max": {
+        "data": [
+          "temperature_outdoor"
+        ]
+      },
+      "j1_wind_gusts": {
+        "data": [
+          "wind"
+        ]
+      }
+    },
+    "window": {
+      "position": {
+        "data": [
+          "shutter_position"
+        ],
+        "orders": [
+          "set_shutter_position"
+        ]
+      },
+      "state": {
+        "data": [
+          "opening_state"
+        ],
+        "orders": [
+          "shutter_move"
+        ]
+      }
     }
   }
 }

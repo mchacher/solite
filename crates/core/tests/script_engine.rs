@@ -519,16 +519,11 @@ fn held_after_events(case: &str, events: usize) -> (usize, usize) {
     )
 }
 
-/// The room a share (or the runtime) must leave after the events but the last, so that the last
+/// The room a share must leave after the events but the last, so that the last
 /// one's operation finds 800 bytes: under the step of 1 KB, over what QuickJS needs for the
 /// operation, and far enough from full for no call to look like one that ran into the limit.
-fn tight(case: &str) -> (usize, usize) {
-    let (share, runtime) = held_after_events(case, KEPT_EVENTS - 1);
-    let (share_next, runtime_next) = held_after_events(case, KEPT_EVENTS);
-    (
-        share + (share_next - share) + 800,
-        runtime + (runtime_next - runtime) + 800,
-    )
+fn tight(case: &str) -> usize {
+    held_after_events(case, KEPT_EVENTS).0 + 800
 }
 
 /// A recipe that keeps memory until its share is almost full, then asks its book for room, fails
@@ -544,7 +539,7 @@ fn a_recipe_left_at_its_share_fails_alone_whatever_asks_for_room_and_the_others_
         ("on-hold3k-after", "book-after"),
         ("on-hold3k-state", "book-state"),
     ] {
-        let (share, _) = tight(held_case);
+        let share = tight(held_case);
         let mut rig = Rig::new();
         let g = rig.garage();
         let limits = Limits {
@@ -575,26 +570,34 @@ fn a_recipe_left_at_its_share_fails_alone_whatever_asks_for_room_and_the_others_
     }
 }
 
-/// The same refusal through the runtime's own limit when the recipe's share is not full.
+/// The same refusal through the runtime's own limit when the recipe's share is not full. The recipe
+/// comes to the limit by itself: no figure is taken from another runtime, whose blocks can be some
+/// hundred bytes larger or smaller (Linux counts what the allocator gave, which depends on what the
+/// process freed before). Nothing is kept after the call, so the recipe fails for the book's refusal
+/// only: an allocation QuickJS refuses is here an error of the script, `Script error: null`.
 #[test]
 fn a_book_operation_that_would_pass_the_runtime_limit_is_refused_the_share_not_being_full() {
-    let (_, runtime) = tight("on-hold3k-on");
+    let (_, loaded) = held_after_events("listen-motion", 0);
     let mut rig = Rig::new();
     let g = rig.garage();
     let limits = Limits {
-        runtime,
+        // Room for the load's peak: how much does not matter, under the share.
+        runtime: loaded + 64 * 1024,
         share: 448 * 1024,
     };
+    assert!(limits.runtime < limits.share / 10 * 9);
     load_all_in(&mut rig, 1, Arc::new(limits));
-    let holder = instance(&mut rig, &g, 1, "on-hold3k-on");
-    let mut on = false;
-    for _ in 1..KEPT_EVENTS {
-        toggle(&mut rig, &mut on);
-        assert!(failed(&mut rig, &holder).is_none());
-    }
-    toggle(&mut rig, &mut on);
-    let reason = failed(&mut rig, &holder).unwrap_or_default();
-    assert!(reason.contains("out of memory"), "{reason:?}");
+    let holder = instance(&mut rig, &g, 1, "on-fill-then-book");
+    assert!(failed(&mut rig, &holder).is_none());
+    toggle(&mut rig, &mut false);
+    let reason = failed(&mut rig, &holder);
+    assert!(
+        reason
+            .as_deref()
+            .is_some_and(|r| r.contains("out of memory")),
+        "{:?}",
+        rig.messages(&holder)
+    );
 }
 
 /// An instance's book is charged to its recipe and to the runtime, and goes back when the instance

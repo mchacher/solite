@@ -7,6 +7,7 @@
 //! Built on demand from a device's data and orders, never kept: at most one channel per order.
 
 use super::EquipmentType;
+use super::contracts::{self, Source};
 use super::rules;
 use crate::devices::{DeviceData, DeviceOrder};
 
@@ -18,36 +19,23 @@ pub struct Candidate<'a> {
     pub order_keys: Vec<&'a str>,
 }
 
-/// The types whose bindings are those of one channel (`CANDIDATE_BASED_TYPES`).
+/// Whether the bindings of a type are those of one channel.
 pub fn candidate_based(kind: EquipmentType) -> bool {
-    matches!(
-        kind,
-        EquipmentType::LightOnoff
-            | EquipmentType::LightDimmable
-            | EquipmentType::LightColor
-            | EquipmentType::Switch
-            | EquipmentType::Shutter
-            | EquipmentType::PoolPump
-            | EquipmentType::Awning
-            | EquipmentType::Door
-            | EquipmentType::PoolCover
-            | EquipmentType::Gate
-            | EquipmentType::Vmc
-    )
+    contracts::of(kind).is_some_and(|c| c.source == Source::Channel)
 }
 
-/// The key-driven types that bind one output of a multi-output relay (`ONE_OUTPUT_TYPES`,
-/// decision D148).
+/// Whether a key-driven type binds one output of a multi-output relay (decision D148).
 pub fn one_output(kind: EquipmentType) -> bool {
-    matches!(
-        kind,
-        EquipmentType::Heater | EquipmentType::WaterHeater | EquipmentType::WaterValve
-    )
+    contracts::of(kind).is_some_and(|c| c.source == Source::Output)
 }
 
-/// Whether a reading is a door's end state: it carries the move order's own key.
+/// Whether a reading is a door's end state: by its category, or it carries the move order's own key.
 pub fn is_door_end_state(data: &DeviceData, move_order_keys: &[&str]) -> bool {
-    data.category != "shutter_position" && move_order_keys.contains(&&*data.key)
+    match &*data.category {
+        "opening_state" => true,
+        "shutter_position" => false,
+        _ => move_order_keys.contains(&&*data.key),
+    }
 }
 
 /// The data of a key, as the device holds it.
@@ -71,10 +59,7 @@ fn on_off_channels<'a>(data: &'a [DeviceData], orders: &'a [DeviceOrder]) -> Vec
 /// An order that can trigger a gate (Sowel's `isGateTriggerOrder`).
 fn is_gate_trigger(order: &DeviceOrder) -> bool {
     rules::is_on_off_order(order)
-        || matches!(
-            &*order.key,
-            "R1" | "R2" | "R3" | "R4" | "command" | "gate_trigger"
-        )
+        || rules::relevant_order(EquipmentType::Gate, &order.key, None)
         || order.category.as_deref() == Some("gate_trigger")
 }
 
@@ -99,7 +84,7 @@ pub fn candidates<'a>(
         }
         EquipmentType::LightDimmable | EquipmentType::LightColor => {
             // An on/off order, with the brightness orders and the data of the same keys, and for a
-            // colour light the colour temperature and colour orders (their data are not taken).
+            // colour light the colour temperature and the colour, both ways.
             let is_temp =
                 |key: &str| key.contains("color_temp") || key.contains("color_temperature");
             let mut channels = on_off_channels(data, orders);
@@ -109,13 +94,13 @@ pub fn candidates<'a>(
                     channel.data_keys.extend(data_key(data, &order.key));
                 }
                 if kind == EquipmentType::LightColor {
+                    let is_colour =
+                        |key: &str| key == "color" || (key.contains("color_") && !is_temp(key));
                     let temperature = orders.iter().filter(|o| is_temp(&o.key));
-                    let colour = orders.iter().filter(|o| {
-                        o.key == "color" || (o.key.contains("color_") && !is_temp(&o.key))
-                    });
-                    channel
-                        .order_keys
-                        .extend(temperature.chain(colour).map(|o| &*o.key));
+                    for order in temperature.chain(orders.iter().filter(|o| is_colour(&o.key))) {
+                        channel.order_keys.push(&order.key);
+                        channel.data_keys.extend(data_key(data, &order.key));
+                    }
                 }
             }
             channels

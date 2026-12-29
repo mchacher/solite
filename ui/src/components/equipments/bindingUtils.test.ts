@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { dataBinding, deviceWithData, fixtures, mockApi } from "../../test-utils";
-import type { OrderBindingWithDetails } from "../../types";
+import type { DataCategory, DataType, OrderBindingWithDetails } from "../../types";
 import { orderBinding as orderBindingOf } from "../../test-utils";
 import {
   applyBindingPlan,
   computeBindingPlan,
   computeMissingBindings,
+  readingsOfOthers,
   countPlanned,
   deviceDataBindings,
   fetchDevices,
-  isRelevantData,
-  isRelevantOrder,
   removeAllBindings,
 } from "./bindingUtils";
+import { isRelevantData, isRelevantOrder } from "../../lib/equipment-contracts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -63,6 +63,7 @@ describe("computeBindingPlan", () => {
     expect(summary(computeBindingPlan([fixtures.colorBulb()], "light_color"))).toEqual([
       "data:state>state",
       "data:brightness>brightness",
+      "data:color_temp>color_temp",
       "order:state>state",
       "order:brightness>brightness",
       "order:color_temp>color_temp",
@@ -93,14 +94,17 @@ describe("computeBindingPlan", () => {
     ]);
   });
 
-  it("gives a relay with key R1 the alias state, by the per-type key map", () => {
-    const relay = deviceWithData("r", "Relay", [["R1", "generic"]], {}, [
-      { key: "R1", type: "enum", enumValues: ["ON", "OFF"] },
+  it("gives an on/off order without a category the alias state by its key", () => {
+    const relay = deviceWithData("r", "Relay", [["state", "generic"]], {}, [
+      { key: "state", type: "enum", enumValues: ["ON", "OFF"] },
     ]);
-    expect(summary(computeBindingPlan([relay], "light_onoff"))).toEqual([
-      "data:R1>state",
-      "order:R1>state",
-    ]);
+    for (const type of ["light_onoff", "heater"]) {
+      expect(summary(computeBindingPlan([relay], type))).toEqual([
+        "data:state>state",
+        "order:state>state",
+      ]);
+    }
+    expect(summary(computeBindingPlan([relay], "water_heater"))).toEqual(["order:state>state"]);
   });
 
   it("binds a shutter's position and its orders", () => {
@@ -344,11 +348,16 @@ describe("the binding rules of the water heater, the heater and the water valve 
   it("lists the data and orders of Sowel's rules, exactly", () => {
     const all = ["light_state", "temperature", "power", "energy", "battery", "generic", "humidity"];
     expect(dataOf("water_heater", all)).toEqual(["light_state", "temperature", "power", "energy"]);
-    expect(dataOf("heater", all)).toEqual(["light_state", "generic"]);
-    expect(dataOf("water_valve", all)).toEqual(["light_state", "battery", "generic"]);
-    const relay = ["state", "on", "R1", "R2", "R3", "R4"];
-    expect(ordersOf("water_heater", [...relay, "brightness"])).toEqual(relay);
-    expect(ordersOf("heater", [...relay, "brightness"])).toEqual(relay);
+    expect(dataOf("heater", all)).toEqual(["light_state", "power", "energy", "generic"]);
+    expect(dataOf("water_valve", all)).toEqual([
+      "light_state",
+      "power",
+      "energy",
+      "battery",
+      "generic",
+    ]);
+    expect(ordersOf("water_heater", ["state", "brightness"])).toEqual(["state"]);
+    expect(ordersOf("heater", ["state", "brightness"])).toEqual(["state"]);
     const valve = [
       "state",
       "irrigation_duration",
@@ -387,23 +396,12 @@ describe("the binding rules of the water heater, the heater and the water valve 
     ]);
   });
 
-  it("gives the R1 order of a heater the alias state, a water heater's keeps R1 (as Sowel's)", () => {
-    const relay = deviceWithData("r", "Relay", [["R1", "generic"]], {}, [
-      { key: "R1", type: "enum", enumValues: ["ON", "OFF"] },
-    ]);
-    expect(summary(computeBindingPlan([relay], "water_heater"))).toEqual(["order:R1>R1"]);
-    expect(summary(computeBindingPlan([relay], "heater"))).toEqual([
-      "data:R1>state",
-      "order:R1>state",
-    ]);
-  });
-
   it("gives a heater's light_state data the alias state", () => {
     const relay = deviceWithData("r", "Relay", [["power1", "light_state", "boolean"]]);
     expect(summary(computeBindingPlan([relay], "heater"))).toEqual(["data:power1>state"]);
   });
 
-  it("aliases the six water valve keys and the valve_toggle category", () => {
+  it("aliases the six water valve keys and the on/off order", () => {
     const valve = deviceWithData(
       "v",
       "Valve",
@@ -413,7 +411,7 @@ describe("the binding rules of the water heater, the heater and the water valve 
       ],
       {},
       [
-        { key: "state", type: "enum", category: "valve_toggle", enumValues: ["ON", "OFF"] },
+        { key: "state", type: "enum", category: "toggle_power", enumValues: ["ON", "OFF"] },
         { key: "irrigation_duration", type: "number" },
         { key: "irrigation_interval", type: "number" },
         { key: "irrigation_capacity", type: "number" },
@@ -459,7 +457,7 @@ describe("the energy meters and the appliance (spec 091)", () => {
     },
   );
 
-  it("binds an appliance's generic and energy data, not its power, and no order", () => {
+  it("binds an appliance's generic, power and energy data, and no order", () => {
     const device = deviceWithData("a", "Washer", [
       ["status", "generic", "text"],
       ["power", "power"],
@@ -467,6 +465,7 @@ describe("the energy meters and the appliance (spec 091)", () => {
     ]);
     expect(summary(computeBindingPlan([device], "appliance"))).toEqual([
       "data:status>status",
+      "data:power>power",
       "data:energy>energy",
     ]);
     expect(isRelevantOrder("state", "appliance")).toBe(false);
@@ -541,7 +540,7 @@ describe("the awning, door, gate, pool pump and pool cover (spec 091)", () => {
     ]);
   });
 
-  it("keeps a pool pump's R1 as its alias", () => {
+  it("keeps a key no contract knows as the alias of a pool pump", () => {
     const board = deviceWithData("p", "Board", [], {}, [
       { key: "R1", type: "enum", enumValues: ["ON", "OFF"] },
     ]);
@@ -554,12 +553,8 @@ describe("the awning, door, gate, pool pump and pool cover (spec 091)", () => {
     expect(isRelevantData("shutter_position", "awning")).toBe(true);
     expect(isRelevantData("generic", "door")).toBe(true);
     expect(isRelevantData("light_state", "pool_pump")).toBe(true);
-    expect(isRelevantData("position", "pool_cover")).toBe(true);
     expect(isRelevantOrder("gate_trigger", "gate")).toBe(true);
     expect(isRelevantOrder("state", "gate")).toBe(false);
-    expect(isRelevantOrder("power3", "pool_pump")).toBe(true);
-    expect(isRelevantOrder("shutter2_position", "pool_cover")).toBe(true);
-    expect(isRelevantOrder("target_position", "door")).toBe(true);
   });
 });
 
@@ -767,5 +762,112 @@ describe("one output of a multi-output relay (issue 234)", () => {
     for (const type of TYPES) {
       expect(computeMissingBindings([duo()], type, bound, [])).toEqual([]);
     }
+  });
+});
+
+// Spec 127 R3: the readings a new equipment gains from its contract.
+describe("the readings of the whole device", () => {
+  const relay = (outputs: string[], extra: [string, DataCategory][]) =>
+    deviceWithData(
+      "m",
+      "Relay",
+      [
+        ...outputs.map((k): [string, DataCategory, DataType] => [k, "light_state", "boolean"]),
+        ...extra,
+      ],
+      {},
+      outputs.map((key) => ({ key, type: "boolean", category: "light_toggle" })),
+    );
+  const metering: [string, DataCategory][] = [
+    ["power", "power"],
+    ["energy", "energy"],
+    ["voltage", "voltage"],
+  ];
+  const types = ["light_onoff", "light_dimmable", "light_color", "switch", "pool_pump"];
+  const outputTypes = ["heater", "water_valve"];
+
+  it("gives a metered relay's power and energy, never its voltage", () => {
+    for (const type of [...types, "water_valve"]) {
+      expect(summary(computeBindingPlan([relay(["state"], metering)], type)), type).toEqual([
+        "data:state>state",
+        "data:power>power",
+        "data:energy>energy",
+        "order:state>state",
+      ]);
+    }
+  });
+
+  it("gives a heater what a meter reads, not what its own relay does", () => {
+    const heater = (outputs: string[]) =>
+      summary(computeBindingPlan([relay(outputs, metering)], "heater"));
+    expect(heater(["state"])).toEqual(["data:state>state", "order:state>state"]);
+    expect(heater([])).toEqual(["data:power>power", "data:energy>energy"]);
+  });
+
+  it("gives the power of a relay with two outputs to no single output", () => {
+    for (const type of [...types, ...outputTypes, "water_heater"]) {
+      const plan = summary(
+        computeBindingPlan([relay(["state_l1", "state_l2"], metering)], type, { m: "state_l2" }),
+      );
+      expect(plan, type).toEqual(["data:state_l2>state", "order:state_l2>state"]);
+    }
+  });
+
+  it("gives a ventilation on both outputs the power of the relay", () => {
+    expect(summary(computeBindingPlan([relay(["state_l1", "state_l2"], metering)], "vmc"))).toEqual(
+      [
+        "data:state_l1>low",
+        "data:state_l2>high",
+        "data:power>power",
+        "data:energy>energy",
+        "order:state_l1>low",
+        "order:state_l2>high",
+      ],
+    );
+  });
+
+  it("leaves to the meter of a relay what the meter reads, but on a plug", () => {
+    const device = relay(["state"], metering);
+    const id = (key: string) => device.data.find((d) => d.key === key)!.id;
+    const meter = { id: "meter", dataBindings: [{ deviceDataId: id("energy") }] };
+    const plan = (type: string, exceptId?: string) =>
+      summary(computeBindingPlan([device], type, {}, readingsOfOthers([meter], exceptId)));
+    // Its power too: the same consumption, under another reading.
+    expect(plan("light_onoff")).toEqual(["data:state>state", "order:state>state"]);
+    // Its own bindings are not another equipment's; a plug and a meter are there to measure.
+    expect(plan("light_onoff", "meter")).toContain("data:energy>energy");
+    for (const type of ["switch", "energy_meter"]) {
+      expect(plan(type), type).toContain("data:energy>energy");
+    }
+    // The page of the light does not offer it for ever as a missing binding.
+    const bound = [dataBinding("state", "light_state", true, { deviceDataId: id("state") })];
+    const missing = (others?: ReadonlySet<string>) =>
+      computeMissingBindings([device], "light_onoff", bound, [], others).map((b) => b.key);
+    expect(missing()).toEqual(["power", "energy", "state"]);
+    expect(missing(readingsOfOthers([meter]))).toEqual(["state"]);
+  });
+
+  it("does not take the motor's order for a heater's", () => {
+    const module = deviceWithData("s", "Shutter", [["state", "generic", "text"]], {}, [
+      { key: "state", category: "shutter_move", type: "enum" },
+    ]);
+    expect(summary(computeBindingPlan([module], "heater"))).toEqual(["data:state>state"]);
+  });
+
+  it("gives a shutter its battery, and a device without a command nothing", () => {
+    const data: [string, DataCategory][] = [
+      ["position", "shutter_position"],
+      ["battery", "battery"],
+    ];
+    const shutter = deviceWithData("s", "Shutter", data, {}, [
+      { key: "position", category: "set_shutter_position", type: "number" },
+    ]);
+    expect(summary(computeBindingPlan([shutter], "shutter"))).toEqual([
+      "data:position>position",
+      "data:battery>battery",
+      "order:position>position",
+    ]);
+    const sensor = deviceWithData("s", "Sensor", data, {}, []);
+    expect(computeBindingPlan([sensor], "shutter")).toEqual([]);
   });
 });

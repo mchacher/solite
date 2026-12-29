@@ -1,23 +1,9 @@
 import fixtureText from "../../../crates/core/tests/fixtures/binding-plans.json?raw";
 import { describe, expect, it } from "vitest";
 import type { DeviceWithData } from "../api/devices";
-import {
-  DATA_CATEGORY_ALIASES,
-  ORDER_CATEGORY_ALIASES,
-  RELEVANT_DATA,
-  RELEVANT_ORDERS,
-  STANDARD_ALIASES,
-  TYPE_CATEGORY_ALIASES,
-  computeBindingPlan,
-  isRelevantData,
-  isRelevantOrder,
-  resolveAlias,
-} from "../components/equipments/bindingUtils";
-import {
-  CANDIDATE_BASED_TYPES,
-  ONE_OUTPUT_TYPES,
-  computeBindingCandidates,
-} from "./binding-candidates";
+import { computeBindingPlan } from "../components/equipments/bindingUtils";
+import { computeBindingCandidates } from "./binding-candidates";
+import { CONTRACT_TYPES, resolveAlias } from "./equipment-contracts";
 import type { EquipmentType } from "../types";
 
 // The examples the core and the interface share (spec 123 R1), written by
@@ -29,16 +15,11 @@ interface Point {
   type: string;
 }
 
+/** The alias each data and order of the box's catalogue takes on a type, by `key (category)`. */
 interface Rule {
   type: EquipmentType;
-  candidateBased: boolean;
-  oneOutput: boolean;
-  data: string[];
-  orders: string[];
-  dataAliases: Record<string, string>;
-  booleanAliases: Record<string, string>;
-  orderAliases: Record<string, string>;
-  keyAliases: Record<string, string>;
+  data: Record<string, string>;
+  orders: Record<string, string>;
 }
 
 interface Plan {
@@ -57,70 +38,16 @@ const fixture = JSON.parse(fixtureText) as {
 
 const types = fixture.rules.map((r) => r.type);
 
-/** A key no table knows. */
-const PROBE = "~probe";
-
-/** Every category, key and alias of the file and of the interface's tables. */
-const words = (() => {
-  const found = new Set<string>();
-  const walk = (value: unknown) => {
-    if (typeof value === "string") found.add(value);
-    else if (value instanceof Set || Array.isArray(value)) value.forEach(walk);
-    else if (value && typeof value === "object") {
-      for (const [key, inner] of Object.entries(value)) {
-        found.add(key);
-        walk(inner);
-      }
-    }
-  };
-  walk([
-    fixture.rules,
-    RELEVANT_DATA,
-    RELEVANT_ORDERS,
-    STANDARD_ALIASES,
-    TYPE_CATEGORY_ALIASES,
-    DATA_CATEGORY_ALIASES,
-    ORDER_CATEGORY_ALIASES,
-  ]);
-  found.delete("*");
-  return [...found].sort();
-})();
-
-function rule(type: EquipmentType): Rule {
-  const aliases = (resolve: (word: string) => string, unchanged: (word: string) => string) =>
+/** The rule the interface gives for the same points. */
+function rule({ type, data, orders }: Rule): Rule {
+  const aliases = (points: Record<string, string>, side: "data" | "orders") =>
     Object.fromEntries(
-      words.flatMap((word) => {
-        const alias = resolve(word);
-        return alias === unchanged(word) ? [] : [[word, alias]];
+      Object.keys(points).map((point) => {
+        const [, key, category] = /^(\w+) \((\w+)\)$/.exec(point) ?? [];
+        return [point, resolveAlias(key, type, side, category)];
       }),
     );
-  const byData = (valueType: string) =>
-    aliases(
-      (word) => resolveAlias(PROBE, type, DATA_CATEGORY_ALIASES, word, valueType),
-      () => PROBE,
-    );
-  const dataAliases = byData("text");
-  return {
-    type,
-    candidateBased: CANDIDATE_BASED_TYPES.has(type),
-    oneOutput: ONE_OUTPUT_TYPES.has(type),
-    data: words.filter((word) => isRelevantData(word, type)),
-    orders: isRelevantOrder(PROBE, type)
-      ? ["*"]
-      : words.filter((word) => isRelevantOrder(word, type)),
-    dataAliases,
-    booleanAliases: Object.fromEntries(
-      Object.entries(byData("boolean")).filter(([word, alias]) => dataAliases[word] !== alias),
-    ),
-    orderAliases: aliases(
-      (word) => resolveAlias(PROBE, type, ORDER_CATEGORY_ALIASES, word),
-      () => PROBE,
-    ),
-    keyAliases: aliases(
-      (word) => resolveAlias(word, type),
-      (word) => word,
-    ),
-  };
+  return { type, data: aliases(data, "data"), orders: aliases(orders, "orders") };
 }
 
 /** A device of the file as the API serves it, its ids derived from the positions. */
@@ -179,14 +106,8 @@ function differences<T extends object>(
 }
 
 describe("the shared examples", () => {
-  it("has rules for the same types", () => {
-    const own = new Set<string>([
-      ...Object.keys(RELEVANT_DATA),
-      ...Object.keys(RELEVANT_ORDERS),
-      ...CANDIDATE_BASED_TYPES,
-      ...ONE_OUTPUT_TYPES,
-    ]);
-    expect([...own].sort()).toEqual([...types].sort());
+  it("has contracts for the same types", () => {
+    expect([...CONTRACT_TYPES].sort()).toEqual([...types].sort());
   });
 
   it("gives every type with rules a binding", () => {
@@ -197,9 +118,9 @@ describe("the shared examples", () => {
   });
 
   it("has the interface's rules", () => {
-    expect(differences(types.map(rule), fixture.rules, (r) => `rules of type ${r.type}`)).toEqual(
-      [],
-    );
+    expect(
+      differences(fixture.rules.map(rule), fixture.rules, (r) => `rules of type ${r.type}`),
+    ).toEqual([]);
   });
 
   it("has the interface's plans", () => {

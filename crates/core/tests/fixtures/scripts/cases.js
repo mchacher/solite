@@ -112,6 +112,14 @@ var CASES = {
   "hold3k-on": function (api) { CASES.hold3k(api); api.on("lights", "newalias", function () {}); },
   "hold3k-after": function (api) { CASES.hold3k(api); api.cancel(api.after(60000, function () {})); },
   "hold3k-state": function (api) { CASES.hold3k(api); api.state.set("k", "v"); },
+  // Takes 100 bytes and asks its book for a timer, until something is refused; all of it is free
+  // again when the call ends. A step of the book is refused while 1 KB does not fit, so before
+  // QuickJS itself is. (A chain: an array would grow by more than that at once.)
+  "fill-then-book": function (api) {
+    for (var chain = null; ; chain = { text: "x".repeat(100), next: chain }) {
+      api.cancel(api.after(60000, function () {}));
+    }
+  },
   "book-on": function (api) { api.on("lights", "newalias", function () {}); api.log("book ok"); },
   "book-after": function (api) { api.after(60000, function () {}); api.log("book ok"); },
   "book-state": function (api) { api.state.set("k", "v"); api.log("book ok"); },

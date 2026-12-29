@@ -9,23 +9,6 @@ use super::rules::{self, Side};
 use super::{Alias, EquipmentType, MAX_BINDINGS};
 use crate::devices::{DeviceWithDetails, Id};
 
-/// Sowel's sensor data categories (`RELEVANT_DATA.sensor` without `battery`): a device that
-/// reads one of them is proposed as a sensor.
-const SENSOR_CATEGORIES: [&str; 12] = [
-    "temperature",
-    "humidity",
-    "pressure",
-    "luminosity",
-    "co2",
-    "voc",
-    "noise",
-    "motion",
-    "contact_door",
-    "contact_window",
-    "water_leak",
-    "smoke",
-];
-
 /// An equipment type and the bindings to make for a device: at most `MAX_BINDINGS` of each kind,
 /// each as the id of the device's data (or order) and its alias.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,10 +80,15 @@ fn kind_of(device: &DeviceWithDetails) -> Option<EquipmentType> {
     if data_has(&["action"]) {
         return Some(EquipmentType::Button);
     }
-    if data_has(&SENSOR_CATEGORIES) {
-        return Some(EquipmentType::Sensor);
-    }
-    None
+    // What a sensor reads, a battery alone being no sensor.
+    let reads = |category: &str| {
+        category != "battery" && rules::relevant_data(EquipmentType::Sensor, category)
+    };
+    device
+        .data
+        .iter()
+        .any(|d| reads(&d.category))
+        .then_some(EquipmentType::Sensor)
 }
 
 /// Whether a proposal has a binding: a device its type can take nothing from (a shutter that tells
@@ -132,9 +120,13 @@ fn push(bindings: &mut Vec<(Id, Alias)>, id: Id, base: &str) {
 
 /// The bindings of a device for one type on one of its channels (`candidates`; the first when
 /// `channel` is `None` or unknown), as `planAll` of the interface:
-/// - a candidate-based type takes the data and orders of the channel, nothing without one;
+/// - a candidate-based type takes the data and orders of the channel, nothing without one, and the
+///   readings of the whole device its contract has (its power, its battery);
 /// - any other type takes what its rules allow (`rules`); a one-output type on several outputs
 ///   takes none of the other outputs', and a water heater its output's alone.
+///
+/// A device with several channels counts them together: no equipment takes its readings (D161). Nor
+/// does a heater those of its relay.
 pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&str>) -> Proposal {
     let by_channel = candidates::candidate_based(kind);
     let mut others = if by_channel || candidates::one_output(kind) {
@@ -146,6 +138,11 @@ pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&st
         let chosen = others.iter().position(|c| Some(c.id) == channel);
         others.remove(chosen.unwrap_or(0))
     });
+    // What a relay with several outputs measures belongs to none of them, and what a heater's relay
+    // measures is not the radiator: it only drives the pilot wire.
+    let shared = !others.is_empty()
+        || kind == EquipmentType::Heater && device.orders.iter().any(rules::is_on_off_order);
+    let channel_found = output.is_some();
     if by_channel {
         others.clear();
     }
@@ -162,11 +159,13 @@ pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&st
 
     let mut data: Vec<(Id, Alias)> = Vec::new();
     for item in &device.data {
+        let own = rules::own_reading(kind, &item.category);
         let taken = if by_channel {
-            in_data(&item.key)
+            in_data(&item.key) || (channel_found && !shared && own)
         } else {
             !others.iter().any(|c| c.data_keys.contains(&&*item.key))
                 && (!alone || in_data(&item.key))
+                && !(shared && own)
                 && rules::relevant_data(kind, &item.category)
         };
         if !taken {
@@ -196,7 +195,8 @@ pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&st
             in_orders(&item.key)
         } else {
             !others.iter().any(|c| c.order_keys.contains(&&*item.key))
-                && (in_orders(&item.key) || (!alone && rules::relevant_order(kind, &item.key)))
+                && (in_orders(&item.key)
+                    || (!alone && rules::relevant_order(kind, &item.key, item.category.as_deref())))
         };
         if !taken {
             continue;

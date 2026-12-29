@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::devices::{Devices, Id, MAX_DELTA_WH, format_iso, parse_iso};
+use crate::equipments::contracts;
 use crate::equipments::{ComputedDataEntry, EquipmentType, Equipments};
 use crate::home::CLOCK_SET_AFTER_MS;
 use crate::settings::tz::TimeZone;
@@ -24,6 +25,9 @@ use periods::{
 
 /// The most meters tracked: one main meter and four others (the user, 2026-12-01).
 pub const MAX_ENERGY_METERS: usize = 5;
+/// The places a plug, a light, a pump or any type that measures beside its job leaves to the meters of the
+/// house, the main and the production one, less those that have theirs (D161).
+pub const HOUSE_METER_PLACES: usize = 2;
 /// The most `energy.json` holds, in bytes: two sectors less the 64-byte header of a slot (5 meters
 /// take under 2 KB). A longer file is not one this build wrote and is ignored.
 pub const MAX_ENERGY_FILE_BYTES: usize = 8_128;
@@ -229,14 +233,25 @@ fn name_of(equipments: &Equipments, id: &Id) -> String {
         .map_or_else(|| id.to_string(), |e| e.equipment.name.to_string())
 }
 
-/// A main or a production meter: never displaced by a main meter (R1.2).
-fn is_main_or_production(equipments: &Equipments, id: &Id) -> bool {
-    equipments.get_by_id(id).is_some_and(|e| {
-        matches!(
-            e.equipment.kind,
-            EquipmentType::MainEnergyMeter | EquipmentType::EnergyProductionMeter
-        )
-    })
+fn kind_of(equipments: &Equipments, id: &Id) -> Option<EquipmentType> {
+    equipments.get_by_id(id).map(|e| e.equipment.kind)
+}
+
+/// A meter of the whole house.
+fn is_house_meter(kind: Option<EquipmentType>) -> bool {
+    matches!(
+        kind,
+        Some(EquipmentType::MainEnergyMeter | EquipmentType::EnergyProductionMeter)
+    )
+}
+
+/// An equipment that comes with an `energy` because its device measures it, beside its job: a
+/// plug, a light, a pump (spec 127, D161).
+fn measures_beside(kind: Option<EquipmentType>) -> bool {
+    kind == Some(EquipmentType::Switch)
+        || kind
+            .and_then(contracts::of)
+            .is_some_and(|c| c.roles.iter().any(|r| r.own_use))
 }
 
 /// The tracked meters and what is known about the writing and the sending of their counters.
@@ -312,7 +327,8 @@ impl Meters {
 
     /// The places are checked (R1.3): meters that no longer qualify lose their place and counters,
     /// a meter whose device changed takes the new device's counter, and the equipments that
-    /// qualify and have no place take a free one (the main meter's precedence, R1.2). A meter that
+    /// qualify and have no place take a free one. A meter that qualifies is never displaced: its
+    /// counters are kept nowhere else (D161). A meter that
     /// takes a place is told to `emit` (its zeros) and makes the content due at the next turn.
     pub fn reconcile(
         &mut self,
@@ -350,35 +366,31 @@ impl Meters {
                 continue;
             }
             let name = name_of(equipments, &c.equipment);
-            if self.list.len() >= MAX_ENERGY_METERS {
-                let main = equipments
-                    .get_by_id(&c.equipment)
-                    .is_some_and(|e| e.equipment.kind == EquipmentType::MainEnergyMeter);
-                let victim = main
-                    .then(|| {
-                        self.list
-                            .iter()
-                            .rposition(|m| !is_main_or_production(equipments, &m.equipment))
-                    })
-                    .flatten();
-                let Some(victim) = victim else {
-                    if !self.refused.contains(&c.equipment) {
+            let free = MAX_ENERGY_METERS - self.list.len();
+            let kept = if measures_beside(kind_of(equipments, &c.equipment)) {
+                HOUSE_METER_PLACES.saturating_sub(
+                    self.list
+                        .iter()
+                        .filter(|m| is_house_meter(kind_of(equipments, &m.equipment)))
+                        .count(),
+                )
+            } else {
+                0
+            };
+            if free <= kept {
+                if !self.refused.contains(&c.equipment) {
+                    if free == 0 {
                         log::info!(
                             "energy: {name}: not counted, {MAX_ENERGY_METERS} meters already counted"
                         );
-                        self.refused.push(c.equipment);
+                    } else {
+                        log::info!(
+                            "energy: {name}: not counted, {free} left for the meters of the house"
+                        );
                     }
-                    continue;
-                };
-                let other = self.list.remove(victim);
-                log::info!(
-                    "energy: {name} counted in place of {}",
-                    name_of(equipments, &other.equipment)
-                );
-                // The meter displaced is an equipment that qualifies like any other: it waits.
-                if !self.refused.contains(&other.equipment) {
-                    self.refused.push(other.equipment);
+                    self.refused.push(c.equipment);
                 }
+                continue;
             }
             let mut meter = Meter::new(c.equipment, c.device, c.counter);
             meter.emitted_at = now;

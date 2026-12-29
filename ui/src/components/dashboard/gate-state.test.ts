@@ -11,6 +11,22 @@ describe("the gate's state and press (spec 091)", () => {
     expect(gateStateOf({ ...gate(), dataBindings: [] })).toBe("unknown");
   });
 
+  it("reads the same state under Sowel's opening_state, whatever the case (spec 127)", () => {
+    const renamed = (value: string | null) => {
+      const item = gate("g", "Gate", "z", value);
+      return {
+        ...item,
+        dataBindings: item.dataBindings.map((d) =>
+          d.category === "gate_state" ? { ...d, category: "opening_state" as const } : d,
+        ),
+      };
+    };
+    expect(gateStateOf(renamed("open"))).toBe("open");
+    expect(gateStateOf(renamed("CLOSED"))).toBe("closed");
+    expect(gateStateOf(renamed("unknown"))).toBe("unknown");
+    expect(gateStateOf(renamed(null))).toBe("unknown");
+  });
+
   it("names what a press does: close an open gate, open a closed one, else operate", () => {
     expect(gateActionOf("open")).toBe("close");
     expect(gateActionOf("closed")).toBe("open");

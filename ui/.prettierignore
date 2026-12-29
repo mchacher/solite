@@ -1,3 +1,4 @@
 dist
 node_modules
 src/styles/tokens.css
+src/lib/equipment-contracts.json

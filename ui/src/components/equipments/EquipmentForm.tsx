@@ -15,7 +15,8 @@ import { useTranslation } from "react-i18next";
 import type { EquipmentType, ZoneWithChildren } from "../../types";
 import type { DeviceWithData } from "../../api";
 import { DeviceSelector, pickDevices } from "./DeviceSelector";
-import { computeBindingPlan } from "./bindingUtils";
+import { computeBindingPlan, readingsOfOthers } from "./bindingUtils";
+import { useEquipments } from "../../store/useEquipments";
 import { SOLITE_EQUIPMENT_TYPES, TYPE_LABELS } from "./equipment-type-meta";
 import { flattenZonesWithPath } from "../../lib/zone-path";
 import { formErrorText } from "../../lib/form-error";
@@ -87,9 +88,11 @@ export function EquipmentForm({
 
   // What the type would bind from the devices ticked, as last read.
   const ticked = useMemo(() => pickDevices(devicesRead ?? [], deviceIds), [devicesRead, deviceIds]);
+  const equipments = useEquipments((s) => s.equipments);
+  const readElsewhere = useMemo(() => readingsOfOthers(equipments), [equipments]);
   const planEmpty = useMemo(
-    () => computeBindingPlan(ticked, type, candidateByDevice).length === 0,
-    [ticked, type, candidateByDevice],
+    () => computeBindingPlan(ticked, type, candidateByDevice, readElsewhere).length === 0,
+    [ticked, type, candidateByDevice, readElsewhere],
   );
   const noDevice = deviceIds.length === 0;
   const blocked = !initial && !noDevice && planEmpty;
@@ -201,6 +204,7 @@ export function EquipmentForm({
                 onSelectionChange={setDeviceIds}
                 onDevicesRead={setDevicesRead}
                 onCandidateChange={setCandidateByDevice}
+                readElsewhere={readElsewhere}
                 reread={planEmpty}
               />
               {noDevice && (

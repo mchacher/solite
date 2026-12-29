@@ -1,5 +1,5 @@
-//! Binding rules of the water heater, the heater and the water valve (spec 084 R1): Sowel's
-//! `RELEVANT_DATA`, `RELEVANT_ORDERS`, the aliases of `resolveAlias`, and `has_rules`.
+//! What the contracts of the equipment types say (spec 127, first Sowel's rules of specs 084 and 091):
+//! the data and orders a type may bind, and their aliases.
 
 use solite_core::devices::ValueType;
 use solite_core::equipments::EquipmentType;
@@ -44,29 +44,13 @@ fn a_metered_relay_bound_as_a_water_heater_gets_state_power_energy_and_water_tem
 #[test]
 fn a_water_heater_order_is_aliased_state_by_its_category_and_power_energy_by_their_data() {
     let kind = EquipmentType::WaterHeater;
-    for key in ["state", "on", "R1", "R2", "R3", "R4"] {
-        assert!(relevant_order(kind, key), "{key}");
-    }
-    assert!(!relevant_order(kind, "brightness"));
-    // Sowel's `STANDARD_ALIASES` has no `water_heater` entry: a relay order is `state` through
-    // its category (what a device that declares one gives), a bare `R1` keeps its key.
-    assert_eq!(order_alias(kind, "R1", Some("light_toggle")), "state");
-    assert_eq!(order_alias(kind, "R1", Some("toggle_power")), "state");
-    assert_eq!(order_alias(kind, "R1", None), "R1");
+    assert!(relevant_order(kind, "state", None));
+    assert!(!relevant_order(kind, "brightness", None));
+    // An output of a relay with two is `state` through its category.
+    assert_eq!(order_alias(kind, "state_l2", Some("light_toggle")), "state");
+    assert_eq!(order_alias(kind, "state_l2", Some("toggle_power")), "state");
     assert_eq!(data_alias(kind, "power", "power"), "power");
     assert_eq!(data_alias(kind, "energy", "energy"), "energy");
-}
-
-#[test]
-fn a_relay_with_r1_bound_as_a_heater_gets_the_order_aliased_state() {
-    let kind = EquipmentType::Heater;
-    for key in ["state", "on", "R1", "R2", "R3", "R4"] {
-        assert!(relevant_order(kind, key), "{key}");
-    }
-    assert!(!relevant_order(kind, "position"));
-    for key in ["R1", "R2", "R3", "R4"] {
-        assert_eq!(order_alias(kind, key, None), "state", "{key}");
-    }
 }
 
 #[test]
@@ -80,10 +64,12 @@ fn a_heater_with_light_state_data_gets_the_alias_state() {
     );
     assert!(!relevant_data(kind, "temperature"));
     assert_eq!(data_alias(kind, "state", "light_state"), "state");
+    assert!(relevant_order(kind, "state", None));
+    assert!(!relevant_order(kind, "position", None));
 }
 
 #[test]
-fn a_valve_with_irrigation_duration_current_status_and_valve_toggle_gets_duration_status_state() {
+fn a_valve_with_irrigation_duration_and_current_status_gets_duration_and_status() {
     let kind = EquipmentType::WaterValve;
     assert_eq!(
         order_alias(kind, "irrigation_duration", Some("generic")),
@@ -99,19 +85,15 @@ fn a_valve_with_irrigation_duration_current_status_and_valve_toggle_gets_duratio
         ),
         "status"
     );
-    assert_eq!(
-        order_alias(kind, "valve_state", Some("valve_toggle")),
-        "state"
-    );
 }
 
 #[test]
 fn a_temperature_reading_is_not_relevant_to_a_water_valve() {
     let kind = EquipmentType::WaterValve;
-    for category in ["light_state", "battery", "generic"] {
+    for category in ["light_state", "battery", "power", "energy", "generic"] {
         assert!(relevant_data(kind, category), "{category}");
     }
-    for category in ["temperature", "power", "energy", "water_leak", "motion"] {
+    for category in ["temperature", "voltage", "water_leak", "motion"] {
         assert!(!relevant_data(kind, category), "{category}");
     }
 }
@@ -127,11 +109,11 @@ fn the_six_water_valve_aliases_are_sowels() {
         ("auto_close_when_water_shortage", "autoCloseOnShortage"),
     ];
     for (key, alias) in orders {
-        assert!(relevant_order(kind, key), "{key}");
+        assert!(relevant_order(kind, key, None), "{key}");
         assert_eq!(order_alias(kind, key, None), alias, "{key}");
     }
-    assert!(relevant_order(kind, "state"));
-    assert!(!relevant_order(kind, "R1"));
+    assert!(relevant_order(kind, "state", None));
+    assert!(!relevant_order(kind, "R1", None));
     assert_eq!(
         resolve_alias(
             "current_device_status",
@@ -141,10 +123,6 @@ fn the_six_water_valve_aliases_are_sowels() {
             ValueType::Text
         ),
         "status"
-    );
-    assert_eq!(
-        order_alias(kind, "valve_toggle", Some("valve_toggle")),
-        "state"
     );
 }
 
@@ -197,7 +175,7 @@ fn the_three_meters_bind_power_and_energy_and_no_order() {
         assert!(!relevant_data(kind, "humidity"), "{kind:?}");
         assert!(!relevant_data(kind, "generic"), "{kind:?}");
         for key in ["state", "on", "R1", "position", "command"] {
-            assert!(!relevant_order(kind, key), "{kind:?} {key}");
+            assert!(!relevant_order(kind, key, None), "{kind:?} {key}");
         }
         // Sowel has no alias for them: the key stays.
         assert_eq!(data_alias(kind, "power", "power"), "power");
@@ -206,39 +184,30 @@ fn the_three_meters_bind_power_and_energy_and_no_order() {
 }
 
 #[test]
-fn an_appliance_binds_generic_and_energy_but_not_power_and_no_order() {
+fn an_appliance_binds_generic_power_and_energy_and_no_order() {
     let kind = EquipmentType::Appliance;
     assert!(relevant_data(kind, "generic"));
     assert!(relevant_data(kind, "energy"));
-    assert!(!relevant_data(kind, "power"));
+    assert!(relevant_data(kind, "power"));
+    assert!(!relevant_data(kind, "voltage"));
     for key in ["state", "on", "R1", "position"] {
-        assert!(!relevant_order(kind, key), "{key}");
+        assert!(!relevant_order(kind, key, None), "{key}");
     }
 }
 
-const SHUTTER_ORDERS: [&str; 3] = ["position", "state", "target_position"];
-
 #[test]
-fn an_awning_binds_a_position_and_the_shutters_orders() {
+fn an_awning_reads_a_position() {
     let kind = EquipmentType::Awning;
     assert!(relevant_data(kind, "shutter_position"));
     assert!(!relevant_data(kind, "light_state"));
-    for key in SHUTTER_ORDERS {
-        assert!(relevant_order(kind, key), "{key}");
-    }
-    assert!(!relevant_order(kind, "R1"));
 }
 
 #[test]
-fn a_door_binds_a_position_or_a_generic_and_the_shutters_orders() {
+fn a_door_reads_a_position_or_a_word_without_category() {
     let kind = EquipmentType::Door;
     assert!(relevant_data(kind, "shutter_position"));
     assert!(relevant_data(kind, "generic"));
     assert!(!relevant_data(kind, "light_state"));
-    for key in SHUTTER_ORDERS {
-        assert!(relevant_order(kind, key), "{key}");
-    }
-    assert!(!relevant_order(kind, "R1"));
 }
 
 #[test]
@@ -256,14 +225,12 @@ fn an_awning_and_a_door_alias_their_orders_and_position_as_a_shutter() {
 #[test]
 fn a_gate_binds_a_trigger_and_a_contact() {
     let kind = EquipmentType::Gate;
-    for category in ["generic", "contact_door"] {
-        assert!(relevant_data(kind, category), "{category}");
-    }
+    assert!(relevant_data(kind, "contact_door"));
     assert!(!relevant_data(kind, "light_state"));
     for key in ["R1", "R2", "R3", "R4", "command", "gate_trigger"] {
-        assert!(relevant_order(kind, key), "{key}");
+        assert!(relevant_order(kind, key, None), "{key}");
     }
-    assert!(!relevant_order(kind, "state"));
+    assert!(!relevant_order(kind, "state", None));
 }
 
 #[test]
@@ -284,59 +251,19 @@ fn light_toggle_stays_state_on_a_switch_and_a_light() {
 }
 
 #[test]
-fn a_pool_pump_binds_a_relay() {
+fn a_pool_pump_reads_and_drives_its_relay() {
     let kind = EquipmentType::PoolPump;
     assert!(relevant_data(kind, "light_state"));
-    assert!(relevant_data(kind, "generic"));
     assert!(!relevant_data(kind, "shutter_position"));
-    for key in [
-        "state", "on", "R1", "R2", "R3", "R4", "power1", "power2", "power3", "power4",
-    ] {
-        assert!(relevant_order(kind, key), "{key}");
-    }
-    assert!(!relevant_order(kind, "position"));
+    assert_eq!(order_alias(kind, "state_l1", Some("light_toggle")), "state");
 }
 
 #[test]
-fn a_pool_pumps_key_r1_keeps_its_key_and_its_categories_give_state() {
-    let kind = EquipmentType::PoolPump;
-    assert_eq!(order_alias(kind, "R1", None), "R1");
-    assert_eq!(order_alias(kind, "R1", Some("light_toggle")), "state");
-    assert_eq!(order_alias(kind, "R1", Some("pool_pump_toggle")), "state");
-}
-
-#[test]
-fn a_pool_cover_binds_a_position_and_nine_order_keys() {
+fn a_pool_cover_reads_a_position_and_takes_a_shutters_orders() {
     let kind = EquipmentType::PoolCover;
-    for category in ["shutter_position", "position", "generic"] {
-        assert!(relevant_data(kind, category), "{category}");
-    }
+    assert!(relevant_data(kind, "shutter_position"));
     assert!(!relevant_data(kind, "light_state"));
-    for key in [
-        "state",
-        "position",
-        "target_position",
-        "shutter_state",
-        "shutter_position",
-        "shutter1_state",
-        "shutter1_position",
-        "shutter2_state",
-        "shutter2_position",
-    ] {
-        assert!(relevant_order(kind, key), "{key}");
-    }
-    assert!(!relevant_order(kind, "R1"));
-}
-
-#[test]
-fn a_pool_cover_aliases_its_move_and_position_categories() {
-    let kind = EquipmentType::PoolCover;
-    assert_eq!(order_alias(kind, "x", Some("pool_cover_move")), "state");
     assert_eq!(order_alias(kind, "x", Some("shutter_move")), "state");
-    assert_eq!(
-        order_alias(kind, "x", Some("pool_cover_position")),
-        "position"
-    );
     assert_eq!(
         order_alias(kind, "x", Some("set_shutter_position")),
         "position"
@@ -344,14 +271,13 @@ fn a_pool_cover_aliases_its_move_and_position_categories() {
 }
 
 #[test]
-fn a_vmc_has_rules_but_no_relevant_data_or_order_it_is_candidate_based_as_sowels() {
+fn a_vmc_has_no_relevant_order_and_its_relays_are_told_by_their_channel() {
     let kind = EquipmentType::Vmc;
     assert!(has_rules(kind));
     for category in [
         "light_state",
         "generic",
-        "power",
-        "energy",
+        "voltage",
         "temperature",
         "humidity",
         "shutter_position",
@@ -361,6 +287,24 @@ fn a_vmc_has_rules_but_no_relevant_data_or_order_it_is_candidate_based_as_sowels
     for key in [
         "state", "on", "R1", "power1", "command", "low", "high", "speed",
     ] {
-        assert!(!relevant_order(kind, key), "{key}");
+        assert!(!relevant_order(kind, key, None), "{key}");
     }
+}
+
+/// Spec 127, as Sowel: the `state` of a shutter's module is no command of a heater.
+#[test]
+fn a_key_does_not_speak_for_an_order_of_another_category() {
+    let kind = EquipmentType::Heater;
+    for category in [None, Some("light_toggle"), Some("toggle_power")] {
+        assert!(relevant_order(kind, "state", category), "{category:?}");
+    }
+    for category in ["shutter_move", "set_brightness"] {
+        assert!(!relevant_order(kind, "state", Some(category)), "{category}");
+    }
+    // A thermostat is one appliance: every order.
+    assert!(relevant_order(
+        EquipmentType::Thermostat,
+        "x",
+        Some("shutter_move")
+    ));
 }

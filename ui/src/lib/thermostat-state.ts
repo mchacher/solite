@@ -1,6 +1,6 @@
 // Ported from Sowel ui/src/lib/thermostat-state.ts (Sowel commit 5da84dc1, UI 1.87.0). Unchanged.
 import type { DataBindingWithValue } from "../types";
-import { THERMOSTAT_STATE_ALIAS } from "./binding-candidates";
+import { THERMOSTAT_STATE_ALIAS } from "./equipment-contracts";
 
 /**
  * The data binding that reports a thermostat's boolean on/off state.
