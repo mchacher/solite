@@ -603,8 +603,8 @@ const METERS: [&str; 3] = [
 
 /// Five equipments of these types that have counted 100 to 500 Wh, as a box of any release holds
 /// them (made as meters, then retyped: a place is kept whatever the type), and a sixth, a meter
-/// that found no place.
-fn full(prefix: &str, kinds: [&str; 5], sixth: &str) -> (Bench, Vec<String>) {
+/// made when the places are taken. With the content of `energy.json` before it was made.
+fn full(prefix: &str, kinds: [&str; 5], sixth: &str) -> (Bench, Vec<String>, String) {
     let mut bench = Bench::new(&[1, 2, 3, 4, 5, 6, 7], at("2026-12-01T10:00"));
     let all = many(&mut bench, prefix, 5);
     for (id, kind) in all.iter().zip(kinds) {
@@ -617,9 +617,9 @@ fn full(prefix: &str, kinds: [&str; 5], sixth: &str) -> (Bench, Vec<String>) {
         bench.report(at("2026-12-01T10:10"), last, 5.0 + 0.1 * f64::from(last));
     }
     bench.report(at("2026-12-01T10:10"), 6, 5.000);
-    let waiting = bench.meter(&format!("{prefix} sixth"), sixth, 6);
-    assert_eq!(bench.values(&waiting), None);
-    (bench, all)
+    let content = bench.rig.home.energy_json();
+    bench.meter(&format!("{prefix} sixth"), sixth, 6);
+    (bench, all, content)
 }
 
 fn totals(home: &Home, all: &[String]) -> Vec<Option<[u64; 4]>> {
@@ -640,7 +640,7 @@ const HELD: [Option<[u64; 4]>; 5] = [
 #[test]
 fn a_meter_made_when_the_places_are_taken_displaces_nothing_nor_does_a_later_change() {
     for sixth in METERS {
-        let (mut bench, all) = full(
+        let (mut bench, all, _) = full(
             &format!("Kept {sixth}"),
             [
                 "switch",
@@ -686,14 +686,19 @@ fn the_first_start_on_an_older_file_changes_no_counter_whatever_the_types() {
             .into_iter()
             .filter(|m| *m == "energy_meter" || !kinds.contains(m))
         {
-            let (mut bench, all) = full(&format!("Old {first} {sixth}"), kinds, sixth);
+            let (mut bench, all, content) = full(&format!("Old {first} {sixth}"), kinds, sixth);
             let mut saver = Saver::new(bench.storage, 1);
             bench.save(&mut saver, at("2026-12-01T10:11"), true);
-            let written = bench.storage.text(ENERGY_FILE).unwrap();
+            // What the older release kept: the five counters, the sixth meter refused.
+            bench
+                .storage
+                .files
+                .borrow_mut()
+                .insert(ENERGY_FILE.into(), content.clone());
             let storage = bench.storage;
             let home = load_home(&storage, at("2026-12-01T10:12")).unwrap();
             assert_eq!(totals(&home, &all), HELD, "{kinds:?}, then {sixth}");
-            assert_eq!(home.energy_json(), written, "{kinds:?}, then {sixth}");
+            assert_eq!(home.energy_json(), content, "{kinds:?}, then {sixth}");
             assert!(!home.energy_unsaved(), "{kinds:?}: nothing to write");
         }
     }
