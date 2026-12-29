@@ -608,6 +608,29 @@ fn drift_failures(strict: bool, drift: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// What to do first when the clone beside this repository is older than the snapshot: the names it
+/// lacks are no deviation. Nothing when `git` cannot tell (`None`), which is the usual advice.
+fn older_clone(repo: &Path, commit: &str) -> Option<String> {
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(args)
+            .output()
+            .ok()?;
+        Some(out.status.success())
+    };
+    git(&["rev-parse", "--verify", "--quiet", "HEAD"]).filter(|ok| *ok)?;
+    let holds = git(&["merge-base", "--is-ancestor", commit, "HEAD"])?;
+    (!holds).then(|| {
+        format!(
+            "{} does not hold the snapshot's commit {commit}, it is older or on another branch: \
+             pull Sowel's main there first, then run the test again.\n",
+            repo.display()
+        )
+    })
+}
+
 const REFRESH: &str = "align Solite or list the difference in docs/sowel-subset.md, then rewrite the snapshot: SOWEL_REPO=<Sowel's repository at main> SOWEL_SNAPSHOT=write cargo test -p solite-core --features script-recipes --test sowel_contract";
 
 // ---------------------------------------------------------------- Solite's side
@@ -1711,6 +1734,10 @@ fn solite_is_a_subset_of_sowel() {
     )
     .expect("a snapshot");
     let mut failures = check_all(&snapshot);
+    let older = repo
+        .as_deref()
+        .and_then(|repo| older_clone(repo, &snapshot.commit))
+        .unwrap_or_default();
     let against = match repo {
         None => format!(
             "../sowel not found, checked against the snapshot only ({})",
@@ -1747,7 +1774,7 @@ fn solite_is_a_subset_of_sowel() {
     };
     if !failures.is_empty() {
         panic!(
-            "sowel contract: {} deviation(s):\n  {}\nTo fix: {REFRESH}",
+            "sowel contract: {older}{} deviation(s):\n  {}\nTo fix: {REFRESH}",
             failures.len(),
             failures.join("\n  ")
         );

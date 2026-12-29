@@ -46,6 +46,9 @@ interface DeviceSelectorProps {
   /** Called when the user picks a channel of a device that has several: deviceId to candidate id.
    * Absent for a device = its first candidate. */
   onCandidateChange?: (candidateByDevice: Record<string, string>) => void;
+  /** The readings of the other equipments (`readingsOfOthers`): the count leaves out what the plan
+   * leaves to them. */
+  readElsewhere?: ReadonlySet<string>;
   /** Read the devices again every `REREAD_MS` while true. */
   reread?: boolean;
 }
@@ -56,6 +59,7 @@ export function DeviceSelector({
   onSelectionChange,
   onDevicesRead,
   onCandidateChange,
+  readElsewhere,
   reread = false,
 }: DeviceSelectorProps) {
   const { t } = useTranslation();
@@ -152,7 +156,7 @@ export function DeviceSelector({
     }
   };
 
-  const planned = countPlanned(ticked, equipmentType, candidateByDevice);
+  const planned = countPlanned(ticked, equipmentType, candidateByDevice, readElsewhere);
   const bindable = Math.max(planned.data, planned.orders);
 
   if (loading) {

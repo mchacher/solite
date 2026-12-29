@@ -951,15 +951,20 @@ export function ChangeDeviceModal({
 
   // One of Sowel's 20 other types has no binding rules: its plan is always empty.
   const ruled = SOLITE_EQUIPMENT_TYPES.includes(equipment.type);
+  const equipments = useEquipments((s) => s.equipments);
+  const readElsewhere = useMemo(
+    () => readingsOfOthers(equipments, equipment.id),
+    [equipments, equipment.id],
+  );
   const plan = useMemo(
     () =>
       computeBindingPlan(
         pickDevices(devicesRead ?? [], deviceIds),
         equipment.type,
         candidateByDevice,
-        readingsOfOthers(useEquipments.getState().equipments, equipment.id),
+        readElsewhere,
       ),
-    [devicesRead, deviceIds, equipment.type, candidateByDevice],
+    [devicesRead, deviceIds, equipment.type, candidateByDevice, readElsewhere],
   );
   const canSave = deviceIds.length > 0 && plan.length > 0 && !saving;
 
@@ -1000,6 +1005,7 @@ export function ChangeDeviceModal({
             onSelectionChange={setDeviceIds}
             onDevicesRead={setDevicesRead}
             onCandidateChange={setCandidateByDevice}
+            readElsewhere={readElsewhere}
             reread={ruled && plan.length === 0}
           />
           {ruled && deviceIds.length > 0 && plan.length === 0 && devicesRead !== null && (
