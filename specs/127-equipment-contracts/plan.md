@@ -11,7 +11,7 @@
 
 | | Before | After |
 | - | ------ | ----- |
-| Radio firmware image | 3,328,192 bytes | 3,329,696 bytes, 63 % of the slot, ceiling 90 % |
+| Radio firmware image | 3,328,192 bytes | 3,329,712 bytes, 63 % of the slot, ceiling 90 % |
 | Static RAM (`bss`) | 22,233 bytes | 22,233 bytes |
 | Interface, first load | 159.4 KB gzip | 159.7 KB, budget 200 |
 
