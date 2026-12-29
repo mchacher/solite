@@ -42,8 +42,9 @@ firmware, 0.14, which reads the former names alone: `devices.json` keeps them (R
 
 - [x] A home and a backup made with the former names keep their equipments, bindings, history,
       recipes, modes and dashboard.
-- [x] `devices.json` as this version writes it is, byte for byte, what 0.14 wrote for the same home;
-      0.14.4 itself starts on it with the same equipments and values.
+- [x] `devices.json` as this version writes it is the same JSON as 0.14 wrote for the same home. By
+      hand, on 2026-12-29: the 0.14.4 host starts on the folder of three simulated homes used by this
+      version, with the same devices, equipments and bindings, and takes their orders.
 - [x] A room with a light, a plug, a valve and a thermostat: "all lights" and "heating" reach the
       same equipments as before.
 - [x] The Sowel contract check passes; the lists of what differs from Sowel lose these two names.

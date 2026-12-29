@@ -3845,7 +3845,9 @@ states and no order (issue 234).
   previous firmware, 0.14, which knows `light_state` and `light_toggle` alone.
 - **Decided**: the box serves and uses Sowel's names everywhere but in `devices.json` (and so in a
   backup), which is written under the former names and read under either. A box goes back to 0.14, or
-  restores its backup there, with nothing lost, and the release needs no other one first. The file
+  restores its backup there, with its devices, their equipments and their on/off, and the release needs no
+  other one first. (Two other changes of the release do lose something on the way back: what the owner
+  said a reading measures, D149, and an energy total when a main meter waited for a place, D161.) The file
   takes the new names in a later release, once no box in use can go back to 0.14 (a box reads both
   since D153). As Sowel's `plugRelayAlias`, the on/off of a relay (a device that reads
   `on_off_state` and has no setpoint) bound on a thermostat is `state`, not `power`. The room's
@@ -3853,6 +3855,7 @@ states and no order (issue 234).
 - **A thermostat's reading**: `on_off_state` is bound on a thermostat from a thermostat device only,
   under `state` (Sowel's `bindsOnOffOf`), so that its buttons can turn it off. A thermostat that
   exists and whose own device has an on/off is offered that reading as a missing binding.
+- **Replaces**: D153's two releases. The rest of D153 stands: either name is read.
 - **A page left open** in a browser across the update from 0.14 is the interface of 0.14: it counts a
   room's lights wrong until it is loaded again.
 - **Differs from Sowel**: Sowel goes by the category alone, after hiding the relay's category when a
@@ -3931,9 +3934,9 @@ states and no order (issue 234).
   file, D121). A home whose five places are taken when its main meter is made (by an
   older release, or by meters) keeps it waiting: its owner frees a place by removing an `energy` binding.
   The page of an equipment that waits shows no total and does not say why, as before; the log does.
-- **Compatibility**: the categories sent are known to every Sowel that attaches a box. `gate_state` and
-  `cover_state` are still sent, and `opening_state` is read: a box and the interface in a browser's cache
-  can be one version apart.
+- **Compatibility**: the categories sent are known to every Sowel that attaches a box. The interface reads the
+  state of a gate under `gate_state` and `opening_state`; the box sends the second (D162). A box that goes back to
+  0.14 while its main meter waits for a place gives it that of the last other meter, whose totals are erased.
 - **Checked by**: `crates/core/tests/{binding_plans,propose,energy_counters,sowel_contract}.rs`,
   `ui/src/components/equipments/bindingUtils.test.ts`, `ui/src/components/dashboard/gate-state.test.ts`.
 
