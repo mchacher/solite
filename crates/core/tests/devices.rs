@@ -2417,6 +2417,31 @@ fn a_single_output_devices_route_follows_its_frames_as_before() {
     assert_eq!(devices.changes(), (true, false));
 }
 
+#[test]
+fn a_device_with_no_order_never_rewrites_the_definitions_for_its_endpoint() {
+    use solite_core::radio::RouteUpdate;
+    let mut random = counter();
+    let mut devices = Devices::new();
+    // A remote: it sends commands, it receives none.
+    devices.apply(&identified_event(), T0, &mut random).unwrap();
+    assert!(devices.list()[0].orders.is_empty());
+    let press = |devices: &mut Devices, endpoint| {
+        devices.set_route(&RouteUpdate {
+            eui64: EUI,
+            nwk: 0x2222,
+            endpoint: Some(endpoint),
+        });
+    };
+    press(&mut devices, 1);
+    devices.clear_changes();
+    for endpoint in [2, 1, 3] {
+        press(&mut devices, endpoint);
+        assert_eq!(devices.changes(), (false, false), "endpoint {endpoint}");
+    }
+    let route = devices.by_eui64(&EUI).unwrap().route;
+    assert_eq!(route.endpoint, Some(3), "still followed in RAM");
+}
+
 // ---- The table of known models (spec 097) ----
 
 mod known_models {

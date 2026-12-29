@@ -151,7 +151,7 @@ Each of the three programs starts and says which tool it is, with its version:
   start from that moment (the saver started in 1970), so a boot writes no `device-values.json` for
   its readings alone.
   Every firmware image logs `flash: <n> writes since boot` after each write to `/data` (a save of a
-  file, whatever its size, a removal, a rename, the boot marker's write and removal; counted once
+  file, whatever its size, a removal, a rename; counted once
   attempted, even when it fails; a 32-bit count that stops at its maximum); after a save of a file
   the line names the file, the save's time and where it went: `flash: <n> writes since boot (<file>,
   <ms> ms: write <a>, sync <b>, names <c>)`, the content written, the file's sync and the renames and
@@ -494,8 +494,14 @@ or formed on channel 15 with the ESP32's hardware random generator) and, when fo
 is written to `/data/zigbee.json` in the host's format before the next step; a `zigbee.json` of
 another network is kept, renamed `zigbee-<PAN id>.json`. A radio with no network forms the network
 of `/data/zigbee.json` when the file holds one (a restored backup). The file holds the network and
-trust-centre keys in plain text, on a flash that is not encrypted. A marker file, `/data/booting`,
-is written at each boot and removed after 10 minutes of running. Pairing opens for 180 seconds at
+trust-centre keys in plain text, on a flash that is not encrypted. A boot marker is set at each
+boot and cleared after 10 minutes of running. It is kept in the NVS partition, not in `/data`, so
+that it never rewrites the directory that names the home's files; the same partition holds the
+witness that a home exists and that one was lost (see "Protects the home with a password"),
+and nothing else. It is erased
+only when ESP-IDF cannot use it as it is (no free page, or a newer format, at a first flash), and
+that boot opens nothing. A `/data/booting` file left by an older release is removed and not read. When
+the partition cannot be read or written, pairing does not open at boot. Pairing opens for 180 seconds at
 boot only when the reset is a power-on (power, or the USB bridge's reset) and no marker was there:
 a crash, a watchdog, a brown-out or a boot loop opens nothing and logs `pairing: not opened at
 boot (<reason>)`. The window is the home's pairing window; the image then only listens, and shows
@@ -627,7 +633,9 @@ gets `action` (category `action`, type `text`): the generic name of the command 
 `off`, `toggle`, `brightness_move_up`, `brightness_move_down`, `brightness_step_up`,
 `brightness_step_down`, `brightness_stop` or `recall_<scene>`; every command is a
 `device.data.updated` event, even the same one twice. The names of a model's own buttons
-are known for the models of the table (below); for any other remote they are not. A shutter (Window Covering `0x0102`) gets `position`
+are known for the models of the table (below); for any other remote they are not. A device with no order (a remote, a sensor) is sent nothing: the
+endpoint its messages come from is followed, and written only with the next change of the
+devices' definitions, so buttons on different endpoints rewrite no file. A shutter (Window Covering `0x0102`) gets `position`
 (shutter_position, %, 100 open, 0 closed: `100 - CurrentPositionLiftPercentage`; a lift above 100
 is dropped), reported at most every 1 s, at least every 300 s, on a change of 1. A thermostat
 (Thermostat `0x0201`) gets `local_temperature` (category temperature, °C: LocalTemperature, 0.01 °C
@@ -888,6 +896,15 @@ and a person at the box confirms (decisions D47 to D49).
   <reason>`), never read as "no account". A home from before this change has no `auth.json`: setup
   is required and nothing of the home is changed. The password and the tokens are never stored,
   logged, or sent but in the tokens' own answers.
+- **A lost home is said** (on the box). The box keeps outside `/data` a witness that it holds a
+  home (an account or a device), written only when that changes: set by a setup, cleared by a
+  factory reset, brought up to date after a restore. A start that finds the witness set and neither
+  `auth.json` nor `devices.json` logs `storage: the home was lost: ...`, `GET /api/v1/auth/status`
+  answers `{"setupRequired": true, "homeLost": true}` (`homeLost` is absent otherwise) and the
+  first-start screen says that the home's files are gone and advises to restore a backup. The first
+  account can still be made, which ends the warning; until then every start says it, whatever
+  devices joined meanwhile (the box keeps that verdict beside the witness). A box whose
+  whole flash is erased has no witness and says nothing.
 - **Other accounts** (spec 077, Sowel's users): up to 7 more, 8 in all, each `admin` or `standard`
   (Sowel's two roles), with the same bounds as the first. They are in `users.json` (`{"version":1,
   "owner": <the first account's id>, "users": [...]}`, at most 4 KiB, each entry Sowel's `User`
@@ -940,7 +957,8 @@ and a person at the box confirms (decisions D47 to D49).
   so the first account can be made from the home's network right after. The hotspot itself never
   serves `/auth/setup` (403 `Wi-Fi setup only`).
 - **Sowel's routes**, mirrored from `src/api/routes/auth.ts`. `GET /api/v1/auth/status` →
-  `{"setupRequired": <bool>}`. `POST /api/v1/auth/setup` `{username, password, displayName,
+  `{"setupRequired": <bool>}`, plus `homeLost: true` when the home was lost (see "A lost home is
+  said"). `POST /api/v1/auth/setup` `{username, password, displayName,
   language?}` → 201 with Sowel's `AuthTokens` (`accessToken`, `refreshToken`, `expiresIn` 900,
   `user` as Sowel's `User` with `role`, `preferences.language`, `enabled`, `lastLoginAt`,
   `createdAt`: login, setup and refresh answer the session's own account); an account already there is 403 `Setup already completed` (checked before the body),
@@ -2389,7 +2407,8 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
 `/assets/<file>`.
 
 - **First start and login**: the interface first reads `GET /auth/status`. With no account it shows
-  the **first-start screen** (Sowel's setup page): the Solite mark, "Create the first administrator account to get started.", user
+  the **first-start screen** (Sowel's setup page): the Solite mark, "Create the first administrator account to get started." (and, when the home was
+  lost, the warning of "A lost home is said"), user
   name, display name, password and confirmation; "Passwords do not match" and "At least 8
   characters" (8 to 128 characters, counted as the host counts them) are checked before sending;
   the host's refusal (for example the confirmation at the box) shows under the form; on success the

@@ -15,9 +15,26 @@ use crate::backup::{BackupState, BackupTicket};
 use crate::devices::Id;
 use crate::devices::Random;
 use crate::failure::{Failure, Outcome};
+use crate::flags::{Flag, Flags};
 use crate::live::{EngineEvent, Topic};
 use crate::settings::Settings;
 use crate::zones::ZoneUpdate;
+
+/// What `witness_due` found, written with the home's lock let go.
+pub(crate) struct WitnessDue {
+    flags: Arc<dyn Flags>,
+    exists: bool,
+    loss_over: bool,
+}
+
+impl WitnessDue {
+    pub(crate) fn write(&self) {
+        crate::flags::keep(&*self.flags, Flag::Home, self.exists);
+        if self.loss_over {
+            crate::flags::keep(&*self.flags, Flag::Lost, false);
+        }
+    }
+}
 
 /// The presence adapter the home holds: one, `NeverConfirmed` until the caller gives its own.
 pub(super) struct PresenceSlot(Box<dyn Presence>);
@@ -57,6 +74,40 @@ impl Home {
     /// True when there is no account: the API asks for the setup.
     pub fn setup_required(&self) -> bool {
         self.account.is_none()
+    }
+
+    /// True when the box holds a home worth a warning if its files vanish.
+    pub(crate) fn holds_home(&self) -> bool {
+        self.account.is_some() || !self.devices.list().is_empty()
+    }
+
+    /// The flags of the box (`flags::check_home`), and whether the home was lost.
+    pub(crate) fn set_witness(&mut self, flags: Arc<dyn Flags>, lost: bool) {
+        self.witness = Some(flags);
+        self.lost = lost;
+    }
+
+    /// True when the box had a home, its files are gone, and no account was made since.
+    pub fn home_lost(&self) -> bool {
+        self.lost && self.setup_required()
+    }
+
+    /// The flags to bring up to date: whether a home exists, and whether the verdict of a lost
+    /// one is over (never before `auth.json` holds the account that ends it). Nothing while lost.
+    pub(crate) fn witness_due(&self) -> Option<WitnessDue> {
+        let flags = self.witness.clone().filter(|_| !self.lost)?;
+        Some(WitnessDue {
+            flags,
+            exists: self.holds_home(),
+            loss_over: !self.auth_changed,
+        })
+    }
+
+    /// Brings the flags up to date, each written only when it changes.
+    pub(crate) fn keep_witness(&self) {
+        if let Some(due) = self.witness_due() {
+            due.write();
+        }
     }
 
     /// The account read from `auth.json` (`None`: no account).
@@ -208,6 +259,7 @@ impl Home {
         let user = account.user(None);
         self.account = Some(account);
         self.auth_changed = true;
+        self.lost = false;
         Ok(self.open_session(tokens, user, now, true))
     }
 
@@ -516,6 +568,7 @@ impl Home {
         self.delete_all_modes();
         self.remove_widgets_file();
         self.remove_users_file();
+        self.lost = false;
         self.remove_device_values_file();
         self.reset_energy();
         self.reset_history();

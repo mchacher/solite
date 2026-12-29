@@ -55,6 +55,7 @@
 # three instances' peak passes 75 % of the script memory limit, the four instances' peak passes the limit, the internal RAM minimum is under
 # 64 KB, the engine's stack keeps less than 4 KB unused, the `api` thread's less than 4 KB, or the
 # `script` thread's less than 2 KB (spec 099). The box's image is checked to carry no QuickJS.
+# The sim image opens the NVS partition and sets and reads back the box's flags (`flags check:`).
 # QEMU is always stopped, also on Ctrl-C.
 # Installs QEMU into firmware/.embuild/ at the first run (a download, like ESP-IDF's).
 set -e
@@ -379,6 +380,8 @@ while [ "$elapsed" -lt "$TIMEOUT" ]; do
     grep -a 'impacts check: ' "$LOG" | tail -n 1
     grep -a 'impacts: thread stack ' "$LOG" | tail -n 1
     REASON=$(fw_check_impacts_leak "$LOG") || show_failure "$REASON"
+    grep -a 'nvs: \|flags check: \|flags-open: thread stack\|flags-write: thread stack' "$LOG" | tail -n 4
+    REASON=$(fw_check_flags "$LOG") || show_failure "$REASON"
     grep -a 'recipes: script ' "$LOG" | tail -n 3
     grep -a 'script phase: ' "$LOG" | tail -n 2
     grep -a 'script sizes: ' "$LOG" | tail -n 2
