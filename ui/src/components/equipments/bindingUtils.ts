@@ -307,8 +307,9 @@ export function countPlanned(
   devices: readonly DeviceWithData[],
   equipmentType: string,
   candidateByDevice?: Readonly<Record<string, string>>,
+  readElsewhere?: ReadonlySet<string>,
 ): { data: number; orders: number } {
-  const all = planAll(devices, equipmentType, undefined, candidateByDevice);
+  const all = planAll(devices, equipmentType, { readElsewhere }, candidateByDevice);
   const data = all.filter((b) => b.kind === "data").length;
   return { data, orders: all.length - data };
 }

@@ -176,6 +176,28 @@ describe("DeviceSelector", () => {
     expect(screen.queryByText(/only 8 are bound/)).toBeNull();
   });
 
+  it("does not count what the plan leaves to another equipment", async () => {
+    const meter = deviceWithData("m", "Meter", [
+      ...Array.from({ length: 7 }, (_, i): [string, "generic"] => [`k${i}`, "generic"]),
+      ["power", "power"],
+      ["energy", "energy"],
+    ]);
+    await setup("heater", [meter], ["m"]);
+    expect(screen.getByText("These devices give 9 values; only 8 are bound")).toBeTruthy();
+    cleanup();
+    render(
+      <DeviceSelector
+        equipmentType="heater"
+        selectedDeviceIds={["m"]}
+        onSelectionChange={vi.fn()}
+        readElsewhere={new Set(meter.data.filter((d) => d.key === "energy").map((d) => d.id))}
+      />,
+    );
+    await loaded();
+    expect((screen.getByLabelText("Meter") as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByText(/only 8 are bound/)).toBeNull();
+  });
+
   it("does not count what the type does not use: a voltage is no value for a sensor", async () => {
     const many = deviceWithData(
       "big",

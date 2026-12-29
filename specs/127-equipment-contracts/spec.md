@@ -100,12 +100,21 @@ Points 3 to 5 and this rule are Sowel's (its lot 3).
 `voltage` and `current` stay by hand on the other types. The box records 32 series in all (D145): two
 more on each plug would push out a temperature. Sowel has no such bound.
 
-### R4: a meter keeps its place
+### R4: a counter is never erased to make room
 
-The box counts the energy of 5 equipments (D121). Now that a plug and a light come with `energy`, five of
-them could take every place before the meter of the house is made. An energy meter, a main meter or a
-production meter that finds no place takes the one of the last light, relay, pump, ventilation or
-thermostat counted. Between the types that could already be counted, nothing changes.
+The box counts the energy of 5 equipments (D121), and their totals are kept nowhere else: `energy` is not in
+the history.
+
+1. An equipment that is counted stays counted, whatever is made, changed or started after it. A main
+   meter no longer takes the place of another meter (it did since D121).
+2. The types that gain an `energy` beside their job (the lights, `heater`, `water_valve`, `pool_pump`, `vmc`,
+   `thermostat`) leave two places free, for the main meter and the production meter: a home has one of
+   each at most. A place taken by one of them is no longer kept. A `switch`, a `water_heater`, an `appliance`
+   and an `energy_meter` take any free place, as before.
+3. An equipment without a place keeps its bindings and its live values. It takes the next place that is free
+   for it, at 0.
+
+The first start after the update changes no counter and writes nothing.
 
 ### R5: `opening_state` is understood
 
@@ -137,8 +146,10 @@ box does not have, and one that differs, is a row of `docs/sowel-subset.md` with
 - [x] AC3: every binding planned before R3 is still planned after it, under the same alias, but the motor's
   order of a shutter module on a heater, a water heater or a water valve.
 - [x] AC4: a relay with two outputs gives its power to no single-output equipment, on both sides.
-- [x] AC5: a sixth meter takes the place of a plug, never the reverse.
+- [x] AC5: with five equipments counted, whatever their types, a sixth meter waits: at the first start on an
+  older file, when it is made and at a later change. The five totals and the file do not change.
 - [x] AC6: a gate reads the same with `opening_state` as with `gate_state`, and a door binds its word under both.
 - [x] AC7: a category changed in a contract makes the contract test fail.
 - [x] AC8: the firmware and the interface stay within their budgets; the figures are in the plan.
 - [x] AC9: a heater on a relay has no power; a light on a relay that a meter reads has none either.
+- [x] AC10: a fourth light waits while there is no main and no production meter; both find a place.

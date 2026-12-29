@@ -31,7 +31,10 @@ of the engine's memory does not move.
 | rules, bindingUtils | The `state` order of a motor, on a heater | Not bound |
 | propose, bindingUtils | A device that measures and takes no command | Nothing for a plug or a shutter |
 | propose | A door's word by the category `opening_state` | Bound as `state` |
-| energy_counters | Five places taken, a meter made; then a plug | The last light gives its place; the plug has none |
+| energy_counters | An older file with five counters, a sixth meter waiting, 14 mixes of types | The same totals, nothing to write |
+| energy_counters | Five places taken, a meter made, then other changes | The five totals stay |
+| energy_counters | Each type asks for the fourth place; four lights, then the meters of the house | A light waits, the house's meters do not |
+| DeviceSelector | A meter whose energy another equipment reads | Its count is the plan's |
 | gate-state | `opening_state`, any case | The state of `gate_state` |
 | sowel_contract | A role moved, added, or a stale or silent row | A failure that names the type and the role |
 

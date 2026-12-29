@@ -11,7 +11,8 @@
 - The power of a channel type is not in its channels (`candidates.rs`): `plan` adds the device's own
   readings of the contract (`own_key`) when the device has one channel, and leaves them out of a
   one-output type when it has several.
-- `energy/mod.rs`: `reconcile` picks the meter that gives its place by the type (`gives_way`).
+- `energy/mod.rs`: `reconcile` displaces no meter; `HOUSE_METER_PLACES` (2) are left by the types whose
+  contract has an `own_use` role.
 - `gate-state.ts` reads a gate's state under both names; the end-state word of a door is also told by the
   category `opening_state`, in the core and in the interface. Nothing else reads these categories: a pool cover is
   drawn from its position.

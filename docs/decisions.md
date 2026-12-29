@@ -2740,7 +2740,8 @@ for them, at most once a minute per meter and at each hour.
   4 KB sector, no directory or allocation-table write. The Mac host keeps a plain file. The
   counters are not in the backup archive: a restore keeps the box's counters of the equipments the
   restored home still has; a factory reset removes them. The first five meters keep their place;
-  only a main meter takes one, from the meter tracked last that is neither main nor production.
+  only a main meter takes one, from the meter tracked last that is neither main nor production
+  (until D161: no meter is displaced).
 - **Deviation from Sowel**: Sowel sums its stored points per period and caps nothing; it also enrols
   a power-only submeter and an `energy_meter` with no binding (086f covers the first); it debounces
   its events 5 s after each `energy` event. `lastUpdated` is `now` as Sowel's, `null` before the
@@ -3851,9 +3852,10 @@ states and no order (issue 234).
 - **Checked by**: `crates/core/tests/binding_plans.rs`, `crates/core/tests/rules.rs`,
   `ui/src/lib/binding-plans.test.ts`.
 
-## D161: A new equipment binds the readings of its device that count it alone, and a meter keeps its place
+## D161: A new equipment binds the readings of its device that count it alone, and no counter is erased for another (amends D121)
 
-- **Date**: 2026-12-28 (spec 127; Sowel's spec 271, FR2), decided in autonomy.
+- **Date**: 2026-12-28 (spec 127; Sowel's spec 271, FR2), decided in autonomy; the energy places on
+  2026-12-29, after the review.
 - **Context**: a plug or a light on a metering relay did not show its power, a shutter not its battery.
   Sowel binds them on new equipments. The box has bounds Sowel has not: 5 energy meters (D121) and 32
   history series (D145).
@@ -3864,12 +3866,21 @@ states and no order (issue 234).
   is not to measure leaves out the power and energy of a device when another equipment reads one of them.
   An order with a category other than an on/off is told by it, not by its key. These rules are those of
   Sowel's `binding-plan.ts`. `voltage` and `current` are bound on the main
-  and the production meter only, whose number is one each. A meter made on purpose that finds no
-  place takes that of the last light, relay, pump, ventilation, valve or thermostat counted; the types that
-  could already be counted by a rule keep the order of D121.
+  and the production meter only, whose number is one each.
+- **The five energy places**: an equipment that is counted is never displaced, so D121's precedence of the
+  main meter goes. The types that have an `energy` beside their job leave two places
+  (`HOUSE_METER_PLACES`), less those the main and the production meter hold: a home has one of each at
+  most. An equipment already counted keeps its place, whatever its type.
+- **Why**: a total is kept in `energy.json` alone. A meter that took the place of another erased its hour, day,
+  month and year for good, and going back one version did not bring them back; at the first start after
+  the update it could do so with nothing changed by the owner.
 - **Alternatives**: `voltage` and `current` on every type, as Sowel (two more series for each plug, and the
   33rd is not recorded); no `energy` on the relays (the figure Sowel shows for them, missing); the readings given
-  to the first equipment of the relay (each output would show the watts of both).
+  to the first equipment of the relay (each output would show the watts of both). For
+  the places: a meter displaces the last light or relay counted (the first form of this change; it erased a
+  total); no places kept (five lights, and the main meter waits); more places (each is memory and
+  file, D121). With five relays or meters counted, a main meter made after them waits: its owner frees a place
+  by removing an `energy` binding.
 - **Compatibility**: the categories sent are known to every Sowel that attaches a box. `gate_state` and
   `cover_state` are still sent, and `opening_state` is read: a box and the interface in a browser's cache
   can be one version apart.
