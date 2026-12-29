@@ -387,8 +387,9 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
     }
 
     /// Sends what is due, gives up on what waited long enough, and sends the state reads. Called
-    /// by every poll.
-    pub(super) fn drive_commands(&mut self, wide: bool) -> Result<(), RadioError> {
+    /// by every poll. A radio error here is the outcome of the command it met, never the poll's: a
+    /// link that died is the error of the next poll.
+    pub(super) fn drive_commands(&mut self, wide: bool) {
         let mut index = 0;
         while index < self.commands.in_flight.len() {
             let now = (self.now)();
@@ -483,10 +484,13 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                 sequence: 0,
             };
             let request = zcl::read_attributes_request(tsn, &read.attributes[..read.count]);
-            // Best effort: a read the radio refuses is dropped, the device reports on its own
-            // or the next order reads again.
-            self.send_to_device(wide, read.nwk, &aps, tsn, &request)?;
+            // Best effort: a read the radio refuses or fails to send is dropped, the device reports
+            // on its own or the next order reads again. The reads behind a failed one wait for the
+            // next poll, which is the one to say that the link is dead.
+            if let Err(e) = self.send_to_device(wide, read.nwk, &aps, tsn, &request) {
+                log::warn!("a device's state was not read back: {e}");
+                break;
+            }
         }
-        Ok(())
     }
 }

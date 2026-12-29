@@ -174,7 +174,12 @@
 //! - `home/events.rs::MAX_TEXT_BYTES`: a second queue, held alive, of 128 events whose text is
 //!   cut at 32 bytes (no measure carries a text, so the home's own queue never holds one).
 //! - `orders/queue.rs::MAX_ORDERS`: 2 orders of the API waiting in the queue.
-//! - `orders/queue.rs::MAX_UNATTENDED`: 32 orders of the core waiting, 16 commands each.
+//! - `orders/queue.rs::MAX_UNATTENDED`: 32 orders of the core waiting, each with the most a recipe
+//!   gives: 2 commands (an equipment has one order binding per alias, and a ventilation's `speed`
+//!   commands its two relays), an alias of `MAX_ALIAS_CHARS`, the value `ON` (not counted: a mode's
+//!   value may be a text padded up to `MAX_ACTION_VALUE_BYTES`). The failed orders whose line is not
+//!   in the recipe's log yet, and the orders being sent, take their places in the same 32.
+//! - `orders/queue.rs::MAX_WAIT_MS`: a time, no memory.
 //! - `orders/zone.rs::MAX_ZONE_ORDER_TARGETS`: 32 targets of a zone order (an id, an alias and a value
 //!   each, about 100 bytes), held for the request only, so under the HTTP worker's transient use.
 //! - `live/mod.rs::MAX_CLIENTS`: 4 page clients connected; a 5th page is refused.
@@ -306,8 +311,8 @@ use std::sync::Mutex;
 
 use solite_core::engine::HistorySaver;
 use solite_core::equipments::{
-    Alias, Extras, Field, MAX_BINDINGS, MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES, MAX_ID_CHARS,
-    Piece, RawObject,
+    Alias, Extras, Field, MAX_ALIAS_CHARS, MAX_BINDINGS, MAX_EXTRAS_BYTES, MAX_EXTRAS_TOTAL_BYTES,
+    MAX_ID_CHARS, Piece, RawObject,
 };
 use solite_core::history::MAX_HISTORY_SERIES;
 use solite_core::home::events::{Event, EventQueue, EventValue, MAX_EVENTS, MAX_TEXT_BYTES};
@@ -345,7 +350,8 @@ const HTTP_WORKERS: usize = 4;
 /// inbox 64, the callbacks 16, the ASH pending 8 and delivered 8, the one being read) with their
 /// 24-byte headers, about 24 KB; the coordinator's records (32 devices in pairing, 64 addresses,
 /// 64 activities, 32 answered, 32 ignored) about 15 KB; the commands (8 in flight, 16 results, 16
-/// reads, 64 routes) about 5 KB. Rounded up to 48 KB.
+/// reads, 64 routes) about 5 KB; what the runner adds to the orders being sent (8 records of 300
+/// bytes, 8 commands' outcomes) under 3 KB. Rounded up to 48 KB.
 const RADIO_ESTIMATE_BYTES: usize = 48 * 1024;
 /// The recipe installs (spec 042), by arithmetic: the catalogue's 32 KB body while it is parsed and
 /// its 32 entries held (about 48 KB), one job's signed file and source (64 KB), the refused
@@ -754,17 +760,22 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         Some(Event::Equipment { value: EventValue::Text(t), .. }) if t.len() == MAX_TEXT_BYTES
     ));
 
-    // The queue of orders: the API's and the core's, full. 16 commands for each.
-    let order = |alias: &str| OrderRequest {
-        equipment: Id::from_random([1; 16]),
-        alias: alias.into(),
+    // The queue of orders: the API's and the core's, full, each with the most an order holds: two
+    // commands (an alias is bound once in an equipment, so an order has one command, and a
+    // ventilation's `speed` two) and an alias of the most characters. The recipe's texts are the ones
+    // of its entry in the engine, shared as `NativeHost` shares them.
+    let (recipe_name, recipe_id): (std::sync::Arc<str>, std::sync::Arc<str>) =
+        ("Motion light".into(), "motion-light".into());
+    let order = |equipment: u8| OrderRequest {
+        equipment: Id::from_random([equipment; 16]),
+        alias: "a".repeat(MAX_ALIAS_CHARS),
         value: json!("ON"),
         source: Some(OrderSource::Recipe {
             instance_id: Id::from_random([2; 16]),
-            recipe_name: "Motion light".into(),
-            recipe_id: "motion-light".into(),
+            recipe_name: recipe_name.clone(),
+            recipe_id: recipe_id.clone(),
         }),
-        commands: (0..16)
+        commands: (0..2)
             .map(|i| DeviceCommand {
                 eui64: eui(i),
                 nwk: Some(0x1234),
@@ -775,15 +786,23 @@ fn the_engine_with_every_bound_at_its_maximum_stays_under_its_ceiling() {
         ordered: None,
     };
     let queue = home.orders();
+    // The recipes queued smaller orders of their own: they leave their places.
+    while queue.take(T0).is_some() {}
+    assert!(queue.is_empty());
     let mut waits = Vec::new();
     for _ in 0..MAX_API_ORDERS {
-        waits.push(queue.push_waited(order("state"), T0).expect("room"));
+        waits.push(queue.push_waited(order(1), T0).expect("room"));
     }
-    // The recipes already queued orders of their own: the queue is filled up to its bound.
-    while queue.push_unattended(order("state"), T0).is_ok() {}
+    // Each for another equipment: a second one for the same alias would replace the first.
+    for n in 0..MAX_UNATTENDED {
+        let equipment = u8::try_from(n).expect("a small number") + 10;
+        queue
+            .push_unattended(order(equipment), T0)
+            .expect("a free place");
+    }
     assert_eq!(queue.unattended_len(), MAX_UNATTENDED);
     assert!(
-        queue.push_waited(order("state"), T0).is_err(),
+        queue.push_waited(order(1), T0).is_err(),
         "a third order of the API"
     );
 

@@ -4,7 +4,7 @@ mod support;
 
 use serde_json::json;
 use solite_core::devices::Id;
-use solite_core::orders::MAX_UNATTENDED;
+use solite_core::orders::{MAX_UNATTENDED, OrderRequest, prepare};
 use solite_core::radio::zcl::Command;
 use solite_core::recipes::native::{NativeHost, RecipeName};
 use solite_recipe_sdk::{EventValue, Host, Level, OrderStatus};
@@ -108,14 +108,26 @@ fn an_order_is_sent_through_the_one_binding_it_names_and_each_refusal_has_its_st
     );
     drop(host);
     assert_eq!(rig.sent(), [Command::On]);
-    // The queue of recipe orders is full after MAX_UNATTENDED: the next is dropped.
+    // The same order given again takes the place of the one that waits.
     let host = NativeHost::new(&rig.home, Id::ROOT_ZONE, &recipe, rig.now, rig.now);
-    for _ in 0..MAX_UNATTENDED {
+    for value in ["OFF", "ON", "OFF"] {
         assert_eq!(
-            host.order(&g.light, &binding, &json!("OFF")),
+            host.order(&g.light, &binding, &json!(value)),
             OrderStatus::Sent
         );
     }
+    drop(host);
+    assert_eq!(rig.sent(), [Command::Off]);
+    // The queue of recipe orders is full after MAX_UNATTENDED: the next is dropped.
+    let order = prepare(&rig.home, &g.light, "state", &json!("OFF")).unwrap();
+    for n in 0..MAX_UNATTENDED {
+        let other = OrderRequest {
+            alias: format!("state_{n}"),
+            ..order.clone()
+        };
+        rig.home.orders().push_unattended(other, rig.now).unwrap();
+    }
+    let host = NativeHost::new(&rig.home, Id::ROOT_ZONE, &recipe, rig.now, rig.now);
     assert_eq!(
         host.order(&g.light, &binding, &json!("OFF")),
         OrderStatus::QueueFull
@@ -186,7 +198,6 @@ fn a_recipe_orders_low_and_high_by_binding_unprotected_and_never_through_prepare
     drop(host);
     let mut requests = Vec::new();
     while let Some(queued) = rig.home.orders().take(rig.now) {
-        rig.home.orders().done();
         requests.push(queued.request);
     }
     assert_eq!(requests.len(), 2);

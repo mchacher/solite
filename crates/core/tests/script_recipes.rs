@@ -2125,14 +2125,15 @@ fn eight_instances_of_a_script_recipe_stay_within_its_memory() {
 #[test]
 fn three_instances_starting_send_48_orders_and_the_queue_keeps_32() {
     let (mut rig, g) = loaded(CASES);
-    let lights: Vec<String> = (0..16)
+    let lights: Vec<String> = (0..48)
         .map(|n| {
             let relay = rig.relay(0x80 + n);
             rig.equipment(&format!("Light {n}"), "light_onoff", &g.zone, &[&relay])
         })
         .collect();
-    let ids: Vec<String> = (0..3)
-        .map(|_| {
+    let ids: Vec<String> = lights
+        .chunks(16)
+        .map(|lights| {
             created(
                 &mut rig,
                 "cases",
@@ -2146,6 +2147,23 @@ fn three_instances_starting_send_48_orders_and_the_queue_keeps_32() {
     assert!(refused[2].starts_with("refused 16"), "{refused:?}");
     assert!(refused[2].contains("queue full"));
     assert_eq!(rig.sent().len(), 32);
+}
+
+#[test]
+fn three_instances_starting_on_the_same_lights_leave_one_order_per_light() {
+    let (mut rig, g) = loaded(CASES);
+    let lights: Vec<String> = (0..16)
+        .map(|n| {
+            let relay = rig.relay(0x80 + n);
+            rig.equipment(&format!("Light {n}"), "light_onoff", &g.zone, &[&relay])
+        })
+        .collect();
+    for _ in 0..3 {
+        let params = json!({"zone": g.zone, "lights": lights, "case": "orders"});
+        let id = created(&mut rig, "cases", params);
+        assert!(rig.messages(&id)[1].starts_with("refused 0"));
+    }
+    assert_eq!(rig.sent().len(), 16, "the newest order of each light");
 }
 
 #[test]

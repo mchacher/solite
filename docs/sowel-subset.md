@@ -110,7 +110,7 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 | `equipment.data.changed` | A bound measure |
 | `equipment.status.changed` | Equipment status |
 | `equipment.order.executed` | An order answered; the steps of a ventilation's `speed` carry `partOf`, a summary `composite` (spec 094) |
-| `equipment.order.failed` | An order failed |
+| `equipment.order.failed` | An order failed (never sent again, see "Deviations") |
 | `recipe.instance.created` | Recipe routes |
 | `recipe.instance.removed` | Recipe routes |
 | `recipe.instance.started` | Recipe routes |
@@ -447,6 +447,15 @@ outputs; the equipment form's picker does not hide a channel already bound (Sowe
 one output of such a relay, with the same picker, where Sowel's heater takes every point of the
 device and its valve is key-driven (D148); a `water_heater` binds one output and its data alone,
 as Sowel's (D155).
+
+Differences of behaviour in the orders that fail (Sowel's `order-confirmation-tracker.ts` and
+`order-repeat.ts`), none a new name: an order counts as failed when the device does not acknowledge it
+(Sowel: when the bound reading does not take the ordered value within 30 s), with
+`equipment.order.failed` and a line in the recipe's log, no `equipment.order.unconfirmed`,
+`equipment.order.outcome` nor alarm; it is never sent again (Sowel sends it once more when the device
+goes from offline to online within the hour, but for the equipments of a linked box): a lamp put back on
+at its wall switch comes back exactly as after a power cut, and would be switched off at the person who
+has just turned it on.
 
 Differences of value in the authentication (D47 to D49, D105), none a new name: up to 8 accounts
 (see **Users**; no API token, no MFA: `trustedDeviceToken` is accepted and ignored); `preferences`

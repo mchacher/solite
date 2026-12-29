@@ -385,7 +385,7 @@ enum State {
     Idle,
     Resetting { since: u64 },
     Connected,
-    Failed,
+    Failed(AshFailure),
 }
 
 #[derive(Debug)]
@@ -436,6 +436,14 @@ impl Session {
 
     pub fn is_connected(&self) -> bool {
         matches!(self.state, State::Connected)
+    }
+
+    /// Why the link failed, until the next `reset`: from then on nothing is sent nor received.
+    pub fn failure(&self) -> Option<&AshFailure> {
+        match &self.state {
+            State::Failed(failure) => Some(failure),
+            _ => None,
+        }
     }
 
     /// Starts (or restarts) the link: returns the RST bytes to write.
@@ -495,7 +503,7 @@ impl Session {
     }
 
     fn fail(&mut self, failure: AshFailure, out: &mut Output) {
-        self.state = State::Failed;
+        self.state = State::Failed(failure.clone());
         self.in_flight = None;
         self.pending.clear();
         out.events.push(Event::Failed(failure));
@@ -525,7 +533,7 @@ impl Session {
 
     fn on_frame(&mut self, frame: AshFrame, now: u64, out: &mut Output) {
         match (&self.state, frame) {
-            (State::Idle | State::Failed, _) => {}
+            (State::Idle | State::Failed(_), _) => {}
             // While resetting, the only frame that counts is the RSTACK of our own reset
             // (version 2, software reset); a power-on RSTACK or an ERROR is stale.
             (
@@ -662,7 +670,7 @@ impl Session {
                     }
                 }
             }
-            State::Idle | State::Failed => {}
+            State::Idle | State::Failed(_) => {}
         }
         out
     }

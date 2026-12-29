@@ -1,76 +1,103 @@
-//! Sends the orders of the queue through the radio, one at a time, between the radio's polls: the
-//! devices of an order are sent in parallel (at most `MAX_COMMANDS` in flight), the answers are
-//! collected as they come, and the order is answered when every device has answered or failed,
-//! unless the request is ordered (spec 094, a ventilation's `speed`): its commands are then sent
-//! one after the other, the next only when the previous was acknowledged, and the first failure
-//! ends the order. The radio keeps receiving other frames meanwhile.
-
-use std::collections::VecDeque;
+//! Sends the orders of the queue through the radio, several at once, between the radio's polls: a
+//! device that does not answer holds back the orders to itself only. The orders to one device go
+//! one after the other, in their order. The devices of an order are sent in parallel (at most
+//! `MAX_COMMANDS` commands in flight in all, `CORE_COMMANDS` of them for the core's orders), the
+//! answers are collected as they come, and the order is answered when every device has answered or
+//! failed, unless the request is ordered (spec 094, a ventilation's `speed`): its commands are then
+//! sent one after the other, the next only when the previous was acknowledged, and the first
+//! failure ends the order. The radio keeps receiving other frames meanwhile.
 
 use serde_json::Value;
 
-use super::{
-    DeviceCommand, OrderQueue, OrderReply, OrderRequest, OrderResult, OrderSource, OrderedSteps,
+use super::note::Why;
+use super::queue::{Seat, waits_for};
+use super::{DEADLINE_MS, MAX_ORDERS, OrderQueue, OrderReply, OrderRequest, OrderResult, Queued};
+use crate::radio::{
+    CommandFailure, CommandHandle, CommandTarget, MAX_COMMANDS, Radio, RadioTransport,
 };
-use crate::devices::Id;
-use crate::radio::{CommandHandle, CommandTarget, MAX_COMMANDS, Radio, RadioTransport};
 
-/// The order being sent.
+/// Commands in flight at once for the orders of the core: the rest of `MAX_COMMANDS`, one for each
+/// order of the API, so that silent devices never make a person wait.
+const CORE_COMMANDS: usize = MAX_COMMANDS - MAX_ORDERS;
+
+/// An order being sent.
 struct Active {
-    /// What the outcome event says of the order.
-    equipment: Id,
-    alias: String,
-    value: Value,
-    source: Option<OrderSource>,
+    /// What the outcome event says of the order, and its commands, in the order they are sent.
+    request: OrderRequest,
     reply: Option<OrderReply>,
     /// On the queue's monotonic clock, in milliseconds.
     deadline: u64,
-    /// Commands not sent yet, with their place in the order; at most the order's devices.
-    pending: VecDeque<(usize, DeviceCommand)>,
+    seat: Seat,
+    /// The steps do not account for the commands: nothing is sent, the order fails.
+    invalid: bool,
+    /// The place of the next command to send; past the last one when nothing more is to be sent.
+    next: usize,
     /// At most `MAX_COMMANDS`.
     in_flight: Vec<(CommandHandle, usize)>,
-    /// One outcome per device, in the order of the order's commands.
-    outcomes: Vec<Option<Result<(), String>>>,
-    /// The steps of an ordered request; `None` for the others.
-    steps: Option<OrderedSteps>,
+    /// One outcome per command, in their order.
+    outcomes: Vec<Option<Result<(), CommandFailure>>>,
     /// Ordered: how many steps, from the first, are complete and were reported.
     steps_reported: usize,
 }
 
 impl Active {
-    fn finished(&self) -> bool {
-        self.pending.is_empty() && self.in_flight.is_empty()
+    fn new(queued: Queued) -> Self {
+        let request = queued.request;
+        // The steps must account for the commands exactly; else nothing is sent and the order fails
+        // (a builder's mistake, never a panic in the radio loop).
+        let invalid = request.ordered.as_ref().is_some_and(|steps| {
+            let steps = steps.as_slice().iter();
+            let counted: usize = steps.map(|s| usize::from(s.commands)).sum();
+            counted != request.commands.len()
+        });
+        if invalid {
+            log::error!("ordered request whose steps do not match its commands");
+        }
+        Active {
+            reply: queued.reply,
+            deadline: queued.deadline,
+            seat: queued.seat,
+            invalid,
+            next: if invalid { request.commands.len() } else { 0 },
+            in_flight: Vec::new(),
+            outcomes: vec![None; request.commands.len()],
+            steps_reported: 0,
+            request,
+        }
     }
 
-    /// Done when at least one device took it; else the last failure's reason, as Sowel's
-    /// `lastError`. An order without a device to reach is done (Sowel skips a missing device).
-    fn result(&self) -> OrderResult {
-        if self.steps.is_some() {
+    fn finished(&self) -> bool {
+        self.next >= self.request.commands.len() && self.in_flight.is_empty()
+    }
+
+    fn waiter_gone(&self) -> bool {
+        self.reply.as_ref().is_some_and(OrderReply::waiter_gone)
+    }
+
+    /// Done when at least one device took it; else the last failure, as Sowel's `lastError`. An
+    /// order without a device to reach is done (Sowel skips a missing device).
+    fn result(&self) -> Result<(), CommandFailure> {
+        if self.request.ordered.is_some() {
             return self.ordered_result();
         }
         if self.outcomes.is_empty() || self.outcomes.iter().flatten().any(Result::is_ok) {
             return Ok(());
         }
-        let last = self
-            .outcomes
-            .iter()
-            .rev()
-            .flatten()
-            .find_map(|o| o.clone().err());
-        Err(last.unwrap_or_else(|| "device did not answer".to_string()))
+        let mut failures = self.outcomes.iter().rev().flatten();
+        Err(failures
+            .find_map(|o| o.clone().err())
+            .unwrap_or(CommandFailure::NoAnswer))
     }
-}
 
-impl Active {
     /// An ordered request: done only when every command succeeded (none at all is done); else
     /// the reason of the first failure. A command that was never sent (the deadline, nobody
     /// waiting, a failure before it) is a failure: `device did not answer`.
-    fn ordered_result(&self) -> OrderResult {
+    fn ordered_result(&self) -> Result<(), CommandFailure> {
         for outcome in &self.outcomes {
             match outcome {
                 Some(Ok(())) => {}
                 Some(Err(reason)) => return Err(reason.clone()),
-                None => return Err("device did not answer".to_string()),
+                None => return Err(CommandFailure::NoAnswer),
             }
         }
         Ok(())
@@ -78,16 +105,12 @@ impl Active {
 
     /// The index of the step in progress: the first with a command not answered Ok.
     fn failed_step(&self) -> Option<usize> {
-        let steps = self.steps.as_ref()?.as_slice();
+        let steps = self.request.ordered.as_ref()?.as_slice();
         let mut first = 0;
         for (index, step) in steps.iter().enumerate() {
             let range = first..first + usize::from(step.commands);
             // A range the outcomes do not have is a step that cannot be complete.
-            if !self
-                .outcomes
-                .get(range)
-                .is_some_and(|outcomes| outcomes.iter().all(|o| matches!(o, Some(Ok(())))))
-            {
+            if !self.step_done(range) {
                 return Some(index);
             }
             first += usize::from(step.commands);
@@ -95,9 +118,15 @@ impl Active {
         None
     }
 
+    fn step_done(&self, range: std::ops::Range<usize>) -> bool {
+        self.outcomes
+            .get(range)
+            .is_some_and(|outcomes| outcomes.iter().all(|o| matches!(o, Some(Ok(())))))
+    }
+
     /// True when a command of the step was sent and failed: a step never sent has no event.
     fn step_was_sent(&self, index: usize) -> bool {
-        let Some(steps) = &self.steps else {
+        let Some(steps) = &self.request.ordered else {
             return false;
         };
         let steps = steps.as_slice();
@@ -116,13 +145,154 @@ impl Active {
     fn has_failed(&self) -> bool {
         self.outcomes.iter().any(|o| matches!(o, Some(Err(_))))
     }
+
+    /// Ordered: tells the steps whose commands all succeeded, as they complete.
+    fn report_steps(&mut self, queue: &OrderQueue) {
+        let Some(steps) = self.request.ordered.clone() else {
+            return;
+        };
+        let steps = steps.as_slice();
+        let mut first: usize = steps
+            .iter()
+            .take(self.steps_reported)
+            .map(|s| usize::from(s.commands))
+            .sum();
+        while let Some(step) = steps.get(self.steps_reported) {
+            if !self.step_done(first..first + usize::from(step.commands)) {
+                break;
+            }
+            // A step with no command (its devices are gone) is done, and silent.
+            if step.commands > 0 {
+                queue.report_step(
+                    self.request.equipment,
+                    step.alias(),
+                    Value::Bool(step.value),
+                    &self.request.source,
+                    Some("speed"),
+                    false,
+                );
+            }
+            first += usize::from(step.commands);
+            self.steps_reported += 1;
+        }
+    }
+
+    /// Tells the steps that are done and sends what can be sent; `core` is how many commands of the
+    /// core's orders are in flight.
+    fn advance<T: RadioTransport, C: FnMut() -> u64>(
+        &mut self,
+        radio: &mut Radio<T, C>,
+        queue: &OrderQueue,
+        now: u64,
+        mut core: usize,
+    ) {
+        self.report_steps(queue);
+        let ordered = self.request.ordered.is_some();
+        // The time of the whole order: somebody waits for its end, or its steps share it. The
+        // others give each command its own time, so that none is lost to a silent one before it.
+        let shared = ordered || self.seat.is_http();
+        // Nobody waits any more, or the time is up: what was not sent is not sent. An ordered
+        // request that failed sends nothing more either.
+        if self.waiter_gone() || (shared && now >= self.deadline) || (ordered && self.has_failed())
+        {
+            self.next = self.request.commands.len();
+        }
+        // Ordered: one command at a time, the next only when the previous was answered.
+        let limit = if ordered { 1 } else { MAX_COMMANDS };
+        while self.in_flight.len() < limit
+            && radio.commands_in_flight() < MAX_COMMANDS
+            && (self.seat.is_http() || core < CORE_COMMANDS)
+            && let Some(command) = self.request.commands.get(self.next)
+        {
+            let place = self.next;
+            self.next += 1;
+            let target = CommandTarget {
+                eui64: command.eui64,
+                nwk: command.nwk,
+                endpoint: command.endpoint,
+            };
+            let remaining = if shared {
+                self.deadline.saturating_sub(now)
+            } else {
+                DEADLINE_MS
+            };
+            match radio.send_command(target, command.command, remaining) {
+                Ok(handle) => {
+                    self.in_flight.push((handle, place));
+                    core += 1;
+                }
+                Err(error) => {
+                    if let Some(slot) = self.outcomes.get_mut(place) {
+                        *slot = Some(Err(CommandFailure::Radio(error.to_string())));
+                    }
+                    if ordered {
+                        self.next = self.request.commands.len();
+                    }
+                }
+            }
+        }
+    }
+
+    /// The order is over: told to the clients, answered, its place given back, and its
+    /// failure left to the queue for the recipe's log.
+    fn end(mut self) {
+        let queue = self.seat.queue().clone();
+        let result = self.result();
+        let failed = result.as_ref().err().map(Why::from);
+        let told: OrderResult = if self.invalid {
+            Err("Invalid ordered request".to_string())
+        } else {
+            result.map_err(|failure| failure.to_string())
+        };
+        if self.request.ordered.is_some() {
+            finish_ordered(&queue, &self, &told);
+        } else {
+            queue.report(
+                self.request.equipment,
+                &self.request.alias,
+                &self.request.value,
+                &self.request.source,
+                &told,
+            );
+            // The home marks a gate that was pressed: only a success, on the alias `command`.
+            if told.is_ok() && self.request.alias == "command" {
+                queue.note_command_done(self.request.equipment);
+            }
+        }
+        if let Some(reply) = self.reply.take() {
+            reply.send(told);
+        }
+        OrderQueue::finished(self.seat, self.request, failed);
+    }
+
+    /// The radio loop ends with this order on the way: what was sent has no answer.
+    fn abandon(mut self) {
+        for (_, place) in std::mem::take(&mut self.in_flight) {
+            if let Some(slot) = self.outcomes.get_mut(place) {
+                *slot = Some(Err(CommandFailure::Radio(
+                    "stopped before the device answered".to_string(),
+                )));
+            }
+        }
+        self.end();
+    }
 }
 
 /// Takes orders from the queue and sends them; the host's radio loop calls `step` after each
-/// poll.
+/// poll. Dropped with orders on the way (the radio failed, the loop stops), it ends them: their
+/// waiters are answered, the clients told, their places given back.
 #[derive(Default)]
 pub struct OrderRunner {
-    active: Option<Active>,
+    /// At most `MAX_COMMANDS`; their requests are counted in the queue's bounds.
+    active: Vec<Active>,
+}
+
+impl Drop for OrderRunner {
+    fn drop(&mut self) {
+        for active in self.active.drain(..) {
+            active.abandon();
+        }
+    }
 }
 
 impl OrderRunner {
@@ -132,160 +302,64 @@ impl OrderRunner {
 
     /// True while an order is being sent.
     pub fn busy(&self) -> bool {
-        self.active.is_some()
+        !self.active.is_empty()
     }
 
-    /// Collects the answers, sends what can be sent, answers a finished order and takes the next
-    /// one. `now` is the queue's clock (monotonic milliseconds).
+    /// Commands in flight of the core's orders.
+    fn core_commands(&self) -> usize {
+        self.active
+            .iter()
+            .filter(|a| !a.seat.is_http())
+            .map(|a| a.in_flight.len())
+            .sum()
+    }
+
+    /// Collects the answers, sends what can be sent, answers the finished orders and takes the next
+    /// ones. `now` is the queue's clock (monotonic milliseconds).
     pub fn step<T: RadioTransport, C: FnMut() -> u64>(
         &mut self,
         radio: &mut Radio<T, C>,
         queue: &OrderQueue,
         now: u64,
     ) {
-        if self.active.is_none()
-            && let Some(queued) = queue.take(now)
-        {
-            let OrderRequest {
-                equipment,
-                alias,
-                value,
-                source,
-                commands,
-                ordered,
-            } = queued.request;
-            let mut outcomes = vec![None; commands.len()];
-            let mut pending: VecDeque<(usize, DeviceCommand)> =
-                commands.into_iter().enumerate().collect();
-            // The steps must account for the commands exactly; else nothing is sent and the
-            // order fails (a builder's mistake, never a panic in the radio loop).
-            if let Some(steps) = &ordered {
-                let counted: usize = steps
-                    .as_slice()
-                    .iter()
-                    .map(|s| usize::from(s.commands))
-                    .sum();
-                if counted != pending.len() {
-                    log::error!("ordered request whose steps do not match its commands");
-                    pending.clear();
-                    outcomes = vec![Some(Err("Invalid ordered request".to_string()))];
-                }
-            }
-            self.active = Some(Active {
-                equipment,
-                alias,
-                value,
-                source,
-                reply: queued.reply,
-                deadline: queued.deadline,
-                outcomes,
-                pending,
-                in_flight: Vec::new(),
-                steps: ordered,
-                steps_reported: 0,
-            });
-        }
-        if let Some(active) = &mut self.active {
-            for (handle, result) in radio.take_command_results() {
+        for (handle, result) in radio.take_command_results() {
+            for active in &mut self.active {
                 let Some(at) = active.in_flight.iter().position(|(h, _)| *h == handle) else {
                     continue;
                 };
                 let (_, place) = active.in_flight.remove(at);
                 if let Some(slot) = active.outcomes.get_mut(place) {
-                    *slot = Some(result.map_err(|failure| failure.to_string()));
+                    *slot = Some(result);
                 }
+                break;
             }
-            // Ordered: the steps whose commands all succeeded are told, as they complete.
-            if let Some(steps) = &active.steps {
-                let steps = steps.as_slice();
-                let mut first: usize = steps
-                    .iter()
-                    .take(active.steps_reported)
-                    .map(|s| usize::from(s.commands))
-                    .sum();
-                while let Some(step) = steps.get(active.steps_reported) {
-                    let range = first..first + usize::from(step.commands);
-                    if !active
-                        .outcomes
-                        .get(range)
-                        .is_some_and(|outcomes| outcomes.iter().all(|o| matches!(o, Some(Ok(())))))
-                    {
-                        break;
-                    }
-                    // A step with no command (its devices are gone) is done, and silent.
-                    if step.commands > 0 {
-                        queue.report_step(
-                            active.equipment,
-                            step.alias(),
-                            Value::Bool(step.value),
-                            &active.source,
-                            Some("speed"),
-                            false,
-                        );
-                    }
-                    first += usize::from(step.commands);
-                    active.steps_reported += 1;
-                }
-            }
-            // Nobody waits any more, or the time is up: what was not sent is not sent. An ordered
-            // request that failed sends nothing more either.
-            let waiter_gone = active.reply.as_ref().is_some_and(OrderReply::waiter_gone);
-            if waiter_gone
-                || now >= active.deadline
-                || (active.steps.is_some() && active.has_failed())
-            {
-                active.pending.clear();
-            }
-            // Ordered: one command at a time, the next only when the previous was answered.
-            let limit = if active.steps.is_some() {
-                1
+        }
+        let mut index = 0;
+        while index < self.active.len() {
+            let core = self.core_commands();
+            self.active[index].advance(radio, queue, now, core);
+            if self.active[index].finished() {
+                self.active.remove(index).end();
             } else {
-                MAX_COMMANDS
-            };
-            while active.in_flight.len() < limit
-                && let Some((place, command)) = active.pending.pop_front()
-            {
-                let target = CommandTarget {
-                    eui64: command.eui64,
-                    nwk: command.nwk,
-                    endpoint: command.endpoint,
-                };
-                let remaining = active.deadline.saturating_sub(now);
-                match radio.send_command(target, command.command, remaining) {
-                    Ok(handle) => active.in_flight.push((handle, place)),
-                    Err(error) => {
-                        if let Some(slot) = active.outcomes.get_mut(place) {
-                            *slot = Some(Err(error.to_string()));
-                        }
-                        if active.steps.is_some() {
-                            active.pending.clear();
-                        }
-                    }
-                }
+                index += 1;
             }
+        }
+        // An order with nothing to send ends at once: the queue's bound ends this loop.
+        while self.active.len() < MAX_COMMANDS && radio.commands_in_flight() < MAX_COMMANDS {
+            let core = self.core_commands();
+            let held = |request: &OrderRequest| {
+                let mut active = self.active.iter();
+                active.any(|a| waits_for(request, &a.request))
+            };
+            let Some(queued) = queue.take_free(now, core < CORE_COMMANDS, &held) else {
+                break;
+            };
+            let mut active = Active::new(queued);
+            active.advance(radio, queue, now, core);
             if active.finished() {
-                let result = active.result();
-                if active.steps.is_some() {
-                    finish_ordered(queue, active, &result);
-                } else {
-                    queue.report(
-                        active.equipment,
-                        &active.alias,
-                        &active.value,
-                        &active.source,
-                        &result,
-                    );
-                    // The home marks a gate that was pressed: only a success, on the alias
-                    // `command`.
-                    if result.is_ok() && active.alias == "command" {
-                        queue.note_command_done(active.equipment);
-                    }
-                }
-                if let Some(reply) = active.reply.take() {
-                    reply.send(result);
-                }
-                self.active = None;
-                queue.done();
+                active.end();
+            } else {
+                self.active.push(active);
             }
         }
     }
@@ -299,17 +373,17 @@ fn finish_ordered(queue: &OrderQueue, active: &Active, result: &OrderResult) {
     match result {
         Ok(()) => {
             queue.report_step(
-                active.equipment,
-                &active.alias,
-                active.value.clone(),
-                &active.source,
+                active.request.equipment,
+                &active.request.alias,
+                active.request.value.clone(),
+                &active.request.source,
                 None,
                 true,
             );
-            queue.speed_reached(active.equipment, active.value.clone());
+            queue.speed_reached(active.request.equipment, active.request.value.clone());
         }
         Err(reason) => {
-            let Some(steps) = &active.steps else {
+            let Some(steps) = &active.request.ordered else {
                 return;
             };
             let steps = steps.as_slice();
@@ -320,19 +394,19 @@ fn finish_ordered(queue: &OrderQueue, active: &Active, result: &OrderResult) {
             // (the deadline, a gone waiter) has no event.
             if let Some(step) = steps.get(failed).filter(|_| active.step_was_sent(failed)) {
                 queue.report(
-                    active.equipment,
+                    active.request.equipment,
                     step.alias(),
                     &Value::Bool(step.value),
-                    &active.source,
+                    &active.request.source,
                     &Err(reason.clone()),
                 );
             }
             for step in steps.iter().take(failed).filter(|s| s.commands > 0) {
                 queue.report_step(
-                    active.equipment,
+                    active.request.equipment,
                     step.alias(),
                     Value::Bool(step.value),
-                    &active.source,
+                    &active.request.source,
                     None,
                     true,
                 );

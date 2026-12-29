@@ -1414,10 +1414,10 @@ fn the_legacy_light_key_is_not_read() {
 
 #[test]
 fn a_refused_orders_reason_is_logged() {
-    // Three instances of sixteen lights start together: 48 orders, the queue keeps 32, so the
+    // Three instances of sixteen lights each start together: 48 orders, the queue keeps 32, so the
     // third instance's are refused (`queue full`).
     let mut r = Run::new(T0, false);
-    let lights: Vec<String> = (0..16)
+    let lights: Vec<String> = (0..48)
         .map(|n| {
             let relay = r.rig.relay(0x80 + n);
             r.rig
@@ -1425,7 +1425,7 @@ fn a_refused_orders_reason_is_logged() {
         })
         .collect();
     let mut ids = Vec::new();
-    for _ in 0..3 {
+    for lights in lights.chunks(16) {
         let (status, body) = r.create(json!({"lights": lights}));
         assert_eq!(status, 201, "{body}");
         ids.push(body["id"].as_str().unwrap().to_string());
