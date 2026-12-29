@@ -52,7 +52,7 @@ use crate::radio::MeasureEvent;
 use crate::recipes::{RecipeEngine, Settle};
 use crate::settings::Settings;
 use crate::settings::sun::Sunlight;
-use crate::supervisor::Status;
+use crate::supervisor::{Mode, Status};
 use crate::update::UpdateStatus;
 use crate::update::release::Releases;
 use crate::zones::aggregate::{ZoneAggregatedData, active as motion_active, compute};
@@ -375,9 +375,18 @@ impl Home {
         &self.supervision
     }
 
-    /// Sets the supervisor's status (the box, at boot and after its changes).
+    /// Sets the supervisor's status (the box, at boot and after its changes). Out of the normal
+    /// mode the radio is stopped: the devices read `offline`.
     pub fn set_supervision(&mut self, status: Status) {
+        self.devices.set_unheard(status.mode != Mode::Normal);
         self.supervision = status;
+    }
+
+    /// True when the box serves an empty home in place of its own: a safe mode and no account (the
+    /// bare safe mode, or a home that could not be read). It then says nothing of a token, right
+    /// or wrong: a caller is told to come back, never that it is refused.
+    pub fn not_loaded(&self) -> bool {
+        self.supervision.mode != Mode::Normal && self.setup_required()
     }
 
     /// Sets the active link `GET /system/resources` shows (the box, as its link comes up).

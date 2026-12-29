@@ -1,9 +1,11 @@
 //! The watch of the permanent threads (spec 081 R1, R3): limits in ticks, idle threads, latch,
 //! the order of the check, the server rule.
 
+use solite_core::radio::serial::ResetReason;
 use solite_core::supervisor::{
-    API_LIMIT, HealthFigures, LIVE_LIMIT, RECIPE_LIMIT, Reason, SCRIPT_LIMIT, Snapshot, Stuck,
-    WORKERS_LIMIT, Watch, Watched,
+    API_LIMIT, HealthFigures, LIVE_DOUBT_LIMIT, LIVE_LIMIT, RECIPE_LIMIT, Reason, SCRIPT_LIMIT,
+    STUCK_WAITS_MS, Snapshot, Stuck, Supervisor, SupervisorAdapter, Turn, WORKERS_LIMIT, Watch,
+    Watched,
 };
 
 const IDLE: Snapshot = Snapshot {
@@ -289,4 +291,188 @@ fn watched_names_round_trip_and_follow_the_order_of_the_check() {
         assert_eq!(Watched::from_name(w.name()), Some(w));
     }
     assert_eq!(Watched::from_name("ota"), None);
+}
+
+// ---- A client of the network that holds the server ----
+
+#[test]
+fn a_live_thread_still_behind_a_server_that_does_not_answer_is_not_the_culprit() {
+    // Each frame of the live thread is sent on the server's task and waited for: a client that
+    // holds that task (its request a byte at a time) makes the live thread still too. The health
+    // call fails every 35 s: the server is named, not the live thread, whose restart counts.
+    let mut watch = Watch::new();
+    let snaps = with(3, waiting(1, 1));
+    let mut found = None;
+    for tick in 0..400u32 {
+        let failures = tick / 35;
+        found = watch.check(snaps, health(true, failures, 1 + failures));
+        if found.is_some() {
+            break;
+        }
+    }
+    let stuck = found.expect("stuck");
+    assert_eq!(stuck.watched, Watched::Server);
+    assert_eq!(stuck.reason, Reason::ServerStuck);
+}
+
+#[test]
+fn a_live_thread_still_behind_a_server_that_fails_now_and_then_is_restarted_but_never_counted() {
+    // Failures that never reach the server's four in a row: stuck at 1 (every later call finds no
+    // free socket), or one call in two that succeeds. The live thread may be the fault, or a
+    // client that lets the server go for a moment: the box restarts, within a bound, and the
+    // restart is one of the network's.
+    let stays_at_one = |_: u32| 1u32;
+    let one_in_two = |calls: u32| calls % 2;
+    for (name, failures) in [
+        ("stays at one", &stays_at_one as &dyn Fn(u32) -> u32),
+        ("one in two", &one_in_two),
+    ] {
+        let mut watch = Watch::new();
+        let snaps = with(3, waiting(1, 1));
+        let mut found = None;
+        for tick in 0..=1_000u32 {
+            let calls = tick / 35;
+            let failures = if calls == 0 { 0 } else { failures(calls) };
+            found = watch.check(snaps, health(true, failures, 1 + calls));
+            if found.is_some() {
+                assert_eq!(tick, LIVE_DOUBT_LIMIT, "{name}");
+                break;
+            }
+        }
+        let stuck = found.unwrap_or_else(|| panic!("{name}: hidden for good"));
+        assert_eq!(stuck.watched, Watched::Live, "{name}");
+        assert!(stuck.reason.from_the_network(), "{name}");
+        assert!(!stuck.reason.counts(), "{name}");
+    }
+}
+
+#[test]
+fn a_live_thread_that_moved_since_the_failure_is_judged_afresh() {
+    let mut watch = Watch::new();
+    for _ in 0..100 {
+        assert_eq!(
+            watch.check(with(3, waiting(1, 1)), health(true, 1, 1)),
+            None
+        );
+    }
+    // It moves, the server answers: a hang of its own, named after its limit, and counted.
+    let mut ended = 2;
+    for _ in 0..LIVE_LIMIT {
+        ended += 1;
+        assert_eq!(
+            watch.check(with(3, waiting(2, 1)), health(true, 0, ended)),
+            None
+        );
+    }
+    let stuck = watch
+        .check(with(3, waiting(2, 1)), health(true, 0, ended + 1))
+        .expect("stuck");
+    assert_eq!(stuck.reason, Reason::LiveStuck);
+    assert!(stuck.reason.counts());
+}
+
+struct Rtc {
+    words: [u32; solite_core::supervisor::RECORD_WORDS],
+    restarts: usize,
+}
+
+impl SupervisorAdapter for Rtc {
+    fn load(&mut self) -> [u32; solite_core::supervisor::RECORD_WORDS] {
+        self.words
+    }
+    fn store(&mut self, words: &[u32; solite_core::supervisor::RECORD_WORDS]) {
+        self.words = *words;
+    }
+    fn feed(&mut self) {}
+    fn restart(&mut self) {
+        self.restarts += 1;
+    }
+}
+
+#[test]
+fn a_server_held_all_day_restarts_the_box_8_times_and_never_stops_the_automations() {
+    // The attack never ends: from the boot's first health call (which succeeds), every later one
+    // fails, and the four workers are held.
+    const TICK: u64 = 1_000;
+    let mut rtc = Rtc {
+        words: [0; solite_core::supervisor::RECORD_WORDS],
+        restarts: 0,
+    };
+    let mut sup = Supervisor::boot(&mut rtc, ResetReason::PowerOn);
+    let mut watch = Watch::new();
+    let (mut boot, mut minutes, mut held) = (0, Vec::new(), 0);
+    for tick in 1..=24 * 3_600u64 {
+        let ran = tick - boot;
+        sup.tick(&mut rtc, ran * TICK, &mut |_| {});
+        let failures = u32::try_from(ran / 35).unwrap();
+        let mut snaps = with(4, waiting(1, 4));
+        // Two pages are open: the live thread waits for the server too.
+        snaps[3] = waiting(1, 2);
+        let turn = watch.turn(snaps, health(true, failures, failures), &|reason| {
+            sup.stuck_wait(reason)
+        });
+        match turn {
+            Turn::Quiet => {}
+            Turn::Held { wait_ms, .. } => {
+                assert!(wait_ms > 0);
+                held += 1;
+            }
+            Turn::Restart(stuck) => {
+                minutes.push(tick / 60);
+                sup.incident(&mut rtc, stuck.reason, "test", &mut |_| {});
+                sup = Supervisor::boot(&mut rtc, ResetReason::Software);
+                assert_eq!(sup.mode(), solite_core::supervisor::Mode::Normal);
+                watch = Watch::new();
+                boot = tick;
+            }
+        }
+    }
+    assert_eq!(rtc.restarts, 8, "{minutes:?}");
+    assert_eq!(held, 8, "each wait said once");
+    let last = STUCK_WAITS_MS[STUCK_WAITS_MS.len() - 1] / 60_000;
+    assert!(
+        minutes.windows(2).skip(2).all(|w| w[1] - w[0] >= last),
+        "{minutes:?}"
+    );
+}
+
+#[test]
+fn a_held_restart_lets_another_thread_be_named_and_ends_with_the_server_back() {
+    let mut watch = Watch::new();
+    let wait = |reason: Reason| (reason == Reason::ServerStuck).then_some(1_000);
+    assert_eq!(
+        watch.turn([IDLE; 5], health(true, 0, 1), &wait),
+        Turn::Quiet
+    );
+    let bad = health(true, 4, 5);
+    assert!(matches!(
+        watch.turn([IDLE; 5], bad, &wait),
+        Turn::Held { wait_ms: 1_000, .. }
+    ));
+    // Said once, the script thread still watched meanwhile, and its restart does not wait.
+    let hung = with(0, waiting(1, 1));
+    for ended in 0..SCRIPT_LIMIT {
+        assert_eq!(
+            watch.turn(hung, health(true, 4, 6 + ended), &wait),
+            Turn::Quiet
+        );
+    }
+    match watch.turn(hung, health(true, 4, 500), &wait) {
+        Turn::Restart(stuck) => assert_eq!(stuck.reason, Reason::ScriptStuck),
+        other => panic!("{other:?}"),
+    }
+    // The server back, then held again: said again.
+    let mut watch = Watch::new();
+    assert!(matches!(
+        watch.turn([IDLE; 5], bad, &wait),
+        Turn::Held { .. }
+    ));
+    assert_eq!(
+        watch.turn([IDLE; 5], health(true, 0, 6), &wait),
+        Turn::Quiet
+    );
+    assert!(matches!(
+        watch.turn([IDLE; 5], bad, &wait),
+        Turn::Held { .. }
+    ));
 }

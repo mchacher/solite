@@ -12,7 +12,8 @@ use esp_idf_svc::sys::{esp_restart, esp_task_wdt_add, esp_task_wdt_delete, esp_t
 use solite_core::devices::lock;
 use solite_core::home::Home;
 use solite_core::supervisor::{
-    Mode, RECORD_WORDS, Reason, Status, Supervisor, SupervisorAdapter, Watch, Watched, last_rung,
+    Mode, RECORD_WORDS, Reason, Status, Supervisor, SupervisorAdapter, Turn, Watch, Watched,
+    last_rung,
 };
 
 use crate::radio_engine::{STOP, STOPPED, reset_reason};
@@ -157,15 +158,22 @@ pub fn tick() {
 /// One step of the threads' watch (spec 081): the beats and the waiting callers, and the health
 /// call's figures. A thread found stuck is logged and the box restarts with its reason, without a
 /// save (the engine's state is not what is stuck, and the save may be what waits). The watch is
-/// latched by the core after the first find.
+/// latched by the core after the first find. A restart a client of the network can cause is spaced
+/// out by the core (`stuck_wait`): held, it is said once and nothing stops.
 fn watch_threads() {
-    let stuck = {
+    let turn = {
         let mut guard = WATCH.lock().unwrap_or_else(PoisonError::into_inner);
         let watch = guard.get_or_insert_with(Watch::new);
-        watch.check(crate::liveness::snapshot(), crate::health::figures())
+        watch.turn(
+            crate::liveness::snapshot(),
+            crate::health::figures(),
+            &|reason| lock(SUPERVISOR.get()?).stuck_wait(reason),
+        )
     };
-    let Some(stuck) = stuck else {
-        return;
+    let (stuck, held_ms) = match turn {
+        Turn::Quiet => return,
+        Turn::Held { stuck, wait_ms } => (stuck, Some(wait_ms)),
+        Turn::Restart(stuck) => (stuck, None),
     };
     let thread = stuck.watched.name();
     let detail = if stuck.watched == Watched::Server {
@@ -180,6 +188,18 @@ fn watch_threads() {
             stuck.still_ticks, stuck.waiting
         )
     };
+    if let Some(wait_ms) = held_ms {
+        let automations = if status().mode == Mode::Normal {
+            ", the automations keep running"
+        } else {
+            ""
+        };
+        log::warn!(
+            "supervisor: {detail}; no restart for {} min{automations}",
+            wait_ms.div_ceil(60_000)
+        );
+        return;
+    }
     log::warn!("supervisor: {detail}");
     last_rung_restart(stuck.reason, &detail, &mut || Ok(()));
 }
@@ -192,12 +212,18 @@ pub fn asked_restart() {
     }
 }
 
-/// True when the box restarted for a lost cable since the power-on (spec 109 R8): the choice
-/// `auto` stays on Wi-Fi without a cable test.
+/// True when the box restarted for a lost cable since the power-on (spec 109 R8) and has not tried
+/// the cable again since: the choice `auto` stays on Wi-Fi without a cable test.
 pub fn cable_lost_earlier() -> bool {
     SUPERVISOR
         .get()
         .is_some_and(|supervisor| lock(supervisor).cable_lost_earlier())
+}
+
+/// The wait before the next try of the cable, for a box a lost cable put on Wi-Fi (the core's
+/// `cable_retry_wait`).
+pub fn cable_retry_wait() -> Option<u64> {
+    lock(SUPERVISOR.get()?).cable_retry_wait()
 }
 
 /// The lost cable's restart (spec 109 R4): the engine is stopped (its files saved by its forced
@@ -205,21 +231,34 @@ pub fn cable_lost_earlier() -> bool {
 /// restarts (not a power-on: no hotspot, no first-account window). Returns only on a box whose
 /// supervisor was not booted.
 pub fn cable_lost_restart(detail: &str) {
+    if let Some(supervisor) = SUPERVISOR.get() {
+        stop_engine();
+        lock(supervisor).incident(&mut Adapter, Reason::CableLost, detail, &mut |line| {
+            log::warn!("{line}")
+        });
+    }
+}
+
+/// As `cable_lost_restart`, for the restart that tries the cable again: the next boot runs the
+/// cable test.
+pub fn cable_retry_restart(detail: &str) {
+    if let Some(supervisor) = SUPERVISOR.get() {
+        stop_engine();
+        lock(supervisor).cable_retry(&mut Adapter, detail, &mut |line| log::warn!("{line}"));
+    }
+}
+
+/// Asks the engine to stop and waits for it, at most `STOP_WAIT`.
+fn stop_engine() {
     const STOP_WAIT: Duration = Duration::from_secs(10);
-    let Some(supervisor) = SUPERVISOR.get() else {
-        return;
-    };
     STOP.store(true, Ordering::SeqCst);
     let asked = Instant::now();
     while !STOPPED.load(Ordering::SeqCst) && asked.elapsed() < STOP_WAIT {
         std::thread::sleep(Duration::from_millis(100));
     }
     if !STOPPED.load(Ordering::SeqCst) {
-        log::warn!("ethernet: the engine did not stop within 10 s, restarting anyway");
+        log::warn!("supervisor: the engine did not stop within 10 s, restarting anyway");
     }
-    lock(supervisor).incident(&mut Adapter, Reason::CableLost, detail, &mut |line| {
-        log::warn!("{line}")
-    });
 }
 
 /// Takes back an `asked` whose restart did not happen (a refused rollback).

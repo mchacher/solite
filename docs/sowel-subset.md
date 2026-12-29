@@ -490,7 +490,12 @@ stopped, every request that is not a `GET` answers 503 `{"error": "Safe mode: th
 stopped"}`, except the account's routes (`/auth/*`), `POST /api/v1/system/update` and `POST
 /api/v1/system/version/check`, `POST /api/v1/system/restart` (D79) and `POST
 /api/v1/plugins/:id/uninstall` (D78, D89, the way out of a script that breaks the engine). Sowel has no
-such mode.
+such mode. In that mode the radio is stopped and every device heard once reads `"status": "offline"`
+(its equipments with it), whatever its last message: the Sowel the box is attached to must not take
+values that no longer move for live ones. When the box serves no home of its own (the bare safe mode,
+or a home that cannot be read), every route behind the gate answers 503 `{"error": "Safe mode: the
+home is not loaded"}` and `/ws` closes with 1013, where Sowel's server would say 401 and 4001: Sowel's
+annex client reads these two as a link revoked for good.
 
 ## Users
 

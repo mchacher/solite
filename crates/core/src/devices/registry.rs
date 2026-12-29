@@ -128,6 +128,8 @@ pub struct Devices {
     pings: Vec<(Id, u64, u8)>,
     /// When the last batch of pings was handed to the radio.
     last_ping_batch: Option<u64>,
+    /// The radio is stopped for the run (the safe mode): no device can be heard.
+    unheard: bool,
     /// The messages of the paired devices (spec 114): fixed size, in RAM only.
     radio: RadioStats,
 }
@@ -140,6 +142,12 @@ impl Devices {
     /// Where the devices tell their status changes.
     pub fn set_live(&mut self, live: LiveHandle) {
         self.live = Some(live);
+    }
+
+    /// Says whether the radio is stopped for the run (the safe mode): every device heard once then
+    /// reads `offline` from the next `refresh_status` on, since its values no longer move.
+    pub fn set_unheard(&mut self, unheard: bool) {
+        self.unheard = unheard;
     }
 
     /// The devices read from storage, at most `MAX_DEVICES` (and `MAX_DATA` data and
@@ -1356,14 +1364,17 @@ impl Devices {
 
     /// Brings each status up to date with the time: online within 10 minutes of the last
     /// message for a mains device, 25 hours for a battery device or one of unknown power,
-    /// offline past it, unknown before any message. A change of status changes `updatedAt`.
-    /// True when a status changed.
+    /// offline past it, unknown before any message; offline whatever the time while the radio is
+    /// stopped (`set_unheard`). A change of status changes `updatedAt`. True when a status changed.
+    /// A status the stopped radio gives is not marked for the files: the next normal boot reads the
+    /// one of the last message.
     pub fn refresh_status(&mut self, now: u64) -> bool {
         let mut changed = false;
         for index in 0..self.items.len() {
             let device = &self.items[index].device;
             let status = match device.last_seen {
                 None => DeviceStatus::Unknown,
+                Some(_) if self.unheard => DeviceStatus::Offline,
                 Some(seen) => {
                     let limit = match device.power_source {
                         PowerSource::Mains => MAINS_TIMEOUT_MS,
@@ -1379,7 +1390,7 @@ impl Devices {
             if status != device.status {
                 self.items[index].device.status = status;
                 self.items[index].device.updated_at = now;
-                self.states = true;
+                self.states |= !self.unheard;
                 changed = true;
                 if let Some(live) = &self.live {
                     let device = &self.items[index].device;

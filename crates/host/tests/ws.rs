@@ -1329,6 +1329,29 @@ fn no_token_is_closed_4001_authentication_required_and_a_wrong_one_4001_invalid_
 }
 
 #[test]
+fn a_safe_mode_without_the_home_closes_with_1013_and_answers_503_never_a_revoked_token() {
+    // The box in its bare safe mode serves an empty home, with no account: so does the host in a
+    // folder nobody signed in to.
+    let dir = data_dir();
+    let serving = (0..5)
+        .find_map(|_| try_serve(&dir, "100", &[], &["--force-safe-mode", "safe-bare"]))
+        .expect("the host serves in safe mode");
+    // A token this home does not know, as the link with Sowel would show its own.
+    TOKENS
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .insert(serving.port, "the-token-of-sowel".to_string());
+    let mut client = connect(serving.port);
+    let (code, _) = client
+        .closed_with(Duration::from_secs(5))
+        .expect("a close frame");
+    assert_eq!(code, 1013);
+    let (status, body) = serving.send("GET", "/api/v1/devices", &Value::Null);
+    assert_eq!(status, 503, "{body}");
+}
+
+#[test]
 fn the_origin_is_checked_before_the_token_and_the_slot_comes_back() {
     let serving = started_bare();
     let (_, mut client) = connect_with(serving.port, &[("Origin", "http://evil.example")]);
