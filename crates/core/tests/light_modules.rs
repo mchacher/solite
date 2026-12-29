@@ -169,7 +169,6 @@ impl Room {
                     .iter()
                     .map(|c| (c.eui64[7], c.command)),
             );
-            self.rig.home.orders().done();
         }
         let line = self.rig.messages(&id).pop().unwrap_or_default();
         (line, sent)

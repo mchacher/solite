@@ -12,13 +12,15 @@ use std::time::Instant;
 
 use mem_storage::MemStorage;
 use serde_json::json;
-use solite_core::devices::lock;
+use solite_core::devices::{Id, lock};
 use solite_core::engine::{
-    self, Clocks, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, NoRecipes, RECIPES_FILE,
-    RETRY_MS, Saver, ZONES_FILE, load_home,
+    self, Clocks, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, LoopRecipes, NoRecipes,
+    RECIPES_FILE, RETRY_MS, Saver, ZONES_FILE, load_home,
 };
 use solite_core::home::{Home, Phase};
+use solite_core::orders::{OrderQueue, OrderRequest, OrderSource, prepare};
 use solite_core::radio::{NetworkSettings, Radio, RadioTransport, TransportError};
+use solite_core::recipes::task::RecipeTask;
 use solite_sim::{DeviceReport, FakeClock, Kind, Ncp, SimDevice, SimTransport};
 use support::{HOUR, MINUTE, PIR, RELAY, Rig, T0, eui, motion};
 
@@ -31,10 +33,16 @@ struct Stopper {
     /// The fake time, copied after every read for the engine's clocks (which must be `Send`).
     time: Rc<Cell<u64>>,
     mirror: Arc<AtomicU64>,
+    /// The link fails once, at the first read from this fake time on.
+    fail_at: Rc<Cell<Option<u64>>>,
 }
 
 impl RadioTransport for Stopper {
     fn read(&mut self, buf: &mut [u8], timeout_ms: u64) -> Result<usize, TransportError> {
+        if self.fail_at.get().is_some_and(|at| self.time.get() >= at) {
+            self.fail_at.set(None);
+            return Err(TransportError::Closed);
+        }
         let n = self.inner.read(buf, timeout_ms)?;
         self.mirror.store(self.time.get(), Ordering::SeqCst);
         if (self.done.borrow())() {
@@ -56,6 +64,7 @@ struct Bench {
     stop: Arc<AtomicBool>,
     done: Rc<RefCell<Box<dyn Fn() -> bool>>>,
     mirror: Arc<AtomicU64>,
+    fail_at: Rc<Cell<Option<u64>>>,
 }
 
 fn scripted() -> impl FnMut(&mut [u8]) -> Result<(), String> {
@@ -98,12 +107,14 @@ fn bench_on(ncp: Ncp, serving: bool) -> Bench {
     let stop = Arc::new(AtomicBool::new(false));
     let done: Rc<RefCell<Box<dyn Fn() -> bool>>> = Rc::new(RefCell::new(Box::new(|| false)));
     let mirror = Arc::new(AtomicU64::new(0));
+    let fail_at = Rc::new(Cell::new(None));
     let transport = Stopper {
         inner: SimTransport::new(Rc::clone(&ncp), Vec::new(), 1, clock),
         stop: Arc::clone(&stop),
         done: Rc::clone(&done),
         time: Rc::clone(&time),
         mirror: Arc::clone(&mirror),
+        fail_at: Rc::clone(&fail_at),
     };
     let mut radio: Wired = Radio::new(transport, Box::new(move || time.get()));
     radio.identify().unwrap();
@@ -124,6 +135,7 @@ fn bench_on(ncp: Ncp, serving: bool) -> Bench {
             stop,
             done,
             mirror,
+            fail_at,
         };
     }
     radio.permit_join(180).unwrap();
@@ -142,6 +154,7 @@ fn bench_on(ncp: Ncp, serving: bool) -> Bench {
         stop,
         done,
         mirror,
+        fail_at,
     }
 }
 
@@ -468,6 +481,28 @@ struct Window {
     seen: Rc<RefCell<Option<Seen>>>,
     /// Where the random source goes on from, so that two runs give different ids.
     seed: u8,
+    /// What runs at the end of each turn of the loop.
+    recipes: Box<dyn LoopRecipes>,
+}
+
+/// The recipes' task run at the end of each turn, on the radio's fake time.
+struct Stepped {
+    task: RecipeTask,
+    clocks: [Arc<AtomicU64>; 2],
+    mirror: Arc<AtomicU64>,
+}
+
+struct InLoop(Rc<RefCell<Stepped>>);
+
+impl LoopRecipes for InLoop {
+    fn after_turn(&mut self, home: &Mutex<Home>) {
+        let mut stepped = self.0.borrow_mut();
+        let now = T0 + stepped.mirror.load(Ordering::SeqCst);
+        for clock in &stepped.clocks {
+            clock.store(now, Ordering::SeqCst);
+        }
+        stepped.task.step_all(home);
+    }
 }
 
 struct Seen {
@@ -489,6 +524,7 @@ impl Window {
             lines: Vec::new(),
             seen: Rc::new(RefCell::new(None)),
             seed: 0,
+            recipes: Box::new(NoRecipes),
         }
     }
 
@@ -499,6 +535,11 @@ impl Window {
     /// Runs the loop until the fake time reaches `ms` (one more request is made at each of the
     /// `asks`, in milliseconds of fake time, once).
     fn run(&mut self, ms: u64, asks: &[(u64, u8)]) -> bool {
+        self.try_run(ms, asks).unwrap()
+    }
+
+    /// `run`, with the error that ended the loop.
+    fn try_run(&mut self, ms: u64, asks: &[(u64, u8)]) -> Result<bool, engine::RunError> {
         let mirror = Arc::clone(&self.bench.mirror);
         let home = Arc::clone(&self.home);
         let recorded = Rc::clone(&self.seen);
@@ -546,14 +587,13 @@ impl Window {
             &mut self.bench.radio,
             &self.home,
             &mut saver,
-            &mut NoRecipes,
+            &mut *self.recipes,
             &clocks,
             &self.bench.stop,
             &mut random,
             false,
             &mut |line| lines.push(line.to_string()),
         )
-        .unwrap()
     }
 
     fn count(&self, prefix: &str) -> usize {
@@ -1435,4 +1475,416 @@ fn an_aqara_motion_sensors_motion_runs_out_in_the_loop_with_an_event_for_the_liv
     window.run(92_000, &[]);
     assert_eq!(value(&window), json!(false));
     assert_eq!(updates(hub.take_batch(client)), 1);
+}
+
+// ---- Orders that fail (audit 2026-12-29) ----
+
+/// A house with one relay per `(last, silent)`, each in its own equipment of this type, on a radio
+/// they are in the network of; the loop ran once, so the home knows their addresses.
+struct House {
+    window: Window,
+    ids: Vec<String>,
+    at: u64,
+    hub: solite_core::live::LiveHandle,
+    client: u64,
+    recipes: Rc<RefCell<Stepped>>,
+}
+
+impl House {
+    fn new(kind: &str, relays: u8) -> House {
+        let mut rig = Rig::new();
+        let zone = rig.zone("Garden");
+        let ids = (0..relays)
+            .map(|n| {
+                let relay = rig.relay(RELAY + n);
+                rig.equipment(&format!("Valve {n}"), kind, &zone, &[&relay])
+            })
+            .collect();
+        House::of(rig, ids, relays)
+    }
+
+    fn of(rig: Rig, ids: Vec<String>, relays: u8) -> House {
+        let bench = bench(
+            (0..relays)
+                .map(|n| device(Kind::Relay, RELAY + n, 0x2001 + u16::from(n)))
+                .collect(),
+        );
+        let hub = rig.home.live();
+        let client = hub.connect().expect("a free slot");
+        assert!(hub.subscribe(client, r#"{"type":"subscribe","topics":["equipments"]}"#));
+        let at = bench.mirror.load(Ordering::SeqCst);
+        let (home, task, clocks) = rig.into_parts();
+        let recipes = Rc::new(RefCell::new(Stepped {
+            task,
+            clocks,
+            mirror: Arc::clone(&bench.mirror),
+        }));
+        let mut window = Window::on(bench, home);
+        window.recipes = Box::new(InLoop(Rc::clone(&recipes)));
+        let mut house = House {
+            window,
+            ids,
+            at,
+            hub,
+            client,
+            recipes,
+        };
+        house.run(1_000);
+        house
+    }
+
+    fn run(&mut self, ms: u64) {
+        self.at += ms;
+        self.window.run(self.at, &[]);
+    }
+
+    /// The motion sensor of the garage says something.
+    fn moves(&mut self, on: bool) {
+        let now = T0 + self.at;
+        let mut home = lock(&self.window.home);
+        home.measures(&motion(PIR, on), now, &mut scripted())
+            .unwrap();
+        home.recompute(now);
+        drop(home);
+        self.run(1_000);
+    }
+
+    /// What the instance shows: its state, and the lines of its own log (not the core's).
+    fn instance(&self, id: &str) -> (String, Vec<String>) {
+        let home = lock(&self.window.home);
+        let lines = home.recipes().log(id, 20);
+        let own = lines.iter().filter(|l| !l.message.contains("confirmed"));
+        let state = home.recipes().state_of(&Id::parse(id).unwrap());
+        (state.unwrap(), own.map(|l| l.message.to_string()).collect())
+    }
+
+    /// Out of reach: it answers neither the orders nor the pings.
+    fn silent(&mut self, relay: usize, silent: bool) {
+        let relay = &mut self.window.bench.ncp.borrow_mut().devices[relay];
+        relay.silent = silent;
+        relay.ignore_reads = if silent { u32::MAX } else { 0 };
+    }
+
+    /// The relay says something by itself: its state, as after a power cut.
+    fn speaks(&mut self, relay: usize) {
+        self.window.bench.ncp.borrow_mut().device_report(
+            relay,
+            &DeviceReport {
+                on_off_state: Some(true),
+                ..DeviceReport::default()
+            },
+        );
+    }
+
+    fn request(&self, equipment: usize, alias: &str, value: serde_json::Value) -> OrderRequest {
+        prepare(
+            &lock(&self.window.home),
+            &self.ids[equipment],
+            alias,
+            &value,
+        )
+        .unwrap()
+    }
+
+    fn queue(&self) -> OrderQueue {
+        lock(&self.window.home).orders().clone()
+    }
+
+    fn order(&self, equipment: usize, alias: &str, value: serde_json::Value) {
+        let request = self.request(equipment, alias, value);
+        let queue = self.queue();
+        let now = queue.now().unwrap();
+        queue.push_unattended(request, now).unwrap();
+    }
+
+    /// The On/Off commands this relay got, in order.
+    fn got(&self, relay: u16) -> Vec<u8> {
+        self.window
+            .bench
+            .ncp
+            .borrow()
+            .sent
+            .iter()
+            .filter(|m| {
+                m.profile == 0x0104
+                    && m.cluster == 0x0006
+                    && m.destination == 0x2001 + relay
+                    && m.message[0] & 0x03 == 0x01
+            })
+            .map(|m| m.message[2])
+            .collect()
+    }
+
+    /// The failed orders told to the clients since the last call: their errors.
+    fn failures(&self) -> Vec<String> {
+        let mut errors = Vec::new();
+        while let Some(batch) = self.hub.take_batch(self.client) {
+            let events: Vec<serde_json::Value> = serde_json::from_str(&batch).unwrap();
+            errors.extend(
+                events
+                    .iter()
+                    .filter(|e| e["type"] == "equipment.order.failed")
+                    .map(|e| e["error"].as_str().unwrap().to_string()),
+            );
+        }
+        errors
+    }
+}
+
+#[test]
+fn a_radio_that_fails_during_an_order_ends_it_and_the_next_orders_go() {
+    let mut house = House::new("light_onoff", 2);
+    house.silent(0, true);
+    // An order of the API and one of a recipe, both on the way when the link fails.
+    let queue = house.queue();
+    let wait = queue
+        .push_waited(house.request(0, "state", json!(true)), queue.now().unwrap())
+        .unwrap();
+    house.window.bench.fail_at.set(Some(house.at + 2_000));
+    house.at += 5_000;
+    let ended = house.window.try_run(house.at, &[]);
+    assert!(
+        matches!(ended, Err(engine::RunError::Radio(_))),
+        "{ended:?}"
+    );
+    assert!(queue.is_empty(), "its place is given back");
+    let reason = wait.wait(std::time::Duration::from_millis(1)).unwrap_err();
+    assert!(reason.starts_with("radio error: "), "{reason}");
+    assert_eq!(house.failures(), [reason]);
+    // The radio is back: the box runs the loop again with the same home.
+    house.at = house.window.bench.mirror.load(Ordering::SeqCst);
+    house.order(1, "state", json!(false));
+    house.run(2_000);
+    assert_eq!(house.got(1), [0], "the next order goes");
+}
+
+#[test]
+fn an_order_of_the_core_on_the_way_when_the_radio_fails_blocks_nothing() {
+    let mut house = House::new("light_onoff", 2);
+    house.silent(0, true);
+    house.order(0, "state", json!(true));
+    house.window.bench.fail_at.set(Some(house.at + 2_000));
+    house.at += 5_000;
+    assert!(house.window.try_run(house.at, &[]).is_err());
+    assert_eq!(house.failures().len(), 1);
+    house.at = house.window.bench.mirror.load(Ordering::SeqCst);
+    house.order(1, "state", json!(false));
+    house.run(2_000);
+    assert_eq!(house.got(1), [0]);
+}
+
+// A failed order is not sent again: the box cannot tell a device that is back from somebody who
+// just used it.
+
+#[test]
+fn a_failed_order_is_never_sent_at_the_person_who_uses_the_wall_switch_later() {
+    let mut house = House::new("light_onoff", 1);
+    house.silent(0, true);
+    let queue = house.queue();
+    let wait = queue
+        .push_waited(
+            house.request(0, "state", json!(false)),
+            queue.now().unwrap(),
+        )
+        .unwrap();
+    house.run(15_000);
+    assert_eq!(
+        wait.wait(std::time::Duration::from_millis(1)),
+        Err("device did not answer".to_string())
+    );
+    // The same from the core.
+    house.order(0, "state", json!(false));
+    house.run(40 * MINUTE);
+    let sent = house.got(0);
+    house.silent(0, false);
+    house.speaks(0);
+    house.run(MINUTE);
+    assert_eq!(house.got(0), sent);
+}
+
+/// The garage with `motion-light` running, its light on, then its OFF that the light did not take.
+fn garage_whose_off_failed() -> (House, String) {
+    let mut rig = Rig::new();
+    let garage = rig.garage();
+    let id = rig.garage_instance(&garage, json!({}));
+    let mut house = House::of(rig, vec![garage.light], 1);
+    // The recipe takes nothing for a person in the 2 s after its own order.
+    house.run(5_000);
+    house.moves(true);
+    house.run(5_000);
+    assert_eq!(house.got(0), [0, 1], "off at the start, then motion");
+    house.speaks(0);
+    house.run(1_000);
+    house.silent(0, true);
+    house.moves(false);
+    house.run(40_000);
+    assert_eq!(house.got(0), [0, 1, 0, 0], "not taken");
+    (house, id)
+}
+
+#[test]
+fn an_off_of_motion_light_that_failed_is_not_sent_at_somebody_who_came_in() {
+    let (mut house, _) = garage_whose_off_failed();
+    house.moves(true);
+    house.run(5_000);
+    house.silent(0, false);
+    house.speaks(0);
+    house.run(10_000);
+    assert_eq!(house.got(0), [0, 1, 0, 0]);
+}
+
+#[test]
+fn an_off_of_a_recipe_deleted_since_is_not_sent() {
+    let (mut house, id) = garage_whose_off_failed();
+    let reply = {
+        let mut home = lock(&house.window.home);
+        let path = format!("/api/v1/recipe-instances/{id}");
+        solite_core::api::handle_stream(
+            &mut home,
+            &solite_core::api::Request {
+                method: "DELETE",
+                path: &path,
+                host: Some("127.0.0.1:8080"),
+                port: 8080,
+                reach: solite_core::api::Reach::Loopback,
+                content_type: Some("application/json"),
+                authorization: None,
+                content_length: None,
+                body: b"",
+            },
+            T0,
+            &mut scripted(),
+        )
+    };
+    let solite_core::api::Reply::RecipeWrite(ticket) = reply else {
+        panic!("not a write of the recipes");
+    };
+    let response = house
+        .recipes
+        .borrow_mut()
+        .task
+        .serve_write(&*house.window.home, ticket);
+    assert_eq!(response.status, 204);
+    house.silent(0, false);
+    house.speaks(0);
+    house.run(10_000);
+    assert_eq!(house.got(0), [0, 1, 0, 0]);
+}
+
+#[test]
+fn an_off_of_a_schedule_is_not_sent_at_somebody_who_puts_the_lamp_on_at_the_wall() {
+    let mut rig = Rig::new();
+    let garage = rig.garage();
+    rig.load_script(
+        include_str!("../../../recipes/scripts/schedule-on-off.js"),
+        Arc::new(solite_core::recipes::script::SystemRuntimes),
+        Arc::new(|| 0),
+    )
+    .unwrap();
+    rig.put("/api/v1/settings", json!({"home.timezone": "Europe/Paris"}));
+    // 10:12 in Paris.
+    let (status, body) = rig.post(
+        "/api/v1/recipe-instances",
+        json!({"recipeId": "schedule-on-off", "params": {
+            "zone": garage.zone, "equipments": [garage.light],
+            "slot1_start_kind": "time", "slot1_start_time": "08:00",
+            "slot1_end_kind": "time", "slot1_end_time": "10:15",
+        }}),
+    );
+    assert_eq!(status, 201, "{body}");
+    let id = body["id"].as_str().unwrap().to_string();
+    let mut house = House::of(rig, vec![garage.light], 1);
+    let reading = |house: &House| {
+        let home = lock(&house.window.home);
+        let device = home
+            .devices
+            .list()
+            .iter()
+            .find(|d| d.data.iter().any(|x| x.key == "state"));
+        device
+            .unwrap()
+            .data
+            .iter()
+            .find(|x| x.key == "state")
+            .unwrap()
+            .value
+            .clone()
+    };
+    house.speaks(0);
+    house.run(1_000);
+    // The lamp is cut at the wall: the evening's OFF is lost.
+    house.silent(0, true);
+    house.run(4 * MINUTE);
+    assert_eq!(house.got(0), [0, 0], "not taken");
+    let (before, shown) = (reading(&house), house.instance(&id));
+    // Forty minutes later somebody uses the wall switch: the lamp is back, on. Nothing the box
+    // knows has changed: neither the reading, nor what the recipe did.
+    house.run(40 * MINUTE);
+    house.silent(0, false);
+    house.speaks(0);
+    house.run(10_000);
+    assert_eq!(house.got(0), [0, 0]);
+    assert_eq!((reading(&house), house.instance(&id)), (before, shown));
+}
+
+#[test]
+fn an_order_that_fails_while_a_newer_one_waits_never_comes_after_it() {
+    let mut house = House::new("light_onoff", 1);
+    house.silent(0, true);
+    house.order(0, "state", json!(false));
+    house.run(5_000);
+    house.order(0, "state", json!(true));
+    house.run(5_000);
+    // Back between the two: the newer one is taken, the old one never comes after it.
+    house.silent(0, false);
+    house.run(20_000);
+    house.speaks(0);
+    house.run(10_000);
+    assert_eq!(house.got(0).last(), Some(&1), "{:?}", house.got(0));
+}
+
+#[test]
+fn the_log_of_the_recipe_tells_its_order_failed() {
+    let mut rig = Rig::new();
+    let garage = rig.garage();
+    let instance = rig.garage_instance(&garage, json!({}));
+    let mut house = House::of(rig, vec![garage.light.clone()], 1);
+    house.silent(0, true);
+    let mut request = house.request(0, "state", json!("OFF"));
+    request.source = Some(OrderSource::Recipe {
+        instance_id: Id::parse(&instance).unwrap(),
+        recipe_name: "Motion light".into(),
+        recipe_id: "motion-light".into(),
+    });
+    let queue = house.queue();
+    queue
+        .push_unattended(request, queue.now().unwrap())
+        .unwrap();
+    house.run(15_000);
+    let log = |house: &House| -> Vec<(String, String)> {
+        let home = lock(&house.window.home);
+        let lines = home.recipes().log(&instance, 20);
+        lines
+            .iter()
+            .filter(|l| l.message.contains("confirmed"))
+            .map(|l| (format!("{:?}", l.level), l.message.to_string()))
+            .collect()
+    };
+    let name = lock(&house.window.home)
+        .equipments()
+        .get(&garage.light)
+        .unwrap()
+        .equipment
+        .name
+        .to_string();
+    let failed = (
+        "Warn".to_string(),
+        format!("Order not confirmed: {name} state → OFF (device did not answer)"),
+    );
+    assert_eq!(log(&house), std::slice::from_ref(&failed));
+    // Once: the lamp that is back changes nothing.
+    house.silent(0, false);
+    house.speaks(0);
+    house.run(5_000);
+    assert_eq!(log(&house), [failed]);
 }

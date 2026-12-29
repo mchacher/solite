@@ -905,6 +905,13 @@ impl RecipeEngine {
         });
     }
 
+    /// Writes a line of the core in the log of an instance; nothing when it is gone.
+    pub(crate) fn log_line(&mut self, id: &Id, wall: u64, level: Level, message: &str) {
+        if let Some(slot) = self.slots.iter_mut().find(|s| s.instance.id == *id) {
+            RecipeEngine::push_log(slot, &mut self.next_log_id, wall, level, message);
+        }
+    }
+
     fn push_lines(slot: &mut Slot, next_id: &mut u64, wall: u64, lines: Vec<(Level, String)>) {
         for (level, message) in lines {
             RecipeEngine::push_log(slot, next_id, wall, level, &message);

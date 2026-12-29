@@ -110,7 +110,6 @@ impl Loop {
                                 Ok(())
                             });
                         }
-                        queue.done();
                     }
                 }
             }

@@ -49,7 +49,7 @@ use crate::live::{EngineEvent, LiveHandle, LiveHub, Topic};
 use crate::modes::Modes;
 use crate::orders::OrderQueue;
 use crate::radio::MeasureEvent;
-use crate::recipes::{RecipeEngine, Settle};
+use crate::recipes::{Level, RecipeEngine, Settle};
 use crate::settings::Settings;
 use crate::settings::sun::Sunlight;
 use crate::supervisor::{Mode, Status};
@@ -614,10 +614,23 @@ impl Home {
         }
     }
 
+    /// Writes in the logs of the recipes the orders they gave that failed.
+    fn log_failed_orders(&mut self, now: u64) {
+        for note in self.orders.take_notes() {
+            let name = self.equipments.get_by_id(&note.equipment).map_or_else(
+                || note.equipment.to_string(),
+                |i| i.equipment.name.to_string(),
+            );
+            self.recipes
+                .log_line(&note.instance, now, Level::Warn, &note.line(&name));
+        }
+    }
+
     /// The periodic check: recomputes when `STATUS_CHECK_MS` passed since the last recompute, so
     /// that what goes stale with time alone is seen. The radio loop calls it on each turn.
     pub fn tick(&mut self, now: u64) {
         self.mark_pressed_gates();
+        self.log_failed_orders(now);
         self.tick_energy(now);
         if now.saturating_sub(self.recomputed_at) >= STATUS_CHECK_MS {
             self.recompute(now);

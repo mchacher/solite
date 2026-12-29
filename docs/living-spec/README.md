@@ -425,7 +425,10 @@ warns `radio: answered at <baud> baud, RADIO_BAUD is 115200`. No answer at any s
 `radio: no answer at any baud rate (115200, 460800, 921600)`; the engine does not start and the
 box restarts (`radio-silent`, see "Supervises its engine").
 
-A radio error while the engine runs (link lost, an ERROR frame, a driver error) restarts the radio:
+A radio error while the engine runs (link lost, an ERROR frame, a driver error) restarts the radio;
+a link lost while an order, a device's state or a ping was being sent counts too. The orders on the
+way end there (`radio error: stopped before the device answered`) and the next ones go once the radio
+is back; a state that cannot be read back after an order is only logged. On a restart
 what is due is saved, an open pairing phase ends, the reset sequence runs, the speed is probed and
 the network is resumed (never formed, no pairing window). At most 3 restarts in 10 minutes; past
 that the image logs `radio: stopped after 3 restarts in 10 min: <last error>` and restarts the
@@ -1522,6 +1525,18 @@ enabled and disabled (see "Shows the home in the browser").
   switches both on, as in Sowel.
   Orders also come from recipes (below): those are never waited for,
   have their own bound (32, one per module of a light; past it an order is dropped and logged), and an order from the API is sent before them.
+  **A device that does not answer holds back the orders to itself only**: up to 8 commands are on the
+  way at once, 6 of them for the orders nobody waits for (recipes, modes), so a person's order finds a
+  place. The orders to one device go one after the other, in their order, and so do the ones to the
+  two relays (`low`, `high`) of one ventilation. The 12 s of an order nobody waits for start when its
+  turn comes, which it waits for 2 minutes at most. A new order removes the waiting one of a recipe or
+  a mode on the same equipment and alias, but for a `toggle`, which neither removes nor is removed. A
+  person's order, which goes first, also removes the waiting ones that would undo it on the same output
+  of the device, under any alias (a `state` OFF when a brightness is asked, a ventilation's `low` when it
+  is turned off): an old order never lands after a person's newer one.
+  **An order that failed is never sent again**, whoever gave it: when the device is back, the box cannot
+  tell a power cut that ended from somebody who has just used the switch. The log of the recipe that
+  gave it says `Order not confirmed: <equipment> <alias> → <value> (<reason>)`.
 - **Zone orders** (spec 072): `POST /api/v1/zones/:id/orders/:orderKey {"value"?: ...}` sends one
   order to every enabled equipment of the zone and of the zones under it, as Sowel's
   `executeZoneOrder`, and answers 200 `{"executed": n, "errors": n}`. The keys and what they send:
