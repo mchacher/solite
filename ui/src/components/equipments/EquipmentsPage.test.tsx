@@ -52,7 +52,7 @@ const garageLight = () => light("l", "Lumière garage", "garage", false);
 
 describe("EquipmentsPage", () => {
   it("does not count a gate's virtual binding as a device (spec 091)", () => {
-    const virtual = dataBinding("state", "gate_state", "open", {
+    const virtual = dataBinding("state", "opening_state", "open", {
       id: "virtual:gate_state:g",
       deviceDataId: "",
       deviceId: "",

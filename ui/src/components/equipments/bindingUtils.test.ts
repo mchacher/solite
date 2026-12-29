@@ -560,7 +560,7 @@ describe("the awning, door, gate, pool pump and pool cover (spec 091)", () => {
 
 describe("the virtual binding of a gate or a pool cover (spec 091)", () => {
   it("is left out of the bindings a device holds, so a change of devices never removes it", () => {
-    const virtual = dataBinding("state", "gate_state", "open", {
+    const virtual = dataBinding("state", "opening_state", "open", {
       id: "virtual:gate_state:g",
       deviceDataId: "",
       deviceId: "",

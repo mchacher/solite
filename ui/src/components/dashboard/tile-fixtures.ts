@@ -274,7 +274,7 @@ export function door(
 }
 
 /**
- * A gate (spec 091): the box's virtual `state` binding first (category `gate_state`), and one
+ * A gate (spec 091): the box's virtual `state` binding first (category `opening_state`), and one
  * `command` order (a boolean relay order by default, an enum for the multi-action gate, none when
  * `orderType` is null).
  */
@@ -289,7 +289,7 @@ export function gate(
   return equipmentOf(id, name, "gate", zoneId, {
     enabled: options.enabled ?? true,
     dataBindings: [
-      dataBinding("state", "gate_state", state, {
+      dataBinding("state", "opening_state", state, {
         id: `virtual:gate_state:${id}`,
         equipmentId: id,
         deviceDataId: "",
@@ -368,7 +368,7 @@ export function poolCover(
     position === null ? null : position <= 5 ? "CLOSED" : position >= 95 ? "OPEN" : "PARTIAL";
   return equipmentOf(id, name, "pool_cover", zoneId, {
     dataBindings: [
-      dataBinding("cover_state", "cover_state", coverState, {
+      dataBinding("cover_state", "opening_state", coverState, {
         id: `virtual:cover_state:${id}`,
         equipmentId: id,
         deviceDataId: "",

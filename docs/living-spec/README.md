@@ -1276,7 +1276,7 @@ enabled and disabled (see "Shows the home in the browser").
   a `contact_door` reading; the `pool_pump` binds its relay (the order `state` and the
   data of the same key). `POST /api/v1/equipments` with `deviceIds` binds a gate's orders under `command` (the
   first; the next keep their key, a key already taken is skipped). A gate's first data binding is
-  a **virtual** `state` (id `virtual:gate_state:<id>`, category `gate_state`, type `enum`, empty
+  a **virtual** `state` (id `virtual:gate_state:<id>`, category `opening_state`, type `enum`, empty
   `deviceId` and `deviceDataId`): `open` as soon as one `contact_door` reading is `false`,
   `closed` only when every `contact_door` reading is `true` (a gate with a contact per leaf),
   `unknown` otherwise (no contact, or one with no value and none open); after a successful order on `command` it is `unknown`
@@ -1284,7 +1284,7 @@ enabled and disabled (see "Shows the home in the browser").
   the gate or a restart; a failed order marks nothing). `equipment.data.changed` with alias
   `state` is sent when the press is marked (`unknown`) and after each update of a data binding of
   a gate (the derived value, no `previous`). A pool cover's first data binding is a virtual
-  `cover_state` (category `cover_state`): `CLOSED` at a position of 5 or less, `OPEN` at 95 or
+  `cover_state` (category `opening_state`): `CLOSED` at a position of 5 or less, `OPEN` at 95 or
   more, `PARTIAL` between (a boolean or an empty reading counts as 0, as Sowel's `Number`), `null` with no position. A gate or a pool cover with no data
   binding is not `offline` for lack of bindings (the virtual binding counts), and adds no device;
   the API, the zone aggregation and the `equipment.status.changed` events agree on it. A `door`

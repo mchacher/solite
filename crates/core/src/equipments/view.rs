@@ -234,7 +234,8 @@ impl VirtualValue {
             device_name: "",
             key: name,
             value_type: "enum",
-            category: name,
+            // Sowel's one name for the state of a thing that opens (spec 128).
+            category: "opening_state",
             value,
             last_updated: format_iso(now),
             last_changed: format_iso(now),

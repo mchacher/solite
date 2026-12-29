@@ -914,7 +914,7 @@ fn solite_fields() -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
     }
 
     // Spec 091: a gate and a pool cover have a virtual first binding, with Sowel's fields; an empty
-    // `deviceId` or `deviceDataId` and the type `enum` are for their two categories only.
+    // `deviceId` or `deviceDataId` and the type `enum` are for their category only.
     for kind in ["gate", "pool_cover"] {
         let body = format!(r#"{{"name":"V","type":"{kind}","zoneId":"{zone_id}"}}"#);
         let made = json(call(&mut home, "POST", "/api/v1/equipments", &body));
@@ -1112,7 +1112,7 @@ fn solite_names() -> Vec<Name> {
     names
 }
 
-/// The data categories the API serves: the catalog's, and the two of the virtual bindings
+/// The data categories the API serves: the catalog's, and that of the virtual bindings
 /// (spec 091), which no device holds.
 fn data_categories() -> BTreeSet<String> {
     catalog::all_data()
@@ -1121,9 +1121,9 @@ fn data_categories() -> BTreeSet<String> {
         .collect()
 }
 
-/// The categories of the virtual data bindings: the only ones whose `deviceId` and
+/// The category of the virtual data bindings: the only one whose `deviceId` and
 /// `deviceDataId` may be empty and whose `type` may be `enum`.
-const VIRTUAL_CATEGORIES: [&str; 2] = ["gate_state", "cover_state"];
+const VIRTUAL_CATEGORIES: [&str; 1] = ["opening_state"];
 
 fn order_categories() -> BTreeSet<String> {
     catalog::all_orders()
