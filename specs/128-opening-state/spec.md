@@ -13,8 +13,8 @@ type, values.
 
 ## Compatibility
 
-- To merge one release after spec 127, never in the same one. A page left open in a browser during the
-  update is the interface of the release before: without spec 127 it would show a gate as unknown.
+- In the same release as spec 127 (the user, 2026-12-29). A page left open in a browser during the update
+  is the interface of the release before: it shows a gate as unknown until it is loaded again.
 - A box that goes back to the release of spec 127 sends `gate_state` again; the interface reads both.
 - Nothing is stored: the bindings are built at each read.
 - No Sowel sees them: its mirror skips a binding without a device and derives its own.

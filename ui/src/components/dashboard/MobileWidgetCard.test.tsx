@@ -131,7 +131,7 @@ describe("the phone's tiles", () => {
       ...eq.dataBindings[0],
       id: "run",
       alias: "state",
-      category: "light_state",
+      category: "on_off_state",
       value: false,
       unit: undefined,
     });
@@ -240,5 +240,17 @@ describe("MobileZoneCard", () => {
     expect(screen.getByText("Smoke").className).toContain("text-error");
     rerender(card(false));
     expect(screen.queryByText("Smoke")).toBeNull();
+  });
+});
+
+describe("the sheet of a thermostat that is on (spec 126)", () => {
+  it("offers Turn off and sends the power off", () => {
+    const on = thermostat("th", "Heating", "z");
+    on.dataBindings.push(dataBinding("state", "on_off_state", true, { equipmentId: "th" }));
+    on.orderBindings.push(orderBinding("th", "power", "boolean", { category: "toggle_power" }));
+    const execute = grid([equipmentWidget("w", "th")], [on]);
+    fireEvent.click(screen.getByRole("button", { name: /Heating/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(execute).toHaveBeenCalledWith("th", "power", false);
   });
 });

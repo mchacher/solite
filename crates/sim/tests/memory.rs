@@ -208,13 +208,13 @@ fn the_state_of_the_second_output_is_kept_and_a_file_without_it_reads_as_off() {
             .send_command(target, Command::Toggle, 12_000)
             .unwrap();
         let mut lines = measure_lines(&run.poll_for(1_000));
-        lines.retain(|l| l.contains("light_state"));
+        lines.retain(|l| l.contains("on_off_state"));
         lines
     };
     let lines = toggled(&file);
     assert_eq!(
         lines.last().map(String::as_str),
-        Some("0x00124B00D0102040 light_state off")
+        Some("0x00124B00D0102040 on_off_state off")
     );
 
     // A file written before this version has no extra endpoint: output 2 reads as off.
@@ -227,7 +227,7 @@ fn the_state_of_the_second_output_is_kept_and_a_file_without_it_reads_as_off() {
     let lines = toggled(&old);
     assert_eq!(
         lines.last().map(String::as_str),
-        Some("0x00124B00D0102040 light_state on")
+        Some("0x00124B00D0102040 on_off_state on")
     );
     fs::remove_dir_all(&dir).unwrap();
 }

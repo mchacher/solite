@@ -27,7 +27,7 @@ describe("computeBindingPlan", () => {
     expect(plan[0]).toMatchObject({
       deviceId: "zb",
       sourceId: "zb-state",
-      category: "light_state",
+      category: "on_off_state",
     });
     expect(plan[1].sourceId).toBe("zb-o-state");
   });
@@ -92,6 +92,50 @@ describe("computeBindingPlan", () => {
       "order:power_switch>power",
       "order:eco>eco",
     ]);
+  });
+
+  it("keeps a plug's relay under state on a thermostat, its own on/off under power", () => {
+    const relay = deviceWithData("r", "Relay", [["state", "on_off_state", "boolean"]], {}, [
+      { key: "state", category: "toggle_power" },
+    ]);
+    const thermostat = deviceWithData("t", "Thermostat", [["setpoint", "setpoint"]], {}, [
+      { key: "power", category: "toggle_power" },
+    ]);
+    const orders = computeBindingPlan([thermostat, relay], "thermostat").filter(
+      (b) => b.kind === "order",
+    );
+    expect(orders.map((b) => `${b.deviceId}:${b.alias}`)).toEqual(["t:power", "r:state"]);
+  });
+
+  it("binds on a thermostat the on/off reading of a thermostat device alone", () => {
+    const relay = deviceWithData("r", "Relay", [["state", "on_off_state", "boolean"]], {}, [
+      { key: "state", category: "toggle_power" },
+    ]);
+    const thermostat = deviceWithData(
+      "t",
+      "Thermostat",
+      [
+        ["setpoint", "setpoint"],
+        ["state", "on_off_state", "boolean"],
+      ],
+      {},
+      [{ key: "state", category: "toggle_power" }],
+    );
+    const plan = computeBindingPlan([relay, thermostat], "thermostat");
+    expect(
+      plan.filter((b) => b.kind === "data").map((b) => `${b.deviceId}:${b.key}>${b.alias}`),
+    ).toEqual(["t:setpoint>setpoint", "t:state>state"]);
+  });
+
+  it("offers an existing thermostat no plug's reading among its missing bindings", () => {
+    const relay = deviceWithData("r", "Relay", [["state", "on_off_state", "boolean"]], {}, [
+      { key: "state", category: "toggle_power" },
+    ]);
+    // The relay's order is bound, as on a thermostat made before; its reading never was.
+    const bound = [
+      { ...orderBindingOf("e", "state", "boolean"), deviceOrderId: relay.orders![0].id },
+    ];
+    expect(computeMissingBindings([relay], "thermostat", [], bound)).toEqual([]);
   });
 
   it("gives an on/off order without a category the alias state by its key", () => {
@@ -248,7 +292,7 @@ describe("computeMissingBindings (spec 030, R6)", () => {
     const missing = computeMissingBindings(
       [fixtures.zbminir2()],
       "light_onoff",
-      [dataBinding("state", "light_state", true, { deviceDataId: "zb-state" })],
+      [dataBinding("state", "on_off_state", true, { deviceDataId: "zb-state" })],
       [orderBinding("zb-o-state", "state")],
     );
     expect(missing).toEqual([]);
@@ -346,11 +390,19 @@ describe("the binding rules of the water heater, the heater and the water valve 
   const ordersOf = (type: string, keys: string[]) => keys.filter((k) => isRelevantOrder(k, type));
 
   it("lists the data and orders of Sowel's rules, exactly", () => {
-    const all = ["light_state", "temperature", "power", "energy", "battery", "generic", "humidity"];
-    expect(dataOf("water_heater", all)).toEqual(["light_state", "temperature", "power", "energy"]);
-    expect(dataOf("heater", all)).toEqual(["light_state", "power", "energy", "generic"]);
+    const all = [
+      "on_off_state",
+      "temperature",
+      "power",
+      "energy",
+      "battery",
+      "generic",
+      "humidity",
+    ];
+    expect(dataOf("water_heater", all)).toEqual(["on_off_state", "temperature", "power", "energy"]);
+    expect(dataOf("heater", all)).toEqual(["on_off_state", "power", "energy", "generic"]);
     expect(dataOf("water_valve", all)).toEqual([
-      "light_state",
+      "on_off_state",
       "power",
       "energy",
       "battery",
@@ -378,14 +430,14 @@ describe("the binding rules of the water heater, the heater and the water valve 
       "m",
       "Metered relay",
       [
-        ["state", "light_state", "enum"],
+        ["state", "on_off_state", "enum"],
         ["power", "power"],
         ["energy", "energy"],
         ["temperature", "temperature"],
         ["voltage", "voltage"],
       ],
       {},
-      [{ key: "state", type: "enum", category: "light_toggle", enumValues: ["ON", "OFF"] }],
+      [{ key: "state", type: "enum", category: "toggle_power", enumValues: ["ON", "OFF"] }],
     );
     expect(summary(computeBindingPlan([relay], "water_heater"))).toEqual([
       "data:state>state",
@@ -396,8 +448,8 @@ describe("the binding rules of the water heater, the heater and the water valve 
     ]);
   });
 
-  it("gives a heater's light_state data the alias state", () => {
-    const relay = deviceWithData("r", "Relay", [["power1", "light_state", "boolean"]]);
+  it("gives a heater's on_off_state data the alias state", () => {
+    const relay = deviceWithData("r", "Relay", [["power1", "on_off_state", "boolean"]]);
     expect(summary(computeBindingPlan([relay], "heater"))).toEqual(["data:power1>state"]);
   });
 
@@ -438,13 +490,13 @@ describe("the energy meters and the appliance (spec 091)", () => {
       "p",
       "Plug",
       [
-        ["state", "light_state", "boolean"],
+        ["state", "on_off_state", "boolean"],
         ["power", "power"],
         ["energy", "energy"],
         ["humidity", "humidity"],
       ],
       {},
-      [{ key: "state", type: "boolean", category: "light_toggle" }],
+      [{ key: "state", type: "boolean", category: "toggle_power" }],
     );
 
   it.each(["energy_meter", "main_energy_meter", "energy_production_meter"])(
@@ -549,10 +601,10 @@ describe("the awning, door, gate, pool pump and pool cover (spec 091)", () => {
 
   it("lists the rules of the five types", () => {
     expect(isRelevantData("contact_door", "gate")).toBe(true);
-    expect(isRelevantData("light_state", "gate")).toBe(false);
+    expect(isRelevantData("on_off_state", "gate")).toBe(false);
     expect(isRelevantData("shutter_position", "awning")).toBe(true);
     expect(isRelevantData("generic", "door")).toBe(true);
-    expect(isRelevantData("light_state", "pool_pump")).toBe(true);
+    expect(isRelevantData("on_off_state", "pool_pump")).toBe(true);
     expect(isRelevantOrder("gate_trigger", "gate")).toBe(true);
     expect(isRelevantOrder("state", "gate")).toBe(false);
   });
@@ -575,9 +627,9 @@ describe("a ventilation's roles (spec 094, Sowel's vmcAlias)", () => {
     deviceWithData(
       id,
       "Relay",
-      keys.map((k) => [k, "light_state", "boolean"] as [string, "light_state", "boolean"]),
+      keys.map((k) => [k, "on_off_state", "boolean"] as [string, "on_off_state", "boolean"]),
       {},
-      keys.map((key) => ({ key, type: "boolean" as const, category: "light_toggle" as const })),
+      keys.map((key) => ({ key, type: "boolean" as const, category: "toggle_power" as const })),
     );
 
   it("aliases two plain relays low then low_2: the second is renamed by hand", () => {
@@ -593,7 +645,7 @@ describe("a ventilation's roles (spec 094, Sowel's vmcAlias)", () => {
     const more = computeMissingBindings(
       [first, relay("b", ["state"])],
       "vmc",
-      [dataBinding("low", "light_state", false, { deviceDataId: "a-state" })],
+      [dataBinding("low", "on_off_state", false, { deviceDataId: "a-state" })],
       [orderBindingOf("e", "low", "boolean", { deviceOrderId: "a-o-state" })],
     );
     expect(summary(more)).toEqual(["data:state>low_2", "order:state>low_2"]);
@@ -623,13 +675,13 @@ const duo = () =>
     "duo",
     "MINI DUO",
     [
-      ["state_l1", "light_state", "boolean"],
-      ["state_l2", "light_state", "boolean"],
+      ["state_l1", "on_off_state", "boolean"],
+      ["state_l2", "on_off_state", "boolean"],
     ],
     {},
     [
-      { key: "state_l1", category: "light_toggle" },
-      { key: "state_l2", category: "light_toggle" },
+      { key: "state_l1", category: "toggle_power" },
+      { key: "state_l2", category: "toggle_power" },
     ],
   );
 
@@ -669,16 +721,16 @@ describe("computeBindingPlan with a picked channel (spec 093)", () => {
 
 describe("one output of a multi-output relay (issue 234)", () => {
   const TYPES = ["heater", "water_heater", "water_valve"] as const;
-  const onOff = (key: string) => ({ key, category: "light_toggle" as const });
+  const onOff = (key: string) => ({ key, category: "toggle_power" as const });
   const single = () =>
-    deviceWithData("one", "Relay", [["state", "light_state", "boolean"]], {}, [onOff("state")]);
+    deviceWithData("one", "Relay", [["state", "on_off_state", "boolean"]], {}, [onOff("state")]);
   const duo = () =>
     deviceWithData(
       "duo",
       "MINI DUO",
       [
-        ["state_l1", "light_state", "boolean"],
-        ["state_l2", "light_state", "boolean"],
+        ["state_l1", "on_off_state", "boolean"],
+        ["state_l2", "on_off_state", "boolean"],
       ],
       {},
       [onOff("state_l1"), onOff("state_l2")],
@@ -756,8 +808,8 @@ describe("one output of a multi-output relay (issue 234)", () => {
 
   it("offers no output's binding when the states of both are bound and no order", () => {
     const bound = [
-      dataBinding("state", "light_state", true, { deviceDataId: "duo-state_l1" }),
-      dataBinding("state_2", "light_state", true, { deviceDataId: "duo-state_l2" }),
+      dataBinding("state", "on_off_state", true, { deviceDataId: "duo-state_l1" }),
+      dataBinding("state_2", "on_off_state", true, { deviceDataId: "duo-state_l2" }),
     ];
     for (const type of TYPES) {
       expect(computeMissingBindings([duo()], type, bound, [])).toEqual([]);
@@ -772,11 +824,11 @@ describe("the readings of the whole device", () => {
       "m",
       "Relay",
       [
-        ...outputs.map((k): [string, DataCategory, DataType] => [k, "light_state", "boolean"]),
+        ...outputs.map((k): [string, DataCategory, DataType] => [k, "on_off_state", "boolean"]),
         ...extra,
       ],
       {},
-      outputs.map((key) => ({ key, type: "boolean", category: "light_toggle" })),
+      outputs.map((key) => ({ key, type: "boolean", category: "toggle_power" })),
     );
   const metering: [string, DataCategory][] = [
     ["power", "power"],
@@ -840,7 +892,7 @@ describe("the readings of the whole device", () => {
       expect(plan(type), type).toContain("data:energy>energy");
     }
     // The page of the light does not offer it for ever as a missing binding.
-    const bound = [dataBinding("state", "light_state", true, { deviceDataId: id("state") })];
+    const bound = [dataBinding("state", "on_off_state", true, { deviceDataId: id("state") })];
     const missing = (others?: ReadonlySet<string>) =>
       computeMissingBindings([device], "light_onoff", bound, [], others).map((b) => b.key);
     expect(missing()).toEqual(["power", "energy", "state"]);

@@ -9,8 +9,8 @@
 // solar channel, Sowel's router state, the water heater's day energy (the box keeps no day
 // computation), the water valve's flow and irrigation settings (a plain toggle, `LightControl`) and
 // the heater's pilot-wire mode menu.
-// Changes: the row's link is a hash link; the thermostat has no power button (`toggle_power` is
-// not served, spec 051); the text of a refused order stays under the row for five seconds
+// Changes: the row's link is a hash link; the thermostat's row has no power button (its own on/off
+// is switched from its dashboard tile and the room's heating); the text of a refused order stays under the row for five seconds
 // (`role="alert"`, spec 030): the box answers with a reason Sowel's engine has not.
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

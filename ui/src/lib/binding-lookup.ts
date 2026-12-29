@@ -56,15 +56,11 @@ type Order = Point<OrderCategory>;
 
 /** Whether the relay of a light, a plug, a heater, a valve or a pump is on. */
 export const relayStateBinding = <T extends Data>(data: readonly T[]): T | undefined =>
-  findDataByCategory(data, ["light_state"], ["state"]);
+  findDataByCategory(data, ["on_off_state"], ["state"]);
 
 /** The on/off order of the same types. */
 export const relayOrder = <T extends Order>(orders: readonly T[]): T | undefined =>
-  findOrderByCategory(
-    orders,
-    ["light_toggle", "toggle_power", "pool_pump_toggle", "valve_toggle"],
-    ["state"],
-  );
+  findOrderByCategory(orders, ["toggle_power", "pool_pump_toggle", "valve_toggle"], ["state"]);
 
 /** A light's level, and the order that sets it. */
 export const brightnessBinding = <T extends Data>(data: readonly T[]): T | undefined =>

@@ -207,7 +207,7 @@ fn old_plug(last: u8) -> Devices {
     stored(
         last,
         &[
-            ("state", "light_state", "boolean", json!(true), None),
+            ("state", "on_off_state", "boolean", json!(true), None),
             ("power", "power", "number", json!(120), Some("W")),
             ("energy", "energy", "number", json!(12.34), Some("kWh")),
             ("current", "current", "number", json!(0.5), Some("A")),
@@ -432,7 +432,7 @@ fn eight_data(last: u8) -> Devices {
     stored(
         last,
         &[
-            ("state", "light_state", "boolean", json!(true), None),
+            ("state", "on_off_state", "boolean", json!(true), None),
             ("power", "power", "number", json!(120), Some("W")),
             ("energy", "energy", "number", json!(12.34), Some("kWh")),
             ("current", "current", "number", json!(0.5), Some("A")),
@@ -478,7 +478,7 @@ fn the_crash_between_the_two_files_loads_and_the_next_report_gives_a_delta_or_a_
         stored(
             last,
             &[
-                ("state", "light_state", "boolean", json!(true), None),
+                ("state", "on_off_state", "boolean", json!(true), None),
                 ("power", "power", "number", json!(120), Some("W")),
                 ("energy", "energy", "number", json!(12.34), Some("Wh")),
                 (
@@ -526,7 +526,7 @@ fn a_bound_equipment_follows_the_converted_energy_in_wh() {
         "updatedAt": solite_core::devices::format_iso(T0),
         "data": [
             { "id": id(0xa1), "deviceId": id(0xd1), "key": "state", "type": "boolean",
-              "category": "light_state", "value": true,
+              "category": "on_off_state", "value": true,
               "lastUpdated": solite_core::devices::format_iso(T0) },
             { "id": id(0xa2), "deviceId": id(0xd1), "key": "power", "type": "number",
               "category": "power", "value": 100, "unit": "W",
@@ -711,7 +711,7 @@ fn a_device_at_8_data_gets_neither_voltage_nor_power_factor_and_one_warning_each
     let mut devices = stored(
         0x34,
         &[
-            ("state", "light_state", "boolean", json!(true), None),
+            ("state", "on_off_state", "boolean", json!(true), None),
             ("power", "power", "number", json!(120), Some("W")),
             ("energy", "energy", "number", json!(1), Some("Wh")),
             ("energy_total", "generic", "number", json!(1), Some("kWh")),

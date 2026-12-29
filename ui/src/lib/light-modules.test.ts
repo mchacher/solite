@@ -18,7 +18,7 @@ function lamp(
   const suffix = (i: number) => (i === 0 ? "" : `_${i + 1}`);
   return equipment("l", "Lamp", "light_dimmable", "z", {
     dataBindings: modules.map((m, i) =>
-      dataBinding(`state${suffix(i)}`, "light_state", m.on ?? false, {
+      dataBinding(`state${suffix(i)}`, "on_off_state", m.on ?? false, {
         deviceId: `d${i}`,
         key: "state",
       }),
@@ -26,7 +26,7 @@ function lamp(
     orderBindings: modules.flatMap((m, i) => {
       const orders: OrderBindingWithDetails[] = [
         orderBinding("l", `state${suffix(i)}`, "boolean", {
-          category: "light_toggle",
+          category: "toggle_power",
           deviceId: `d${i}`,
           key: "state",
           ofPlug: m.ofPlug,

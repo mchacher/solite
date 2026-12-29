@@ -43,7 +43,7 @@ impl Host for Rec {
                 vec![DataBindingView {
                     id: format!("{id}-d"),
                     alias: "state".into(),
-                    category: Some("light_state".into()),
+                    category: Some("on_off_state".into()),
                     device_id: None,
                     key: None,
                     value: EventValue::Bool(false),
@@ -52,7 +52,7 @@ impl Host for Rec {
                     vec![OrderBindingView {
                         id: "o1".into(),
                         alias: "state".into(),
-                        category: Some("light_toggle".into()),
+                        category: Some("toggle_power".into()),
                     }]
                 } else {
                     Vec::new()

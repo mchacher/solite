@@ -152,7 +152,7 @@ describe("the heating tile", () => {
       ...on.dataBindings[0],
       id: "db-state",
       alias: "state",
-      category: "light_state",
+      category: "on_off_state",
       type: "boolean",
       value: true,
     });
@@ -166,6 +166,24 @@ describe("the heating tile", () => {
   it("offers no Turn on when no thermostat has an order that switches it", () => {
     const { container } = show("heating", [thermostat("a", "A", "z")]);
     expect(flat(container.textContent)).toContain("20.5");
+    expect(screen.queryByTitle("Turn on")).toBeNull();
+    expect(screen.queryByTitle("Turn off")).toBeNull();
+  });
+
+  it("offers no Turn on for a plug's relay bound beside a thermostat, under state", () => {
+    const th = thermostat("a", "A", "z");
+    th.orderBindings.push(orderBinding("a", "state", "boolean", { category: "toggle_power" }));
+    show("heating", [th]);
+    expect(screen.queryByTitle("Turn on")).toBeNull();
+    expect(screen.queryByTitle("Turn off")).toBeNull();
+  });
+
+  it("offers no Turn on for a plug's relay bound by hand under power: the zone does not reach it", () => {
+    const th = thermostat("a", "A", "z");
+    th.orderBindings.push(
+      orderBinding("a", "power", "boolean", { category: "toggle_power", deviceId: "plug" }),
+    );
+    show("heating", [th]);
     expect(screen.queryByTitle("Turn on")).toBeNull();
     expect(screen.queryByTitle("Turn off")).toBeNull();
   });

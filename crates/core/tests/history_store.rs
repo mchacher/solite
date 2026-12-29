@@ -140,6 +140,7 @@ fn sowels_default_rule_decides_what_is_recorded() {
         ("battery", "battery"),
         ("voltage", "voltage"),
         ("position", "shutter_position"),
+        ("state", "on_off_state"),
         ("setpoint", "measure"),
         ("power", "measure"),
         ("co2", "co2"),

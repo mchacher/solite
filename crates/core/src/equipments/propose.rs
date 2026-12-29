@@ -64,7 +64,7 @@ fn kind_of(device: &DeviceWithDetails) -> Option<EquipmentType> {
     if data_has(&["shutter_position"]) || order_has(&["set_shutter_position"]) {
         return Some(EquipmentType::Shutter);
     }
-    let on_off = order_has(&["light_toggle", "toggle_power"]);
+    let on_off = order_has(&["toggle_power"]);
     if on_off
         && (data_has(&["light_color", "light_color_temp"])
             || order_has(&["set_color", "set_color_temp"]))
@@ -156,6 +156,9 @@ pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&st
         Vec::new()
     };
     let role_of = |key: &str| roles.iter().find(|(k, _)| k == key).map(|(_, r)| *r);
+    // Sowel's `bindsOnOffOf` (spec 264): a thermostat reads its own on/off, never a plug's.
+    let foreign_on_off = kind == EquipmentType::Thermostat
+        && !rules::is_thermostat_device(&device.data, &device.orders);
 
     let mut data: Vec<(Id, Alias)> = Vec::new();
     for item in &device.data {
@@ -167,6 +170,7 @@ pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&st
                 && (!alone || in_data(&item.key))
                 && !(shared && own)
                 && rules::relevant_data(kind, &item.category)
+                && !(foreign_on_off && item.category == "on_off_state")
         };
         if !taken {
             continue;
@@ -201,8 +205,14 @@ pub fn plan(device: &DeviceWithDetails, kind: EquipmentType, channel: Option<&st
         if !taken {
             continue;
         }
+        // Sowel's `plugRelayAlias` (spec 264): the relay of a plug beside a thermostat does not
+        // take the alias of the thermostat's own on/off.
+        let plug_relay = kind == EquipmentType::Thermostat
+            && item.category.as_deref() == Some("toggle_power")
+            && rules::is_plug_relay(&device.data, &device.orders);
         let base = match role_of(&item.key) {
             Some(role) => role.to_string(),
+            None if plug_relay => "state".to_string(),
             None => rules::resolve_alias(
                 &item.key,
                 kind,

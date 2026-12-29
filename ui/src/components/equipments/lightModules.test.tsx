@@ -19,9 +19,9 @@ afterEach(() => {
 /** Off on the first module, on on the second. */
 function twoModules(type: EquipmentWithDetails["type"] = "light_onoff"): EquipmentWithDetails {
   const module = (n: number, alias: string, on: boolean) => ({
-    data: dataBinding(alias, "light_state", on, { deviceId: `d${n}`, key: "state" }),
+    data: dataBinding(alias, "on_off_state", on, { deviceId: `d${n}`, key: "state" }),
     order: orderBinding("l", alias, "enum", {
-      category: "light_toggle",
+      category: "toggle_power",
       deviceId: `d${n}`,
       key: "state",
     }),

@@ -43,8 +43,24 @@ export function summarizeZoneSensors(equipments: EquipmentWithDetails[]): ZoneSe
   };
 }
 
-/** Whether "Turn on" and "Turn off" reach a thermostat of the zone: the zone's order goes by category. */
+/** Whether the device gives the thermostat its setpoint: a plug bound beside it does not. */
+const isThermostatDevice = (eq: EquipmentWithDetails, deviceId: string): boolean =>
+  eq.dataBindings.some((d) => d.deviceId === deviceId && d.category === "setpoint") ||
+  eq.orderBindings.some((o) => o.deviceId === deviceId && o.category === "set_setpoint");
+
+/**
+ * Whether "Turn on" and "Turn off" reach a thermostat of the zone: as the core, the zone's order
+ * goes to the on/off of a thermostat device, bound under `power`, never to a plug's relay beside
+ * it, whatever its alias (spec 126).
+ */
 export const zoneHasThermostatSwitch = (equipments: readonly EquipmentWithDetails[]): boolean =>
   equipments.some(
-    (eq) => eq.type === "thermostat" && eq.orderBindings.some((o) => o.category === "toggle_power"),
+    (eq) =>
+      eq.type === "thermostat" &&
+      eq.orderBindings.some(
+        (o) =>
+          o.category === "toggle_power" &&
+          o.alias === "power" &&
+          isThermostatDevice(eq, o.deviceId),
+      ),
   );

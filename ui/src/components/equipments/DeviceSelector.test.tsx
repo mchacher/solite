@@ -214,13 +214,13 @@ const DUO = deviceWithData(
   "duo",
   "MINI DUO",
   [
-    ["state_l1", "light_state", "boolean"],
-    ["state_l2", "light_state", "boolean"],
+    ["state_l1", "on_off_state", "boolean"],
+    ["state_l2", "on_off_state", "boolean"],
   ],
   {},
   [
-    { key: "state_l1", category: "light_toggle" },
-    { key: "state_l2", category: "light_toggle" },
+    { key: "state_l1", category: "toggle_power" },
+    { key: "state_l2", category: "toggle_power" },
   ],
 );
 

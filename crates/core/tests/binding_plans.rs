@@ -226,29 +226,29 @@ fn hand_made() -> Vec<Example> {
         made(
             "relay-duo-metering",
             &[
-                ("state_l1", "light_state", "boolean"),
-                ("state_l2", "light_state", "boolean"),
+                ("state_l1", "on_off_state", "boolean"),
+                ("state_l2", "on_off_state", "boolean"),
                 ("voltage", "voltage", "number"),
                 ("power", "power", "number"),
                 ("energy", "energy", "number"),
                 ("current", "current", "number"),
             ],
             &[
-                ("state_l1", "light_toggle", "boolean"),
-                ("state_l2", "light_toggle", "boolean"),
+                ("state_l1", "toggle_power", "boolean"),
+                ("state_l2", "toggle_power", "boolean"),
             ],
         ),
         made(
             "dimmer-duo",
             &[
-                ("state_l1", "light_state", "boolean"),
-                ("state_l2", "light_state", "boolean"),
+                ("state_l1", "on_off_state", "boolean"),
+                ("state_l2", "on_off_state", "boolean"),
                 ("brightness_l1", "light_brightness", "number"),
                 ("brightness_l2", "light_brightness", "number"),
             ],
             &[
-                ("state_l1", "light_toggle", "boolean"),
-                ("state_l2", "light_toggle", "boolean"),
+                ("state_l1", "toggle_power", "boolean"),
+                ("state_l2", "toggle_power", "boolean"),
                 ("brightness_l1", "set_brightness", "number"),
                 ("brightness_l2", "set_brightness", "number"),
             ],
@@ -268,9 +268,9 @@ fn hand_made() -> Vec<Example> {
             "gate-contact",
             &[
                 ("contact", "contact_door", "boolean"),
-                ("state", "light_state", "boolean"),
+                ("state", "on_off_state", "boolean"),
             ],
-            &[("state", "light_toggle", "boolean")],
+            &[("state", "toggle_power", "boolean")],
         ),
         made(
             "gate-triggers",
@@ -300,11 +300,11 @@ fn hand_made() -> Vec<Example> {
         made(
             "light-colour-keys",
             &[
-                ("state", "light_state", "boolean"),
+                ("state", "on_off_state", "boolean"),
                 ("brightness", "light_brightness", "number"),
             ],
             &[
-                ("state", "light_toggle", "boolean"),
+                ("state", "toggle_power", "boolean"),
                 ("brightness", "set_brightness", "number"),
                 ("color_temperature", "", "number"),
                 ("color_temp_startup", "", "number"),
@@ -329,15 +329,27 @@ fn hand_made() -> Vec<Example> {
             ],
         ),
         made(
+            "thermostat-on-off",
+            &[
+                ("local_temperature", "temperature", "number"),
+                ("setpoint", "setpoint", "number"),
+                ("state", "on_off_state", "boolean"),
+            ],
+            &[
+                ("setpoint", "set_setpoint", "number"),
+                ("state", "toggle_power", "boolean"),
+            ],
+        ),
+        made(
             "valve",
             &[
-                ("state", "light_state", "boolean"),
+                ("state", "on_off_state", "boolean"),
                 ("battery", "battery", "number"),
                 ("flow", "generic", "number"),
                 ("current_device_status", "generic", "text"),
             ],
             &[
-                ("state", "light_toggle", "boolean"),
+                ("state", "toggle_power", "boolean"),
                 ("irrigation_duration", "", "number"),
                 ("irrigation_interval", "", "number"),
                 ("irrigation_capacity", "", "number"),

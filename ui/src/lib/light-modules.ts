@@ -1,6 +1,5 @@
-// Ported from Sowel src/shared/light-modules.ts and ui/src/lib/light-modules.ts (spec 266), for
-// Solite's categories (`light_toggle` beside `toggle_power`, the reading `light_state`; spec 122,
-// D154). Cut: the device its integration no longer announces, which the box does not have. A value
+// Ported from Sowel src/shared/light-modules.ts and ui/src/lib/light-modules.ts (spec 266; here
+// spec 122, D154). Cut: the device its integration no longer announces, which the box does not have. A value
 // that says neither on nor off is no reading: an unknown relay is shown as a dash, never as off.
 // `crates/core/src/equipments/light_modules.rs` is the same rule for the recipes and the zones.
 import type { EquipmentWithDetails, OrderBindingWithDetails } from "../types";
@@ -17,8 +16,7 @@ export interface Send {
 
 const LIGHT_TYPES: readonly string[] = ["light_onoff", "light_dimmable", "light_color"];
 
-const isToggle = (order: OrderBindingWithDetails): boolean =>
-  order.category === "light_toggle" || order.category === "toggle_power";
+const isToggle = (order: OrderBindingWithDetails): boolean => order.category === "toggle_power";
 const isDimmer = (order: OrderBindingWithDetails): boolean =>
   order.category === "set_brightness" && order.type === "number";
 
@@ -89,7 +87,7 @@ function modulesOn(light: Light): boolean | null | undefined {
   const live = modules.filter((m) => !offline.includes(m.deviceId));
   const readings = modules.flatMap((module) => {
     const own = light.dataBindings.filter((d) => d.deviceId === module.deviceId);
-    const states = own.filter((d) => d.category === "light_state");
+    const states = own.filter((d) => d.category === "on_off_state");
     const reading =
       own.find((d) => d.key === module.key) ?? (states.length === 1 ? states[0] : null);
     return reading ? [{ module, on: says(reading.value) }] : [];
@@ -113,9 +111,9 @@ export function relayIsOn(equipment: Light): boolean {
   return on === undefined ? relayStateOn(equipment.dataBindings) : on === true;
 }
 
-/** Whether a zone's card counts a light as on: one of its modules, else its `light_state`. */
+/** Whether a zone's card counts a light as on: one of its modules, else its `on_off_state`. */
 export function countsAsLit(light: Light): boolean {
-  const value = findDataByCategory(light.dataBindings, ["light_state"])?.value;
+  const value = findDataByCategory(light.dataBindings, ["on_off_state"])?.value;
   return lightRelay(light, value) === true;
 }
 

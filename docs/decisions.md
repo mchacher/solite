@@ -3837,6 +3837,37 @@ states and no order (issue 234).
   the port with the component).
 - **Checked by**: `crates/host/tests/mdns_nsec.rs`.
 
+## D158: The box uses Sowel's on/off names, and its file keeps the former ones (follows D153)
+
+- **Date**: 2026-12-28 (second part of issue #237); the file on 2026-12-29, the user wanting one release.
+- **Context**: D153 made the box read `on_off_state` and `toggle_power`. A relay's order now takes the
+  name the room's heating on / off and a thermostat's `power` alias go by. A box can go back to its
+  previous firmware, 0.14, which knows `light_state` and `light_toggle` alone.
+- **Decided**: the box serves and uses Sowel's names everywhere but in `devices.json` (and so in a
+  backup), which is written under the former names and read under either. A box goes back to 0.14, or
+  restores its backup there, with nothing lost, and the release needs no other one first. The file
+  takes the new names in a later release, once no box in use can go back to 0.14 (a box reads both
+  since D153). As Sowel's `plugRelayAlias`, the on/off of a relay (a device that reads
+  `on_off_state` and has no setpoint) bound on a thermostat is `state`, not `power`. The room's
+  heating on / off reaches a `toggle_power` order of a thermostat device bound under `power`.
+- **A thermostat's reading**: `on_off_state` is bound on a thermostat from a thermostat device only,
+  under `state` (Sowel's `bindsOnOffOf`), so that its buttons can turn it off. A thermostat that
+  exists and whose own device has an on/off is offered that reading as a missing binding.
+- **A page left open** in a browser across the update from 0.14 is the interface of 0.14: it counts a
+  room's lights wrong until it is loaded again.
+- **Differs from Sowel**: Sowel goes by the category alone, after hiding the relay's category when a
+  thermostat device is bound beside it; a relay alone on a thermostat is reached there, and not on
+  the box, whose equipments keep their behaviour. A thermostat's own on/off bound before this release
+  is under `state`, the alias suggested then, and stays out of reach, as it was; one its owner named
+  `power` by hand is now reached.
+- **Alternatives**: the new names in the file, one release after D153's, with a `minVersion` that sends a
+  0.14 box through 0.15.0 by hand (two releases, and a step for every owner; the first form of this
+  decision); hiding the relay's category as Sowel's `withoutPlugRelay` does (a second view of the same
+  order, for the one rule that needs it).
+- **Checked by**: `crates/core/tests/on_off_names.rs`, `crates/core/tests/zone_orders.rs`,
+  `ui/src/components/equipments/bindingUtils.test.ts`,
+  `ui/src/components/equipments/AddBindingModal.test.tsx`.
+
 ## D159: A script is told whether a motion sensor saw motion before its report
 
 - **Date**: 2026-12-28 (issue #257).
@@ -3906,13 +3937,15 @@ states and no order (issue 234).
 - **Checked by**: `crates/core/tests/{binding_plans,propose,energy_counters,sowel_contract}.rs`,
   `ui/src/components/equipments/bindingUtils.test.ts`, `ui/src/components/dashboard/gate-state.test.ts`.
 
-## D162: The state of a gate and of a pool cover is sent as `opening_state`, one release after it is read
+## D162: The state of a gate and of a pool cover is sent as `opening_state`
 
 - **Date**: 2026-12-29 (spec 128; Sowel's spec 271), decided in autonomy.
 - **Context**: Sowel has one category for a thing that opens. The interface reads it since spec 127.
 - **Decided**: the two virtual bindings have the category `opening_state`. Their id, key, alias, type and
-  values stay. It ships one release after spec 127: a page left open in a browser across the update is
-  the interface of the release before, and has to know the name. The interface goes on reading
-  `gate_state`, for a box that goes back.
-- **Alternatives**: both names at once (two bindings for one state, counted twice by the status rule).
+  values stay. The interface goes on reading `gate_state`, for a box that goes back.
+- **A page left open** in a browser across the update from 0.14 is the interface of 0.14: it shows a gate
+  as unknown until it is loaded again. Accepted (2026-12-29, the user wanting one release): nothing is
+  stored and nothing is sent wrong.
+- **Alternatives**: one release after spec 127, so that every open page knows the name; both names at once
+  (two bindings for one state, counted twice by the status rule).
 - **Checked by**: `crates/core/tests/gate.rs`, `ui/src/components/dashboard/gate-state.test.ts`.

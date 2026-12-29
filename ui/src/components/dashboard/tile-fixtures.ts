@@ -68,8 +68,8 @@ export function thermostat(
 
 export function plug(id = "p", name = "Plug", zoneId = "z", on = false): EquipmentWithDetails {
   return equipmentOf(id, name, "switch", zoneId, {
-    dataBindings: [dataBinding("state", "light_state", on, { equipmentId: id })],
-    orderBindings: [orderBinding(id, "state", "enum", { category: "light_toggle" })],
+    dataBindings: [dataBinding("state", "on_off_state", on, { equipmentId: id })],
+    orderBindings: [orderBinding(id, "state", "enum", { category: "toggle_power" })],
   });
 }
 
@@ -83,7 +83,7 @@ export function waterHeater(
 ): EquipmentWithDetails {
   return equipmentOf(id, name, "water_heater", zoneId, {
     dataBindings: [
-      dataBinding("state", "light_state", on, { equipmentId: id }),
+      dataBinding("state", "on_off_state", on, { equipmentId: id }),
       ...(readings.waterTemperature !== undefined
         ? [
             dataBinding("water_temperature", "temperature_water", readings.waterTemperature, {
@@ -102,7 +102,7 @@ export function waterHeater(
           ]
         : []),
     ],
-    orderBindings: [orderBinding(id, "state", "enum", { category: "light_toggle" })],
+    orderBindings: [orderBinding(id, "state", "enum", { category: "toggle_power" })],
   });
 }
 
@@ -116,10 +116,10 @@ export function heater(
 ): EquipmentWithDetails {
   return equipmentOf(id, name, "heater", zoneId, {
     dataBindings:
-      state === null ? [] : [dataBinding("state", "light_state", state, { equipmentId: id })],
+      state === null ? [] : [dataBinding("state", "on_off_state", state, { equipmentId: id })],
     orderBindings: [
       orderBinding(id, "state", "enum", {
-        category: "light_toggle",
+        category: "toggle_power",
         ...(enumValues ? { enumValues } : {}),
       }),
     ],
@@ -134,7 +134,7 @@ export function waterValve(
   open = false,
 ): EquipmentWithDetails {
   return equipmentOf(id, name, "water_valve", zoneId, {
-    dataBindings: [dataBinding("state", "light_state", open, { equipmentId: id })],
+    dataBindings: [dataBinding("state", "on_off_state", open, { equipmentId: id })],
     orderBindings: [orderBinding(id, "state", "enum", { category: "valve_toggle" })],
   });
 }
@@ -304,7 +304,7 @@ export function gate(
         ? []
         : [
             orderBinding(id, "command", orderType, {
-              category: "light_toggle",
+              category: "toggle_power",
               ...(orderType === "enum" ? { enumValues: ["OPEN", "CLOSE", "STOP"] } : {}),
             }),
           ],
@@ -325,16 +325,16 @@ export function vmc(
 ): EquipmentWithDetails {
   return equipmentOf(id, name, "vmc", zoneId, {
     dataBindings: [
-      ...(low === null ? [] : [dataBinding("low", "light_state", low, { equipmentId: id })]),
+      ...(low === null ? [] : [dataBinding("low", "on_off_state", low, { equipmentId: id })]),
       ...(high === null || high === "absent"
         ? []
-        : [dataBinding("high", "light_state", high, { equipmentId: id })]),
+        : [dataBinding("high", "on_off_state", high, { equipmentId: id })]),
     ],
     orderBindings: [
-      orderBinding(id, "low", "boolean", { category: "light_toggle" }),
+      orderBinding(id, "low", "boolean", { category: "toggle_power" }),
       ...(high === "absent"
         ? []
-        : [orderBinding(id, "high", "boolean", { category: "light_toggle" })]),
+        : [orderBinding(id, "high", "boolean", { category: "toggle_power" })]),
     ],
     ...extra,
   });
@@ -349,9 +349,9 @@ export function poolPump(
   withOrder = true,
 ): EquipmentWithDetails {
   return equipmentOf(id, name, "pool_pump", zoneId, {
-    dataBindings: [dataBinding("state", "light_state", on, { equipmentId: id })],
+    dataBindings: [dataBinding("state", "on_off_state", on, { equipmentId: id })],
     orderBindings: withOrder
-      ? [orderBinding(id, "state", "enum", { category: "light_toggle" })]
+      ? [orderBinding(id, "state", "enum", { category: "toggle_power" })]
       : [],
   });
 }

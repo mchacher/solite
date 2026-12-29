@@ -88,7 +88,7 @@ fn every_row_of_the_cluster_table_gives_its_data() {
             Some("lx"),
         ),
         (0x0406, "occupancy", ValueType::Boolean, "motion", None),
-        (0x0006, "state", ValueType::Boolean, "light_state", None),
+        (0x0006, "state", ValueType::Boolean, "on_off_state", None),
         (
             0x0008,
             "brightness",
@@ -146,7 +146,7 @@ fn every_row_of_the_cluster_table_gives_its_data() {
         ]
     );
     // The orders: on/off, level and colour.
-    assert_eq!(orders_for_cluster(0x0006)[0].category, "light_toggle");
+    assert_eq!(orders_for_cluster(0x0006)[0].category, "toggle_power");
     assert_eq!(orders_for_cluster(0x0008)[0].category, "set_brightness");
     assert!(orders_for_cluster(0x0402).is_empty());
     // A shutter (spec 050): its position, and its move and position orders.
@@ -1410,7 +1410,7 @@ fn a_colour_device_gets_the_colour_data_and_orders_in_the_table_order() {
     assert_eq!(
         data,
         vec![
-            ("state", ValueType::Boolean, "light_state", None),
+            ("state", ValueType::Boolean, "on_off_state", None),
             ("brightness", ValueType::Number, "light_brightness", None),
             (
                 "color_temp",
@@ -1432,7 +1432,7 @@ fn a_colour_device_gets_the_colour_data_and_orders_in_the_table_order() {
             (
                 "state",
                 ValueType::Boolean,
-                Some("light_toggle"),
+                Some("toggle_power"),
                 None,
                 None
             ),
@@ -1707,13 +1707,13 @@ fn an_absent_or_null_optional_text_reads_none() {
 
 #[test]
 fn an_order_read_back_borrows_its_texts() {
-    let order = r#"{"id":"00000003-5a5a-4a5a-9a5a-5a5a5a5a5a5a","key":"state","type":"boolean","category":"light_toggle","valueOn":"ON","valueOff":"OFF"}"#;
+    let order = r#"{"id":"00000003-5a5a-4a5a-9a5a-5a5a5a5a5a5a","key":"state","type":"boolean","category":"toggle_power","valueOn":"ON","valueOff":"OFF"}"#;
     let list = parse_list(&stored_device("", order)).unwrap();
     let order = &list[0].orders[0];
     assert!(matches!(order.key, Cow::Borrowed("state")));
     assert!(matches!(
         order.category,
-        Some(Cow::Borrowed("light_toggle"))
+        Some(Cow::Borrowed("toggle_power"))
     ));
     assert!(matches!(order.value_on, Some(Cow::Borrowed("ON"))));
     assert!(matches!(order.value_off, Some(Cow::Borrowed("OFF"))));
@@ -2083,7 +2083,7 @@ fn a_boolean_changing_is_a_state_and_the_same_boolean_again_only_a_measure() {
     let at = |devices: &mut Devices, on: bool, now: u64| {
         devices
             .measures(
-                &event_of("light_state", Value::Bool(on)),
+                &event_of("on_off_state", Value::Bool(on)),
                 now,
                 &mut counter(),
             )
@@ -2175,7 +2175,7 @@ fn light_state_from(endpoint: u8, on: bool) -> MeasureEvent {
         sender: Sender::Eui64(EUI),
         endpoint,
         measures: vec![Measure {
-            kind: "light_state",
+            kind: "on_off_state",
             value: Value::Bool(on),
             unit: "",
             device_value: None,
@@ -2195,13 +2195,13 @@ fn two_outputs_give_state_l1_and_state_l2_data_and_orders_and_no_state() {
     assert_eq!(keys(device), vec!["state_l1", "state_l2"]);
     for data in &device.data {
         assert_eq!(data.value_type, ValueType::Boolean);
-        assert_eq!(&*data.category, "light_state");
+        assert_eq!(&*data.category, "on_off_state");
     }
     let orders: Vec<&str> = device.orders.iter().map(|o| &*o.key).collect();
     assert_eq!(orders, vec!["state_l1", "state_l2"]);
     for order in &device.orders {
         assert_eq!(order.value_type, ValueType::Boolean);
-        assert_eq!(order.category.as_deref(), Some("light_toggle"));
+        assert_eq!(order.category.as_deref(), Some("toggle_power"));
         assert_eq!(order.value_on.as_deref(), Some("ON"));
         assert_eq!(order.value_off.as_deref(), Some("OFF"));
     }
@@ -2520,9 +2520,9 @@ mod known_models {
             vec!["contact", "battery", "voltage"]
         );
         assert!(order_keys(&devices).is_empty());
-        let opened = apply(&mut devices, T0 + 1, vec![flag("light_state", true)]);
+        let opened = apply(&mut devices, T0 + 1, vec![flag("on_off_state", true)]);
         assert_eq!(data_value(&devices, "contact"), Some(Json::Bool(false)));
-        let closed = apply(&mut devices, T0 + 2, vec![flag("light_state", false)]);
+        let closed = apply(&mut devices, T0 + 2, vec![flag("on_off_state", false)]);
         assert_eq!(data_value(&devices, "contact"), Some(Json::Bool(true)));
         assert_eq!(opened.len() + closed.len(), 2);
     }
@@ -2558,10 +2558,10 @@ mod known_models {
             keys(&devices.list()[0]),
             vec!["battery", "voltage", "action"]
         );
-        let single = apply(&mut devices, T0 + 1, vec![flag("light_state", true)]);
-        let again = apply(&mut devices, T0 + 2, vec![flag("light_state", true)]);
+        let single = apply(&mut devices, T0 + 1, vec![flag("on_off_state", true)]);
+        let again = apply(&mut devices, T0 + 2, vec![flag("on_off_state", true)]);
         let double = apply(&mut devices, T0 + 3, vec![num("clicks", 2.0)]);
-        let nothing = apply(&mut devices, T0 + 4, vec![flag("light_state", false)]);
+        let nothing = apply(&mut devices, T0 + 4, vec![flag("on_off_state", false)]);
         assert_eq!(single, vec![("action".to_string(), text("single"))]);
         assert_eq!(again, single);
         assert_eq!(double, vec![("action".to_string(), text("double"))]);
@@ -2801,9 +2801,9 @@ mod known_models {
     fn a_door_sensor_paired_before_keeps_its_state_and_its_order() {
         let mut devices = door_paired_before();
         assert_eq!(keys(&devices.list()[0]), vec!["state"]);
-        apply(&mut devices, T0 + 1, vec![flag("light_state", true)]);
+        apply(&mut devices, T0 + 1, vec![flag("on_off_state", true)]);
         assert_eq!(data_value(&devices, "state"), Some(Json::Bool(true)));
-        apply(&mut devices, T0 + 2, vec![flag("light_state", false)]);
+        apply(&mut devices, T0 + 2, vec![flag("on_off_state", false)]);
         assert_eq!(data_value(&devices, "state"), Some(Json::Bool(false)));
         assert_eq!(order_keys(&devices), vec!["state"]);
     }
@@ -2823,7 +2823,7 @@ mod known_models {
         let mut got = keys(&devices.list()[0]);
         got.sort_unstable();
         assert_eq!(got, vec!["battery", "contact", "state", "voltage"]);
-        apply(&mut devices, T0 + 6, vec![flag("light_state", true)]);
+        apply(&mut devices, T0 + 6, vec![flag("on_off_state", true)]);
         assert_eq!(data_value(&devices, "contact"), Some(Json::Bool(false)));
         assert_eq!(data_value(&devices, "state"), Some(Json::Bool(true)));
         assert_eq!(order_keys(&devices), vec!["state"]);
@@ -2895,7 +2895,7 @@ mod known_models {
     #[test]
     fn a_mini_switch_stored_before_keeps_its_state_and_is_read_as_before() {
         let mut devices = stored_before("lumi.sensor_switch.aq2", &[0x0006]);
-        apply(&mut devices, T0 + 1, vec![flag("light_state", true)]);
+        apply(&mut devices, T0 + 1, vec![flag("on_off_state", true)]);
         assert_eq!(data_value(&devices, "state"), Some(Json::Bool(true)));
         assert_eq!(data_value(&devices, "action"), None);
     }

@@ -64,7 +64,7 @@ export function isOwnUse(category: string, type: string): boolean {
 }
 
 /** The categories of an order whose key may speak for it: none, or an on/off. */
-const TOLD_BY_KEY: readonly string[] = ["generic", "light_toggle", "toggle_power"];
+const TOLD_BY_KEY: readonly string[] = ["generic", "toggle_power"];
 
 /**
  * Whether a type may bind an order by its key: the `state` of a shutter's module is no command of a

@@ -10,8 +10,8 @@ use serde_json::Value;
 
 use super::prepare;
 use crate::api::WAIT_MS;
-use crate::devices::lock;
-use crate::equipments::light_modules;
+use crate::devices::{DeviceWithDetails, lock};
+use crate::equipments::{EquipmentType, light_modules, rules};
 use crate::failure::{Failure, Outcome};
 use crate::home::Home;
 
@@ -69,7 +69,7 @@ const ZONE_ORDERS: [Def; 13] = [
         ..def(
             "allLightsOn",
             LIGHTS,
-            "light_toggle",
+            "toggle_power",
             Source::Fixed(Fixed::Text("ON")),
         )
     },
@@ -78,7 +78,7 @@ const ZONE_ORDERS: [Def; 13] = [
         ..def(
             "allLightsOff",
             LIGHTS,
-            "light_toggle",
+            "toggle_power",
             Source::Fixed(Fixed::Text("OFF")),
         )
     },
@@ -187,6 +187,14 @@ pub struct ZoneOrderTicket {
     over_cap: usize,
 }
 
+/// Whether an on/off order of a thermostat equipment is the thermostat's own, the one the room's
+/// heating on / off reaches: the order of a thermostat device (Sowel hides the relay of a plug
+/// beside it), under `power`. A binding made while an on/off had another name is under `state`, the
+/// alias suggested then, and stays out of reach as it was (spec 126).
+fn thermostat_switch(device: &DeviceWithDetails, alias: &str) -> bool {
+    alias == "power" && rules::is_thermostat_device(&device.data, &device.orders)
+}
+
 /// The checks of Sowel, in its order (the zone is the route's), then the targets of the zone and
 /// every zone under it. `value` is `Null` when the body gave none.
 pub fn ticket(home: &Home, zone: &str, key: &str, value: &Value) -> Outcome<ZoneOrderTicket> {
@@ -237,7 +245,15 @@ pub fn ticket(home: &Home, zone: &str, key: &str, value: &Value) -> Outcome<Zone
         let mut matching = item.order_bindings.iter().filter(|binding| {
             home.devices
                 .order_of(&binding.device_order_id)
-                .is_some_and(|(_, order)| order.category.as_deref() == Some(def.category))
+                .is_some_and(|(device, order)| {
+                    order.category.as_deref() == Some(def.category)
+                        && (equipment.kind != EquipmentType::Thermostat
+                            || def.category != "toggle_power"
+                            || home
+                                .devices
+                                .get_by_id(&device.id)
+                                .is_some_and(|d| thermostat_switch(d, &binding.alias)))
+                })
         });
         // A room's brightness reaches every dimmer of a light, each at its share (spec 122).
         if def.category == "set_brightness"

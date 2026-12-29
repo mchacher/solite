@@ -17,7 +17,7 @@ describe("vmcSpeedOf", () => {
 
   it("a state binding with a null value reads off, even beside a computed speed", () => {
     const eq = vmc("v", "V", "z", null, "absent", {
-      dataBindings: [dataBinding("low", "light_state", null, { equipmentId: "v" })],
+      dataBindings: [dataBinding("low", "on_off_state", null, { equipmentId: "v" })],
       computedData: [{ alias: "speed", value: "v2", lastUpdated: null }],
     });
     expect(vmcSpeedOf(eq)).toBe("off");

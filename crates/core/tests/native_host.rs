@@ -32,7 +32,7 @@ fn an_equipment_is_seen_with_its_bindings_and_found_by_an_id_in_capitals() {
         .iter()
         .find(|b| b.alias == "state")
         .unwrap();
-    assert_eq!(state.category.as_deref(), Some("light_state"));
+    assert_eq!(state.category.as_deref(), Some("on_off_state"));
     assert_eq!(state.device_id.as_deref(), Some(g.relay_device.as_str()));
     assert_eq!(state.value, EventValue::Bool(false));
     assert!(light.order_bindings.iter().any(|b| b.alias == "state"));

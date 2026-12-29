@@ -386,7 +386,7 @@ fn pairing_then_serving_lists_three_devices_and_the_temperature_changes() {
     assert_eq!(relay["powerSource"], "mains");
     assert_eq!(data(relay, "state")["type"], "boolean");
     assert_eq!(relay["orders"][0]["key"], "state");
-    assert_eq!(relay["orders"][0]["category"], "light_toggle");
+    assert_eq!(relay["orders"][0]["category"], "toggle_power");
     let motion = find(&devices, "MS01");
     assert_eq!(data(motion, "battery")["category"], "battery");
     assert_eq!(data(motion, "voltage")["unit"], "mV");

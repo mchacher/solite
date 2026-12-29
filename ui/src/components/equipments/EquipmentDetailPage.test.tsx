@@ -132,7 +132,7 @@ function boundLight(extra: Partial<EquipmentWithDetails> = {}): EquipmentWithDet
   return {
     ...base,
     dataBindings: [
-      dataBinding("state", "light_state", false, {
+      dataBinding("state", "on_off_state", false, {
         id: "db-state",
         equipmentId: "l",
         deviceId: "zb",
@@ -488,7 +488,7 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
       openRow(/Bindings/);
       const data = screen.getByTestId("data-binding");
       expect(data.textContent).toContain("state");
-      expect(data.textContent).toContain("(light_state)");
+      expect(data.textContent).toContain("(on_off_state)");
       expect(data.textContent).toContain("ZBMINIR2");
       expect(screen.getByTestId("order-binding").textContent).toContain("(enum)");
       cleanup();
