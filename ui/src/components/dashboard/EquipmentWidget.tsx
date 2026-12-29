@@ -55,6 +55,8 @@ import {
 import { doorWordPill } from "../equipments/door-pill";
 import { gateActionOf, gateCommandOf, gateStateOf } from "./gate-state";
 import { WidgetCard } from "./WidgetCard";
+import { OfflineTile } from "./OfflineTile";
+import { hasData } from "./offline-tile";
 import { TileEquipmentContext } from "./tile-equipment-context";
 import { renderWidgetStateIcon, shutterLevel } from "./widget-icons";
 import { resolveWidgetPresentation } from "./presentation/resolveWidgetPresentation";
@@ -99,6 +101,12 @@ function EquipmentWidgetBody({
   const label = widget.label || equipment.name;
   const sublabel = widget.label ? undefined : equipmentZone;
   const execOrder = (alias: string, value: unknown) => onExecuteOrder(equipment.id, alias, value);
+
+  // Sowel's #1578: offline, one tile for every type.
+  if (equipment.status === "offline" && hasData(equipment))
+    return (
+      <OfflineTile label={label} sublabel={sublabel} equipment={equipment} iconKey={widget.icon} />
+    );
 
   // Spec 149: migrated types (the switch) render their presentation descriptor through the
   // shared shell; a null descriptor falls through to the per-type path.

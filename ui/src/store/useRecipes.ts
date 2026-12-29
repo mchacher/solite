@@ -13,6 +13,7 @@ import {
   sendRecipeInstanceAction,
 } from "../api";
 import { apiErrorText } from "../lib/api-error";
+import { liveRead } from "../lib/live-read";
 
 interface RecipesState {
   recipes: RecipeInfo[];
@@ -40,6 +41,8 @@ interface RecipesState {
 /** The delay before the one retry of a failed first read of the recipes. */
 const RECIPES_RETRY_MS = 2000;
 let retried = false;
+
+const reading = liveRead<RecipeInstance[]>();
 
 export const useRecipes = create<RecipesState>((set, get) => ({
   recipes: [],
@@ -71,12 +74,11 @@ export const useRecipes = create<RecipesState>((set, get) => ({
 
   fetchInstances: async () => {
     set({ loading: true, error: null });
-    try {
-      const instances = await getRecipeInstances();
-      set({ instances, loading: false });
-    } catch (err) {
-      set({ loading: false, error: apiErrorText(err) });
-    }
+    await reading.run(
+      getRecipeInstances,
+      (instances) => set({ instances, loading: false }),
+      (err) => set({ loading: false, error: apiErrorText(err) }),
+    );
   },
 
   // The page reads the list again at once after its own request, it does not wait for the event.

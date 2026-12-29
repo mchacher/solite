@@ -43,6 +43,9 @@ import {
 import type { MobileTapKind } from "./mobile-click-action";
 import { TapGlyph } from "./TapGlyph";
 import { CardModePills } from "./CardModePills";
+import { EquipmentStatusBadge } from "../equipments/EquipmentStatusBadge";
+import { OfflineIcon } from "./OfflineTile";
+import { hasData, OFFLINE_CARD, OFFLINE_TEXT } from "./offline-tile";
 
 interface MobileWidgetCardProps {
   widget: DashboardWidget;
@@ -68,13 +71,18 @@ export function MobileWidgetCard({
   // Two half-width columns on a phone: joining the zone to the title would cut
   // it off exactly where it starts to disambiguate. Own line, quieter.
   const zone = widget.label ? undefined : equipmentZone;
-  const { icon, stateLines } = useMobileState(widget, equipment, t);
+  const live = useMobileState(widget, equipment, t);
+  // Sowel's #1578: offline, the icon at rest and the badge, no last value.
+  const offline = equipment.status === "offline" && hasData(equipment);
+  const { icon, stateLines } = offline
+    ? { icon: <OfflineIcon equipment={equipment} iconKey={widget.icon} />, stateLines: [] }
+    : live;
   // Spec 196: the corner says what a tap does; a tile that does nothing is a
   // plain block that does not press, and edit mode shows no gesture.
   const gesture = !editMode && onClick ? tapKind : undefined;
   const className = `card relative p-2 flex flex-col items-center h-[120px] overflow-hidden w-full text-left ${
     onClick ? "cursor-pointer active:scale-[0.98] transition-transform" : ""
-  }`;
+  } ${offline ? OFFLINE_CARD : ""}`;
   const body = (
     <>
       {gesture && <TapGlyph kind={gesture} />}
@@ -85,7 +93,7 @@ export function MobileWidgetCard({
         <span
           className={`text-caption font-semibold text-text truncate w-full text-center ${
             editMode ? "pl-5 pr-8" : gesture ? "px-4" : ""
-          }`}
+          } ${offline ? OFFLINE_TEXT : ""}`}
         >
           {label}
         </span>
@@ -107,6 +115,14 @@ export function MobileWidgetCard({
         <span className="text-micro text-text-secondary truncate max-w-full">
           {joinStateLines(stateLines)}
         </span>
+      )}
+
+      {offline && (
+        <EquipmentStatusBadge
+          status="offline"
+          reason={equipment.statusReason}
+          className={OFFLINE_TEXT}
+        />
       )}
 
       {/* The name is the tile's text (title, zone, state); the gesture the

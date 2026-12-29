@@ -1342,3 +1342,19 @@ fn sowel_connected_counts_a_replaced_client_until_it_is_dropped() {
     assert!(!hub.sowel_connected());
     hub.disconnect(page);
 }
+
+#[test]
+fn a_client_ping_is_answered_with_one_pong_and_keeps_the_topics() {
+    let hub = LiveHub::handle();
+    let id = client(&hub, &["devices"]);
+    let topics = hub.topics(id);
+    for _ in 0..1000 {
+        hub.subscribe(id, r#"{"type":"ping"}"#);
+    }
+    // Sowel's answer to a page that woke up and checks its socket. One waits, however many asked.
+    assert_eq!(types(&batch(&hub, id)), ["pong"]);
+    assert_eq!(hub.topics(id), topics);
+    // Nothing else is answered.
+    hub.subscribe(id, r#"{"type":"pong"}"#);
+    assert!(batch(&hub, id).is_empty());
+}

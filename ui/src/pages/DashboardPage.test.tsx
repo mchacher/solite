@@ -2,7 +2,8 @@
 // the tile that goes with its equipment.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { asStandardUser, mockApi, resetStores, zone } from "../test-utils";
+import { asStandardUser, dashboardWidget, mockApi, resetStores, zone } from "../test-utils";
+import { OrderNotice } from "../components/layout/OrderNotice";
 import { useEquipments } from "../store/useEquipments";
 import { useSowel } from "../store/useSowel";
 import { useZones } from "../store/useZones";
@@ -184,5 +185,47 @@ describe("DashboardPage", () => {
     act(() => useEquipments.setState({ equipments: [lamps[1]] }));
     expect(screen.queryByText("Lamp one")).toBeNull();
     expect(screen.getByText("Lamp two")).toBeTruthy();
+  });
+});
+
+describe("an order the box refuses", () => {
+  it("is said on the dashboard", async () => {
+    useEquipments.setState({ equipments: lamps });
+    mockApi({
+      "GET /api/v1/dashboard/widgets": { body: [equipmentWidget("w1", "l1")] },
+      "POST /api/v1/equipments/l1/orders/state": {
+        status: 502,
+        body: { error: "The device did not answer" },
+      },
+    });
+    render(
+      <>
+        <DashboardPage />
+        <OrderNotice />
+      </>,
+    );
+    await screen.findByText("Lamp one");
+    fireEvent.click(screen.getByRole("button", { name: /turn on/i }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Lamp one: The device did not answer",
+    );
+  });
+
+  it("is said for a room order, with how many failed", async () => {
+    useEquipments.setState({ equipments: lamps });
+    mockApi({
+      "GET /api/v1/dashboard/widgets": {
+        body: [dashboardWidget("z1", { type: "zone", zoneId: "z", family: "lights" })],
+      },
+      "POST /api/v1/zones/z/orders/allLightsOff": { body: { executed: 1, errors: 1 } },
+    });
+    render(
+      <>
+        <DashboardPage />
+        <OrderNotice />
+      </>,
+    );
+    fireEvent.click(await screen.findByTitle("All lights off"));
+    expect((await screen.findByRole("alert")).textContent).toBe("1 order failed");
   });
 });

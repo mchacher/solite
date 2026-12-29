@@ -567,6 +567,10 @@ widgets are read from `dashboard-widgets.json` when a request needs them, never 
 the file is in the archive of `/backup`; deleting an equipment or a zone drops its widgets (Sowel's
 `ON DELETE CASCADE`).
 
+The offline tile is Sowel's (`OfflineTile.tsx`) without the solar panel's and the annex's cases. A refused order is said in one line
+at the bottom of the screen (Sowel writes an outcome line on the tile). A screen refused for want of
+a seat says "Too many screens" (the box's own bound, four screens).
+
 ## Script recipes
 
 Script recipes (spec 041, D73 to D76) follow Sowel's script-recipe draft (`roadmap/ai-script-recipes/spec.md`

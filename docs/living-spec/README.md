@@ -808,7 +808,8 @@ and a setup cut short at the cap is abandoned. The route needs the token (decisi
 
 `GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token` (the `Host` and `Origin` checks, 4003, come first, the 5th page client's 1013 after); a session that merely expires later does not close an open socket, but the end of its account's sessions does (a role or `enabled` change, a deletion, a password change: closed with 4001 within a second, as a detach closes Sowel's). The first message is `{"type":"connected","message":"Connected to Sowel engine",
 "version":"<the running version, the one /api/v1/health gives>"}`. A client sends `{"type":"subscribe","topics":[...]}`, which replaces its
-topics (`system` always included; unknown names ignored), and then receives, every 200 ms when
+topics (`system` always included; unknown names ignored), or `{"type":"ping"}`, answered by
+`{"type":"pong"}` in the next batch (one waits, however many were sent), and then receives, every 200 ms when
 there is something, one JSON array of Sowel's events in the order they happened, keeping only
 the last event of a device data, an equipment binding, a status or a zone within the 200 ms.
 Fed topics: `devices` (discovered, data updated, status changed, removed), `zones` (created, updated,
@@ -1371,7 +1372,7 @@ enabled and disabled (see "Shows the home in the browser").
   first dimmer's scale and value and gives each other dimmer the same share of its own scale, never
   its minimum when the share is above 0. The interface sends the orders one after the other. Every
   module is tried: when one refuses, the others have their order and the first failure is the
-  answer (shown by the page and the row, not by the dashboard, as for any order; answered to a
+  answer (shown as any refused order is; answered to a
   recipe). A recipe's `on(slot, "state", fn)` hears the first module only. A mode, a button action
   or an API client that names one alias drives that one. **The plug that meters the light** is not a
   module: when the light's orders come from two devices or more, a device that measures (power,
@@ -2395,11 +2396,14 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   the host's refusal (for example the confirmation at the box) shows under the form; on success the
   home shows. With an account and no stored token it shows the **login screen** (user name,
   password, "Log in"; "Invalid credentials" or the host's text on a refusal). The tokens are kept in
-  `localStorage` (`sowel_access_token`, `sowel_refresh_token`); every request carries `Authorization:
+  `localStorage` (`sowel_access_token`, `sowel_refresh_token`); a refresh that gets no answer, or a
+  busy one, at the load of a page keeps them and shows "unreachable" with a retry button, the page
+  trying again by itself (after 2 s, 4 s... up to 30 s); every request carries `Authorization:
   Bearer <access>`; a 401 asks `POST /auth/refresh` once (one at a time) and repeats the request, a
   refresh refused clears the tokens and shows the login screen, a 403 `setupRequired` shows the
   first-start screen. `/ws` offers `bearer.none` and `bearer.<access>`; a close 4001 refreshes the
-  token and reconnects.
+  token and reconnects, and a refresh that fails without being refused is tried again after the
+  reconnection's wait.
 - **Sidebar**: on a phone, behind the top bar's menu button, in a drawer that closes when an entry is
   picked; the Solite mark (Sowel's smiling house with an antenna) and the wordmark "solite", then Sowel's **Dashboard** entry
   ("Accueil" in French, the `LayoutDashboard` icon) that opens the dashboard, a line, then the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then Modes, then, pinned at the bottom of the column under a line, the Administration section (spec 073, as Sowel's, v1.92.0): its title (a shield; its red dot below), then three captioned groups, **Property** (Property, Home Topology, Equipments, Devices), **Connections** (Plugins with the count of installed recipes the catalogue has newer as a badge, Sowel) and **System** (Users, Version, Resources, Backup), in French Logement, Connexions, Système; Sowel's Energy group and the pages of features the box lacks are not there, and, at the bottom of the column above Log out, Sowel's **Settings** entry, which opens My account (spec 077); open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title (Modes, on top, does not open it); the root of the tree is Sowel's "Home" entry ("Maison", the Home icon), which opens the root zone; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
@@ -2469,12 +2473,18 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   setpoint stepper),
   sensors (a smoke then a leak alert first, in red, on the tile, the phone's card and its sheet;
   then the mean temperature and humidity; an offline sensor is left out); "No equipment" when the zone has none of
-  the family. An equipment offline keeps its last values, as in Sowel. On a phone, Sowel's cards: a tap
+  the family. On a phone, Sowel's cards: a tap
   acts at once or opens the tile's sheet with its controls. A box with no tile shows Sowel's empty
   state and its "Add a widget" button; a read error shows "Retry"; a spinner while it loads. A
   tile's title opens the equipment's page, whose Back link returns to the dashboard (the address
   carries `?from=dashboard`). The phone's card joins its state lines with " – " and writes an
   unknown value "–", as Sowel.
+  An equipment that is offline (and has data bound) has
+  Sowel's offline tile, whatever its type: its icon at rest and the badge, no value and no control (on a computer, a sensor keeps its low battery sign);
+  on a phone a tap sends nothing, and opens, for the types that have one, a sheet that shows the
+  same. An order that the box refuses, from a tile, a sheet or a room's commands (on the dashboard
+  or a room's page), is said for 5 s in a line at the bottom of the screen (the equipment's name and
+  the box's text; for a room's order, how many failed); a setpoint's refusal is its stepper's.
   **Edit mode** ("Edit", or "Edit the dashboard" under the grid on a phone, then "Done"): drag a tile to
   reorder (or the keyboard), rename it in place, change its icon, choose a sensor's shown values,
   remove it (a refused change is shown above the grid); "Add a widget" opens Sowel's window with two tabs, Equipment (a room, then its
@@ -2875,7 +2885,16 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
 - **Live**: values, motion and lights change as the events arrive (spec 013's `/ws`); when the
   connection is not open for 3 s (also at the first load) the top bar's link indicator says so:
   "Connecting..." while it tries, "Disconnected" between tries; the interface reconnects (1 s, 2 s, 4 s... up to
-  30 s) and reloads everything when it is back.
+  30 s). The link counts as back at the `connected` message (or after 10 s open), and only then does
+  the wait start again at 1 s and everything is read again, three reads at a time; a read that got
+  no answer (network, 429, 503) is tried again after 2, 4, 8, 16 and 30 s. A screen the box has no
+  seat for (closed with 1013 before `connected`) says "Too many screens" in the top bar, on a phone
+  too. A page that comes back to the screen (or gets its network back, or is restored from the
+  browser's cache) sends a `ping` on a socket that says it is open and replaces it after 5 s of
+  silence; hidden for 30 s or more, it also reads everything again. An HTTP answer never undoes a
+  newer live event, nor a newer answer. While `GET /api/v1/health` says `clockSet: false` (read at
+  each opening of the link, then every 30 s), every page says under the top bar that the dongle does
+  not know the time yet and that schedules wait for it.
 - **A light's button** sends the order (`ON` or `OFF`); the button waits, and the light shows its
   new state when the device confirms it; a refusal shows its text for 5 s.
 - **Language**: before any login (the first-start and login screens), French when the browser is in French, English otherwise; after a login, the account's language, kept in the account, applied at login in any browser and kept in the browser's `solite_language`. An account made on the Users page or at setup starts in French (Sowel's default) until its person chooses in My account.

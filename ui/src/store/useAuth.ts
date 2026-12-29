@@ -77,6 +77,21 @@ function applyAccountLanguage(user: User): void {
 
 let inFlight: Promise<boolean> | null = null;
 
+/** The next try of a page load the host could not answer, and how many were made. */
+let statusTimer: ReturnType<typeof setTimeout> | null = null;
+let statusTries = 0;
+
+export function cancelStatusRetry(): void {
+  if (statusTimer) clearTimeout(statusTimer);
+  statusTimer = null;
+  statusTries = 0;
+}
+
+/** True while tokens are kept: a passing failure of a refresh leaves them. */
+export function hasSession(): boolean {
+  return getStoredRefreshToken() !== null;
+}
+
 export const useAuth = create<AuthState>((set, get) => {
   const stored = localStorage.getItem(STORAGE_KEY_ACCESS);
   if (stored) setAccessToken(stored);
@@ -98,20 +113,40 @@ export const useAuth = create<AuthState>((set, get) => {
     languageApplied: false,
 
     checkStatus: async () => {
-      set({ loading: true, unreachable: false });
+      if (statusTimer) clearTimeout(statusTimer);
+      statusTimer = null;
+      // `unreachable` stays while a new try runs: the screen does not blink.
+      set({ loading: true });
+      // Tried again by itself, waiting longer each time, 30 s at most.
+      const unreachable = () => {
+        set({ loading: false, unreachable: true });
+        const wait = Math.min(2000 * 2 ** statusTries++, 30_000);
+        statusTimer = setTimeout(() => void get().checkStatus(), wait);
+      };
+      const answered = (state: Partial<AuthState>) => {
+        statusTries = 0;
+        set({ ...state, loading: false, unreachable: false });
+      };
       try {
         const { setupRequired } = await getAuthStatus();
         if (setupRequired) {
           clearTokens();
-          set({ setupRequired: true, loading: false, isAuthenticated: false });
+          answered({ setupRequired: true, isAuthenticated: false });
           return;
         }
         set({ setupRequired: false });
-        // Restore the session from the stored tokens.
-        if (getStoredRefreshToken() && (await get().refreshSession())) return;
-        set({ loading: false, isAuthenticated: false });
+        // Restore the session from the stored tokens. A passing refusal keeps them: that is not
+        // the login screen.
+        if (getStoredRefreshToken()) {
+          if (await get().refreshSession()) answered({});
+          else if (hasSession()) unreachable();
+          else answered({ isAuthenticated: false });
+          return;
+        }
+        answered({ isAuthenticated: false });
       } catch {
-        set({ loading: false, setupRequired: null, unreachable: true });
+        set({ setupRequired: null });
+        unreachable();
       }
     },
 

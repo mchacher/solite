@@ -14,8 +14,7 @@
 // (`role="alert"`, spec 030): the box answers with a reason Sowel's engine has not.
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "../../api/client";
-import { apiErrorText } from "../../lib/api-error";
+import { refusalText } from "../../lib/api-error";
 import type { EquipmentWithDetails } from "../../types";
 import { useEquipmentState, formatValue } from "../equipments/useEquipmentState";
 import { SensorValues } from "../equipments/SensorValues";
@@ -143,9 +142,7 @@ export function CompactEquipmentCard({ equipment, onExecuteOrder }: CompactEquip
     }
   };
   function showRefusal(err: unknown) {
-    setError(
-      err instanceof ApiError && err.status !== 0 && err.message ? err.message : apiErrorText(err),
-    );
+    setError(refusalText(err));
     if (clear.current) clearTimeout(clear.current);
     clear.current = setTimeout(() => setError(null), ORDER_ERROR_MS);
   }

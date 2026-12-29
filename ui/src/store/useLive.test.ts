@@ -13,7 +13,7 @@ import {
   resetStores,
   zone,
 } from "../test-utils";
-import { connect, reconnectDelay, useLive } from "./useLive";
+import { connect, disconnect as disconnectLive, reconnectDelay, useLive } from "./useLive";
 import { useAuth } from "./useAuth";
 import { useZoneAggregation } from "./useZoneAggregation";
 import { useDevices } from "./useDevices";
@@ -21,6 +21,8 @@ import { useDeviceDetail } from "./useDeviceDetail";
 import { usePairing } from "./usePairing";
 import { useSowel } from "./useSowel";
 import { useSupervisor } from "./useSupervisor";
+import { useEquipments } from "./useEquipments";
+import { useClock } from "./useClock";
 import { selectUpdateAvailable, useUpdateEvents } from "./useUpdateEvents";
 import { fetchJSON } from "../api/client";
 
@@ -53,9 +55,10 @@ describe("live store", () => {
     expect(useLive.getState().status).toBe("connecting");
   });
 
-  it("subscribes to zones, equipments and devices when the socket opens, and the stores fetch", () => {
+  it("subscribes to zones, equipments and devices when the socket opens, and the stores fetch", async () => {
     connect();
     FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(50);
     expect(useLive.getState().status).toBe("open");
     expect(FakeWebSocket.last.sent).toEqual([
       '{"type":"subscribe","topics":["zones","equipments","devices","recipes","modes","system"]}',
@@ -293,10 +296,11 @@ describe("live store", () => {
     asStandardUser();
     connect();
     FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(50);
     FakeWebSocket.last.drop();
     await vi.advanceTimersByTimeAsync(1000);
     FakeWebSocket.last.open();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(50);
     expect(api.count("GET /api/v1/zones")).toBe(2); // the reconnection did read the home
     for (const key of [
       "GET /api/v1/settings",
@@ -311,14 +315,16 @@ describe("live store", () => {
     expect(api.count("GET /api/v1/system/timezone")).toBe(2);
   });
 
-  it("reads the home settings and the time zone with the other stores, on every open (spec 037)", () => {
+  it("reads the home settings and the time zone with the other stores, on every open (spec 037)", async () => {
     connect();
     FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(50);
     expect(api.count("GET /api/v1/settings")).toBe(1);
     expect(api.count("GET /api/v1/system/timezone")).toBe(1);
     FakeWebSocket.last.drop();
-    vi.advanceTimersByTime(1000);
+    await vi.advanceTimersByTimeAsync(1000);
     FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(50);
     expect(api.count("GET /api/v1/settings")).toBe(2);
     expect(api.count("GET /api/v1/system/timezone")).toBe(2);
   });
@@ -410,14 +416,16 @@ describe("live store", () => {
     expect(usePairing.getState().newIds).toEqual([]);
   });
 
-  it("reads the devices and the pairing state again on every open", () => {
+  it("reads the devices and the pairing state again on every open", async () => {
     connect();
     FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(50);
     expect(api.count("GET /api/v1/devices")).toBe(1);
     expect(api.count("GET /api/v1/integrations/solite/permit-join")).toBe(1);
     FakeWebSocket.last.drop();
-    vi.advanceTimersByTime(1000);
+    await vi.advanceTimersByTimeAsync(1000);
     FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(50);
     expect(api.count("GET /api/v1/devices")).toBe(2);
     expect(api.count("GET /api/v1/integrations/solite/permit-join")).toBe(2);
   });
@@ -537,5 +545,198 @@ describe("live store, token (spec 029)", () => {
       expect(useSowel.getState().link?.attached).toBe(true);
       expect(useSupervisor.getState().status?.mode).toBe("safe");
     });
+  });
+});
+
+describe("the live connection of a box that says no, or says nothing", () => {
+  it("a 5th screen (1013 right after opening) waits longer each time and reads nothing", async () => {
+    connect();
+    for (const wait of [1000, 2000, 4000, 8000, 16000]) {
+      const count = FakeWebSocket.instances.length;
+      FakeWebSocket.last.open(false);
+      FakeWebSocket.last.drop(1013);
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(FakeWebSocket.instances.length).toBe(count);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(FakeWebSocket.instances.length).toBe(count + 1);
+    }
+    expect(api.count("GET /api/v1/equipments")).toBe(0);
+    expect(useLive.getState().busy).toBe(true);
+    FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useLive.getState()).toMatchObject({ status: "open", busy: false });
+    expect(api.count("GET /api/v1/equipments")).toBe(1);
+  });
+
+  it("a socket that lasted counts as accepted, even with no welcome", async () => {
+    connect();
+    FakeWebSocket.last.open(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(useLive.getState().status).toBe("open");
+    expect(api.count("GET /api/v1/equipments")).toBe(1);
+  });
+
+  it("a passing refusal of the refresh on a 4001 is tried again", async () => {
+    storeSession("access-0", "refresh-0");
+    api = mockApi({
+      ...homeRoutes({ zones: [zone("root", "Home")] }),
+      "POST /api/v1/auth/refresh": [
+        { status: 503, body: { error: "Busy" } },
+        { body: authTokens("access-1", "refresh-1") },
+      ],
+    });
+    connect();
+    FakeWebSocket.last.open(false);
+    FakeWebSocket.last.drop(4001);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWebSocket.instances.length).toBe(2);
+    FakeWebSocket.last.open(false);
+    FakeWebSocket.last.drop(4001);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.count("POST /api/v1/auth/refresh")).toBe(2);
+    expect(FakeWebSocket.last.protocol).toEqual(["bearer.none", "bearer.access-1"]);
+  });
+
+  const visibility = (state: string) => {
+    Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+
+  it("a page that wakes up on a silent socket replaces it", async () => {
+    connect();
+    FakeWebSocket.last.open();
+    const first = FakeWebSocket.last;
+    await vi.advanceTimersByTimeAsync(0);
+    visibility("hidden");
+    await vi.advanceTimersByTimeAsync(60_000);
+    visibility("visible");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.count("GET /api/v1/equipments")).toBe(2);
+    expect(JSON.parse(first.sent.at(-1) ?? "{}")).toEqual({ type: "ping" });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(FakeWebSocket.last).not.toBe(first);
+    expect(first.readyState).toBe(FakeWebSocket.CLOSED);
+  });
+
+  it("a socket that answers the probe stays; a page restored from the cache probes too", async () => {
+    connect();
+    FakeWebSocket.last.open();
+    const first = FakeWebSocket.last;
+    window.dispatchEvent(new Event("pageshow"));
+    expect(JSON.parse(first.sent.at(-1) ?? "{}")).toEqual({ type: "ping" });
+    first.receive([{ type: "pong" }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeWebSocket.last).toBe(first);
+  });
+
+  it("a read refused twice after a reconnection is tried again", async () => {
+    const busy = { status: 503, body: { error: "Busy" } };
+    api = mockApi({
+      ...homeRoutes({ zones: [zone("root", "Home")] }),
+      "GET /api/v1/zones/aggregation": [busy, busy, { body: { root: { lightsOn: 7 } } }],
+    });
+    connect();
+    FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(useZoneAggregation.getState().data.root).toEqual({ lightsOn: 7 });
+    expect(api.count("GET /api/v1/zones")).toBe(1);
+  });
+
+  it("gives up after a bounded number of tries", async () => {
+    api = mockApi({
+      ...homeRoutes({ zones: [zone("root", "Home")] }),
+      "GET /api/v1/zones/aggregation": { status: 503, body: { error: "Busy" } },
+    });
+    connect();
+    FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(600_000);
+    const asked = api.count("GET /api/v1/zones/aggregation");
+    expect(asked).toBeLessThanOrEqual(14);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(api.count("GET /api/v1/zones/aggregation")).toBe(asked);
+  });
+
+  it("reads three at a time, so an order finds a free worker on the box", () => {
+    let waiting = 0;
+    vi.stubGlobal("fetch", () => {
+      waiting++;
+      return new Promise<Response>(() => {});
+    });
+    connect();
+    FakeWebSocket.last.open();
+    expect(waiting).toBe(3);
+  });
+});
+
+describe("the box's clock", () => {
+  it("is read at the opening, and again until it is set", async () => {
+    api = mockApi({
+      ...homeRoutes({ zones: [zone("root", "Home")] }),
+      "GET /api/v1/health": [
+        { body: { version: "1", clockSet: false } },
+        { body: { status: "ok" } },
+        { body: { version: "1" } },
+      ],
+    });
+    connect();
+    FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useClock.getState().waiting).toBe(true);
+    // A stranger's answer (the token expired) says nothing: the line stays, the tokens are renewed.
+    storeSession();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(useClock.getState().waiting).toBe(true);
+    expect(api.count("POST /api/v1/auth/refresh")).toBe(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(useClock.getState().waiting).toBe(false);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(api.count("GET /api/v1/health")).toBe(3);
+  });
+
+  it("is not read any more once logged out, even by an answer on its way", async () => {
+    api = mockApi({
+      ...homeRoutes({ zones: [zone("root", "Home")] }),
+      "GET /api/v1/health": { body: { version: "1", clockSet: false } },
+    });
+    connect();
+    FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useClock.getState().waiting).toBe(true);
+    const late = useClock.getState().fetch();
+    disconnectLive();
+    await late;
+    expect(useClock.getState().waiting).toBe(false);
+    const asked = api.count("GET /api/v1/health");
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(api.count("GET /api/v1/health")).toBe(asked);
+  });
+});
+
+describe("a token refresh that meets a busy box on wake", () => {
+  it("ends no session and loses no read", async () => {
+    storeSession("access-0", "refresh-0");
+    connect();
+    FakeWebSocket.last.open();
+    await vi.advanceTimersByTimeAsync(100);
+    setVisibility("hidden");
+    await vi.advanceTimersByTimeAsync(60_000);
+    const expired = { status: 401, body: { error: "Invalid or expired token" } };
+    api = mockApi({
+      ...homeRoutes({ zones: [zone("root", "Home")] }),
+      "GET /api/v1/zones": [expired, { body: [] }],
+      "GET /api/v1/equipments": [expired, { body: [] }],
+      "GET /api/v1/zones/aggregation": [expired, { body: { root: { lightsOn: 7 } } }],
+      "POST /api/v1/auth/refresh": [
+        { status: 503, body: { error: "Busy" } },
+        { body: authTokens("access-1", "refresh-1") },
+      ],
+    });
+    setVisibility("visible");
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWebSocket.last.receive([{ type: "pong" }]);
+    expect(useEquipments.getState().error).not.toBe("Your session has ended. Sign in again.");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(useZoneAggregation.getState().data.root).toEqual({ lightsOn: 7 });
+    expect(useEquipments.getState().error).toBeNull();
   });
 });

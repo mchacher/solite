@@ -8,6 +8,7 @@ import { useIsMobile } from "../../hooks/useIsMobile";
 import { CardModePills } from "./CardModePills";
 import { HashLink } from "../ui/HashLink";
 import { hashForDetail } from "../layout/admin-nav-items";
+import { OFFLINE_CARD, OFFLINE_TEXT } from "./offline-tile";
 
 interface WidgetCardProps {
   label: string;
@@ -19,6 +20,8 @@ interface WidgetCardProps {
   onClick?: () => void;
   /** Absolutely placed in the top-right corner (the mobile tap glyph, spec 196). */
   corner?: ReactNode;
+  /** The equipment is offline: the tile steps back. */
+  muted?: boolean;
   children: ReactNode;
 }
 
@@ -49,6 +52,7 @@ export function WidgetCard({
   className = "",
   onClick,
   corner,
+  muted = false,
   children,
 }: WidgetCardProps) {
   const cardAction = useCardPrimaryAction(onClick);
@@ -64,24 +68,30 @@ export function WidgetCard({
     <div
       className={`card relative p-3 flex flex-col h-[160px] sm:h-[240px] overflow-hidden ${
         onClick ? "cursor-pointer active:scale-[0.98] transition-transform" : ""
-      } ${className}`}
+      } ${muted ? OFFLINE_CARD : ""} ${className}`}
       {...cardAction}
     >
       <div className={`relative mb-2 text-center ${corner ? "px-4 sm:px-0" : ""}`}>
         {linkable ? (
           <HashLink
             href={hashForDetail("equipments", equipmentId, "dashboard")}
-            className="block text-lead font-semibold text-text truncate leading-tight hover:text-primary hover:underline underline-offset-2"
+            className={`block text-lead font-semibold text-text truncate leading-tight hover:text-primary hover:underline underline-offset-2 ${muted ? OFFLINE_TEXT : ""}`}
           >
             {label}
           </HashLink>
         ) : (
-          <span className="block text-lead font-semibold text-text truncate leading-tight">
+          <span
+            className={`block text-lead font-semibold text-text truncate leading-tight ${muted ? OFFLINE_TEXT : ""}`}
+          >
             {label}
           </span>
         )}
         {sublabel && (
-          <span className="block text-micro text-text-tertiary truncate">{sublabel}</span>
+          <span
+            className={`block text-micro truncate ${muted ? `text-text-secondary ${OFFLINE_TEXT}` : "text-text-tertiary"}`}
+          >
+            {sublabel}
+          </span>
         )}
         {/* Spec 201: the mode of the recipe driving this equipment, under the
             title block; a click moves to the next mode (computer only: a phone

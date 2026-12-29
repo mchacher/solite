@@ -14,7 +14,7 @@ pub mod session;
 mod topics;
 
 pub use events::EngineEvent;
-pub use topics::{Topic, TopicSet, parse_subscribe, topic_of_type};
+pub use topics::{Topic, TopicSet, is_ping, parse_subscribe, topic_of_type};
 
 use crate::devices::Id;
 use std::collections::VecDeque;
@@ -192,10 +192,16 @@ impl LiveHub {
         self.hub().clients.len()
     }
 
-    /// Applies a client's text message: a `subscribe` replaces its topics. True when it did;
-    /// anything else is ignored.
+    /// Applies a client's text message: a `subscribe` replaces its topics, a `ping` queues one
+    /// `pong` (Sowel's; it leaves with the next batch, and one waits however many were sent). True
+    /// for a `subscribe` applied; anything else is ignored.
     pub fn subscribe(&self, id: ClientId, text: &str) -> bool {
         let Some(topics) = parse_subscribe(text) else {
+            if is_ping(text)
+                && let Some(client) = self.hub().clients.iter_mut().find(|c| c.id == id)
+            {
+                client.push(Some("pong".into()), r#"{"type":"pong"}"#.into());
+            }
             return false;
         };
         let mut hub = self.hub();

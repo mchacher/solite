@@ -73,4 +73,15 @@ describe("ConnectionStatus", () => {
     });
     expect(screen.queryByRole("status")).toBeNull();
   });
+
+  it("says when the dongle has no seat left for this screen", () => {
+    useLive.setState({ status: "closed", busy: true });
+    render(<ConnectionStatus />);
+    act(() => {
+      vi.advanceTimersByTime(DEGRADED_DELAY_MS);
+    });
+    expect(screen.getByRole("status", { name: "Trop d’écrans" })).toBeTruthy();
+    act(() => useLive.setState({ status: "open", busy: false }));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });

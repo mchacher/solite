@@ -168,3 +168,23 @@ describe("the account's language (spec 078)", () => {
     expect(localStorage.getItem("solite_language")).toBe("en");
   });
 });
+
+describe("a passing refusal at page load", () => {
+  it("is not a login screen while the tokens are kept, and is tried again", async () => {
+    vi.useFakeTimers();
+    storeSession();
+    const busy = { status: 503, body: { error: "Busy" } };
+    const api = mockApi({
+      "GET /api/v1/auth/status": { body: { setupRequired: false } },
+      "POST /api/v1/auth/refresh": [busy, busy, { body: authTokens() }],
+    });
+    await useAuth.getState().checkStatus();
+    expect(useAuth.getState()).toMatchObject({ unreachable: true, isAuthenticated: false });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useAuth.getState().unreachable).toBe(true);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(api.count("POST /api/v1/auth/refresh")).toBe(3);
+    expect(useAuth.getState()).toMatchObject({ unreachable: false, isAuthenticated: true });
+    vi.useRealTimers();
+  });
+});
