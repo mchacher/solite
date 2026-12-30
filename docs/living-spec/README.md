@@ -1977,7 +1977,9 @@ texts, validation texts and behaviour, version `0.2.3`.
   a re-report of the target does not fire), and it is night (no daylight, or the sun unknown) unless
   `nightOnly` is off, and no light is already on, the lights are switched on for `duration`, then
   off; a light switched off by hand (after the 2 s echo window) cancels the timer; the end time is
-  kept in the state as `expiresAt` and an instance started again resumes it.
+  kept in the state as `expiresAt` and an instance started again resumes it. When that end is already
+  past, only a light whose reading is on is switched off: a crash within about ten minutes of the
+  trigger leaves the reading of before it, and the light then stays on.
 - **Validation texts** (Sowel's, in its order): `Zone is required`, `Zone not found`, `Trigger
   equipment is required`, `Trigger equipment not found`, `Trigger "<name>" has no "state" data
   binding`, `Target state value is required`, `At least one light is required`, `Light <id> not
