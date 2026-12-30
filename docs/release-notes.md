@@ -7,6 +7,33 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.15.0 (2026-12-30)
+
+A year of curves on the box, equipments that say the truth, and a box that comes back right after a power cut.
+
+- **A year of history**: the page of an equipment draws each of its measures (temperature, humidity, power, battery...) over 6 hours, 24 hours, 7 days, 30 days or a year. The box keeps the detail for 7 days, then the lowest, average and highest value of each day for a year, for up to 32 measures. The curves are kept across a restart; a power cut loses the last hour or so at most. They start at this update, and are not part of the backup file.
+- **A silent sensor no longer reassures**: a smoke, leak, contact or motion sensor that has never reported shows a dash, no longer "OK" or "Closed", and so does a relay instead of "Off". The icon of a contact now matches its word.
+- **Gates with two leaves**: the gate shows open as soon as one leaf is open, and closed only when both are.
+- **A light on several modules is one light**: it shows on when one of them is on, and its button, its slider and its recipes drive them all.
+- **A relay is no longer taken for a light**: a new relay or plug is proposed as a switch, and "Set up" lets you say that it drives a light, a heater or a water heater; a watering valve is proposed as a valve. "All lights on" cannot open a valve accepted as it is proposed. The equipments you already have do not change: check the type of a valve or a plug added as a light.
+- **Two-output relays**: a heater, a water heater or a water valve can use one output of the relay. One made before that did not respond is repaired with "Change device" on its page.
+- **The room's average counts every thermometer**: a sensor left out until now counts from this update, so **the temperature shown for a room can change**, and a recipe that follows it too. To leave out a probe in a freezer or in the soil: its equipment, Configuration, "What the sensor measures".
+- **A room's Sensors tile tells the alert first**: smoke or a leak shows in red on the tile, before the temperature. A room's heating tile offers "on" and "off" only when a thermostat of the room can be switched, and a shutter with two motors counts once.
+- **"Set up" and the equipment form agree**: a device set up right after pairing gets the same readings and commands as one added by hand; a water heater on one output of a two-output relay no longer shows the power of both.
+- **Motion lights that follow you better**: this version prepares the box for the next update of the recipes "Motion Light" and "Motion Light (Dimmable)", offered separately in the recipe catalogue. With it, the recipe no longer takes its own switch-on or switch-off for somebody at the switch, and a sensor stuck on motion no longer switches the light on again after the maximum duration.
+- **Menu**: the Discovery entry is gone; pairing is on the Devices page.
+- **A new equipment shows what its device measures**: a plug, a light, a pump or a valve on a relay that meters shows its power and its energy; a shutter shows its battery, a thermostat its humidity and battery. The equipments you already have do not change: their page offers what is missing.
+- **No energy total is ever erased for another**: the box counts the energy of 5 equipments, and one already counted always keeps its place. Lights, plugs and pumps leave two places free for the main meter and the production meter. To free a place, remove the `energy` reading of an equipment.
+- **Orders no longer wait for a device that is silent**: an unplugged lamp costs its own order only, and a person's order goes first. When several devices are switched together, none is switched twice nor said failed by mistake. An order that did not get through is written in the log of the recipe that gave it; the box does not send it again later, since it could undo what somebody did at the wall switch.
+- **After a power cut**: a box on a cable stays on its cable, even when the router starts after it, and finds its network again after a change of router. The schedules and the interface say so while the box does not know the time yet.
+- **A home better kept**: the file system is written less often, and a cut during a start no longer puts the home's files at risk. Should they be lost, the box says so instead of showing a first install.
+- **A page that shows the present**: after a phone's sleep or a lost network, the page connects again and reads the home again; an order that is refused is told; an equipment out of reach no longer offers commands.
+- **A gate does not trust a dead sensor**: when the battery of its contact is flat, the gate reads unknown, no longer closed.
+- **Security**: a slow client on the home's network can no longer hold up the box.
+- **`solite.local` opens at once on a Mac**: the 5 second wait is gone.
+- **The same names as Sowel**: the box now uses Sowel's names for on and off, and for a gate that is open. Nothing changes on screen. If your box is attached to a Sowel, update that Sowel to 1.109.0 or later first: an older one no longer counts the box's lights.
+- **After this update, reload the pages left open** in a browser or on a phone: until then an old page can show a gate as unknown, or count the lights of a room wrong.
+
 ## 0.14.4 (2026-12-10)
 
 See that the box hears its devices, and pair without leaving them.
