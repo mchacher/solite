@@ -242,8 +242,8 @@
 //!   resume, at most 256 characters (a longer one is dropped); 256 bytes for the length of a
 //!   pull, no more than the manifest's share, not driven here (`tests/release.rs`).
 //! - `auth/mod.rs::MAX_SESSIONS`, `auth/mod.rs::MAX_ATTEMPTS`: 8 sessions of about 80 bytes (spec
-//!   076: each carries its account's id and role) and 10 attempt times of 8 bytes, in RAM only
-//!   (spec 029); about 750 bytes in all. The test below holds the 8 sessions, with their accounts
+//!   076: each carries its account's id and role, and the refresh token it replaced, one per
+//!   session) and 10 attempt times of 8 bytes, in RAM only (spec 029); about 750 bytes in all. The test below holds the 8 sessions, with their accounts
 //!   (`tests/auth.rs` and `tests/users.rs` test each bound).
 //! - `auth/users.rs::MAX_ACCOUNTS`, `auth/users.rs::MAX_USERS_FILE_BYTES` (spec 077, decision
 //!   D105): the accounts besides the first are never held, as the impacts and the widgets. The test

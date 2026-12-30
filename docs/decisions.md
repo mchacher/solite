@@ -4130,3 +4130,18 @@ states and no order (issue 234).
 - **Why**: a sensor with a dead battery left the gate `closed` for ever.
 - **Alternatives**: unknown as soon as one contact is offline (it would hide a leaf known to be open).
 - **Checked by**: `crates/core/tests/gate.rs`.
+
+## D176: A replaced refresh token gets the same pair again for 60 s (differs from Sowel)
+
+- **Date**: 2026-12-30.
+- **Decided**: while neither token of a renewed pair was used, the refresh token it replaced answers that
+  same pair, for 60 s. A logout (with either token), a password change, a change of role or `enabled`, a
+  deletion, a reset or a restart ends it with its session. One per session, in RAM only, never logged. In
+  the interface, a page refused a renewal takes the tokens another tab wrote meanwhile.
+- **Why**: a wall tablet on a weak Wi-Fi that lost one answer was logged out, and so were two tabs that
+  renewed at once.
+- **Consequences**: a refresh token stolen and replayed within 60 s, before the owner's next request,
+  gets the pair.
+- **Alternatives**: a fresh pair, dropping the unused one (two requests in flight would revoke each
+  other); keeping the old session open (it takes one of the 8 places).
+- **Checked by**: `crates/core/tests/auth.rs`, `ui/src/store/useAuth.test.ts`.

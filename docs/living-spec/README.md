@@ -1005,7 +1005,10 @@ and a person at the box confirms (decisions D47 to D49).
   `AuthTokens`, else 401 `Invalid credentials` (no account included; a wrong user name costs the
   same hash as a wrong password); a disabled account with the right password is 403 `Account
   disabled` (decided after the password, so a stranger does not learn the name exists). `POST /api/v1/auth/refresh` `{refreshToken}` → 200 a new
-  `AuthTokens` (the old session is closed), else 401 `Invalid refresh token`. `POST
+  `AuthTokens` (the old session is closed), else 401 `Invalid refresh token`. A renewal whose
+  answer was lost can be asked again: the replaced refresh token gets the same new tokens
+  (`expiresIn` then what is left) for 60 seconds, while neither of them was used; a logout, a
+  password change, a change of role or `enabled` and a deletion end it with its session. `POST
   /api/v1/auth/logout` `{refreshToken?}`, behind the gate → 204; the session of that refresh token
   is closed, its access token too. Bodies are checked as the other routes (`Invalid JSON`,
   `Unknown field: <f>`, `Invalid field: <f>`, `Missing field: <f>`, 415 without `Content-Type:
@@ -2498,7 +2501,9 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   busy one, at the load of a page keeps them and shows "unreachable" with a retry button, the page
   trying again by itself (after 2 s, 4 s... up to 30 s); every request carries `Authorization:
   Bearer <access>`; a 401 asks `POST /auth/refresh` once (one at a time) and repeats the request, a
-  refresh refused clears the tokens and shows the login screen, a 403 `setupRequired` shows the
+  refresh refused clears the tokens and shows the login screen, unless another tab wrote other
+  tokens meanwhile: the page then takes those (and renews once with them if it was still loading);
+  a 403 `setupRequired` shows the
   first-start screen. `/ws` offers `bearer.none` and `bearer.<access>`; a close 4001 refreshes the
   token and reconnects, and a refresh that fails without being refused is tried again after the
   reconnection's wait.

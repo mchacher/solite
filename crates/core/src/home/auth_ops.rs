@@ -226,19 +226,17 @@ impl Home {
         self.attempts.allow(now)
     }
 
-    /// Opens a session for an account and answers its tokens; a login sets `lastLoginAt` to `now`.
+    /// Opens a session for an account and answers its tokens (a setup or a login, which sets
+    /// `lastLoginAt` to `now`).
     fn open_session(
         &mut self,
         tokens: ([u8; 16], [u8; 16]),
         mut user: User,
         now: u64,
-        logged_in: bool,
     ) -> AuthTokens {
         self.sessions
             .open_as(tokens.0, tokens.1, user.id, user.role, now);
-        if logged_in {
-            self.note_login(user.id, now);
-        }
+        self.note_login(user.id, now);
         user.last_login_at = self.last_login_of(&user.id);
         AuthTokens {
             access_token: token_hex(&tokens.0),
@@ -260,7 +258,7 @@ impl Home {
         self.account = Some(account);
         self.auth_changed = true;
         self.lost = false;
-        Ok(self.open_session(tokens, user, now, true))
+        Ok(self.open_session(tokens, user, now))
     }
 
     /// A login whose password was checked, for the account the hash was taken from: the account
@@ -287,12 +285,13 @@ impl Home {
         if !user.enabled {
             return Err(Failure::new(403, "Account disabled"));
         }
-        Ok(self.open_session(tokens, user, now, true))
+        Ok(self.open_session(tokens, user, now))
     }
 
     /// `POST /auth/refresh`: a live refresh token closes its session and opens a new one for the
-    /// same account (rotation), answering the account's own `User`; anything else is 401 `Invalid
-    /// refresh token`. The account is read for that answer (the file of the other accounts is
+    /// same account (rotation), answering the account's own `User`. The token just replaced gets
+    /// the same new pair again for `REFRESH_GRACE_MS`, while that pair is not used (the answer
+    /// was lost). Anything else is 401 `Invalid refresh token`. The account is read for that answer (the file of the other accounts is
     /// read for it); an account that is gone or disabled had its sessions closed, so this is not
     /// the check.
     pub fn refresh_session(
@@ -305,15 +304,35 @@ impl Home {
         if self.account.is_none() {
             return Err(invalid());
         }
+        let user_of = |home: &Self, id: &Id, role: Role| {
+            home.user_by_id(id)
+                .filter(|user| user.role == role && user.enabled)
+                .ok_or_else(invalid)
+        };
+        if let Some(replay) = self.sessions.replay(refresh_token, now) {
+            let mut user = user_of(self, &replay.account, replay.role)?;
+            user.last_login_at = self.last_login_of(&user.id);
+            return Ok(AuthTokens {
+                access_token: token_hex(&replay.access),
+                refresh_token: token_hex(&replay.refresh),
+                expires_in: replay.expires_in,
+                user,
+            });
+        }
         let tokens = draw_tokens(random)?;
         let Some((id, role)) = self.sessions.take_refresh_of(refresh_token, now) else {
             return Err(invalid());
         };
-        let user = self
-            .user_by_id(&id)
-            .filter(|user| user.role == role && user.enabled)
-            .ok_or_else(invalid)?;
-        Ok(self.open_session(tokens, user, now, false))
+        let mut user = user_of(self, &id, role)?;
+        self.sessions
+            .open_renewed(tokens.0, tokens.1, refresh_token, user.id, user.role, now);
+        user.last_login_at = self.last_login_of(&user.id);
+        Ok(AuthTokens {
+            access_token: token_hex(&tokens.0),
+            refresh_token: token_hex(&tokens.1),
+            expires_in: ACCESS_TTL_S,
+            user,
+        })
     }
 
     /// `POST /auth/logout`: closes the session of this refresh token (its access token with it).

@@ -80,6 +80,47 @@ describe("auth store", () => {
     expect(localStorage.getItem("sowel_refresh_token")).toBeNull();
   });
 
+  it("another tab renewed first: its tokens are adopted, not cleared", async () => {
+    storeSession("access-0", "refresh-0");
+    const user = authTokens().user;
+    useAuth.setState({ isAuthenticated: true, user });
+    const api = mockApi({
+      "POST /api/v1/auth/refresh": () => {
+        // The other tab's answer arrived while this request was on its way.
+        localStorage.setItem("sowel_access_token", "access-other");
+        localStorage.setItem("sowel_refresh_token", "refresh-other");
+        return { status: 401, body: { error: "Invalid refresh token" } };
+      },
+      "GET /api/v1/me": { body: user },
+    });
+    expect(await useAuth.getState().refreshSession()).toBe(true);
+    expect(useAuth.getState().isAuthenticated).toBe(true);
+    expect(localStorage.getItem("sowel_refresh_token")).toBe("refresh-other");
+    expect(api.count("POST /api/v1/auth/refresh")).toBe(1);
+    // The next request carries the adopted token.
+    await useAuth.getState().fetchMe();
+    expect(api.headersOf.at(-1)?.Authorization).toBe("Bearer access-other");
+  });
+
+  it("another tab renewed while this page was loading: one renewal with its token", async () => {
+    storeSession("access-0", "refresh-0");
+    const api = mockApi({
+      "POST /api/v1/auth/refresh": [
+        () => {
+          localStorage.setItem("sowel_access_token", "access-other");
+          localStorage.setItem("sowel_refresh_token", "refresh-other");
+          return { status: 401, body: { error: "Invalid refresh token" } };
+        },
+        { body: authTokens("a2", "r2") },
+      ],
+    });
+    expect(await useAuth.getState().refreshSession()).toBe(true);
+    expect(useAuth.getState()).toMatchObject({ isAuthenticated: true });
+    expect(useAuth.getState().user).not.toBeNull();
+    expect(api.calls[1]?.body).toEqual({ refreshToken: "refresh-other" });
+    expect(localStorage.getItem("sowel_refresh_token")).toBe("r2");
+  });
+
   it("a refresh that fails on a busy host keeps the tokens", async () => {
     storeSession("access-0", "refresh-0");
     useAuth.setState({ isAuthenticated: true });

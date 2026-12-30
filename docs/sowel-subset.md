@@ -204,7 +204,7 @@ interface's files).
 | `GET /api/v1/auth/status` | First start or login (Sowel's, D47); `homeLost: true`, not Sowel's, when the box had a home and its files are gone |
 | `POST /api/v1/auth/setup` | The first account, confirmed at the box (Sowel's, D47, D48) |
 | `POST /api/v1/auth/login` | Tokens (Sowel's, D47) |
-| `POST /api/v1/auth/refresh` | New tokens (Sowel's, D47) |
+| `POST /api/v1/auth/refresh` | New tokens (Sowel's, D47); the replaced refresh token gets them again for 60 s while they are unused (Sowel refuses it at once) |
 | `POST /api/v1/auth/logout` | Closes the session (Sowel's, D47) |
 | `POST /api/v1/system/factory-reset` | Erases the home and the account (deviation, D48) |
 | `GET /api/v1/system/sowel` | Whether the box is attached to a Sowel, and which (deviation, D91) |

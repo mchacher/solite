@@ -1,8 +1,10 @@
 //! The sessions (R2) and the attempts (R3.6), both in RAM only and both bounded.
 
+use std::cell::Cell;
+
 use super::{
-    ACCESS_TTL_S, ATTEMPT_WINDOW_MS, MAX_ATTEMPTS, MAX_SESSIONS, REFRESH_TTL_S, Role, ct_eq, hex,
-    unhex,
+    ACCESS_TTL_S, ATTEMPT_WINDOW_MS, MAX_ATTEMPTS, MAX_SESSIONS, REFRESH_GRACE_MS, REFRESH_TTL_S,
+    Role, ct_eq, hex, unhex,
 };
 use crate::devices::Id;
 use crate::home::CLOCK_SET_AFTER_MS;
@@ -26,6 +28,11 @@ pub enum Identity {
 pub struct Session {
     access: [u8; 16],
     refresh: [u8; 16],
+    /// The refresh token this session's pair replaced, while neither token of the pair was used:
+    /// presented again within `REFRESH_GRACE_MS` of the renewal (the answer was lost), it gets
+    /// the same pair. One per session, so at most `MAX_SESSIONS`; 17 bytes in each. A `Cell`, as
+    /// the check of an access token reads the sessions only.
+    previous: Cell<Option<[u8; 16]>>,
     account: Id,
     role: Role,
     /// Milliseconds since 1970, on the wall clock the home is given.
@@ -45,6 +52,17 @@ impl Session {
     }
 }
 
+/// The pair a previous refresh token gets again, and whose it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replay {
+    pub access: [u8; 16],
+    pub refresh: [u8; 16],
+    pub account: Id,
+    pub role: Role,
+    /// Seconds left to the access token.
+    pub expires_in: u64,
+}
+
 /// The open sessions, oldest first: at most `MAX_SESSIONS`.
 #[derive(Debug, Default)]
 pub struct Sessions {
@@ -57,6 +75,18 @@ fn find(items: &[Session], wanted: &[u8; 16], pick: fn(&Session) -> &[u8; 16]) -
     let mut found = None;
     for (index, session) in items.iter().enumerate() {
         if ct_eq(pick(session), wanted) {
+            found = Some(index);
+        }
+    }
+    found
+}
+
+/// The index of the session whose previous refresh token is `wanted`, in the same way.
+fn find_previous(items: &[Session], wanted: &[u8; 16]) -> Option<usize> {
+    let mut found = None;
+    for (index, session) in items.iter().enumerate() {
+        let previous = session.previous.get();
+        if ct_eq(&previous.unwrap_or_default(), wanted) && previous.is_some() {
             found = Some(index);
         }
     }
@@ -98,10 +128,43 @@ impl Sessions {
         self.items.push(Session {
             access,
             refresh,
+            previous: Cell::new(None),
             account,
             role,
             opened_at: now,
         });
+    }
+
+    /// As `open_as`, for the pair that replaces the refresh token `previous`, which keeps
+    /// answering this pair for `REFRESH_GRACE_MS` while the pair is not used.
+    pub fn open_renewed(
+        &mut self,
+        access: [u8; 16],
+        refresh: [u8; 16],
+        previous: &str,
+        account: Id,
+        role: Role,
+        now: u64,
+    ) {
+        self.open_as(access, refresh, account, role, now);
+        if let Some(session) = self.items.last() {
+            session.previous.set(unhex::<16>(previous));
+        }
+    }
+
+    /// The pair that replaced this refresh token less than `REFRESH_GRACE_MS` ago and was not
+    /// used since: what a client whose answer was lost gets again. Changes nothing.
+    pub fn replay(&self, token: &str, now: u64) -> Option<Replay> {
+        let bytes = unhex::<16>(token)?;
+        let session = &self.items[find_previous(&self.items, &bytes)?];
+        let age = now.checked_sub(session.opened_at)?;
+        (age <= REFRESH_GRACE_MS).then(|| Replay {
+            access: session.access,
+            refresh: session.refresh,
+            account: session.account,
+            role: session.role,
+            expires_in: ACCESS_TTL_S.saturating_sub(age / 1000),
+        })
     }
 
     /// True when `token` is the access token of a live session: opened by `now` and not past its
@@ -116,7 +179,11 @@ impl Sessions {
         find(&self.items, &bytes, |s| &s.access)
             .map(|i| &self.items[i])
             .filter(|s| s.opened_at <= now && now <= s.access_until())
-            .map(|s| (s.account, s.role))
+            .map(|s| {
+                // The client has the new pair: the token it replaced is worth nothing anymore.
+                s.previous.set(None);
+                (s.account, s.role)
+            })
     }
 
     /// Closes the session of this refresh token and says whether it was live (opened by `now`,
@@ -141,12 +208,15 @@ impl Sessions {
         self.items.retain(|s| s.account != *account);
     }
 
-    /// Closes the session of this refresh token, if any.
+    /// Closes the session of this refresh token, if any: the current one, or the one it replaced
+    /// (a logout from a client whose renewal answer was lost).
     pub fn close(&mut self, token: &str) {
         let Some(bytes) = unhex::<16>(token) else {
             return;
         };
-        if let Some(index) = find(&self.items, &bytes, |s| &s.refresh) {
+        let index = find(&self.items, &bytes, |s| &s.refresh)
+            .or_else(|| find_previous(&self.items, &bytes));
+        if let Some(index) = index {
             self.items.remove(index);
         }
     }

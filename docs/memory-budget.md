@@ -38,7 +38,7 @@ MAX_*` of the core and how it is reached; a test fails when one is missing.
 
 The accounts (spec 029, spec 077) are driven by the worst case: the first account (about 250
 bytes), at most 8 sessions of about 80 bytes (`auth::MAX_SESSIONS`; each carries its account's id
-and role, and the 8 are shared by every account), 10 attempt times of 8 bytes
+and role, and the one refresh token it replaced (`auth::REFRESH_GRACE_MS`, 17 bytes), and the 8 are shared by every account), 10 attempt times of 8 bytes
 (`auth::MAX_ATTEMPTS`) and the last login of each account (8 times 24 bytes, never written), in
 RAM only: 1,152 bytes measured beside the home. The other accounts (`users.json`, at most
 `auth::MAX_ACCOUNTS` in all and `auth::MAX_USERS_FILE_BYTES`, 4 KiB) are never held: a login or a
