@@ -113,7 +113,9 @@ Each of the three programs starts and says which tool it is, with its version:
   carries the readings of its write, so an older release reads a whole home). A power cut loses at
   most the definitions of those last 2 seconds (and one loop turn), the devices' state changes of
   the last 10 minutes, their measures and last-seen times of the last 60 minutes (they come back
-  with the devices' next reports) and the recipes' state and logs of the last 60 minutes, and moves at most the last 30 minutes of a
+  with the devices' next reports) and the recipes' state and logs of the last 60 minutes (a timer or
+  a running window that started or ended is written within about 2 seconds, see "Its state and log
+  across a restart"), and moves at most the last 30 minutes of a
   meter's Wh into the hour or day current at its next report (never a Wh lost, see "Counts
   energy") (decisions D40, D113, D121). On the box (spec 089, D116), the readings (`device-values.json`) and the
   recipes' state (`recipe-state.json`) are not files of their own: each is kept in two slots of
@@ -1346,11 +1348,12 @@ enabled and disabled (see "Shows the home in the browser").
   a **virtual** `state` (id `virtual:gate_state:<id>`, category `opening_state`, type `enum`, empty
   `deviceId` and `deviceDataId`): `open` as soon as one `contact_door` reading is `false`,
   `closed` only when every `contact_door` reading is `true` (a gate with a contact per leaf),
-  `unknown` otherwise (no contact, or one with no value and none open); after a successful order on `command` it is `unknown`
+  `unknown` otherwise (no contact, or one that says nothing and none open: no value, or a device
+  that is `offline`, whatever it said last); after a successful order on `command` it is `unknown`
   until any data binding of the gate updates (the mark lives in RAM, one per gate, and dies with
   the gate or a restart; a failed order marks nothing). `equipment.data.changed` with alias
-  `state` is sent when the press is marked (`unknown`) and after each update of a data binding of
-  a gate (the derived value, no `previous`). A pool cover's first data binding is a virtual
+  `state` is sent when the press is marked (`unknown`), after each update of a data binding of
+  a gate, and when a contact's device goes offline or comes back (the derived value, no `previous`). A pool cover's first data binding is a virtual
   `cover_state` (category `opening_state`): `CLOSED` at a position of 5 or less, `OPEN` at 95 or
   more, `PARTIAL` between (a boolean or an empty reading counts as 0, as Sowel's `Number`), `null` with no position. A gate or a pool cover with no data
   binding is not `offline` for lack of bindings (the virtual binding counts), and adds no device;
@@ -1812,15 +1815,26 @@ the wall clock.
   the recipe is installed (or at the next start); an instance with only the legacy `light` setting
   stays stopped with `Failed to restore: At least one light is required`. A `recipes.json` that
   cannot be read stops the host; an entry beyond 16, or with an id already seen, is dropped.
+- **Without a clock** (no Internet): times of day wait for it. An instance with a time of day (a
+  time setting, or a time of day timer) that starts then logs, once, the warning `The clock is not
+  set: times of day wait for it`, and `The clock is set: times of day are followed again` when it
+  comes.
 - **Its state and log across a restart** (spec 066, D93): each instance's state (a JSON object, at
   most 512 bytes) and its last 20 log lines are kept as `recipe-state.json` (on the box in the
   slots of `state.slots`, spec 089; an older release never reads it), an array of `{id, state, log}` with the log entries as the API
   serves them. It is written at most every 60 minutes (1 write an hour), only when a state or a log
-  changed, and at once on a stop or a flush, never with the definitions. At the next start the
+  changed, and at once on a stop or a flush, never with the definitions. A change of what a start
+  acts on, `status` turning to or from `running` or `expiresAt` set, moved or removed, is written
+  about 2 seconds later instead, at most 48 such early writes in 24 hours (past them it waits for
+  the hour). At the next start the
   log is back (its ids go on) and the script finds its state in `api.state` when its `start` runs
   (it rewrites its keys as it likes; Sowel does the same, and neither persists timers: a script
   that wants to resume reads its own expiry key). The state is given once, at the first start
-  after the restart; a stop and start later begins empty. A file that is missing, cannot be read, is over 128 KB or is not an array
+  after the restart; a stop and start later begins empty, but for a state whose `status` is
+  `running` at a change of the settings, an update of the script or its failure: it is given to the
+  next start (the API still shows `{}` while it is stopped). A **disable** (by a person, a mode, or
+  the engine when the settings no longer hold) keeps no state: the instance is out of the game, it
+  sends nothing then, and enabling it later begins empty, whatever was running. A file that is missing, cannot be read, is over 128 KB or is not an array
   is no state, an entry that is not whole or names no instance is dropped, and a state over its
   bound is dropped: the start never stops for it. The file is not in the `/backup` archive.
 - **Validation texts**: a refused setting answers Sowel's 1.1.4 text, the script's own `validate`
@@ -1920,10 +1934,10 @@ dimmable lights (`light_dimmable` or `light_color`), with a brightness.
 
 ### Runs the schedule-on-off recipe
 
-`schedule-on-off` is a script recipe, the port of Sowel's `sowel-recipe-schedule-on-off` 2.0.2
+`schedule-on-off` is a script recipe, the port of Sowel's `sowel-recipe-schedule-on-off` 2.0.3
 (`recipes/scripts/schedule-on-off.js`): Sowel's id, name, icon `CalendarClock`, settings (with their
 `group`s `slot1` to `slot3` and `hiddenWhen`), French texts, validation texts and behaviour, version
-`2.0.2`.
+`2.0.4` (one past Sowel's: the missed end below is Solite's).
 
 - **Settings**: `zone`, `equipments` (on/off equipments: `switch`, `light_onoff`, `light_dimmable`,
   `light_color`, `water_valve`, `pool_pump`, `water_heater`) and, for each of up to 3 windows N, a
@@ -1936,6 +1950,14 @@ dimmable lights (`light_dimmable` or `light_color`), with a brightness.
   the day's sunrise or sunset plus its offset, read again when it fires and at midnight; where the
   sun gives no time that day it is skipped, with a warning logged once. Equipments are named by the
   first 8 characters of their id in the log (a script does not read names).
+- **A missed end**: an instance that starts with `status` `running` (the box was off, or the
+  settings changed, when the window ended) and with no window in progress switches `OFF` once the
+  equipments the window switched on (kept in the state as `switched`, their short ids; a state
+  without it, or more than 32 equipments, means all the listed ones) that are still listed, and
+  logs `Fin de créneau manquée : arrêt (<ids>)`; inside a window nothing is sent. Without a clock
+  the kept state stays as it is and the question is asked when the clock comes. An equipment taken
+  out of the settings meanwhile gets nothing, one added meanwhile neither. A disabled instance is
+  not concerned: its equipments stay as they are.
 - **Validation texts** (Sowel's, in its order): `Zone is required`, `At least one equipment is
   required`, `Slot 1 start and end are required (a fixed time, or sunrise/sunset)`, `Slot <n> start
   and end must both be set`.
@@ -2071,7 +2093,7 @@ same routes and from a room's page, with the same log, state and events.
 - **What a script may do**: `on(slot, alias, fn)` when a data of an equipment of a slot is updated;
   `onZone(alias, fn)` at each change of its zone's aggregate (`motion`, `luminosity`,
   `motionSensors`); `onMotionReport(fn)` at each report of a motion sensor of the zone (its
-  value, its equipment's id, whether it said motion before or `null`), which Sowel's draft does not have; `get(slot, alias)`; `order(slot, alias, value)`, to every enabled
+  value, its equipment's id, whether it said motion before or `null`), which Sowel's draft does not have; `get(slot, alias)`; `order(slot, alias, value, only)` (`only`, optional: a list of ids, the slot's among them that the order is for), to every enabled
   equipment of the slot, answering the ones refused (on a light, `state` and `brightness` cover every
   module: "A light on several modules is one light"); timers `after` (at least 100 ms), `every` (at
   least 1 s), `at("HH:MM")` in the home's time zone, `cancel`, at most 16; at most 32 handlers (`on`,
@@ -2275,7 +2297,9 @@ setup: 200 `{"status": "ok", "uptime": {"ms": <n>, "human": "2h 50m"}}`, for an 
 `"integrations": {"solite": {"status": "connected"}}` (`error` while the safe mode holds the engine stopped),
 `"devices": {"total", "online", "offline", "unknown"}`, `"version"` and Solite's own `"mode"`: `"normal"`, or
 `"safe"` while the safe mode holds the engine stopped (D129), so that the Sowel the box is attached to shows it
-before an order fails. A stranger (no token, a wrong one) gets neither `version` nor `mode`. The uptime is the time since the program started
+before an order fails. While the box's clock is not set (no time server answered since it started),
+the signed-in answer also has `"clockSet": false` (Solite's own; absent once it is set). A stranger
+(no token, a wrong one) gets neither `version` nor `mode`. The uptime is the time since the program started
 (the home is built at start; a restart of the box starts it again). Another method: 405. The route is served in safe mode.
 
 ### Keeps a year of history of the numeric data

@@ -286,7 +286,10 @@ and `lastChanged` the read's time, `stale` `false`. A data binding's `type` may 
 `deviceId` and `deviceDataId` empty for this category only; the contract test checks it.
 
 - **Gate** (`deriveGateState`): `open` when one `contact_door` binding is `false`, `closed` when all
-  of them are `true`, else `unknown` (no contact, or a null or non-boolean value and none open;
+  of them are `true`, else `unknown` (no contact, or a null or non-boolean value and none open; a
+  contact whose device is `offline` counts as null, where Sowel reads its last value whatever the
+  status, so that a dead sensor never says `closed`, and the event is also sent when its device goes
+  offline or comes back;
   Sowel also reads LoRa `RS` keys and the values `0` and `1`, which no device of the box gives). After a successful order on the alias `command` the state is
   `unknown` until any data binding of the gate updates (Sowel's `trackGatePending`; the mark is kept
   in RAM, not saved). The engine sends `equipment.data.changed` with alias `state` after each
@@ -629,10 +632,19 @@ test reads), each kept by D75 or D74:
   generic slot validation: each of its recipes checks itself), then the script's `validate`.
 - **`onZone(alias, fn)`** is called on every `zone.data.changed` of the instance's zone with the
   aggregate's current value, for `motion`, `luminosity` and `motionSensors`; **`get` and `order`**
-  take a slot name only (never an id), read the data of category `on_off_state` first for the alias
+  take a slot name only (never an id; `order`'s fourth argument, Solite's own, narrows the slot to
+  some of its ids), read the data of category `on_off_state` first for the alias
   `state`, and send through a `toggle_power` binding first, as Sowel's helpers do;
   the `state` and `brightness` of a light on several modules cover them all, as Sowel's (D154), and
   an unknown light reads `null`, where Sowel's `isAnyLightOn` says off.
+
+- **What a restart keeps**: as in Sowel, a script reads `state` back after a restart. Unlike
+  Sowel, which keeps every state while an instance is stopped, Solite keeps it across a stop only
+  when its `status` is `running` and the stop is a change of the settings, an update or a failure
+  of the script, never a disable. `schedule-on-off` 2.0.4 then switches off a window whose end was
+  missed, where Sowel's 2.0.3 writes `idle` at each start (and at a stop) and sends nothing.
+- **Without a clock**: an instance with times of day says so in its log, and `GET /api/v1/health`
+  gives `"clockSet": false` to a signed-in caller (Solite's own; a Sowel server always has a clock).
 
 ## Installed script recipes
 

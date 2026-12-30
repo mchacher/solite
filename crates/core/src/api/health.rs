@@ -2,7 +2,8 @@
 //! answers. Anonymous it is liveness only, `{status, uptime: {ms, human}}`, for an uptime monitor;
 //! with a live token it adds `integrations`, `devices`, `version` and Solite's own `mode`
 //! (`normal` or `safe`, D129: Sowel tells the box's safe mode from it). It never answers 401: a
-//! token that is absent, wrong or expired gets the anonymous answer.
+//! token that is absent, wrong or expired gets the anonymous answer. With a live token and while
+//! the box's clock is not set, `"clockSet": false` too (Solite's own; absent once it is).
 
 use serde_json::{Value, json};
 
@@ -67,6 +68,9 @@ pub fn answer(home: &Home, method: &str, authenticated: bool) -> Response {
             );
             map.insert("version".into(), json!(crate::VERSION));
             map.insert("mode".into(), json!(mode));
+            if home.clock_unset() {
+                map.insert("clockSet".into(), json!(false));
+            }
         }
     }
     reply(200, &body)

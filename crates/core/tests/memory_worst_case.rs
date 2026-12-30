@@ -16,6 +16,8 @@
 //! - `recipes/units.rs::MAX_PENDING_WRITES` (not a `pub const`, listed for the same reason): the
 //!   runs of a mode's recipe actions waiting for the task, 8, ids only (the actions are read again
 //!   from the impacts' file): every mode is turned on below after the task ran the first ones.
+//! - `engine/saver.rs::MAX_EARLY_STATE_WRITES_PER_DAY`: a count of the flash's writes, not of
+//!   memory: the saver holds it in one counter.
 //! - `recipes/mod.rs::MAX_PENDING_SETTLES`: 8 changes of the home waiting for the recipes' task,
 //!   a ninth merged into the check of every instance (spec 099).
 //! - `devices/registry.rs::MAX_DEVICES`: 64 devices; a 65th is refused at the end.

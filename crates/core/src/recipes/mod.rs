@@ -18,6 +18,7 @@
 
 pub mod install;
 mod kept;
+use kept::watched;
 pub mod locked_host;
 pub mod native;
 pub mod runners;
@@ -381,6 +382,12 @@ struct Slot {
     restored: Option<Box<str>>,
     /// The state or the log changed since `recipe-state.json` was last taken.
     unsaved: bool,
+    /// What a start reads back of the state (`kept::watched`), 0 when nothing runs.
+    watched: u32,
+    /// `watched` changed since the file was last taken: it is written early.
+    urgent: bool,
+    /// The instance was told the clock is not set, and is to be told when it is.
+    waits_clock: bool,
 }
 
 /// What an operation of the engine leaves for the runners' side, which the recipes task runs with
@@ -401,11 +408,39 @@ fn stop_running(cmds: &mut Vec<RunnerCmd>, slot: &mut Slot) -> bool {
     let Some(running) = slot.running.take() else {
         return false;
     };
+    keep_running(slot, &running);
     cmds.push(RunnerCmd::Stop {
         provider: running.provider,
         handle: running.handle,
     });
     true
+}
+
+/// The instance stops while a window of it runs: its state is kept for its next start, which
+/// looks for an end missed meanwhile (at most `MAX_STATE_BYTES`, as a restored one). Any other
+/// state goes with the instance, and a disable drops this one too (`forget_state`).
+fn keep_running(slot: &mut Slot, running: &Running) {
+    let state = running.source.as_ref().and_then(|source| source());
+    match state {
+        Some(state) if kept::says_running(&state) => slot.restored = Some(state.into()),
+        _ => forget_watched(slot),
+    }
+}
+
+/// What a start would act on is gone: the file, which may hold it, is written again early.
+fn forget_watched(slot: &mut Slot) {
+    if slot.watched != 0 {
+        slot.watched = 0;
+        slot.unsaved = true;
+        slot.urgent = true;
+    }
+}
+
+/// A disabled instance is out of the game: whoever orders its equipments meanwhile is right, so
+/// nothing is left for a later start to act on.
+fn forget_state(slot: &mut Slot) {
+    slot.unsaved |= slot.restored.take().is_some();
+    forget_watched(slot);
 }
 
 /// The monotonic clock the script runtimes' time limits and the recipes task's bursts read, in
@@ -525,6 +560,21 @@ impl Write for Counter {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+const NO_CLOCK_LINE: &str = "The clock is not set: times of day wait for it";
+const CLOCK_LINE: &str = "The clock is set: times of day are followed again";
+
+/// Whether a setting of the params is a time of day ("HH:MM", as the `time` slots hold).
+fn names_a_time(params: &str) -> bool {
+    serde_json::from_str::<serde_json::Map<String, Value>>(params).is_ok_and(|params| {
+        params.values().filter_map(Value::as_str).any(|text| {
+            let bytes = text.as_bytes();
+            bytes.len() == 5
+                && bytes[2] == b':'
+                && [0, 1, 3, 4].iter().all(|i| bytes[*i].is_ascii_digit())
+        })
+    })
 }
 
 /// The parameters serialized, kept as text; `None` when they are over `MAX_PARAMS_BYTES`. The
@@ -888,6 +938,38 @@ impl RecipeEngine {
         self.listens.entries.shrink_to_fit();
     }
 
+    // ---- The clock ----
+
+    /// After the start of an instance that runs on times of day (`timed`: it has a time of day
+    /// timer) while the clock is not set: its log says so, once until the clock comes.
+    pub(crate) fn note_no_clock(&mut self, id: Id, timed: bool, wall: u64) {
+        let Some(slot) = self.slots.iter_mut().find(|slot| slot.instance.id == id) else {
+            return;
+        };
+        if slot.waits_clock
+            || slot.running.is_none()
+            || !(timed || names_a_time(&slot.instance.params))
+        {
+            return;
+        }
+        slot.waits_clock = true;
+        RecipeEngine::push_log(
+            slot,
+            &mut self.next_log_id,
+            wall,
+            Level::Warn,
+            NO_CLOCK_LINE,
+        );
+    }
+
+    /// The clock is set: the instances that were told it was not are told it is.
+    pub(crate) fn clock_set(&mut self, wall: u64) {
+        for slot in self.slots.iter_mut().filter(|slot| slot.waits_clock) {
+            slot.waits_clock = false;
+            RecipeEngine::push_log(slot, &mut self.next_log_id, wall, Level::Info, CLOCK_LINE);
+        }
+    }
+
     // ---- The log ----
 
     fn push_log(slot: &mut Slot, next_id: &mut u64, wall: u64, level: Level, message: &str) {
@@ -968,6 +1050,9 @@ impl RecipeEngine {
                 running: None,
                 log: VecDeque::new(),
                 restored: None,
+                watched: 0,
+                urgent: false,
+                waits_clock: false,
                 unsaved: false,
             });
         }

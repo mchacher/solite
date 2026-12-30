@@ -418,9 +418,17 @@ impl Home {
             self.devices.shift_before_clock(now - last);
             self.shift_auth_before_clock(now - last);
         }
+        if now >= CLOCK_SET_AFTER_MS {
+            self.recipes.clock_set(now);
+        }
         self.sessions.drop_after(now);
         self.attempts.drop_after(now);
         self.code_attempts.drop_after(now);
+    }
+
+    /// Whether the clock was still unset at the last turn (no time server answered yet).
+    pub fn clock_unset(&self) -> bool {
+        self.last_wall.is_some_and(|now| now < CLOCK_SET_AFTER_MS)
     }
 
     /// The pairing window.
@@ -648,6 +656,21 @@ impl Home {
                     equipment_name: change.name,
                     old_status: change.old,
                     new_status: change.new,
+                });
+        }
+        // A gate whose contact went silent, or answers again, has a new derived state with no
+        // reading.
+        for id in self.tracker.check_contacts(&self.devices, &self.equipments) {
+            let Some(item) = self.equipments.get_by_id(&id) else {
+                continue;
+            };
+            let state = gate_state(&self.devices, item, self.gate_pending.contains(&id));
+            self.live
+                .emit(Topic::Equipments, || EngineEvent::EquipmentDataChanged {
+                    equipment_id: id,
+                    alias: "state".to_string(),
+                    value: serde_json::Value::String(state.to_string()),
+                    previous: None,
                 });
         }
     }

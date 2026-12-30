@@ -3955,7 +3955,7 @@ states and no order (issue 234).
 
 ## D163: The live link is open at `connected`, and its reads leave a worker free (audit of 2026-12-29)
 
-- **Date**: 2026-12-29, decided in autonomy, as D164 to D174.
+- **Date**: 2026-12-29, decided in autonomy, as D164 to D175.
 - **Context**: the box refuses a token or a fifth screen after the handshake, so a link counted open
   at the handshake read the whole home again every second. A read refused twice was lost, and an older
   answer could undo a newer event.
@@ -4097,3 +4097,30 @@ states and no order (issue 234).
   state that cannot be read back after an order no longer ends the loop by itself.
 - **Alternatives**: ending the loop at any failed read (one slow answer would restart the radio).
 - **Checked by**: `crates/core/tests/{engine,orders}.rs`.
+
+## D174: A start puts right what an absence left running (amends D113)
+
+- **Date**: 2026-12-29.
+- **Context**: `schedule-on-off` never switched off a window whose end passed while the box was off, as
+  Sowel's; the timer of `state-trigger-light` was lost by a power cut, the state being written hourly; and
+  without a clock the schedules stopped in silence.
+- **Decided**: a script's state with `status: "running"` or an `expiresAt` is written 2 s after it changes,
+  at most 48 times in 24 h, then hourly. A running window's state survives a change of settings, a script
+  update or failure, and a restart; never a disable. At its start `schedule-on-off` 2.0.4 sends one OFF for
+  a missed end, only to what the window switched on and is still listed (`order` takes an optional list of
+  ids of the slot). While the clock is not set, the log of the recipe and `clockSet: false` of a signed-in
+  `/health` say so.
+- **Consequences**: about 150 more erases a day for a usual file, 1,344 at worst. A box that was off cannot
+  know what a person did meanwhile: the OFF then undoes it.
+- **Alternatives**: replaying the missed ON; an OFF at each start outside a window; keeping the state
+  across a disable (it switched off a lamp somebody else had ordered since).
+- **Checked by**: `crates/core/tests/{schedule_on_off,state_trigger_light}.rs`.
+
+## D175: An offline contact says nothing of its gate (differs from Sowel)
+
+- **Date**: 2026-12-29.
+- **Decided**: a contact whose device is offline counts as unknown: the gate reads `open` if another contact
+  says so, else `unknown`. The clients are told when it goes silent and when it is back.
+- **Why**: a sensor with a dead battery left the gate `closed` for ever.
+- **Alternatives**: unknown as soon as one contact is offline (it would hide a leaf known to be open).
+- **Checked by**: `crates/core/tests/gate.rs`.

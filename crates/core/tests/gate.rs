@@ -559,3 +559,73 @@ fn the_api_the_zone_aggregation_and_the_status_tracker_agree_on_a_gates_status()
     assert_eq!(changes[0].old, EquipmentStatus::Online);
     assert_eq!(changes[0].new, EquipmentStatus::Offline);
 }
+
+// ---- a contact that no longer answers ----
+
+/// A gate with a battery contact saying `value` and a mains relay that keeps answering; 26 h
+/// later the contact is offline, the relay online.
+fn silent_contact(rig: &mut Rig, value: Json) -> (String, String) {
+    let zone = rig.zone("Yard");
+    let mut device = contact(1, value);
+    device["powerSource"] = json!("battery");
+    let id = gate_on(rig, &zone, vec![device]);
+    let relay = rig.relay(0x7A);
+    let data = rig.get(&format!("/api/v1/devices/{relay}")).1["data"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, body) = rig.post(
+        &format!("/api/v1/equipments/{id}/data-bindings"),
+        json!({"deviceDataId": data, "alias": "relay"}),
+    );
+    assert_eq!(status, 201, "{body}");
+    (zone, id)
+}
+
+/// Time passes, the relay alone answering.
+fn a_day_of_silence(rig: &mut Rig) {
+    rig.now += 26 * HOUR;
+    rig.report(&support::state(0x7A, false));
+}
+
+#[test]
+fn a_closed_contact_that_is_offline_says_nothing_and_the_clients_are_told() {
+    let mut rig = Rig::new();
+    let (_, id) = silent_contact(&mut rig, json!(true));
+    rig.report(&alarm(1, false));
+    let hub = rig.home.live();
+    let watcher = client(&hub);
+    rig.home.recompute(rig.now);
+    assert_eq!(gate_state(&mut rig, &id), "closed");
+    events(&hub, watcher);
+    a_day_of_silence(&mut rig);
+    assert_eq!(equipment(&mut rig, &id)["status"], "degraded");
+    assert_eq!(gate_state(&mut rig, &id), "unknown");
+    let told = events(&hub, watcher);
+    let derived = state_events(&told);
+    assert_eq!(derived.len(), 1, "{told:?}");
+    assert_eq!(derived[0]["value"], "unknown");
+    assert_eq!(derived[0]["equipmentId"], id);
+    // The contact answers again: its state, and the clients are told.
+    rig.report(&alarm(1, false));
+    assert_eq!(gate_state(&mut rig, &id), "closed");
+    let told = events(&hub, watcher);
+    assert_eq!(state_events(&told).last().unwrap()["value"], "closed");
+}
+
+#[test]
+fn an_offline_contact_beside_one_that_says_open_leaves_the_gate_open() {
+    let mut rig = Rig::new();
+    let (_, id) = silent_contact(&mut rig, json!(true));
+    let other = contact(2, json!(false));
+    let data = data_id(&other, 0);
+    rig.add_devices(vec![other]);
+    let (status, body) = rig.post(
+        &format!("/api/v1/equipments/{id}/data-bindings"),
+        json!({"deviceDataId": data, "alias": "contact_2"}),
+    );
+    assert_eq!(status, 201, "{body}");
+    rig.now += 26 * HOUR;
+    rig.report(&alarm(2, true));
+    assert_eq!(gate_state(&mut rig, &id), "open");
+}

@@ -164,6 +164,12 @@ impl Home {
         self.recipes.kept_unsaved()
     }
 
+    /// True when a timer or a window of an instance started or ended since `recipe-state.json`
+    /// was last taken.
+    pub fn recipe_state_urgent(&self) -> bool {
+        self.recipes.kept_urgent()
+    }
+
     /// `recipe-state.json` as a cursor, and what is unsaved cleared; `None` when nothing changed.
     pub fn take_recipe_state_cursor(&mut self) -> Option<ListCursor> {
         if !self.recipes.kept_unsaved() {
