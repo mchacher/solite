@@ -367,6 +367,11 @@ impl<'de> Visitor<'de> for ListVisitor {
     }
 }
 
+/// Reads the same array and keeps nothing: a restore's check.
+pub(crate) fn check_list<'de, D: serde::Deserializer<'de>>(de: D) -> Result<(), D::Error> {
+    de.deserialize_seq(crate::backup::Each::<StoredIn>(std::marker::PhantomData))
+}
+
 /// The devices read back from the JSON `Devices::to_json` wrote.
 pub fn parse_list(json: &str) -> Result<Vec<DeviceWithDetails>, String> {
     let mut de = serde_json::Deserializer::from_str(json);

@@ -545,16 +545,22 @@ mod tests {
     }
 
     #[test]
-    fn a_recipes_file_that_does_not_parse_is_the_error_and_stays_as_it_is() {
+    fn a_recipes_file_that_does_not_parse_is_set_aside_and_the_home_loads() {
         let dir = dir("recipes-garbage");
         let file = dir.join("recipes.json");
         fs::write(&file, "[ not json").unwrap();
-        let message = FileStore::new(&dir).load_home(1).expect_err("an error");
-        assert!(
-            message.starts_with(&format!("recipes: {}: cannot read: ", file.display())),
-            "{message}"
-        );
-        assert_eq!(fs::read_to_string(&file).unwrap(), "[ not json");
+        let home = FileStore::new(&dir).load_home(1).expect("loads");
+        assert!(home.recipes().is_empty());
+        assert!(!file.exists());
+        let aside = dir.join("recipes.json.bad");
+        assert_eq!(fs::read_to_string(&aside).unwrap(), "[ not json");
+        let mode = fs::metadata(&aside).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        // Bytes that are not text are set aside too.
+        fs::write(&file, [0xff, 0xfe]).unwrap();
+        FileStore::new(&dir).load_home(1).expect("loads");
+        assert_eq!(fs::read(&aside).unwrap(), [0xff, 0xfe]);
+        assert!(!file.exists());
     }
 
     #[test]

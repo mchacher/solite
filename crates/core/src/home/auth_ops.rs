@@ -587,6 +587,7 @@ impl Home {
         self.delete_all_modes();
         self.remove_widgets_file();
         self.remove_users_file();
+        self.remove_set_aside_files();
         self.lost = false;
         self.remove_device_values_file();
         self.reset_energy();

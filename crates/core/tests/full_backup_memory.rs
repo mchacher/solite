@@ -17,20 +17,39 @@ static ALLOCATOR: PeakAlloc = PeakAlloc;
 const FILE_BYTES: usize = 512 * 1024;
 const PEAK_BOUND: usize = 32 * 1024;
 
-/// A file of `FILE_BYTES` bytes, made as it is read.
+/// A file of `FILE_BYTES` bytes, made as it is read: a list of the same element (a real one, so
+/// that the restore's check reads it as a start would), padded with spaces.
 struct Generated {
+    element: Rc<[u8]>,
     position: usize,
 }
 
 impl Read for Generated {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         let count = out.len().min(FILE_BYTES - self.position);
+        let step = self.element.len() + 1;
+        let elements = (FILE_BYTES - 2) / step;
         for (i, slot) in out[..count].iter_mut().enumerate() {
-            *slot = b'a' + u8::try_from((self.position + i) % 26).unwrap_or(0);
+            let at = self.position + i;
+            *slot = if at == 0 {
+                b'['
+            } else if at == FILE_BYTES - 1 {
+                b']'
+            } else if (at - 1) / step >= elements || (at == elements * step) {
+                b' '
+            } else {
+                *self.element.get((at - 1) % step).unwrap_or(&b',')
+            };
         }
         self.position += count;
         Ok(count)
     }
+}
+
+/// The first element of a list of the firmware's fixtures, as text.
+fn first_of(list: &str) -> Rc<[u8]> {
+    let list: serde_json::Value = serde_json::from_str(list).unwrap();
+    list[0].to_string().into_bytes().into()
 }
 
 /// A staged copy that keeps nothing: it counts.
@@ -58,6 +77,30 @@ impl StagedFile for Counting {
 /// Two files of 512 KB, `devices.json` and `zones.json`; nothing else.
 struct Files {
     written: Rc<Cell<usize>>,
+    device: Rc<[u8]>,
+    zone: Rc<[u8]>,
+}
+
+impl Files {
+    fn new(written: &Rc<Cell<usize>>) -> Files {
+        Files {
+            written: Rc::clone(written),
+            device: first_of(include_str!("../../../firmware/fixtures/devices.json")),
+            zone: first_of(include_str!("../../../firmware/fixtures/zones.json")),
+        }
+    }
+
+    fn generated(&self, name: &str) -> Option<Box<dyn Read>> {
+        let element = match name {
+            "devices.json" => &self.device,
+            "zones.json" => &self.zone,
+            _ => return None,
+        };
+        Some(Box::new(Generated {
+            element: Rc::clone(element),
+            position: 0,
+        }))
+    }
 }
 
 impl BackupFiles for Files {
@@ -71,16 +114,15 @@ impl BackupFiles for Files {
         Ok(Vec::new())
     }
     fn open(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String> {
-        Ok(matches!(name, "devices.json" | "zones.json")
-            .then(|| Box::new(Generated { position: 0 }) as Box<dyn Read>))
+        Ok(self.generated(name))
     }
     fn stage(&mut self, _: &str) -> Result<Box<dyn StagedFile>, String> {
         Ok(Box::new(Counting {
             written: Rc::clone(&self.written),
         }))
     }
-    fn open_staged(&mut self, _: &str) -> Result<Option<Box<dyn Read>>, String> {
-        Ok(None)
+    fn open_staged(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String> {
+        Ok(self.generated(name))
     }
     fn discard(&mut self) -> Result<(), String> {
         Ok(())
@@ -139,15 +181,20 @@ fn an_archive_of_a_megabyte_is_exported_then_restored_under_32_kb_of_heap_each_w
     let restore_ticket = other.backup_begin(true).unwrap();
     let password = "a%20long%20enough%20password";
 
+    // The fakes too (their elements are read from the fixtures).
+    let (source_files, feeder_files, mut target_files) = (
+        Files::new(&written),
+        Files::new(&written),
+        Files::new(&written),
+    );
+
     // Export: the archive is read into a stack buffer and counted.
     let base = ALLOCATOR.current_usage();
     ALLOCATOR.reset_peak_usage();
     let mut archive = export_ticket
         .export(
             Some(password),
-            Box::new(Files {
-                written: Rc::clone(&written),
-            }),
+            Box::new(source_files),
             Box::new(NoPacing),
             &mut random,
         )
@@ -174,9 +221,7 @@ fn an_archive_of_a_megabyte_is_exported_then_restored_under_32_kb_of_heap_each_w
     let mut source = feeder_ticket
         .export(
             Some(password),
-            Box::new(Files {
-                written: Rc::clone(&written),
-            }),
+            Box::new(feeder_files),
             Box::new(NoPacing),
             &mut random,
         )
@@ -187,9 +232,7 @@ fn an_archive_of_a_megabyte_is_exported_then_restored_under_32_kb_of_heap_each_w
         None,
         Some(password),
         &mut source,
-        &mut Files {
-            written: Rc::clone(&written),
-        },
+        &mut target_files,
         &mut NoPacing,
     );
     let restore_peak = ALLOCATOR.peak_usage().saturating_sub(base);

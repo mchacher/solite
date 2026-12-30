@@ -55,8 +55,8 @@ use crate::backup_files::{BoxPacing, data_files};
 use crate::fetch::EspFetcher;
 use crate::health;
 use crate::job_thread::{
-    self, BACKUP_STACK_BYTES, FETCH_STACK_BYTES, Placement, StackPlace, UPDATE_STACK_BYTES,
-    stack_unused,
+    self, BACKUP_STACK_BYTES, FETCH_STACK_BYTES, Placement, RESTORE_STACK_BYTES, StackPlace,
+    UPDATE_STACK_BYTES, stack_unused,
 };
 use crate::live_ws;
 use crate::liveness;
@@ -1336,7 +1336,7 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
             let lent = Lent(&raw);
             let ran = job_thread::run(
                 c"backup",
-                BACKUP_STACK_BYTES,
+                RESTORE_STACK_BYTES,
                 StackPlace::Internal,
                 move || {
                     answer_restore(

@@ -328,6 +328,21 @@ pub struct Resources {
     /// from the core; optional so the interface copes with an older box.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radio: Option<RadioResources>,
+    /// The file whose writes have failed for the longest, none having succeeded since (Solite's own
+    /// field).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub save_failure: Option<SaveFailure>,
+    /// The damaged files a start set aside and started without (`<name>.bad`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub set_aside: Vec<&'static str>,
+}
+
+/// A write of a file that failed, in `GET /system/resources`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SaveFailure {
+    pub file: &'static str,
+    /// The first of the failures in a row, ISO 8601 with milliseconds.
+    pub at: String,
 }
 
 /// The radio as a whole in `GET /system/resources` (spec 114): the last message of a paired

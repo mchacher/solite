@@ -22,9 +22,7 @@ use solite_core::backup::LINK_FILE;
 #[cfg(feature = "radio")]
 use solite_core::backup::Pacing;
 use solite_core::backup::{ARCHIVE_FILES, BackupFiles, Guarded, StagedFile};
-use solite_core::engine::{
-    ENERGY_FILE, SCRIPT_EXTENSION, SCRIPTS_DIR, Storage, complete_name, temporary_name,
-};
+use solite_core::engine::{SCRIPT_EXTENSION, SCRIPTS_DIR, Storage, complete_name, temporary_name};
 
 use crate::slot_files;
 use crate::storage::{BASE, FatStorage, counted};
@@ -168,9 +166,9 @@ impl BackupFiles for DataFiles {
     }
 
     fn open(&mut self, name: &str) -> Result<Option<Box<dyn Read>>, String> {
-        // The energy counters live in their slots (spec 096), the old file only before the first
-        // save: the slots' text, or else the file's.
-        if name == ENERGY_FILE
+        // A slotted name (the energy counters, spec 096) lives in its slots, the old file only
+        // before the first save: the slots' text, or else the file's.
+        if slot_files::is_slotted(name)
             && let Some(result) = slot_files::read(name)
         {
             return result.map(|text| {
@@ -233,9 +231,9 @@ impl BackupFiles for DataFiles {
     fn promote(&mut self, name: &str) -> Result<(), String> {
         let staged = self.staged(name);
         if staged.exists() {
-            // The energy counters go through their slots; when the slots cannot be made, the
-            // file is promoted as any other.
-            if name == ENERGY_FILE && self.promote_slotted(&staged, name)? {
+            // A slotted name goes through its slots; when the slots cannot be made, the file is
+            // promoted as any other.
+            if slot_files::is_slotted(name) && self.promote_slotted(&staged, name)? {
                 remove_file(&staged)?;
                 remove_file(&self.live(name))?;
             } else {

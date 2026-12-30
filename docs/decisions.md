@@ -4169,3 +4169,30 @@ states and no order (issue 234).
 - **Alternatives**: a second kind of ignored test, which every verdict would have to filter.
 - **Checked by**: `crates/host/tests/{rust_tests_script,scope_script,ignored_tests,repo_security}.rs`,
   `ui/src/bundle-budget.test.ts`.
+
+## D179: A restore reads the home's files before it replaces them
+
+- **Date**: 2026-12-30.
+- **Decided**: the staged devices, zones, equipments, modes, recipes and settings are read with the types a
+  start uses, one element at a time; one this version cannot read answers 400 and changes nothing. The
+  thread of a restore has 16 KB of stack (10 KB for an export).
+- **Why**: a box one version back accepted an archive it could not start on, then refused a new restore in
+  safe mode.
+- **Alternatives**: loading the staged home whole (over the restore's 32 KB bound).
+- **Checked by**: `crates/core/tests/{full_backup,full_backup_memory}.rs`.
+
+## D180: A damaged modes, settings or recipes file is set aside (amends the stop at the first unreadable file)
+
+- **Date**: 2026-12-30.
+- **Decided**: such a file is copied to `<name>.bad`, then removed, and the home starts without it.
+  `GET /system/resources` names it, and also the file whose saves fail and since when; the Resources card
+  shows both. Devices, zones, equipments and accounts still stop the start, and so do a read error and a
+  copy that cannot be made. **An update on probation stops on any damaged file**: its reader may be the one
+  at fault, and the rollback finds the home whole.
+- **Why**: lights, buttons and the link with Sowel stopped for a file the devices do not need. A failed
+  save was told on the serial console only.
+- **Consequences**: two writes and a removal of the FAT directory, once per damage. The copy survives a
+  restore; a factory reset removes it.
+- **Alternatives**: a rename (one more call in the four storages); a health incident (they count restarts);
+  setting aside during the probation too (a reader's bug would be confirmed on a home without its recipes).
+- **Checked by**: `crates/core/tests/saves.rs`, `ui/src/components/resources/ResourcesCard.test.tsx`.

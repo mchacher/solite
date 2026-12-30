@@ -13,6 +13,7 @@
 //! The core holds no file, no clock and no sleep of its own: the files come through
 //! `BackupFiles`, the clock and the pause through `Pacing`, the random bytes from the caller.
 
+mod check;
 mod crypto;
 mod export;
 mod format;
@@ -22,6 +23,7 @@ mod state;
 
 use std::io::{Read, Write};
 
+pub(crate) use check::Each;
 pub use export::ArchiveReader;
 pub use guard::{Guarded, WRONG_STACK};
 pub use restore::apply_pending;

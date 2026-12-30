@@ -355,7 +355,7 @@ impl<S: Storage> Saver<S> {
             .filter(|_| device_files_open)
             .and_then(|_| self.policy.devices_due_stream(&mut lock(home), now));
         if let Some(cursor) = devices {
-            match self.write(home, cursor, DEVICES_FILE) {
+            match self.write(home, cursor, DEVICES_FILE, now) {
                 Ok(()) => {
                     written += 1;
                     self.devices_backoff = RETRY_MS;
@@ -385,7 +385,7 @@ impl<S: Storage> Saver<S> {
             .as_ref()
             .and_then(|_| self.policy.values_due_stream(&mut lock(home), now, forced));
         if let Some(cursor) = values {
-            match self.write(home, cursor, DEVICE_VALUES_FILE) {
+            match self.write(home, cursor, DEVICE_VALUES_FILE, now) {
                 Ok(()) => {
                     written += 1;
                     self.devices_backoff = RETRY_MS;
@@ -437,7 +437,7 @@ impl<S: Storage> Saver<S> {
         }
         type Take = fn(&mut Home) -> Option<ListCursor>;
         type Mark = fn(&mut Home);
-        let files: [(&str, Take, Mark); 7] = [
+        let files: [(&'static str, Take, Mark); 7] = [
             (
                 ZONES_FILE,
                 Home::take_zones_cursor,
@@ -481,7 +481,7 @@ impl<S: Storage> Saver<S> {
             let Some(cursor) = cursor else {
                 continue;
             };
-            match self.write(home, cursor, name) {
+            match self.write(home, cursor, name, now) {
                 Ok(()) => written += 1,
                 Err(message) if stopping => return Err(message),
                 Err(message) => {
@@ -511,7 +511,7 @@ impl<S: Storage> Saver<S> {
                 self.kept_at = now;
                 self.urgent_since = None;
                 self.early_count += u32::from(early);
-                match self.write(home, cursor, RECIPE_STATE_FILE) {
+                match self.write(home, cursor, RECIPE_STATE_FILE, now) {
                     Ok(()) => written += 1,
                     Err(message) if stopping => return Err(message),
                     Err(message) => {
@@ -539,7 +539,7 @@ impl<S: Storage> Saver<S> {
             let cursor = lock(home).take_energy_cursor();
             if let Some(cursor) = cursor {
                 self.energy_at = now;
-                match self.write(home, cursor, ENERGY_FILE) {
+                match self.write(home, cursor, ENERGY_FILE, now) {
                     Ok(()) => written += 1,
                     Err(message) if stopping => return Err(message),
                     Err(message) => {
@@ -565,7 +565,7 @@ impl<S: Storage> Saver<S> {
         if health_mark.is_some() {
             let cursor = lock(home).take_health_cursor(forced);
             if let Some(cursor) = cursor {
-                match self.write(home, cursor, HEALTH_FILE) {
+                match self.write(home, cursor, HEALTH_FILE, now) {
                     Ok(()) => written += 1,
                     Err(message) if stopping => return Err(message),
                     Err(message) => {
@@ -628,11 +628,25 @@ impl<S: Storage> Saver<S> {
         &mut self,
         home: &Mutex<Home>,
         mut cursor: ListCursor,
-        name: &str,
+        name: &'static str,
+        now: u64,
     ) -> Result<(), String> {
         self.feed();
-        self.store
-            .write(name, &mut || cursor.next_chunk(&lock(home)))?;
+        let written = self
+            .store
+            .write(name, &mut || cursor.next_chunk(&lock(home)));
+        match &written {
+            Ok(()) => {
+                let mut home = lock(home);
+                home.save_succeeded(name);
+                // `devices.json` carries the readings too.
+                if name == DEVICES_FILE {
+                    home.save_succeeded(DEVICE_VALUES_FILE);
+                }
+            }
+            Err(_) => lock(home).save_failed(name, now),
+        }
+        written?;
         if name == AUTH_FILE || name == DEVICES_FILE {
             // Taken on its own line: the flash write of the flag is made with no lock held.
             let due = lock(home).witness_due();

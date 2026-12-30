@@ -1580,8 +1580,13 @@ enabled and disabled (see "Shows the home in the browser").
 
 Zones, equipments, modes and the home's settings are kept in `zones.json`, `equipments.json`, `modes.json` and `settings.json` beside `devices.json`, written
 within 2 seconds of a change (one write for a burst of changes; at once on stop); on load, references to things that no longer exist are dropped or moved
-under the root. A `zones.json`, `equipments.json`, `modes.json` or `settings.json` that cannot be read stops the host, like
-`devices.json`.
+under the root. A `zones.json` or `equipments.json` that cannot be read stops the host, like
+`devices.json` and `auth.json`. A damaged `modes.json`, `settings.json` or `recipes.json` (cut short, not text, or not
+what this version reads) does not: the file is kept as `<name>.bad` (one per name, a later one replaces it), removed, the
+list starts empty, an error is logged (`storage: <name> cannot be read (...): set aside as ...`) and
+`GET /api/v1/system/resources` names it until a new file of that name is written; a factory reset removes the copies. A
+file the storage cannot read at all, or a copy that cannot be made, still stops the start. So does a damaged one while
+an update is on probation: the update is rolled back, and the former version finds the home whole.
 
 ### Keeps the home's settings
 
@@ -1697,8 +1702,12 @@ token:
   a second on the Mac); the secrets are encrypted with ChaCha20 and the whole
   file authenticated (decision D56). The password is used as the UTF-8 bytes received, with no
   Unicode normalisation. A file made by a newer format is refused.
+- **What a restore reads first**: before anything is replaced, the staged `devices.json`, `zones.json`,
+  `equipments.json`, `modes.json`, `recipes.json` and `settings.json` are read as a start reads them,
+  one element at a time. One this version cannot read (an equipment type it does not know): 400 `This
+  version of Solite cannot read <name> of the backup: update Solite, then restore`, the box unchanged.
 - **On the box, off the workers**: an export or a restore runs on a `backup` thread started for
-  the job, its 10 KB stack in internal RAM, while the API worker that took the request waits: a
+  the job, its stack (10 KB for an export, 16 KB for a restore) in internal RAM, while the API worker that took the request waits: a
   flash access, a read too, is refused by ESP-IDF from a stack in PSRAM (the chip stops and
   restarts). The box's files reach the core only behind a guard that turns a call from a PSRAM
   stack into an error (the export's stream ends without its end, the restore answers 500), never
@@ -2288,7 +2297,7 @@ same routes and from a room's page, with the same log, state and events.
   `Script recipe failed: <reason>` and the events `recipe.instance.stopped` and
   `recipe.instance.error`; they stay enabled and are not written, the rest runs on, and a settle
   leaves them alone. A minute later the recipe is started again with its enabled instances (`Script
-  recipe restarted (<n> of 3 in 24 h)`), at most 3 times in 24 hours; then it waits for `POST
+  recipe restarted (<n> of 3 in 24 h)`), at most 3 times in 24 hours; then its devices stay as they are, and it comes back by itself once the first of those restarts is 24 hours old, or before that by `POST
   .../enable` on one of its instances, a create or change of one, or a restart, which start all its
   enabled instances (a recipe that fails again at once answers 500 `Script recipe failed:
   <reason>`).
@@ -2393,7 +2402,7 @@ answers served): see "Stays within a memory budget".
 "storage": {"used", "total" | null}, "scripts": [{"id", "version" | null, "source": "builtIn" |
 "installed", "state": "ready" | "failed" | "refused", "reason" | null, "held", "limit",
 "instances", "calls", "averageUs", "maxUs"}], "runtime": {"held", "limit", "recipes"}, "catalogue": {"readAt"
-(ISO 8601) | null, "error" | null}, "recipeQueue": {"waiting", "dropped", "settlesMerged"}, "network": {"link": "wifi" | "ethernet", "speedMbps"}, "radio": {"lastMessageAt" (ISO 8601) | null, "perHour", "devices", "silentAfterMin" | null, "silent"}}`, bytes and microseconds as numbers. `radio` (spec 114, Solite's own field, always sent by the core, Mac and box) is what the radio heard from the paired devices: `lastMessageAt` the last message of a paired device (a measure, a report, an announce or a ping answer; a stranger's frame is not counted; `null` before the first since the start, the box's first engine turn), `perHour` the messages of the last 60 minutes (a count per minute in a ring of 60 slots, saturating at 65,535 a minute; kept in RAM only, lost at a restart), `devices` the paired devices, `silentAfterMin` 10 when a paired device is on mains and 1500 (25 hours) otherwise (battery devices and those of unknown power), `null` with no device, and `silent` true when there is a device and the time since the last message (the start, before any) is strictly more than `silentAfterMin` minutes: the silence of the radio as a whole, decided by the core; one device quiet while others talk is the offline rule's. A clock set late moves the last message and the start with the other dates, and `perHour` counts only the minutes after the jump for the next hour. `network` (spec 109, Solite's own field) is the box's active link, with the Ethernet's speed in Mbit/s once its link is up (left out on Wi-Fi); the Mac host leaves `network` out. `recipeQueue` (spec 099) is the recipes' task's queues: the events waiting for the recipes (128 at most, the oldest dropped first), the events dropped since the boot, and the settle merges since the boot; the counters of `scripts` and `runtime` are the ones the task last published (they do not wait for a call in progress). A script's `held` is its share
+(ISO 8601) | null, "error" | null}, "recipeQueue": {"waiting", "dropped", "settlesMerged"}, "network": {"link": "wifi" | "ethernet", "speedMbps"}, "radio": {"lastMessageAt" (ISO 8601) | null, "perHour", "devices", "silentAfterMin" | null, "silent"}, "saveFailure": {"file", "at" (ISO 8601)}, "setAside": ["<name>"]}`, bytes and microseconds as numbers. `saveFailure` (Solite's own field, left out when nothing fails) is the file whose writes by the saver have failed for the longest, `at` being the first failure in a row (kept in RAM; a failed write of the history's ring or of a file a request writes itself is not in it); `setAside` (left out when empty) names the damaged files a start set aside (see "Works out of the box with these devices"). The "Resources" card shows a line for each. `radio` (spec 114, Solite's own field, always sent by the core, Mac and box) is what the radio heard from the paired devices: `lastMessageAt` the last message of a paired device (a measure, a report, an announce or a ping answer; a stranger's frame is not counted; `null` before the first since the start, the box's first engine turn), `perHour` the messages of the last 60 minutes (a count per minute in a ring of 60 slots, saturating at 65,535 a minute; kept in RAM only, lost at a restart), `devices` the paired devices, `silentAfterMin` 10 when a paired device is on mains and 1500 (25 hours) otherwise (battery devices and those of unknown power), `null` with no device, and `silent` true when there is a device and the time since the last message (the start, before any) is strictly more than `silentAfterMin` minutes: the silence of the radio as a whole, decided by the core; one device quiet while others talk is the offline rule's. A clock set late moves the last message and the start with the other dates, and `perHour` counts only the minutes after the jump for the next hour. `network` (spec 109, Solite's own field) is the box's active link, with the Ethernet's speed in Mbit/s once its link is up (left out on Wi-Fi); the Mac host leaves `network` out. `recipeQueue` (spec 099) is the recipes' task's queues: the events waiting for the recipes (128 at most, the oldest dropped first), the events dropped since the boot, and the settle merges since the boot; the counters of `scripts` and `runtime` are the ones the task last published (they do not wait for a call in progress). A script's `held` is its share
 as counted, its instances' bookkeeping included, and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
 what the engine's one runtime holds in all (the instances' bookkeeping included), its limit and `recipes`, the number of script recipes the engine holds at most (8); `catalogue` is when the recipe catalogue
 was last read and why the last read failed (they were in the store's answer before D89). `builtIn` is a

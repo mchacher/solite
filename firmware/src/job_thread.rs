@@ -19,6 +19,11 @@ use esp_idf_svc::sys::uxTaskGetStackHighWaterMark2;
 #[cfg(feature = "radio")]
 pub const BACKUP_STACK_BYTES: usize = 10 * 1024;
 
+/// The stack of a restore's thread: the export's, and room for the check that reads the home's
+/// files with the types a start reads them with (serde's frames), not measured on the box.
+#[cfg(feature = "radio")]
+pub const RESTORE_STACK_BYTES: usize = 16 * 1024;
+
 /// The stack of the thread an update's installation runs on, taken for the job only (spec 032,
 /// D60). The core's whole installation (the header's Ed25519 signature check, which builds two
 /// lookup tables of 1280 bytes on the stack, and the streamed SHA-256) uses 9.8 KB of an Xtensa

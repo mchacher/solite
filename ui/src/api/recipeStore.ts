@@ -116,6 +116,10 @@ export interface Resources {
     /** True past the limit, decided by the box. */
     silent: boolean;
   };
+  /** The file whose writes have failed for the longest, and since when (`at`: ISO 8601). */
+  saveFailure?: { file: string; at: string };
+  /** The damaged files the box set aside at a start and runs without. */
+  setAside?: string[];
 }
 
 export async function getResources(): Promise<Resources> {

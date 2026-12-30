@@ -474,7 +474,7 @@ fn run_radio() {
 #[cfg(feature = "radio")]
 fn safe_home(bare: bool) -> Option<std::sync::Arc<std::sync::Mutex<solite_core::home::Home>>> {
     use solite_core::auth::BootPresence;
-    use solite_core::engine::load_home;
+    use solite_core::engine::load_home_as;
     use solite_core::home::Home;
     use solite_core::radio::serial::ResetReason;
     use std::sync::{Arc, Mutex};
@@ -493,7 +493,7 @@ fn safe_home(bare: bool) -> Option<std::sync::Arc<std::sync::Mutex<solite_core::
             let mut home = if bare {
                 Home::new(wall)
             } else {
-                match load_home(&storage::FatStorage::new(), wall) {
+                match load_home_as(&storage::FatStorage::new(), wall, ota::damaged()) {
                     Ok(mut home) => {
                         solite_core::flags::check_home(
                             &storage::FatStorage::new(),

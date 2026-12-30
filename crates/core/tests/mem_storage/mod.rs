@@ -164,6 +164,7 @@ impl Storage for &MemStorage {
             return Err(format!("memory://{name}: cannot remove: locked"));
         }
         self.bytes.borrow_mut().remove(name);
+        self.files.borrow_mut().remove(name);
         Ok(())
     }
 

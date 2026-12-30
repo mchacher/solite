@@ -466,6 +466,8 @@ impl Home {
             },
             network: self.network,
             radio: Some(self.devices.radio_resources(now)),
+            save_failure: self.save_failure(),
+            set_aside: self.set_aside_files(),
         }
     }
 

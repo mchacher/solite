@@ -58,17 +58,35 @@ fn zigbee(pan: u16, ext: [u8; 8], key: [u8; 16]) -> String {
     )
 }
 
+/// A `zones.json` a start reads: one zone, told apart by its name.
+fn zones_file(name: &str) -> String {
+    format!(
+        r#"[{{"id":"00000000-0000-0000-0000-000000000001","name":"{name}","parentId":null,"displayOrder":0,"createdAt":"2026-11-21T09:12:03.120Z","updatedAt":"2026-11-21T09:12:03.120Z"}}]"#
+    )
+}
+
+/// An empty list of exactly `len` bytes: a file of that size a start reads.
+fn padded(len: usize) -> Vec<u8> {
+    let mut list = vec![b' '; len];
+    list[0] = b'[';
+    list[len - 1] = b']';
+    list
+}
+
 /// The files of a box (`mode-impacts.json` and `dashboard-widgets.json` only where a test puts
 /// them: ten names in all).
 fn full_box() -> MemFiles {
     let files = MemFiles::new();
     // More than one chunk of 4 KB.
-    let devices = format!("[{}]", "{\"id\":\"d\"},".repeat(900) + "{\"id\":\"last\"}");
+    let devices = format!(
+        r#"[{}{{"id":"00000001-5a5a-4a5a-9a5a-5a5a5a5a5a5a","integrationId":"solite","sourceDeviceId":"0x00124b0012345600","name":"last","manufacturer":"M","model":"M","ieeeAddress":"0x00124b0012345600","zoneId":null,"source":"solite","status":"online","powerSource":"unknown","lastSeen":null,"createdAt":"2026-11-21T09:12:03.120Z","updatedAt":"2026-11-21T09:12:03.120Z","data":[],"orders":[]}}]"#,
+        " ".repeat(9000)
+    );
     files.put("devices.json", devices.as_bytes());
-    files.put("zones.json", br#"[{"id":"z"}]"#);
-    files.put("equipments.json", br#"[{"id":"e"}]"#);
-    files.put("modes.json", br#"[{"id":"m"}]"#);
-    files.put("recipes.json", br#"[{"id":"r"}]"#);
+    files.put("zones.json", zones_file("z").as_bytes());
+    files.put("equipments.json", b"[ ]");
+    files.put("modes.json", modes_file("m").as_bytes());
+    files.put("recipes.json", b"[ ]");
     files.put("settings.json", br#"{"home.name":"Annex"}"#);
     files.put(
         "zigbee.json",
@@ -85,9 +103,9 @@ fn full_box() -> MemFiles {
 fn other_box() -> MemFiles {
     let files = MemFiles::with(&[
         ("devices.json", "[]"),
-        ("zones.json", "[{\"id\":\"old\"}]"),
+        ("zones.json", zones_file("old").as_str()),
         ("equipments.json", "[]"),
-        ("modes.json", "[{\"id\":\"old-mode\"}]"),
+        ("modes.json", modes_file("old-mode").as_str()),
         ("recipes.json", "[]"),
         ("settings.json", "{}"),
         ("auth.json", "{\"version\":1}"),
@@ -285,7 +303,7 @@ fn a_full_box_exported_and_restored_with_wifi_gives_byte_identical_files() {
         "Backup restored: Solite restarts, log in again after it"
     );
     // Nothing is replaced before the next start.
-    assert_eq!(target.text("zones.json").unwrap(), "[{\"id\":\"old\"}]");
+    assert_eq!(target.text("zones.json").unwrap(), zones_file("old"));
     apply(&target);
     for name in [
         "devices.json",
@@ -421,24 +439,21 @@ fn the_secrets_are_encrypted_in_the_archive_and_the_rest_is_plain() {
     );
     assert!(!contains(b"networkKey"), "the zigbee file is in clear");
     // The search works: a plain file is found.
-    assert!(contains(b"{\"id\":\"last\"}"));
+    assert!(contains(b"\"name\":\"last\""));
 }
 
 #[test]
 fn a_live_file_missing_with_its_new_file_present_is_exported_from_the_new_file() {
     let source = full_box();
     let zones = source.get("zones.json").unwrap();
-    source.put("zones.json.new", b"[{\"id\":\"from-new\"}]");
+    source.put("zones.json.new", zones_file("from-new").as_bytes());
     // The fake reads `.new` only when the live file is missing, as the adapters do.
     source.fs.borrow_mut().files.remove("zones.json");
     let archive = export(&source);
     let target = MemFiles::new();
     assert_eq!(restore(&target, &archive, true).0, 200);
     apply(&target);
-    assert_eq!(
-        target.text("zones.json").unwrap(),
-        "[{\"id\":\"from-new\"}]"
-    );
+    assert_eq!(target.text("zones.json").unwrap(), zones_file("from-new"));
     assert_ne!(target.get("zones.json").unwrap(), zones);
 }
 
@@ -620,7 +635,7 @@ fn a_byte_changed_in_a_plain_chunk_an_encrypted_chunk_the_manifest_and_the_mac_s
             .position(|w| w == needle)
             .unwrap()
     };
-    let in_plain = find(b"\"id\":\"last\"");
+    let in_plain = find(b"\"name\":\"last\"");
     let in_manifest = find(b"\"version\":1");
     // The encrypted chunk of zigbee.json: after its entry header.
     let in_secret = find(b"zigbee.json") + "zigbee.json".len() + 1 + 2 + 5;
@@ -759,7 +774,7 @@ fn an_archive_over_the_bound_streamed_is_413_and_a_declared_length_over_it_is_41
 #[test]
 fn an_archive_of_exactly_the_files_at_their_bound_is_accepted() {
     // One file at `MAX_FILE_BYTES` exactly.
-    let file = vec![b'x'; MAX_FILE_BYTES];
+    let file = padded(MAX_FILE_BYTES);
     let archive = build(PASSWORD, ITER, &[entry("devices.json", 0, &file)]);
     let target = MemFiles::new();
     let (status, body) = restore(&target, &archive, false);
@@ -770,7 +785,7 @@ fn an_archive_of_exactly_the_files_at_their_bound_is_accepted() {
 
 /// An archive of exactly `total` bytes: two files, the second's size tuned.
 fn archive_of_exactly(total: usize) -> Vec<u8> {
-    let first = vec![b'a'; MAX_FILE_BYTES];
+    let first = padded(MAX_FILE_BYTES);
     let mut second = MAX_FILE_BYTES - 1000;
     for _ in 0..10 {
         let archive = build(
@@ -778,7 +793,7 @@ fn archive_of_exactly(total: usize) -> Vec<u8> {
             ITER,
             &[
                 entry("devices.json", 0, &first),
-                entry("zones.json", 0, &vec![b'b'; second]),
+                entry("zones.json", 0, &padded(second)),
             ],
         );
         if archive.len() == total {
@@ -863,7 +878,7 @@ fn the_encoder_of_this_file_builds_what_the_restore_accepts() {
         PASSWORD,
         ITER,
         &[
-            entry("zones.json", 0, b"[{\"id\":\"built\"}]"),
+            entry("zones.json", 0, zones_file("built").as_bytes()),
             entry("wifi.json", 1, b"{\"ssid\":\"x\"}"),
         ],
     );
@@ -871,7 +886,7 @@ fn the_encoder_of_this_file_builds_what_the_restore_accepts() {
     let (status, body) = restore(&target, &archive, true);
     assert_eq!(status, 200, "{body}");
     apply(&target);
-    assert_eq!(target.text("zones.json").unwrap(), "[{\"id\":\"built\"}]");
+    assert_eq!(target.text("zones.json").unwrap(), zones_file("built"));
     assert_eq!(target.text("wifi.json").unwrap(), "{\"ssid\":\"x\"}");
 }
 
@@ -2176,4 +2191,32 @@ fn the_id_bound_of_the_backup_is_the_install_ids() {
         MAX_SCRIPT_ID_CHARS,
         solite_core::recipes::script::MAX_INSTALLED_ID_CHARS
     );
+}
+
+// ---- A restore reads the home's files before it replaces anything ----
+
+#[test]
+fn a_restore_of_a_home_this_version_cannot_read_is_400_and_the_home_is_untouched() {
+    let unknown_type = r#"[{"id":"0000019b-5a5a-4a5a-9a5a-5a5a5a5a5a5a","name":"X","zoneId":"00000000-0000-0000-0000-000000000001","type":"teleporter","enabled":true,"createdAt":"2026-11-21T09:12:03.120Z","updatedAt":"2026-11-21T09:12:03.120Z","dataBindings":[],"orderBindings":[]}]"#;
+    for (name, text) in [
+        ("equipments.json", unknown_type),
+        ("devices.json", "[{}]"),
+        ("zones.json", "[ not json"),
+        ("modes.json", r#"[{"id":"x"}]"#),
+        ("recipes.json", r#"{"not":"a list"}"#),
+        ("settings.json", r#"{"home.name":12}"#),
+    ] {
+        let archive = export(&MemFiles::with(&[(name, text)]));
+        let target = other_box();
+        let (status, error) = refused(&target, &archive);
+        assert_eq!(status, 400, "{name}: {error}");
+        assert_eq!(
+            error,
+            format!(
+                "This version of Solite cannot read {name} of the backup: update Solite, then restore"
+            )
+        );
+        assert!(target.get(MARKER).is_none(), "{name}");
+        assert!(target.nothing_staged(), "{name}");
+    }
 }
