@@ -14,7 +14,7 @@ use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::hal::task::thread::{MallocCap, ThreadSpawnConfiguration};
 use esp_idf_svc::sys::uxTaskGetStackHighWaterMark2;
 
-/// The stack of the thread a backup's export or restore runs on, taken for the job only (spec
+/// The stack of the thread a backup's export runs on, taken for the job only (spec
 /// 035, D59): 10 KB, the worker's size when it was set (12 KB since spec 095), for the same code.
 #[cfg(feature = "radio")]
 pub const BACKUP_STACK_BYTES: usize = 10 * 1024;

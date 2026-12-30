@@ -1705,14 +1705,14 @@ token:
 - **What a restore reads first**: before anything is replaced, the staged `devices.json`, `zones.json`,
   `equipments.json`, `modes.json`, `recipes.json` and `settings.json` are read as a start reads them,
   one element at a time. One this version cannot read (an equipment type it does not know): 400 `This
-  version of Solite cannot read <name> of the backup: update Solite, then restore`, the box unchanged.
+  version of Solite cannot read <name> of the backup: it is damaged, or made by a newer Solite (update, then restore)`, the box unchanged.
 - **On the box, off the workers**: an export or a restore runs on a `backup` thread started for
   the job, its stack (10 KB for an export, 16 KB for a restore) in internal RAM, while the API worker that took the request waits: a
   flash access, a read too, is refused by ESP-IDF from a stack in PSRAM (the chip stops and
   restarts). The box's files reach the core only behind a guard that turns a call from a PSRAM
   stack into an error (the export's stream ends without its end, the restore answers 500), never
   a flash access. When the thread cannot start, the answer is 503 `Busy, try again`. The thread
-  logs `backup: thread stack <n> of 10240 bytes never used` at its end (D59).
+  logs `backup: thread stack <n> of <size> bytes never used` at its end (D59).
 - **Streamed, never held whole**: both ways use one 4 KB buffer on the Mac host; the box's export holds two (the archive reader's and the HTTP server's send buffer), so a 1 MB file peaks under 32 KB
   of heap (measured by a test). An export is read from the files as last saved (at most 2 seconds
   behind the home in memory) and makes the Saver write nothing while it runs; if the Saver is
@@ -1826,8 +1826,9 @@ the wall clock.
   <reason>` and stays stopped). An instance whose recipe is not installed stays stopped with
   `Failed to restore: Recipe not found: motion-light`, keeps its settings, and starts as soon as
   the recipe is installed (or at the next start); an instance with only the legacy `light` setting
-  stays stopped with `Failed to restore: At least one light is required`. A `recipes.json` that
-  cannot be read stops the host; an entry beyond 16, or with an id already seen, is dropped.
+  stays stopped with `Failed to restore: At least one light is required`. A damaged
+  `recipes.json` is set aside and the home starts without it (see "Works out of the box with these
+  devices"); an entry beyond 16, or with an id already seen, is dropped.
 - **Without a clock** (no Internet): times of day wait for it. An instance with a time of day (a
   time setting, or a time of day timer) that starts then logs, once, the warning `The clock is not
   set: times of day wait for it`, and `The clock is set: times of day are followed again` when it

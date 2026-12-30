@@ -118,7 +118,8 @@ impl FileStore {
         write(&self.dir.join(RECIPES_FILE_NAME), text, "recipes")
     }
 
-    /// The whole home, made consistent; a file that cannot be read stops everything. The recipe
+    /// The whole home, made consistent; a file that cannot be read stops everything, but the modes,
+    /// the settings and the recipes, set aside when damaged. The recipe
     /// instances are loaded, not started: the caller starts them (`Home::start_recipes`).
     pub fn load_home(&self, now: u64) -> Result<Home, String> {
         engine::load_home(self, now)

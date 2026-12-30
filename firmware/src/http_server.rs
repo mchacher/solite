@@ -920,7 +920,7 @@ impl BodyReader<'_> {
     /// socket closed with unread bytes ends with a reset and the client loses the answer. Bounded
     /// by the declared length and `DRAIN_LIMIT_MS`, checked between two reads (a read may wait its
     /// receive timeout, 5 s, past it); the 1 KB buffer is on the stack, which fits
-    /// the jobs' threads (10 KB for the backup, 16 KB for the update). Not used on the 413 of a
+    /// the jobs' threads (16 KB for a restore and for the update). Not used on the 413 of a
     /// declared length over the limit: the client must not be made to send 2 MB.
     fn drain(&mut self) {
         let remaining = self.remaining;

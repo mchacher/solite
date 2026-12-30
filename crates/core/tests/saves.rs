@@ -1071,6 +1071,24 @@ fn a_damaged_modes_settings_or_recipes_file_is_set_aside_and_the_home_loads() {
     }
 }
 
+#[test]
+fn a_new_file_written_ends_the_line_of_the_one_set_aside() {
+    let mut bench = Bench::new();
+    let storage = saved_with(&bench, MODES_FILE, "[{\"id\":");
+    *lock(&bench.home) = load_home(&&storage, T).expect("loads");
+    let aside = |bench: &Bench| resources(&lock(&bench.home))["setAside"].clone();
+    assert_eq!(aside(&bench), json!([MODES_FILE]));
+    let (status, body) = bench.with_rig(T + 10, |rig| {
+        rig.post("/api/v1/modes", json!({ "name": "Night" }))
+    });
+    assert_eq!(status, 201, "{body}");
+    Saver::new(&storage, T)
+        .tick(&bench.home, T + 20_000, true)
+        .unwrap();
+    assert!(storage.text(MODES_FILE).is_some());
+    assert!(aside(&bench).is_null());
+}
+
 /// An update on probation whose reader is at fault must be rolled back, not confirmed on a home
 /// without its recipes.
 #[test]

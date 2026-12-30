@@ -24,6 +24,8 @@ impl Home {
 
     pub(crate) fn save_succeeded(&mut self, file: &str) {
         self.faults.failed.retain(|(name, _)| *name != file);
+        // A new file is there: the home no longer runs without it.
+        self.faults.set_aside.retain(|name| *name != file);
     }
 
     /// The file that has not been written for the longest, and since when.

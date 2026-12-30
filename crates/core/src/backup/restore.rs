@@ -452,7 +452,7 @@ fn run(
             return Err(Refusal::new(
                 400,
                 format!(
-                    "This version of Solite cannot read {name} of the backup: update Solite, then restore"
+                    "This version of Solite cannot read {name} of the backup: it is damaged, or made by a newer Solite (update, then restore)"
                 ),
             ));
         }

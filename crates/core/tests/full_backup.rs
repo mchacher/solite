@@ -2213,7 +2213,7 @@ fn a_restore_of_a_home_this_version_cannot_read_is_400_and_the_home_is_untouched
         assert_eq!(
             error,
             format!(
-                "This version of Solite cannot read {name} of the backup: update Solite, then restore"
+                "This version of Solite cannot read {name} of the backup: it is damaged, or made by a newer Solite (update, then restore)"
             )
         );
         assert!(target.get(MARKER).is_none(), "{name}");
