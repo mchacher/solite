@@ -50,7 +50,7 @@ export class FakeWebSocket {
   sent: string[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((message: { data: string }) => void) | null = null;
-  onclose: ((event: { code: number }) => void) | null = null;
+  onclose: ((event: { code: number; reason: string }) => void) | null = null;
   onerror: (() => void) | null = null;
 
   url: string;
@@ -86,9 +86,9 @@ export class FakeWebSocket {
   }
 
   /** The connection ends (the server stops, or refuses it with a 503). */
-  drop(code = 1006): void {
+  drop(code = 1006, reason = ""): void {
     this.readyState = 3;
-    this.onclose?.({ code });
+    this.onclose?.({ code, reason });
   }
 
   static get last(): FakeWebSocket {

@@ -519,6 +519,31 @@ fn a_person_who_enables_a_stopped_instance_days_later_gets_no_order() {
 }
 
 #[test]
+fn a_power_cut_right_after_a_disable_leaves_no_running_window_in_the_file() {
+    let storage = mem_storage::MemStorage::default();
+    let mut w = World::new(MIDNIGHT + 5 * HOUR, false);
+    let id = running_at_ten(&mut w);
+    let now = w.rig.now;
+    save(&mut w, &mut Saver::new(&storage, T0), now, true);
+    let before = storage.text(RECIPE_STATE_FILE).unwrap();
+    assert!(before.contains("running"));
+    let (status, _) = w.rig.post(&format!("{BASE}/{id}/disable"), json!({}));
+    assert_eq!(status, 200);
+    save(&mut w, &mut Saver::new(&storage, T0), now, true);
+    // The disable reached the definitions, not yet the state file.
+    storage
+        .files
+        .borrow_mut()
+        .insert(RECIPE_STATE_FILE.into(), before);
+    let mut w = restarted(w, &storage, now + HOUR);
+    assert!(w.rig.home.recipe_state_unsaved(), "to write again");
+    let now = w.rig.now;
+    save(&mut w, &mut Saver::new(&storage, T0), now, true);
+    let after = storage.text(RECIPE_STATE_FILE).unwrap();
+    assert!(!after.contains("running"), "{after}");
+}
+
+#[test]
 fn a_clock_that_comes_just_before_a_start_keeps_the_sunset_end_of_the_day() {
     let storage = mem_storage::MemStorage::default();
     let mut w = World::new(MIDNIGHT + 5 * HOUR, true);
@@ -704,4 +729,24 @@ fn four_instances_of_the_script_stay_within_its_memory() {
     );
     assert!(SCRIPT.len() < 32 * 1024, "{}", SCRIPT.len());
     assert!(held < SCRIPT_MEMORY_LIMIT, "{held}");
+}
+
+#[test]
+fn a_recipe_uninstalled_during_its_window_and_installed_days_later_sends_nothing() {
+    let (mut w, id) = running();
+    assert!(
+        w.rig
+            .home
+            .unload_script_recipe(w.rig.task.runners_mut(), "schedule-on-off")
+    );
+    w.go(paris(20, 0) + 10 * 24 * HOUR);
+    let clock: ScriptClock = Arc::new(|| 0);
+    w.rig
+        .load_script(SCRIPT, Arc::new(SystemRuntimes), clock)
+        .unwrap();
+    // The install's last unit starts the enabled instances it finds.
+    w.rig.start_recipes();
+    w.rig.settle();
+    assert_eq!(w.state(&id)["status"], "idle");
+    assert_eq!(w.sent(), vec![]);
 }

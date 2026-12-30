@@ -2030,6 +2030,39 @@ fn a_failed_recipe_comes_back_after_a_minute_three_times_in_24_hours_and_then_wa
 }
 
 #[test]
+fn a_recipe_that_waits_for_a_person_after_its_last_restart_forgets_what_it_kept() {
+    let (mut rig, g) = loaded(CASES);
+    let id = case(&mut rig, &g, "kept-loop");
+    let mut on = false;
+    let found = |rig: &mut Rig, what: &str| {
+        let line = format!("found {what}");
+        rig.messages(&id).iter().filter(|m| **m == line).count()
+    };
+    assert_eq!(
+        (found(&mut rig, "nothing"), found(&mut rig, "running")),
+        (1, 0)
+    );
+    // A restart by itself, a minute later, goes on from what the instance kept.
+    for n in 1..=3 {
+        toggle_until_failed(&mut rig, &id, &mut on);
+        rig.advance(MINUTE);
+        assert!(running(&rig, &id));
+        assert_eq!(
+            (found(&mut rig, "nothing"), found(&mut rig, "running")),
+            (1, n)
+        );
+    }
+    // The fourth failure: only a person, or a day, brings it back. It starts from nothing.
+    toggle_until_failed(&mut rig, &id, &mut on);
+    rig.advance(25 * HOUR);
+    assert!(running(&rig, &id));
+    assert_eq!(
+        (found(&mut rig, "nothing"), found(&mut rig, "running")),
+        (2, 3)
+    );
+}
+
+#[test]
 fn a_create_or_a_change_while_failed_restarts_the_recipe_and_a_recipe_that_fails_at_once_is_500() {
     let (mut rig, g) = loaded(CASES);
     let first = case(&mut rig, &g, "on-loop");

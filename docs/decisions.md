@@ -4106,11 +4106,13 @@ states and no order (issue 234).
   without a clock the schedules stopped in silence.
 - **Decided**: a script's state with `status: "running"` or an `expiresAt` is written 2 s after it changes,
   at most 48 times in 24 h, then hourly. A running window's state survives a change of settings, a script
-  update or failure, and a restart; never a disable. At its start `schedule-on-off` 2.0.4 sends one OFF for
+  update or failure, and a restart; never a disable, an uninstall or the failure after the last restart by
+  itself. At its start `schedule-on-off` 2.0.4 sends one OFF for
   a missed end, only to what the window switched on and is still listed (`order` takes an optional list of
   ids of the slot). While the clock is not set, the log of the recipe and `clockSet: false` of a signed-in
   `/health` say so.
-- **Consequences**: about 150 more erases a day for a usual file, 1,344 at worst. A box that was off cannot
+- **Consequences**: the OFF of a missed end is given once (D172): a device that does not answer then
+  stays on. About 150 more erases a day for a usual file, 1,344 at worst. A box that was off cannot
   know what a person did meanwhile: the OFF then undoes it.
 - **Alternatives**: replaying the missed ON; an OFF at each start outside a window; keeping the state
   across a disable (it switched off a lamp somebody else had ordered since).

@@ -36,8 +36,10 @@ function subprotocols(): string[] {
 }
 /** The close code of a missing or refused token (Sowel's). */
 const CLOSE_UNAUTHORIZED = 4001;
-/** The close code of a seat refused: four screens are connected. */
+/** The close code of a seat refused: four screens are connected... */
 const CLOSE_TRY_AGAIN_LATER = 1013;
+/** ...or, with this reason, of a box in safe mode that serves no home: not a matter of screens. */
+const REASON_NOT_LOADED = "Home not loaded";
 const MAX_RECONNECT_DELAY = 30_000;
 /** A socket still open after this long counts as accepted, with no `connected` heard. */
 const ACCEPTED_AFTER_MS = 10_000;
@@ -419,7 +421,8 @@ export function connect(): void {
     stopReading();
     useLive.setState({
       status: "closed",
-      busy: event?.code === CLOSE_TRY_AGAIN_LATER && !accepted,
+      busy:
+        event?.code === CLOSE_TRY_AGAIN_LATER && event.reason !== REASON_NOT_LOADED && !accepted,
     });
     if (event?.code === CLOSE_UNAUTHORIZED && !refreshedOnClose) {
       // The token is expired or refused: a new one, then the socket again. A refused refresh

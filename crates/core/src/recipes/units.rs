@@ -503,7 +503,10 @@ impl RecipeEngine {
             since: mono,
             reason: reason.clone(),
         });
-        log::error!("script recipe {} failed: {reason}", native.names.id);
+        // No restart by itself is left: the instances may come back in days, as after a disable.
+        let for_good = meta.restarts.len() >= SCRIPT_MAX_AUTO_RESTARTS;
+        let recipe_id = native.names.id.to_string();
+        log::error!("script recipe {recipe_id} failed: {reason}");
         let message = format!("Script recipe failed: {reason}");
         for slot in &mut self.slots {
             if slot.running.as_ref().map(|r| r.provider) != Some(provider) {
@@ -521,6 +524,12 @@ impl RecipeEngine {
                 recipe_id: recipe.clone(),
                 error: message.clone(),
             });
+        }
+        if for_good {
+            let slots = self.slots.iter_mut();
+            slots
+                .filter(|slot| slot.instance.recipe_id == recipe_id)
+                .for_each(forget_state);
         }
         self.compact_listens();
     }

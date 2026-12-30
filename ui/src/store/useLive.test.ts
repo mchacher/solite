@@ -549,6 +549,13 @@ describe("live store, token (spec 029)", () => {
 });
 
 describe("the live connection of a box that says no, or says nothing", () => {
+  it("a box in safe mode that serves no home (1013 too) is not said to have too many screens", async () => {
+    connect();
+    FakeWebSocket.last.open(false);
+    FakeWebSocket.last.drop(1013, "Home not loaded");
+    expect(useLive.getState()).toMatchObject({ status: "closed", busy: false });
+  });
+
   it("a 5th screen (1013 right after opening) waits longer each time and reads nothing", async () => {
     connect();
     for (const wait of [1000, 2000, 4000, 8000, 16000]) {

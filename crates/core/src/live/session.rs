@@ -95,6 +95,9 @@ pub const REASON_AUTHENTICATION_REQUIRED: &str = "Authentication required";
 /// The reason when the token is not a live access token.
 pub const REASON_INVALID_TOKEN: &str = "Invalid token";
 
+/// The reason of a home not loaded, which the interface tells from a seat refused (the same code).
+pub const REASON_NOT_LOADED: &str = "Home not loaded";
+
 /// The close of a `/ws` handshake whose token opens nothing, as (code, reason); `None` when the
 /// token is live. Sowel reads 4001 as "the box revoked the link" and stops trying for good: a box
 /// whose home is not loaded (`Home::not_loaded`: the bare safe mode) knows no token at all, the
@@ -110,7 +113,7 @@ pub fn handshake_refusal(
     if home.access_valid(token, now) {
         None
     } else if home.not_loaded() {
-        Some((CLOSE_TRY_AGAIN, close_reason(CLOSE_TRY_AGAIN)))
+        Some((CLOSE_TRY_AGAIN, REASON_NOT_LOADED))
     } else {
         Some((CLOSE_UNAUTHENTICATED, REASON_INVALID_TOKEN))
     }

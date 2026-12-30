@@ -847,7 +847,7 @@ and a setup cut short at the cap is abandoned. The route needs the token (decisi
 
 #### Live events
 
-`GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token`, or with 1013 `Try again later` when the box serves no home of its own (the bare safe mode, or a home that cannot be read: it knows no token, the right one included, and Sowel reads 4001 as a link revoked for good) (the `Host` and `Origin` checks, 4003, come first, the 5th page client's 1013 after); a session that merely expires later does not close an open socket, but the end of its account's sessions does (a role or `enabled` change, a deletion, a password change: closed with 4001 within a second, as a detach closes Sowel's). The first message is `{"type":"connected","message":"Connected to Sowel engine",
+`GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token`, or with 1013 `Home not loaded` when the box serves no home of its own (the bare safe mode, or a home that cannot be read: it knows no token, the right one included, and Sowel reads 4001 as a link revoked for good) (the `Host` and `Origin` checks, 4003, come first, the 5th page client's 1013 after); a session that merely expires later does not close an open socket, but the end of its account's sessions does (a role or `enabled` change, a deletion, a password change: closed with 4001 within a second, as a detach closes Sowel's). The first message is `{"type":"connected","message":"Connected to Sowel engine",
 "version":"<the running version, the one /api/v1/health gives>"}`. A client sends `{"type":"subscribe","topics":[...]}`, which replaces its
 topics (`system` always included; unknown names ignored), or `{"type":"ping"}`, answered by
 `{"type":"pong"}` in the next batch (one waits, however many were sent), and then receives, every 200 ms when
@@ -886,7 +886,7 @@ except:
   (decision D49); pairing also opens at a power-on boot or from the serial console's `pair` line,
   over the USB cable (decision D36).
 - On `/ws` the refusals come after the upgrade, as close codes: 4003 for a wrong host, 4003 for an
-  origin not allowed, 1013 for a 5th page client (Sowel's seat is its own, as on the Mac). The development origins (`http://localhost:5173`,
+  origin not allowed, 1013 for a 5th page client (Sowel's seat is its own, as on the Mac) or a home not loaded. The development origins (`http://localhost:5173`,
   `http://127.0.0.1:5173`) are accepted as on the Mac. The subprotocol `bearer.none` is echoed; the token is read from the second subprotocol (or the `Authorization` header), so a client that offers only `bearer.<token>` gets no subprotocol echoed and its browser drops the socket.
   A dead client is found by TCP keep-alive (about 45 s) instead of 60 s of silence.
 - A body sent without a length is answered 411 `Length required` (the update route is the exception: with neither `Content-Length` nor `Transfer-Encoding` its body is empty, which pulls the latest release; a chunked upload to it is 411, and the backup restore keeps its 411); a body over 16 KB, 413 (except
@@ -1957,7 +1957,9 @@ dimmable lights (`light_dimmable` or `light_color`), with a brightness.
   logs `Fin de créneau manquée : arrêt (<ids>)`; inside a window nothing is sent. Without a clock
   the kept state stays as it is and the question is asked when the clock comes. An equipment taken
   out of the settings meanwhile gets nothing, one added meanwhile neither. A disabled instance is
-  not concerned: its equipments stay as they are.
+  not concerned, nor one whose recipe was uninstalled or failed beyond its three restarts by
+  itself: its equipments stay as they are. The `OFF` is given once: a device that does not
+  answer then stays as it is, and the log says `Order not confirmed`.
 - **Validation texts** (Sowel's, in its order): `Zone is required`, `At least one equipment is
   required`, `Slot 1 start and end are required (a fixed time, or sunrise/sunset)`, `Slot <n> start
   and end must both be set`.
@@ -2981,8 +2983,8 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   30 s). The link counts as back at the `connected` message (or after 10 s open), and only then does
   the wait start again at 1 s and everything is read again, three reads at a time; a read that got
   no answer (network, 429, 503) is tried again after 2, 4, 8, 16 and 30 s. A screen the box has no
-  seat for (closed with 1013 before `connected`) says "Too many screens" in the top bar, on a phone
-  too. A page that comes back to the screen (or gets its network back, or is restored from the
+  seat for (closed with 1013 before `connected`, with a reason other than `Home not loaded`) says
+  "Too many screens" in the top bar, on a phone too. A page that comes back to the screen (or gets its network back, or is restored from the
   browser's cache) sends a `ping` on a socket that says it is open and replaces it after 5 s of
   silence; hidden for 30 s or more, it also reads everything again. An HTTP answer never undoes a
   newer live event, nor a newer answer. While `GET /api/v1/health` says `clockSet: false` (read at
@@ -3356,8 +3358,8 @@ the flash.
   it the **bare safe mode**, where the home's files are not even read.
 - **The safe mode.** The console, the update thread, the Wi-Fi station and the server run as usual;
   the engine thread does not start (no radio reset, no loop, no saver, no boot marker, no pairing,
-  no recipe: the `script` thread is not started, and the `api` thread carries the requests that change something with the safe mode's answers). The home is loaded (on a `safe-home` thread whose 32 KB stack is in internal RAM, as
-  the engine thread's, logged `safe-home: thread stack <n> of 32768 bytes never used` by the job thread) and served, so one can log in, look for a release and install an update; a home that
+  no recipe: the `script` thread is not started, and the `api` thread carries the requests that change something with the safe mode's answers). The home is loaded (on a `safe-home` thread whose 24 KB stack is in internal RAM, as
+  the engine thread's, logged `safe-home: thread stack <n> of 24576 bytes never used` by the job thread) and served, so one can log in, look for a release and install an update; a home that
   cannot be loaded is replaced in RAM by an empty one (logged), and the stored files are never
   touched but `sowel.json` after a detach or a pairing (D129). Every request that is not a `GET` is refused with 503 but the account's, the update's, the release check's (`POST /api/v1/system/version/check`),
   the restart's (`POST /api/v1/system/restart`, D79), a script recipe's uninstall (`POST /api/v1/plugins/:id/uninstall`) and the link with Sowel's (the detach, the pairing code and the pairing, D129; `sowel.json` is written before the answer, as in normal mode);

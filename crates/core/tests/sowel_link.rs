@@ -1230,7 +1230,7 @@ fn a_home_that_is_not_loaded_closes_with_try_again_and_answers_503() {
         supervised(&server, mode);
         assert_eq!(
             handshake_refusal(&lock(&server.home), Some(&token), T0),
-            Some((1013, "Try again later")),
+            Some((1013, "Home not loaded")),
             "{mode:?}"
         );
         for (method, path) in [

@@ -16,7 +16,7 @@ use crate::recipes::locked_host::HomeAccess;
 use crate::recipes::task::RecipeTask;
 use crate::recipes::{
     Failed, Level, Native, RecipeEngine, RunnerCmd, ScriptClock, ScriptSource, announce,
-    provider_of, stop_running,
+    forget_state, provider_of, stop_running,
 };
 use crate::update::Version;
 
@@ -165,7 +165,12 @@ impl RecipeEngine {
             {
                 RecipeEngine::announce_stopped(&self.live, slot);
             }
-            if log && slot.instance.recipe_id == id {
+            if slot.instance.recipe_id != id {
+                continue;
+            }
+            // As a disable: a reinstall days later finds no window to end.
+            forget_state(slot);
+            if log {
                 RecipeEngine::push_log(slot, &mut self.next_log_id, wall, Level::Error, &message);
             }
         }
