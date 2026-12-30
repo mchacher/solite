@@ -1958,7 +1958,7 @@ dimmable lights (`light_dimmable` or `light_color`), with a brightness.
   logs `Fin de créneau manquée : arrêt (<ids>)`; inside a window nothing is sent. Without a clock
   the kept state stays as it is and the question is asked when the clock comes. An equipment taken
   out of the settings meanwhile gets nothing, one added meanwhile neither. A disabled instance is
-  not concerned, nor one whose recipe was uninstalled or failed beyond its three restarts by
+  not concerned, nor one whose recipe is installed again or failed beyond its three restarts by
   itself: its equipments stay as they are. The `OFF` is given once: a device that does not
   answer then stays as it is, and the log says `Order not confirmed`.
 - **Validation texts** (Sowel's, in its order): `Zone is required`, `At least one equipment is
