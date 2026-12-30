@@ -3,6 +3,7 @@
 
 mod mem_storage;
 mod support;
+mod together;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -15,7 +16,7 @@ use serde_json::json;
 use solite_core::devices::{Id, lock};
 use solite_core::engine::{
     self, Clocks, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, LoopRecipes, NoRecipes,
-    RECIPES_FILE, RETRY_MS, Saver, ZONES_FILE, load_home,
+    RECIPE_STATE_FILE, RECIPES_FILE, RETRY_MS, Saver, ZONES_FILE, load_home,
 };
 use solite_core::home::{Home, Phase};
 use solite_core::orders::{OrderQueue, OrderRequest, OrderSource, prepare};
@@ -65,6 +66,29 @@ struct Bench {
     done: Rc<RefCell<Box<dyn Fn() -> bool>>>,
     mirror: Arc<AtomicU64>,
     fail_at: Rc<Cell<Option<u64>>>,
+    /// The fake time itself, which a test moves while no radio runs.
+    time: Rc<Cell<u64>>,
+    wall: Wall,
+}
+
+/// The box's wall clock on the fake time: right from `set_at` on, and from 1970 at `boot` before, as
+/// after a power cut until the network gives the time.
+#[derive(Clone)]
+struct Wall {
+    mirror: Arc<AtomicU64>,
+    boot: u64,
+    set_at: u64,
+}
+
+impl Wall {
+    fn read(&self) -> u64 {
+        let now = self.mirror.load(Ordering::SeqCst);
+        if now >= self.set_at {
+            T0 + now
+        } else {
+            1_000 + now.saturating_sub(self.boot)
+        }
+    }
 }
 
 fn scripted() -> impl FnMut(&mut [u8]) -> Result<(), String> {
@@ -108,6 +132,11 @@ fn bench_on(ncp: Ncp, serving: bool) -> Bench {
     let done: Rc<RefCell<Box<dyn Fn() -> bool>>> = Rc::new(RefCell::new(Box::new(|| false)));
     let mirror = Arc::new(AtomicU64::new(0));
     let fail_at = Rc::new(Cell::new(None));
+    let wall = Wall {
+        mirror: Arc::clone(&mirror),
+        boot: 0,
+        set_at: 0,
+    };
     let transport = Stopper {
         inner: SimTransport::new(Rc::clone(&ncp), Vec::new(), 1, clock),
         stop: Arc::clone(&stop),
@@ -116,7 +145,8 @@ fn bench_on(ncp: Ncp, serving: bool) -> Bench {
         mirror: Arc::clone(&mirror),
         fail_at: Rc::clone(&fail_at),
     };
-    let mut radio: Wired = Radio::new(transport, Box::new(move || time.get()));
+    let read = Rc::clone(&time);
+    let mut radio: Wired = Radio::new(transport, Box::new(move || read.get()));
     radio.identify().unwrap();
     radio
         .start_network(
@@ -136,6 +166,8 @@ fn bench_on(ncp: Ncp, serving: bool) -> Bench {
             done,
             mirror,
             fail_at,
+            time,
+            wall,
         };
     }
     radio.permit_join(180).unwrap();
@@ -155,6 +187,8 @@ fn bench_on(ncp: Ncp, serving: bool) -> Bench {
         done,
         mirror,
         fail_at,
+        time,
+        wall,
     }
 }
 
@@ -462,15 +496,18 @@ mod interrupted_save {
 
 // ---- The pairing window in the loop (spec 017) ----
 
-/// The engine's clocks on the radio's fake time.
+/// The engine's clocks on the radio's fake time; the monotonic one is the recipes' too (`Stepped`),
+/// as on the box.
 fn fake_clocks(bench: &Bench) -> Clocks {
+    let wall = bench.wall.clone();
     let mirror = Arc::clone(&bench.mirror);
-    let again = Arc::clone(&bench.mirror);
     Clocks {
-        now: Arc::new(move || T0 + mirror.load(Ordering::SeqCst)),
-        monotonic: Arc::new(move || again.load(Ordering::SeqCst)),
+        now: Arc::new(move || wall.read()),
+        monotonic: Arc::new(move || T0 + mirror.load(Ordering::SeqCst)),
     }
 }
+
+type Each = Box<dyn FnMut(u64)>;
 
 /// What a test of the window sees: the home, the lines of the sink, the radio's handle.
 struct Window {
@@ -483,13 +520,27 @@ struct Window {
     seed: u8,
     /// What runs at the end of each turn of the loop.
     recipes: Box<dyn LoopRecipes>,
+    /// The box's files, and the saver that writes them turn after turn (leaked: a test's own).
+    storage: &'static MemStorage,
+    saver: Saver<&'static MemStorage>,
+    /// Called after every read of the radio with the fake time.
+    each: Rc<RefCell<Each>>,
 }
 
 /// The recipes' task run at the end of each turn, on the radio's fake time.
 struct Stepped {
     task: RecipeTask,
+    /// The monotonic one and the wall one.
     clocks: [Arc<AtomicU64>; 2],
-    mirror: Arc<AtomicU64>,
+    wall: Wall,
+}
+
+impl Stepped {
+    fn set_clocks(&self) {
+        let mono = T0 + self.wall.mirror.load(Ordering::SeqCst);
+        self.clocks[0].store(mono, Ordering::SeqCst);
+        self.clocks[1].store(self.wall.read(), Ordering::SeqCst);
+    }
 }
 
 struct InLoop(Rc<RefCell<Stepped>>);
@@ -497,10 +548,7 @@ struct InLoop(Rc<RefCell<Stepped>>);
 impl LoopRecipes for InLoop {
     fn after_turn(&mut self, home: &Mutex<Home>) {
         let mut stepped = self.0.borrow_mut();
-        let now = T0 + stepped.mirror.load(Ordering::SeqCst);
-        for clock in &stepped.clocks {
-            clock.store(now, Ordering::SeqCst);
-        }
+        stepped.set_clocks();
         stepped.task.step_all(home);
     }
 }
@@ -518,6 +566,11 @@ impl Window {
     }
 
     fn on(bench: Bench, home: Home) -> Window {
+        Window::with_files(bench, home, Box::leak(Box::default()))
+    }
+
+    fn with_files(bench: Bench, home: Home, storage: &'static MemStorage) -> Window {
+        let now = bench.wall.read();
         Window {
             bench,
             home: Arc::new(Mutex::new(home)),
@@ -525,6 +578,9 @@ impl Window {
             seen: Rc::new(RefCell::new(None)),
             seed: 0,
             recipes: Box::new(NoRecipes),
+            storage,
+            saver: Saver::new(storage, now),
+            each: Rc::new(RefCell::new(Box::new(|_| ()))),
         }
     }
 
@@ -542,6 +598,7 @@ impl Window {
     fn try_run(&mut self, ms: u64, asks: &[(u64, u8)]) -> Result<bool, engine::RunError> {
         let mirror = Arc::clone(&self.bench.mirror);
         let home = Arc::clone(&self.home);
+        let each = Rc::clone(&self.each);
         let recorded = Rc::clone(&self.seen);
         *recorded.borrow_mut() = None;
         let asks: Vec<(u64, u8, Cell<bool>)> = asks
@@ -550,6 +607,7 @@ impl Window {
             .collect();
         *self.bench.done.borrow_mut() = Box::new(move || {
             let now = mirror.load(Ordering::SeqCst);
+            (each.borrow_mut())(now);
             for (at, seconds, made) in &asks {
                 if now >= *at && !made.get() {
                     made.set(true);
@@ -570,8 +628,6 @@ impl Window {
             now >= ms
         });
         self.bench.stop.store(false, Ordering::SeqCst);
-        let storage = MemStorage::default();
-        let mut saver = Saver::new(&storage, T0);
         let seed = self.seed;
         self.seed = self.seed.wrapping_add(50);
         let mut n = seed;
@@ -586,7 +642,7 @@ impl Window {
         engine::run(
             &mut self.bench.radio,
             &self.home,
-            &mut saver,
+            &mut self.saver,
             &mut *self.recipes,
             &clocks,
             &self.bench.stop,
@@ -1490,6 +1546,17 @@ struct House {
     recipes: Rc<RefCell<Stepped>>,
 }
 
+/// The On/Off commands the coprocessor sent to this relay of a `House`, in order.
+fn on_off_commands(ncp: &Ncp, relay: u16) -> Vec<u8> {
+    let sent = ncp.sent.iter().filter(|m| {
+        m.profile == 0x0104
+            && m.cluster == 0x0006
+            && m.destination == 0x2001 + relay
+            && m.message[0] & 0x03 == 0x01
+    });
+    sent.map(|m| m.message[2]).collect()
+}
+
 impl House {
     fn new(kind: &str, relays: u8) -> House {
         let mut rig = Rig::new();
@@ -1509,6 +1576,13 @@ impl House {
                 .map(|n| device(Kind::Relay, RELAY + n, 0x2001 + u16::from(n)))
                 .collect(),
         );
+        let mut house = House::on(bench, rig, ids, Box::leak(Box::default()));
+        house.run(1_000);
+        house
+    }
+
+    /// The house on this radio and these files, its loop not run yet.
+    fn on(bench: Bench, rig: Rig, ids: Vec<String>, storage: &'static MemStorage) -> House {
         let hub = rig.home.live();
         let client = hub.connect().expect("a free slot");
         assert!(hub.subscribe(client, r#"{"type":"subscribe","topics":["equipments"]}"#));
@@ -1517,20 +1591,18 @@ impl House {
         let recipes = Rc::new(RefCell::new(Stepped {
             task,
             clocks,
-            mirror: Arc::clone(&bench.mirror),
+            wall: bench.wall.clone(),
         }));
-        let mut window = Window::on(bench, home);
+        let mut window = Window::with_files(bench, home, storage);
         window.recipes = Box::new(InLoop(Rc::clone(&recipes)));
-        let mut house = House {
+        House {
             window,
             ids,
             at,
             hub,
             client,
             recipes,
-        };
-        house.run(1_000);
-        house
+        }
     }
 
     fn run(&mut self, ms: u64) {
@@ -1599,20 +1671,7 @@ impl House {
 
     /// The On/Off commands this relay got, in order.
     fn got(&self, relay: u16) -> Vec<u8> {
-        self.window
-            .bench
-            .ncp
-            .borrow()
-            .sent
-            .iter()
-            .filter(|m| {
-                m.profile == 0x0104
-                    && m.cluster == 0x0006
-                    && m.destination == 0x2001 + relay
-                    && m.message[0] & 0x03 == 0x01
-            })
-            .map(|m| m.message[2])
-            .collect()
+        on_off_commands(&self.window.bench.ncp.borrow(), relay)
     }
 
     /// The failed orders told to the clients since the last call: their errors.

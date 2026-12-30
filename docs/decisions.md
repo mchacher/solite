@@ -4085,6 +4085,8 @@ states and no order (issue 234).
 - **Why**: a lamp put back on at its wall switch cannot be told from the end of a power cut: the late OFF would
   go to the person who has just turned it on. It was built with four guards (the reading unchanged, the recipe
   idle, nothing newer, the order still useful), and proved wrong with the real `schedule-on-off`.
+- **Consequences**: a radio that dies in a quiet moment is found dead by the next orders, which are lost
+  with it, for devices in reach too; so is a recipe's order when the radio takes over 2 min to start.
 - **Alternatives**: Sowel's rule (offline, then online), which has the same hole; an order kept in flash.
 - **Checked by**: `crates/core/tests/engine.rs`.
 
