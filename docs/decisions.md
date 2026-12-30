@@ -4059,3 +4059,41 @@ states and no order (issue 234).
   503. Out of the normal mode, a device heard once reads `offline`, in memory only.
 - **Alternatives**: saving that status (flash writes, and a false one after the restart).
 - **Checked by**: `crates/core/tests/{sowel_link,safe_mode_devices}.rs`, `crates/host/tests/ws.rs`.
+
+## D171: Several orders on the way at once, and the newest one replaces the one that waits (amends D16)
+
+- **Date**: 2026-12-29.
+- **Context**: orders went one at a time and their 12 s ran from the moment they were given: one device out of
+  reach made every order behind it expire. A radio error during an order left its place taken, and every
+  later order was refused.
+- **Decided**: up to 8 commands at once, 6 at most for the recipes and the modes, so that two stay for the
+  API. One device, or the two relays of a ventilation, takes one order at a time, in their order. An order
+  nobody waits for has its 12 s from the moment it is taken, and waits 2 minutes at most. A new order
+  removes the waiting one of a recipe or a mode for the same equipment and alias; a person's order also removes
+  those that would undo it on the same output. A toggle neither replaces nor is replaced, but by a
+  person's order. The place of an order is given back whatever ends it.
+- **Consequence**: the modules of one light leave in order and no longer wait for each other.
+- **Alternatives**: only moving the start of the 12 s (nothing lost, but an order up to 6 minutes late).
+- **Checked by**: `crates/core/tests/{orders,engine,memory_worst_case}.rs`.
+
+## D172: A failed order is told, and never sent again (keeps D16; differs from Sowel)
+
+- **Date**: 2026-12-29.
+- **Context**: an OFF lost on the radio stays lost: the lamp or the valve stays on. Sowel sends the last
+  unconfirmed order again when its device comes back within the hour.
+- **Decided**: the box does not. The log of the recipe that gave the order says `Order not confirmed`.
+- **Why**: a lamp put back on at its wall switch cannot be told from the end of a power cut: the late OFF would
+  go to the person who has just turned it on. It was built with four guards (the reading unchanged, the recipe
+  idle, nothing newer, the order still useful), and proved wrong with the real `schedule-on-off`.
+- **Alternatives**: Sowel's rule (offline, then online), which has the same hole; an order kept in flash.
+- **Checked by**: `crates/core/tests/engine.rs`.
+
+## D173: A lost radio link is the error of the next poll
+
+- **Date**: 2026-12-29.
+- **Context**: the link says once that it is lost. When it said so while an order, a state read or a ping was
+  sent, the error was swallowed, and the radio stayed dead in silence.
+- **Decided**: the session remembers it, and the next poll of the radio returns it: the radio is restarted. A
+  state that cannot be read back after an order no longer ends the loop by itself.
+- **Alternatives**: ending the loop at any failed read (one slow answer would restart the radio).
+- **Checked by**: `crates/core/tests/{engine,orders}.rs`.
