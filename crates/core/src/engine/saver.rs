@@ -30,6 +30,12 @@ pub const DEFINITION_DELAY_MS: u64 = 2_000;
 /// Bound: a power cut loses the state and log of the last 60 minutes.
 pub const RECIPE_STATE_INTERVAL_MS: u64 = 60 * 60 * 1000;
 
+/// A change of what a start reads back (a timer's end, a running window: `recipes/kept.rs`) is
+/// written `DEFINITION_DELAY_MS` after it is first seen, not at the interval above, at most this
+/// many times in 24 hours; past it, it waits for the interval. Bound: 48 writes a day beside the
+/// 24 hourly ones.
+pub const MAX_EARLY_STATE_WRITES_PER_DAY: u32 = 48;
+
 /// The energy counters (`energy.json`, spec 096) are written at most this often, in milliseconds,
 /// when a meter moved: at most 48 writes a day of one 4 KB sector (decision D121), plus one for each
 /// stop, flush, restart for an update and meter placed (R4.2). Bound: a power cut moves at most
@@ -123,6 +129,11 @@ pub struct Saver<S: Storage> {
     gate: Option<Box<dyn Fn() -> bool + Send>>,
     /// When `recipe-state.json` was last written (or the saver made), for its own interval.
     kept_at: u64,
+    /// When an early write of it became due; the start of the day its early writes are counted
+    /// in, and their count.
+    urgent_since: Option<u64>,
+    early_from: u64,
+    early_count: u32,
     /// When `energy.json` was last written (or the saver made, or the gate opened), for its own
     /// interval.
     energy_at: u64,
@@ -166,6 +177,9 @@ impl<S: Storage> Saver<S> {
             pending_since: None,
             gate_was_closed: false,
             kept_at: now,
+            urgent_since: None,
+            early_from: now,
+            early_count: 0,
             energy_at: now,
             feed: None,
         }
@@ -480,7 +494,10 @@ impl<S: Storage> Saver<S> {
         }
         // The recipes' state and log: on their own interval, never with the definitions (a log
         // line is not a reason to rewrite a file). A failure is tried again at the next interval.
-        let kept_due = forced || now.saturating_sub(self.kept_at) >= RECIPE_STATE_INTERVAL_MS;
+        // A timer or a window that started or ended is written early (`kept_early`).
+        let hourly = forced || now.saturating_sub(self.kept_at) >= RECIPE_STATE_INTERVAL_MS;
+        let early = !hourly && self.kept_early(home, now);
+        let kept_due = hourly || early;
         let kept_unsaved = kept_due && lock(home).recipe_state_unsaved();
         let kept_mark = if kept_unsaved {
             write_mark(&state, stopping)
@@ -492,6 +509,8 @@ impl<S: Storage> Saver<S> {
             let cursor = lock(home).take_recipe_state_cursor();
             if let Some(cursor) = cursor {
                 self.kept_at = now;
+                self.urgent_since = None;
+                self.early_count += u32::from(early);
                 match self.write(home, cursor, RECIPE_STATE_FILE) {
                     Ok(()) => written += 1,
                     Err(message) if stopping => return Err(message),
@@ -561,6 +580,23 @@ impl<S: Storage> Saver<S> {
             skipped = true;
         }
         Ok((written, failed, skipped))
+    }
+
+    /// Whether an early write of the recipes' state is due: something a start reads back changed
+    /// `DEFINITION_DELAY_MS` ago, and the day's early writes are not used up.
+    fn kept_early(&mut self, home: &Mutex<Home>, now: u64) -> bool {
+        if !lock(home).recipe_state_urgent() {
+            self.urgent_since = None;
+            return false;
+        }
+        let since = match self.urgent_since {
+            Some(since) if since <= now => since,
+            _ => *self.urgent_since.insert(now),
+        };
+        if now < self.early_from || now - self.early_from >= 24 * 60 * 60 * 1000 {
+            (self.early_from, self.early_count) = (now, 0);
+        }
+        now - since >= DEFINITION_DELAY_MS && self.early_count < MAX_EARLY_STATE_WRITES_PER_DAY
     }
 
     /// Removes the files a factory reset asked for (the installed script recipes'), at most one try

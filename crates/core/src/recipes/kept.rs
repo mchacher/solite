@@ -21,6 +21,46 @@ use crate::home::events::cut;
 /// 111 KB. A bigger file is not ours and is ignored, so a start never reads more than this.
 pub const MAX_KEPT_FILE_BYTES: usize = 128 * 1024;
 
+/// The two keys of a state that a start reads back to act on, so that a change of them is worth an
+/// early write (`Saver`): `status` (`running`, as `schedule-on-off` writes while a window runs) and
+/// `expiresAt` (the end of a timer, as `state-trigger-light` resumes).
+#[derive(Deserialize)]
+struct Watched<'a> {
+    #[serde(borrow)]
+    status: Option<&'a RawValue>,
+    #[serde(borrow, rename = "expiresAt")]
+    expires_at: Option<&'a RawValue>,
+}
+
+fn read_watched(state: &str) -> (bool, Option<&str>) {
+    let Ok(watched) = serde_json::from_str::<Watched>(state) else {
+        return (false, None);
+    };
+    let running = watched.status.is_some_and(|s| s.get() == "\"running\"");
+    (running, watched.expires_at.map(RawValue::get))
+}
+
+pub(super) fn says_running(state: &str) -> bool {
+    read_watched(state).0
+}
+
+/// A mark of what `Watched` reads of a state: 0 when nothing runs, else one that changes with it
+/// (FNV-1a).
+pub(super) fn watched(state: &str) -> u32 {
+    let (running, expires) = read_watched(state);
+    if !running && expires.is_none() {
+        return 0;
+    }
+    let mark = expires
+        .unwrap_or("")
+        .bytes()
+        .chain([u8::from(running)])
+        .fold(0x811c_9dc5_u32, |hash, b| {
+            (hash ^ u32::from(b)).wrapping_mul(0x0100_0193)
+        });
+    mark.max(1)
+}
+
 /// One instance as the file writes it.
 #[derive(Serialize)]
 struct Kept<'a> {
@@ -56,11 +96,18 @@ impl RecipeEngine {
         self.removed_unsaved || self.slots.iter().any(|slot| slot.unsaved)
     }
 
+    /// True when what a start reads back changed since the file was last taken: it is not to wait
+    /// for the file's interval.
+    pub fn kept_urgent(&self) -> bool {
+        self.slots.iter().any(|slot| slot.urgent)
+    }
+
     /// The file is about to be written: what is unsaved is now saved.
     pub fn take_kept(&mut self) {
         self.removed_unsaved = false;
         for slot in &mut self.slots {
             slot.unsaved = false;
+            slot.urgent = false;
         }
     }
 
@@ -161,16 +208,20 @@ impl RecipeEngine {
             if seen.contains(&kept.id) {
                 slot.log.clear();
                 slot.restored = None;
+                slot.watched = 0;
                 restored -= 1;
             }
             seen.push(kept.id);
-            if let Some(state) = kept.state.as_deref().map(RawValue::get)
+            // A disabled instance has no state, whatever a file written before the disable says.
+            if slot.instance.enabled
+                && let Some(state) = kept.state.as_deref().map(RawValue::get)
                 && state.len() <= MAX_STATE_BYTES
                 && state != NO_STATE
                 && state.starts_with('{')
                 && serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(state).is_ok()
             {
                 slot.restored = Some(state.into());
+                slot.watched = watched(state);
             }
             let entries: Vec<EntryIn> = kept
                 .log
