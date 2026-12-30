@@ -1303,8 +1303,6 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                     self.on_incoming(wide, message, events)?;
                 }
             }
-            // What became of a message is not needed: the answer, or its absence, tells.
-            ezsp::ID_MESSAGE_SENT_HANDLER => {}
             _ => {}
         }
         Ok(())

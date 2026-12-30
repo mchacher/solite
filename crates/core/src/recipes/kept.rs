@@ -214,7 +214,8 @@ impl RecipeEngine {
             seen.push(kept.id);
             // A disabled instance has no state, whatever a file written before the disable says: the
             // file is then to be written again.
-            slot.unsaved |= !slot.instance.enabled && kept.state.is_some();
+            let state = kept.state.as_deref().map(RawValue::get);
+            slot.unsaved |= !slot.instance.enabled && state.is_some_and(|state| state != NO_STATE);
             if slot.instance.enabled
                 && let Some(state) = kept.state.as_deref().map(RawValue::get)
                 && state.len() <= MAX_STATE_BYTES

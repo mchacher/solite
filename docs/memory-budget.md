@@ -305,13 +305,13 @@ the `engine:` line above. Reading it:
   The radio drops no callback while it plays (`scripts/qemu.sh` fails if one is logged after
   `scenario: started`), and the `engine:` line counts the devices that got at least one measure
   into the engine (`50 devices (50 reported)`; the script fails when fewer than all did).
-  `MAX_QUEUED_CALLBACKS` (16) is a real bound of the radio, but this run does not reach it. The
+  `MAX_QUEUED_CALLBACKS` (16) is a real bound of the radio, but this run does not reach it: from 8
+  waiting on, no more command goes to a device before they are read. The
   engine writes its due files inside the radio loop; on the box a 94 KB write stalls the radio, which
   the emulator no longer shows (the box's stall is in "On the box", below).
 - **Orders at the start**: 3 `motion-light` instances of 16 lights each queue 48 orders when they start (the QEMU script phase starts them; on a box, when the recipe is loaded)
-  against `orders::queue::MAX_UNATTENDED` (32); the 16 beyond it are logged `recipe order ...
-  dropped: the queue of recipe orders is full` and not sent, again when the alarms arrive. The bound holds, and the warning is
-  seen at every start of the realistic home (also on the Mac).
+  against `orders::queue::MAX_UNATTENDED` (32); the instances share their lights and a newer order
+  takes the place of the older one to the same light (D171), so none is dropped.
 - **Orders on the target**: motion sensors 10, 20 and 30 of the realistic home report an alarm
   at 60 s of scenario time; `motion-light` switches the lights, and the orders go through the
   simulated radio, which answers with each light's state.

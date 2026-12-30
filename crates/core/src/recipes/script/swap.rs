@@ -16,7 +16,7 @@ use crate::recipes::locked_host::HomeAccess;
 use crate::recipes::task::RecipeTask;
 use crate::recipes::{
     Failed, Level, Native, RecipeEngine, RunnerCmd, ScriptClock, ScriptSource, announce,
-    forget_state, provider_of, stop_running,
+    provider_of, stop_running,
 };
 use crate::update::Version;
 
@@ -165,12 +165,7 @@ impl RecipeEngine {
             {
                 RecipeEngine::announce_stopped(&self.live, slot);
             }
-            if slot.instance.recipe_id != id {
-                continue;
-            }
-            // As a disable: a reinstall days later finds no window to end.
-            forget_state(slot);
-            if log {
+            if log && slot.instance.recipe_id == id {
                 RecipeEngine::push_log(slot, &mut self.next_log_id, wall, Level::Error, &message);
             }
         }
@@ -232,6 +227,7 @@ impl RecipeEngine {
                 reason: reason.to_string(),
             });
         }
+        self.forget_when_no_restart_is_left(provider, mono);
         log::error!("script recipe {id} failed: {reason}");
         let message = format!("Script recipe failed: {reason}");
         for slot in &mut self.slots {
@@ -305,7 +301,11 @@ impl RecipeTask {
         id: &str,
         wall: u64,
     ) -> Option<String> {
-        self.locked(home, |h| h.install_registered(id, wall));
+        self.locked(home, |h| {
+            h.install_registered(id, wall);
+            // The recipe may have been away for days: no window kept from before is ended.
+            h.engine().forget_states_of(id);
+        });
         self.start_recipe_instances(home, id, "Failed to start");
         self.locked(home, |h| h.engine().recipe_info_text(id))
     }

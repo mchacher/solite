@@ -1537,6 +1537,7 @@ enabled and disabled (see "Shows the home in the browser").
   person's order, which goes first, also removes the waiting ones that would undo it on the same output
   of the device, under any alias (a `state` OFF when a brightness is asked, a ventilation's `low` when it
   is turned off): an old order never lands after a person's newer one.
+  When many devices answer together, nothing more is sent until their answers are read.
   **An order that failed is never sent again**, whoever gave it: when the device is back, the box cannot
   tell a power cut that ended from somebody who has just used the switch. The log of the recipe that
   gave it says `Order not confirmed: <equipment> <alias> → <value> (<reason>)`.

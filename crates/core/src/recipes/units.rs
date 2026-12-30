@@ -503,10 +503,7 @@ impl RecipeEngine {
             since: mono,
             reason: reason.clone(),
         });
-        // No restart by itself is left: the instances may come back in days, as after a disable.
-        let for_good = meta.restarts.len() >= SCRIPT_MAX_AUTO_RESTARTS;
-        let recipe_id = native.names.id.to_string();
-        log::error!("script recipe {recipe_id} failed: {reason}");
+        log::error!("script recipe {} failed: {reason}", native.names.id);
         let message = format!("Script recipe failed: {reason}");
         for slot in &mut self.slots {
             if slot.running.as_ref().map(|r| r.provider) != Some(provider) {
@@ -525,13 +522,31 @@ impl RecipeEngine {
                 error: message.clone(),
             });
         }
-        if for_good {
-            let slots = self.slots.iter_mut();
-            slots
-                .filter(|slot| slot.instance.recipe_id == recipe_id)
-                .for_each(forget_state);
-        }
+        self.forget_when_no_restart_is_left(provider, mono);
         self.compact_listens();
+    }
+
+    /// A failed script with no restart by itself left: only a person, or a day, brings it back.
+    pub(crate) fn forget_when_no_restart_is_left(&mut self, provider: usize, mono: u64) {
+        let Some(native) = self.natives.get(provider) else {
+            return;
+        };
+        let recent = |meta: &super::ScriptMeta| {
+            let ages = meta.restarts.iter().map(|at| mono.saturating_sub(*at));
+            ages.filter(|age| *age < SCRIPT_RESTART_WINDOW_MS).count()
+        };
+        if native.script.as_ref().map_or(0, recent) >= SCRIPT_MAX_AUTO_RESTARTS {
+            let id = native.names.id.to_string();
+            self.forget_states_of(&id);
+        }
+    }
+
+    /// The instances of a recipe start from nothing the next time, as after a disable.
+    pub(crate) fn forget_states_of(&mut self, id: &str) {
+        let slots = self.slots.iter_mut();
+        slots
+            .filter(|slot| slot.instance.recipe_id == id)
+            .for_each(forget_state);
     }
 
     /// A script that failed and may come back by itself: a minute after the failure, at most
@@ -634,6 +649,7 @@ impl RecipeEngine {
                     );
                 }
             }
+            self.forget_when_no_restart_is_left(provider, mono);
             return Err(reason);
         }
         meta.failed = None;

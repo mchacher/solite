@@ -2063,6 +2063,37 @@ fn a_recipe_that_waits_for_a_person_after_its_last_restart_forgets_what_it_kept(
 }
 
 #[test]
+fn a_recipe_whose_three_restarts_could_not_make_it_again_forgets_what_it_kept() {
+    let mut rig = Rig::new();
+    let g = rig.garage();
+    // A clock that turns too fast: whatever runs, the load of the script too, takes too long.
+    let (step, time) = (Arc::new(AtomicU64::new(1)), AtomicU64::new(0));
+    let by = Arc::clone(&step);
+    let clock: ScriptClock =
+        Arc::new(move || time.fetch_add(by.load(Ordering::SeqCst), Ordering::SeqCst));
+    rig.load_script(CASES, Arc::new(SystemRuntimes), clock)
+        .unwrap();
+    let id = case(&mut rig, &g, "kept-loop");
+    let mut on = false;
+    toggle_until_failed(&mut rig, &id, &mut on);
+    step.store(1_000, Ordering::SeqCst);
+    for _ in 0..4 {
+        rig.advance(MINUTE);
+        assert!(!running(&rig, &id));
+    }
+    step.store(1, Ordering::SeqCst);
+    rig.advance(10 * MINUTE);
+    assert!(!running(&rig, &id), "its three restarts are used up");
+    // The first restart counted is a day old: the recipe comes back by itself.
+    rig.advance(25 * HOUR);
+    assert!(running(&rig, &id));
+    let found = |what: &str, all: &[String]| all.iter().filter(|m| **m == what).count();
+    let messages = rig.messages(&id);
+    assert_eq!(found("found running", &messages), 0, "{messages:?}");
+    assert_eq!(found("found nothing", &messages), 2, "{messages:?}");
+}
+
+#[test]
 fn a_create_or_a_change_while_failed_restarts_the_recipe_and_a_recipe_that_fails_at_once_is_500() {
     let (mut rig, g) = loaded(CASES);
     let first = case(&mut rig, &g, "on-loop");

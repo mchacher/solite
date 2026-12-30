@@ -16,6 +16,7 @@ use solite_core::devices::Id;
 use solite_core::engine::{RECIPE_STATE_FILE, Saver, load_home};
 use solite_core::home::Home;
 use solite_core::radio::zcl::Command;
+use solite_core::recipes::locked_host::Exclusive;
 use solite_core::recipes::native::{NativeHost, RecipeName};
 use solite_core::recipes::script::{
     NewRuntime, SCRIPT_MEMORY_LIMIT, ScriptRecipe, ScriptRuntimes, SystemRuntimes,
@@ -744,8 +745,10 @@ fn a_recipe_uninstalled_during_its_window_and_installed_days_later_sends_nothing
     w.rig
         .load_script(SCRIPT, Arc::new(SystemRuntimes), clock)
         .unwrap();
-    // The install's last unit starts the enabled instances it finds.
-    w.rig.start_recipes();
+    // The install's last step starts the enabled instances it finds.
+    let now = w.rig.now;
+    let home = Exclusive::new(&mut w.rig.home);
+    w.rig.task.install_commit(&home, "schedule-on-off", now);
     w.rig.settle();
     assert_eq!(w.state(&id)["status"], "idle");
     assert_eq!(w.sent(), vec![]);

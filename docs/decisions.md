@@ -4072,7 +4072,9 @@ states and no order (issue 234).
   removes the waiting one of a recipe or a mode for the same equipment and alias; a person's order also removes
   those that would undo it on the same output. A toggle neither replaces nor is replaced, but by a
   person's order. The place of an order is given back whatever ends it.
-- **Consequence**: the modules of one light leave in order and no longer wait for each other.
+- **Consequences**: the modules of one light leave in order and no longer wait for each other. The answers
+  come together too: from 8 callbacks waiting to be read on, nothing more is sent before they are, and what
+  became of a message sent is no longer kept (lost answers had a lamp's order sent twice, or said failed).
 - **Alternatives**: only moving the start of the 12 s (nothing lost, but an order up to 6 minutes late).
 - **Checked by**: `crates/core/tests/{orders,engine,memory_worst_case}.rs`.
 

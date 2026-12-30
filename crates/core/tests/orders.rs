@@ -464,6 +464,37 @@ fn an_order_goes_to_two_devices_in_parallel_and_succeeds_when_one_answers() {
 }
 
 #[test]
+fn eight_devices_that_answer_at_once_have_each_their_order_once() {
+    // Each says that it took the order and reports its state, and the radio tells something more,
+    // while the next orders are sent: three callbacks an order, more than the radio's queue holds.
+    let devices = 0..8u8;
+    let mut h = paired(
+        devices
+            .clone()
+            .map(|n| relay(0x70 + n, 0x2001 + u16::from(n)))
+            .collect(),
+    );
+    h.ncp.borrow_mut().callback_first = true;
+    let home = Home::new(T0);
+    let queue = home.orders().clone();
+    let mut runner = OrderRunner::new();
+    let commands = devices.map(|n| to(0x70 + n, None, Command::On)).collect();
+    let wait = queue
+        .push_waited(request(commands), T0 + h.clock.get())
+        .unwrap();
+    let start = h.clock.get();
+    while !queue.is_empty() && h.clock.get() < start + 13_000 {
+        run(&mut h.radio, &mut runner, &queue, &h.clock, 1);
+    }
+    assert_eq!(wait.wait(std::time::Duration::from_millis(1)), Ok(()));
+    let took = h.clock.get() - start;
+    assert!(took < 1_000, "{took} ms: an answer was lost");
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 13_000);
+    let sent = command_sends(&h);
+    assert_eq!(sent.len(), 8, "none is sent again");
+}
+
+#[test]
 fn nobody_answering_is_a_502_text_after_one_retry_and_the_last_failure_wins() {
     let mut h = paired(vec![relay(0x7A, 0x2001), relay(0x7B, 0x2002)]);
     h.ncp.borrow_mut().devices[0].silent = true;
