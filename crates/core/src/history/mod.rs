@@ -94,7 +94,7 @@ const CATEGORY_DEFAULTS_ON: &[&str] = &[
     "shutter_position",
     "battery",
     "motion",
-    "light_state",
+    "on_off_state",
     "pilot_wire_mode",
     "contact_door",
     "contact_window",

@@ -1,11 +1,12 @@
-//! Reading and dropping what is left of a request body, so that a refusal reaches the client.
+//! Reading a request's body within a bounded time: an ordinary one whole (`read_body`), and what is
+//! left of a refused upload, so that the refusal reaches the client (`drain_body`).
 //!
 //! A refused upload (a restore with a wrong password, an update with a bad header) is answered
 //! while most of its body is still on the way. A socket closed with unread received bytes ends
 //! with a reset, and the client loses the answer. The box therefore reads the rest of the body
 //! and drops it before it closes, within a bound.
 
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 
 /// The most time (ms) spent reading the rest of a refused upload. It covers a 2 MB body over Wi-Fi
 /// at a slow but steady rate, and a client that stalls or sends forever cannot keep the job's
@@ -39,4 +40,45 @@ pub fn drain_body(
         }
     }
     dropped
+}
+
+/// The most time (ms) an ordinary request's body may take to arrive, from its first read. The
+/// server's own wait (`HTTPD_RECV_WAIT_SECS`) is a silence, not a total: without this one a
+/// client that sends a byte every second holds a worker for hours. The streamed bodies (the update,
+/// the restore) have their own rules: they are read only once the caller is known.
+pub const BODY_LIMIT_MS: u64 = 10_000;
+
+/// Why a body was not received whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyFailure {
+    /// Nothing came for the server's wait, or the body took longer than its limit: 408.
+    TimedOut,
+    /// The client is gone: there is nobody to answer.
+    Closed,
+}
+
+/// Fills `buffer` (as long as the declared length) from `reader`. `now_ms` is a monotonic clock,
+/// checked between two reads: past `limit_ms` since the start the body is given up. A read that
+/// fails with `TimedOut` is the server's silence; an early end or any other error is a client
+/// that left.
+pub fn read_body(
+    reader: &mut dyn Read,
+    buffer: &mut [u8],
+    now_ms: &mut dyn FnMut() -> u64,
+    limit_ms: u64,
+) -> Result<(), BodyFailure> {
+    let started = now_ms();
+    let mut received = 0;
+    while received < buffer.len() {
+        if now_ms().saturating_sub(started) >= limit_ms {
+            return Err(BodyFailure::TimedOut);
+        }
+        match reader.read(&mut buffer[received..]) {
+            Ok(0) => return Err(BodyFailure::Closed),
+            Ok(count) => received += count,
+            Err(e) if e.kind() == ErrorKind::TimedOut => return Err(BodyFailure::TimedOut),
+            Err(_) => return Err(BodyFailure::Closed),
+        }
+    }
+    Ok(())
 }

@@ -4,7 +4,7 @@
 // `isAdmin`, spec 077); the Add
 // widget window is the lazy chunk's (AddWidgetModal.tsx); the Recipe tab and `handleAddRecipe`
 // (no recipe of the box declares a tile) and the timed tile are cut; a refused order is
-// swallowed as the zone tiles' are (the live events tell the outcome), a refused write (a full
+// said in a line at the bottom of the screen (no event tells a refusal), a refused write (a full
 // dashboard, 409; a rename, an icon or a shown-values change in edit mode) is shown above the grid, which Sowel's page has no need of.
 import { lazy, Suspense, useEffect, useMemo, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,7 +19,8 @@ import { equipmentZoneQualifiers, flattenZonesWithPath, zoneChainMap } from "../
 import { ZoneHeroLead } from "../components/home/ZoneHeroLead";
 import { useZoneAggregation } from "../store/useZoneAggregation";
 import { ROOT_ZONE_ID } from "../zones";
-import { apiErrorText } from "../lib/api-error";
+import { apiErrorText, refusalText } from "../lib/api-error";
+import { useOrderNotice } from "../store/useOrderNotice";
 
 // The add window is part of the lazy chunk of the edit mode (spec 075).
 const AddWidgetModal = lazy(() =>
@@ -140,14 +141,17 @@ export function DashboardPage() {
     [reorderWidgets, fetchWidgets, guarded],
   );
 
-  // A tile's order: a refusal stays silent, as the zone tiles' (the live events tell the outcome),
-  // except the setpoint, whose stepper puts the device's value back on a rejection.
+  // A tile's order: a refusal is said at the bottom of the screen; the setpoint's is its stepper's,
+  // which puts the device's value back on a rejection.
   const handleOrder = useCallback(
     async (equipmentId: string, alias: string, value: unknown) => {
       try {
         await executeOrder(equipmentId, alias, value);
       } catch (err) {
         if (alias === "setpoint") throw err;
+        const name = useEquipments.getState().equipments.find((e) => e.id === equipmentId)?.name;
+        const text = refusalText(err);
+        useOrderNotice.getState().show(name ? `${name}: ${text}` : text);
       }
     },
     [executeOrder],

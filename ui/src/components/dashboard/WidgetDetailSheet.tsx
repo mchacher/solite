@@ -21,7 +21,10 @@ import {
   Square,
 } from "lucide-react";
 import type { DashboardWidget, EquipmentWithDetails, ZoneWithChildren } from "../../types";
-import { executeZoneOrder } from "../../api";
+import { zoneCommand } from "../../lib/zone-command";
+import { EquipmentStatusBadge } from "../equipments/EquipmentStatusBadge";
+import { OfflineIcon } from "./OfflineTile";
+import { hasData } from "./offline-tile";
 import { useEquipmentState } from "../equipments/useEquipmentState";
 import { allSupportStop, findMainOnOffOrder } from "../equipments/bindingUtils";
 import {
@@ -127,6 +130,18 @@ export function EquipmentDetailSheet({
       )}
     </div>
   ) : undefined;
+
+  // The sheet says what its tile says (Sowel's #1585): offline, no value and no control.
+  if (equipment.status === "offline" && hasData(equipment)) {
+    return (
+      <BottomSheet open onClose={onClose} title={label} footer={pageLink}>
+        <div className="flex flex-col items-center gap-2 p-4">
+          <OfflineIcon equipment={equipment} iconKey={widget.icon} />
+          <EquipmentStatusBadge status="offline" reason={equipment.statusReason} />
+        </div>
+      </BottomSheet>
+    );
+  }
 
   if (isLight && (equipment.type === "light_dimmable" || equipment.type === "light_color")) {
     return (
@@ -241,11 +256,7 @@ export function ZoneDetailSheet({ widget, zone, zoneLabel, equipments, onClose }
       if (!widget.zoneId) return;
       setCommandLoading(orderKey);
       try {
-        await executeZoneOrder(widget.zoneId, orderKey, value);
-      } catch (err) {
-        // The setpoint stepper reverts and says "not applied" on a rejection;
-        // the other commands stay silent, the live updates tell the outcome.
-        if (orderKey === "allThermostatsSetpoint") throw err;
+        await zoneCommand(widget.zoneId, orderKey, value);
       } finally {
         setCommandLoading(null);
       }

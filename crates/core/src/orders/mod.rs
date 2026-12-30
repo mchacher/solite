@@ -3,15 +3,17 @@
 //! loop, and the runner that sends them there. No I/O of its own: the radio loop gives the radio,
 //! the time comes from the caller.
 
+mod note;
 mod queue;
 mod resolve;
 mod runner;
 mod vmc;
 mod zone;
 
+pub use note::{OrderNote, Why};
 pub use queue::{
-    Busy, Clock, DEADLINE_MS, MAX_ORDERS, MAX_UNATTENDED, OrderQueue, OrderReply, OrderResult,
-    OrderWait, Queued,
+    Busy, Clock, DEADLINE_MS, MAX_ORDERS, MAX_UNATTENDED, MAX_WAIT_MS, OrderQueue, OrderReply,
+    OrderResult, OrderWait, Queued, Seat,
 };
 pub(crate) use resolve::{DEFAULT_ENDPOINT, parse_eui64};
 pub use resolve::{commands_for, prepare};

@@ -516,7 +516,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
   active) and the reset sequence; the firmware runs it after the ESP32's boot, each level written
   before the pin becomes an output, GPIO12 low before GPIO15 (both strapping pins). GPIO12 and
   GPIO15 are named in `firmware/src/radio_uart.rs` only (a test). Pairing opens for 180 s at a
-  power-on boot when the marker `/data/booting` (removed after 10 minutes of running) is absent: a
+  power-on boot when the marker `/data/booting` (in NVS since D165; removed after 10 minutes of running) is absent: a
   crash, a watchdog, a brown-out or a boot loop opens nothing. The Zigbee backup is
   `/data/zigbee.json`, the network and trust-centre keys in plain text on a flash that is not
   encrypted, accepted until flash encryption is decided. Only a radio error restarts the radio
@@ -595,7 +595,7 @@ Newest last. A decision is never edited: a new one replaces it and says so.
 - **Date**: 2026-11-22
 - **Choice**: the radio image's serial console (spec 022 R9) takes a third line, `pair`, sent by
   `sh scripts/box.sh pair` over the USB cable: the engine opens the pairing window for 180 s
-  (`PAIR_AT_BOOT_SECONDS`), whatever the boot was and whether the marker `/data/booting` is there,
+  (`PAIR_AT_BOOT_SECONDS`), whatever the boot was and whether the marker `/data/booting` (in NVS since D165) is there,
   and logs `pairing: open for 180 s` (or `pairing: failed: <reason>`). It completes D32's window
   at a power-on boot, which stays as it is, and keeps D28's rule for the box: the pairing route
   answers 404 on the network until J4's password. D32's "a console command shares the log's port"
@@ -3819,6 +3819,58 @@ states and no order (issue 234).
 - **Checked by**: `ui/src/lib/binding-lookup.test.ts`,
   `ui/src/components/dashboard/EquipmentWidget.test.tsx`.
 
+## D157: The box says it has no IPv6 address, by a vendored `mdns` component
+
+- **Date**: 2026-12-28 (issue #204, spec 125).
+- **Context**: macOS asks a `.local` name's IPv4 and IPv6 addresses and, with no answer about the
+  second, waits about 5 s before it opens the page. ESP-IDF's `mdns` component 1.8.2 writes no
+  negative answer (RFC 6762, section 6.1), and no setting makes it.
+- **Decided**: the component is vendored in `vendor/mdns` with one change: an NSEC record ("type A
+  alone") takes the place of an AAAA answer that gives no record, when the name has an IPv4 address
+  and no IPv6 one. It covers the box's name and `solite.local`, on Wi-Fi and Ethernet. The copy is
+  dropped when Espressif's component writes the record. Until then an upgrade of the component is a
+  copy of the new release with the change applied again.
+- **Replaces**: D132's sentence that a negative answer for `AAAA` "is not offered by the component
+  and stays out". The rest of D132 stands.
+- **Alternatives**: an IPv6 link-local address announced for both names (Macs would then try IPv6
+  first, the HTTP server answers IPv4 only); a responder of our own on 224.0.0.251:5353 (it shares
+  the port with the component).
+- **Checked by**: `crates/host/tests/mdns_nsec.rs`.
+
+## D158: The box uses Sowel's on/off names, and its file keeps the former ones (follows D153)
+
+- **Date**: 2026-12-28 (second part of issue #237); the file on 2026-12-29, the user wanting one release.
+- **Context**: D153 made the box read `on_off_state` and `toggle_power`. A relay's order now takes the
+  name the room's heating on / off and a thermostat's `power` alias go by. A box can go back to its
+  previous firmware, 0.14, which knows `light_state` and `light_toggle` alone.
+- **Decided**: the box serves and uses Sowel's names everywhere but in `devices.json` (and so in a
+  backup), which is written under the former names and read under either. A box goes back to 0.14, or
+  restores its backup there, with its devices, their equipments and their on/off, and the release needs no
+  other one first. (Two other changes of the release do lose something on the way back: what the owner
+  said a reading measures, D149, and an energy total when a main meter waited for a place, D161.) The file
+  takes the new names in a later release, once no box in use can go back to 0.14 (a box reads both
+  since D153). As Sowel's `plugRelayAlias`, the on/off of a relay (a device that reads
+  `on_off_state` and has no setpoint) bound on a thermostat is `state`, not `power`. The room's
+  heating on / off reaches a `toggle_power` order of a thermostat device bound under `power`.
+- **A thermostat's reading**: `on_off_state` is bound on a thermostat from a thermostat device only,
+  under `state` (Sowel's `bindsOnOffOf`), so that its buttons can turn it off. A thermostat that
+  exists and whose own device has an on/off is offered that reading as a missing binding.
+- **Replaces**: D153's two releases. The rest of D153 stands: either name is read.
+- **A page left open** in a browser across the update from 0.14 is the interface of 0.14: it counts a
+  room's lights wrong until it is loaded again.
+- **Differs from Sowel**: Sowel goes by the category alone, after hiding the relay's category when a
+  thermostat device is bound beside it; a relay alone on a thermostat is reached there, and not on
+  the box, whose equipments keep their behaviour. A thermostat's own on/off bound before this release
+  is under `state`, the alias suggested then, and stays out of reach, as it was; one its owner named
+  `power` by hand is now reached.
+- **Alternatives**: the new names in the file, one release after D153's, with a `minVersion` that sends a
+  0.14 box through 0.15.0 by hand (two releases, and a step for every owner; the first form of this
+  decision); hiding the relay's category as Sowel's `withoutPlugRelay` does (a second view of the same
+  order, for the one rule that needs it).
+- **Checked by**: `crates/core/tests/on_off_names.rs`, `crates/core/tests/zone_orders.rs`,
+  `ui/src/components/equipments/bindingUtils.test.ts`,
+  `ui/src/components/equipments/AddBindingModal.test.tsx`.
+
 ## D159: A script is told whether a motion sensor saw motion before its report
 
 - **Date**: 2026-12-28 (issue #257).
@@ -3882,8 +3934,199 @@ states and no order (issue 234).
   file, D121). A home whose five places are taken when its main meter is made (by an
   older release, or by meters) keeps it waiting: its owner frees a place by removing an `energy` binding.
   The page of an equipment that waits shows no total and does not say why, as before; the log does.
-- **Compatibility**: the categories sent are known to every Sowel that attaches a box. `gate_state` and
-  `cover_state` are still sent, and `opening_state` is read: a box and the interface in a browser's cache
-  can be one version apart.
+- **Compatibility**: the categories sent are known to every Sowel that attaches a box. The interface reads the
+  state of a gate under `gate_state` and `opening_state`; the box sends the second (D162). A box that goes back to
+  0.14 while its main meter waits for a place gives it that of the last other meter, whose totals are erased.
 - **Checked by**: `crates/core/tests/{binding_plans,propose,energy_counters,sowel_contract}.rs`,
   `ui/src/components/equipments/bindingUtils.test.ts`, `ui/src/components/dashboard/gate-state.test.ts`.
+
+## D162: The state of a gate and of a pool cover is sent as `opening_state`
+
+- **Date**: 2026-12-29 (spec 128; Sowel's spec 271), decided in autonomy.
+- **Context**: Sowel has one category for a thing that opens. The interface reads it since spec 127.
+- **Decided**: the two virtual bindings have the category `opening_state`. Their id, key, alias, type and
+  values stay. The interface goes on reading `gate_state`, for a box that goes back.
+- **A page left open** in a browser across the update from 0.14 is the interface of 0.14: it shows a gate
+  as unknown until it is loaded again. Accepted (2026-12-29, the user wanting one release): nothing is
+  stored and nothing is sent wrong.
+- **Alternatives**: one release after spec 127, so that every open page knows the name; both names at once
+  (two bindings for one state, counted twice by the status rule).
+- **Checked by**: `crates/core/tests/gate.rs`, `ui/src/components/dashboard/gate-state.test.ts`.
+
+## D163: The live link is open at `connected`, and its reads leave a worker free (audit of 2026-12-29)
+
+- **Date**: 2026-12-29, decided in autonomy, as D164 to D175.
+- **Context**: the box refuses a token or a fifth screen after the handshake, so a link counted open
+  at the handshake read the whole home again every second. A read refused twice was lost, and an older
+  answer could undo a newer event.
+- **Decided**: a link counts as open at the box's `connected` message (or after 10 s). The reads of a
+  reconnection go three at a time, and one with no answer is tried again a bounded number of times. The
+  screen sends a `ping` when it comes back to the front, and the box answers `pong`.
+- **Alternatives**: a fixed wait after 1013 only (the token's refusal stays open to the loop); one read
+  at a time (a hung one blocks the others); all thirteen at once (the box has four workers, and none
+  is left for an order).
+- **Checked by**: `ui/src/store/useLive.test.ts`, `crates/core/tests/live.rs`.
+
+## D164: An offline equipment shows Sowel's offline tile, and a refused order one line (amends D104)
+
+- **Date**: 2026-12-29.
+- **Context**: the dashboard kept the last values and the controls of an equipment that is offline, and
+  said nothing of an order the box refused. Sowel has an offline tile since 2026-12-27.
+- **Decided**: Sowel's tile, ported. A refused order is said for 5 s at the bottom of the screen.
+- **Alternatives**: a badge over the stale values (they still read as true); Sowel's line for the outcome
+  of an order (far larger, and the box answers after the outcome); an `equipment.order.failed` shown on
+  the screen (it can only be about somebody else's order).
+- **Checked by**: `ui/src/components/dashboard/OfflineTile.test.tsx`, `ui/src/pages/DashboardPage.test.tsx`.
+
+## D165: The boot marker and a witness of the home are kept in NVS (amends the decisions that name `/data/booting`)
+
+- **Date**: 2026-12-29.
+- **Context**: the boot marker was a file made at each start and removed 10 minutes later. Each time, the
+  one sector of the FAT that names every file was rewritten: a power cut then could lose them all, and the
+  box showed an ordinary first install.
+- **Decided**: three flags in the `nvs` partition, namespace `solite`, written only when they change:
+  `booting`, `home` (the box holds an account or a device) and `lost`. The home is lost when `home` is set
+  and both `auth.json` and `devices.json` are gone; the first-start page says so until an account is made.
+  The partition is erased only when ESP-IDF says that it cannot be used. The radio's calibration stays
+  out of it (`CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n`): starting NVS would otherwise change how the
+  Wi-Fi starts.
+- **Consequences**: the marker is no longer one of the writes `box.sh saves` counts. A box cut from power
+  before an update is confirmed goes back to an image that finds no marker file, so pairing opens for
+  180 s.
+- **Alternatives**: RTC memory (lost with the power, the case that matters); a file in the image slots
+  (still a FAT); refusing the first install of a lost home (it must stay possible).
+- **Checked by**: `crates/core/tests/flags.rs`, the `flags check:` line of `scripts/qemu.sh`.
+
+## D166: A device with no order does not rewrite its endpoint
+
+- **Date**: 2026-12-29.
+- **Context**: each button of a remote can speak from its own endpoint: `devices.json` was rewritten
+  at each change of button.
+- **Decided**: the endpoint of a device with no order is followed in RAM and saved with the next change of the
+  definitions.
+- **Alternatives**: never remembering it (a ping, or an order added later, would go to endpoint 1); keeping
+  the first one (stale afterwards).
+- **Checked by**: `crates/core/tests/devices.rs`.
+
+## D167: An installed box that has only its cable keeps it (amends D138)
+
+- **Date**: 2026-12-29.
+- **Context**: after a general power cut the router starts later than the box. With no link within 5 s
+  the box went to a Wi-Fi it has no settings for, until the next power-on.
+- **Decided**: on `auto`, with an account and no `wifi.json`, the box starts the Ethernet and waits for it
+  without limit. It opens no hotspot. A damaged `wifi.json` keeps the former path, whose hotspot repairs it.
+- **Consequence**: such a box is moved to Wi-Fi by USB (`box.sh wifi`) or by a factory reset.
+- **Left**: a box with old Wi-Fi settings, whose router gives no link within 5 s of a power cut, still goes
+  to Wi-Fi until the next power-on.
+- **Alternatives**: a hotspot at each power cut (an installed box open to the street); both links at once
+  (against D138).
+- **Checked by**: `crates/core/tests/network_return.rs`.
+
+## D168: The cable is tried again from a Wi-Fi with no address (amends D138)
+
+- **Date**: 2026-12-29.
+- **Context**: a box that a lost cable put on Wi-Fi stayed there until the next power-on, even with a Wi-Fi
+  that no longer exists.
+- **Decided**: after 10 minutes with no address it restarts to test the cable, then waits 1 h, 2 h and
+  4 h between two tries. A box that never lost a cable since its power-on never does it. The restart has
+  the reason `cable-lost`, which 0.14 knows.
+- **Alternatives**: a try every hour (48 restarts a day at worst); a restart for any silent Wi-Fi (a router
+  switched off would restart every box).
+- **Checked by**: `crates/core/tests/{network_return,supervisor}.rs`.
+
+## D169: A calm day forgets the safe modes, and a server held from the network is not the engine's fault (amends D58, D109)
+
+- **Date**: 2026-12-29.
+- **Context**: the third safe mode since the power-on lasted 24 h, however old the first two were. And a
+  client that sends a byte a second, with no password, could hold the server until the box entered it.
+- **Decided**: 24 h of normal running with no counted restart start the waits again at 1 h. An ordinary
+  body has 10 s in total to arrive. The reasons `workers-stuck` and `server-stuck` restart the box but are
+  not counted toward the safe mode; they are spaced by 10 min, 1 h, then 4 h (10 min in safe mode). A live
+  thread still while the health call fails is given 420 ticks, then the restart is `server-stuck`. The
+  record in RTC memory grows from 24 to 32 words; 0.14 reads the first 24.
+- **Consequence**: a real fault of the server, and not an attack, can leave the interface down for up to 4 h
+  at a time. The automations run.
+- **Alternatives**: no restart at all (a real hang would last); a new format of the record (0.14 would
+  drop it).
+- **Checked by**: `crates/core/tests/{supervisor,watch,body_drain}.rs`.
+
+## D170: A box that serves no home says "come back", and its devices are offline (amends D129)
+
+- **Date**: 2026-12-29.
+- **Context**: the bare safe mode knows no token, and closed Sowel's link with 4001, which Sowel takes as
+  revoked for good. In every safe mode the radio is stopped, and the devices still read online.
+- **Decided**: while the home is not loaded, `/ws` closes with 1013 and the routes behind the gate answer
+  503. Out of the normal mode, a device heard once reads `offline`, in memory only.
+- **Alternatives**: saving that status (flash writes, and a false one after the restart).
+- **Checked by**: `crates/core/tests/{sowel_link,safe_mode_devices}.rs`, `crates/host/tests/ws.rs`.
+
+## D171: Several orders on the way at once, and the newest one replaces the one that waits (amends D16)
+
+- **Date**: 2026-12-29.
+- **Context**: orders went one at a time and their 12 s ran from the moment they were given: one device out of
+  reach made every order behind it expire. A radio error during an order left its place taken, and every
+  later order was refused.
+- **Decided**: up to 8 commands at once, 6 at most for the recipes and the modes, so that two stay for the
+  API. One device, or the two relays of a ventilation, takes one order at a time, in their order. An order
+  nobody waits for has its 12 s from the moment it is taken, and waits 2 minutes at most. A new order
+  removes the waiting one of a recipe or a mode for the same equipment and alias; a person's order also removes
+  those that would undo it on the same output. A toggle neither replaces nor is replaced, but by a
+  person's order. The place of an order is given back whatever ends it.
+- **Consequences**: the modules of one light leave in order and no longer wait for each other. The answers
+  come together too: from 8 callbacks waiting to be read on, nothing more is sent before they are, and what
+  became of a message sent is no longer kept (lost answers had a lamp's order sent twice, or said failed).
+- **Alternatives**: only moving the start of the 12 s (nothing lost, but an order up to 6 minutes late).
+- **Checked by**: `crates/core/tests/{orders,engine,memory_worst_case}.rs`.
+
+## D172: A failed order is told, and never sent again (keeps D16; differs from Sowel)
+
+- **Date**: 2026-12-29.
+- **Context**: an OFF lost on the radio stays lost: the lamp or the valve stays on. Sowel sends the last
+  unconfirmed order again when its device comes back within the hour.
+- **Decided**: the box does not. The log of the recipe that gave the order says `Order not confirmed`.
+- **Why**: a lamp put back on at its wall switch cannot be told from the end of a power cut: the late OFF would
+  go to the person who has just turned it on. It was built with four guards (the reading unchanged, the recipe
+  idle, nothing newer, the order still useful), and proved wrong with the real `schedule-on-off`.
+- **Consequences**: a radio that dies in a quiet moment is found dead by the next orders, which are lost
+  with it, for devices in reach too; so is a recipe's order when the radio takes over 2 min to start.
+- **Alternatives**: Sowel's rule (offline, then online), which has the same hole; an order kept in flash.
+- **Checked by**: `crates/core/tests/engine.rs`.
+
+## D173: A lost radio link is the error of the next poll
+
+- **Date**: 2026-12-29.
+- **Context**: the link says once that it is lost. When it said so while an order, a state read or a ping was
+  sent, the error was swallowed, and the radio stayed dead in silence.
+- **Decided**: the session remembers it, and the next poll of the radio returns it: the radio is restarted. A
+  state that cannot be read back after an order no longer ends the loop by itself.
+- **Alternatives**: ending the loop at any failed read (one slow answer would restart the radio).
+- **Checked by**: `crates/core/tests/{engine,orders}.rs`.
+
+## D174: A start puts right what an absence left running (amends D113)
+
+- **Date**: 2026-12-29.
+- **Context**: `schedule-on-off` never switched off a window whose end passed while the box was off, as
+  Sowel's; the timer of `state-trigger-light` was lost by a power cut, the state being written hourly; and
+  without a clock the schedules stopped in silence.
+- **Decided**: a script's state with `status: "running"` or an `expiresAt` is written 2 s after it changes,
+  at most 48 times in 24 h, then hourly. A running window's state survives a change of settings, a script
+  update or failure, and a restart; never a disable, a new install or the failure after the last restart by
+  itself. At its start `schedule-on-off` 2.0.4 sends one OFF for
+  a missed end, only to what the window switched on and is still listed (`order` takes an optional list of
+  ids of the slot). While the clock is not set, the log of the recipe and `clockSet: false` of a signed-in
+  `/health` say so.
+- **Consequences**: the OFF of a missed end is given once (D172): a device that does not answer then
+  stays on. About 150 more erases a day for a usual file, 1,344 at worst. A box that was off cannot
+  know what a person did meanwhile: the OFF then undoes it.
+- **Alternatives**: replaying the missed ON; an OFF at each start outside a window; keeping the state
+  across a disable (it switched off a lamp somebody else had ordered since).
+- **Checked by**: `crates/core/tests/{schedule_on_off,state_trigger_light}.rs`.
+
+## D175: An offline contact says nothing of its gate (differs from Sowel)
+
+- **Date**: 2026-12-29.
+- **Decided**: a contact whose device is offline counts as unknown: the gate reads `open` if another contact
+  says so, else `unknown`. The clients are told when it goes silent and when it is back.
+- **Why**: a sensor with a dead battery left the gate `closed` for ever.
+- **Alternatives**: unknown as soon as one contact is offline (it would hide a leaf known to be open).
+- **Checked by**: `crates/core/tests/gate.rs`.

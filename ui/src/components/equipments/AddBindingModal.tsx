@@ -1,6 +1,6 @@
 // Ported from Sowel ui/src/components/equipments/AddBindingModal.tsx (Sowel commit 5da84dc1, UI
 // 1.87.0). Changes (spec 030, R4): on Solite's `Modal` (it closes on Escape and on a click
-// outside); the suggested alias is `resolveAlias`, as in the creation form; checked
+// outside); the suggested alias is the creation form's (`resolveAlias`, `orderAlias`); checked
 // before sending: an empty alias (Add disabled), an alias already used in that kind, an alias over
 // 32 characters counted as the host counts them (Unicode characters); the host's refusal shows its
 // text and the dialog stays open; a failed read of the devices says so.
@@ -12,7 +12,7 @@ import type { DeviceData, DeviceOrder } from "../../types";
 import { formErrorText } from "../../lib/form-error";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, Modal } from "../ui/Modal";
 import { resolveAlias } from "../../lib/equipment-contracts";
-import { MAX_ALIAS } from "./bindingUtils";
+import { MAX_ALIAS, orderAlias } from "./bindingUtils";
 
 type BindingMode = "data" | "order";
 
@@ -81,17 +81,13 @@ export function AddBindingModal({
 
   const handleSelectItem = (item: DeviceData | DeviceOrder) => {
     setSelectedItemId(item.id);
-    setAlias(
-      equipmentType
-        ? resolveAlias(
-            item.key,
-            equipmentType,
-            mode === "data" ? "data" : "orders",
-            item.category,
-            item.type,
-          )
-        : item.key,
-    );
+    if (!equipmentType) {
+      setAlias(item.key);
+    } else if (mode === "order" && selectedDevice) {
+      setAlias(orderAlias(item, selectedDevice, equipmentType));
+    } else {
+      setAlias(resolveAlias(item.key, equipmentType, "data", item.category, item.type));
+    }
     setError(null);
   };
 

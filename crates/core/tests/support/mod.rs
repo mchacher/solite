@@ -107,6 +107,12 @@ impl Rig {
         self.task = task_for(&self.home, &self.clock, &self.wall);
     }
 
+    /// The home and the recipes' task apart, for a test that runs the radio loop on the home: with
+    /// the monotonic and the wall clocks the task reads.
+    pub fn into_parts(self) -> (Home, RecipeTask, [Arc<AtomicU64>; 2]) {
+        (self.home, self.task, [self.clock, self.wall])
+    }
+
     /// Runs the recipes' units until the task is idle (the same thread as the test).
     pub fn step_all(&mut self) {
         self.step_all_at(self.now, self.now);
@@ -302,7 +308,7 @@ impl Rig {
         self.device(last)
     }
 
-    /// A relay: the boolean `state` (a `light_state`) and its order; mains powered.
+    /// A relay: the boolean `state` (a `on_off_state`) and its order; mains powered.
     pub fn relay(&mut self, last: u8) -> String {
         let e = eui(last);
         self.home.devices.announced(e, 0x8C, self.now);
@@ -411,7 +417,7 @@ pub fn motion(last: u8, on: bool) -> MeasureEvent {
 }
 
 pub fn state(last: u8, on: bool) -> MeasureEvent {
-    event(last, "light_state", Value::Bool(on), "")
+    event(last, "on_off_state", Value::Bool(on), "")
 }
 
 /// A device written as JSON, mains powered unless `battery`, last seen at `T0`, with data given
@@ -553,7 +559,6 @@ impl Rig {
                     .iter()
                     .map(|c: &DeviceCommand| c.command),
             );
-            self.home.orders().done();
         }
         commands
     }

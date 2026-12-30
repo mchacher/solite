@@ -1,7 +1,7 @@
 // Ported from Sowel ui/src/pages/SetupPage.tsx (Sowel commit 5da84dc1). Changes: no router (the
 // App shows it); Solite's mark; the checks are 8 to 128 characters counted in Unicode code points,
 // as the host counts them (spec 029, R9.9); the language is the interface's own; the host's refusal
-// (the box's button text, for example) is shown under the form.
+// (the box's button text, for example) is shown under the form; a lost home is said above it.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
@@ -14,6 +14,7 @@ export const PASSWORD_MAX = 128;
 
 export function SetupPage() {
   const setup = useAuth((s) => s.setup);
+  const homeLost = useAuth((s) => s.homeLost);
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
@@ -55,6 +56,11 @@ export function SetupPage() {
   return (
     <AuthScreen subtitle={t("auth.setupTitle")}>
       <form onSubmit={submit} className="card p-6">
+        {homeLost && (
+          <p role="alert" className="text-small text-error mb-4">
+            {t("auth.homeLost")}
+          </p>
+        )}
         <p className="text-caption text-text-tertiary mb-4">{t("auth.setupHint")}</p>
         <AuthField
           id="setup-username"

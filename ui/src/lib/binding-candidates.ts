@@ -83,7 +83,7 @@ function onOffChannels(
 }
 
 const ONOFF_TOKENS = new Set(["ON", "OFF", "TOGGLE"]);
-const POWER_TOGGLE_CATEGORIES = new Set<OrderCategory>(["light_toggle", "toggle_power"]);
+const POWER_TOGGLE_CATEGORIES = new Set<OrderCategory>(["toggle_power"]);
 
 function isOnOffEnum(order: CandidateOrder): boolean {
   if (order.type !== "enum") return false;
@@ -93,7 +93,7 @@ function isOnOffEnum(order: CandidateOrder): boolean {
 
 /**
  * True for an on/off command channel: an ON/OFF enum order, or a boolean order of category
- * `light_toggle` or `toggle_power` (Zigbee2MQTT's relay `state`). A boolean order of another
+ * `toggle_power` (Zigbee2MQTT's relay `state`). A boolean order of another
  * category (a configuration toggle) is not one.
  */
 export function isOnOffOrder(order: CandidateOrder): boolean {
@@ -198,7 +198,7 @@ export function computeBindingCandidates(
     case "gate": {
       // Sowel's spec 150: one candidate per trigger-like order (on/off channel, `R1`..`R4`,
       // `command`, `gate_trigger`), with the device's contact data; the relay's own state is not
-      // bound (the gate's state is a virtual binding, and a `light_state` would count as a light).
+      // bound (the gate's state is a virtual binding, and a `on_off_state` would count as a light).
       // A contact-only device gets a contact candidate.
       const feedback = deviceData.filter((d) => d.category === "contact_door").map((d) => d.key);
       const candidates: BindingCandidate[] = [];

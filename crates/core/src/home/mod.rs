@@ -49,10 +49,10 @@ use crate::live::{EngineEvent, LiveHandle, LiveHub, Topic};
 use crate::modes::Modes;
 use crate::orders::OrderQueue;
 use crate::radio::MeasureEvent;
-use crate::recipes::{RecipeEngine, Settle};
+use crate::recipes::{Level, RecipeEngine, Settle};
 use crate::settings::Settings;
 use crate::settings::sun::Sunlight;
-use crate::supervisor::Status;
+use crate::supervisor::{Mode, Status};
 use crate::update::UpdateStatus;
 use crate::update::release::Releases;
 use crate::zones::aggregate::{ZoneAggregatedData, active as motion_active, compute};
@@ -216,6 +216,10 @@ pub struct Home {
     trends: crate::trends::HealthTrends,
     /// The box's flash writes and RSSI for the samples; `None` on the Mac.
     health_feed: Option<Arc<dyn crate::trends::HealthFeed>>,
+    /// The witness that a home exists, kept outside the data partition; `None` on the Mac.
+    witness: Option<Arc<dyn crate::flags::Flags>>,
+    /// The witness was set and the home's files were gone at the start; false once set up.
+    lost: bool,
 }
 
 /// The statuses are looked at again after this long with no recompute (a reading goes stale
@@ -366,6 +370,8 @@ impl Home {
             network: None,
             trends: crate::trends::HealthTrends::new(),
             health_feed: None,
+            witness: None,
+            lost: false,
         }
     }
 
@@ -375,9 +381,18 @@ impl Home {
         &self.supervision
     }
 
-    /// Sets the supervisor's status (the box, at boot and after its changes).
+    /// Sets the supervisor's status (the box, at boot and after its changes). Out of the normal
+    /// mode the radio is stopped: the devices read `offline`.
     pub fn set_supervision(&mut self, status: Status) {
+        self.devices.set_unheard(status.mode != Mode::Normal);
         self.supervision = status;
+    }
+
+    /// True when the box serves an empty home in place of its own: a safe mode and no account (the
+    /// bare safe mode, or a home that could not be read). It then says nothing of a token, right
+    /// or wrong: a caller is told to come back, never that it is refused.
+    pub fn not_loaded(&self) -> bool {
+        self.supervision.mode != Mode::Normal && self.setup_required()
     }
 
     /// Sets the active link `GET /system/resources` shows (the box, as its link comes up).
@@ -403,9 +418,17 @@ impl Home {
             self.devices.shift_before_clock(now - last);
             self.shift_auth_before_clock(now - last);
         }
+        if now >= CLOCK_SET_AFTER_MS {
+            self.recipes.clock_set(now);
+        }
         self.sessions.drop_after(now);
         self.attempts.drop_after(now);
         self.code_attempts.drop_after(now);
+    }
+
+    /// Whether the clock was still unset at the last turn (no time server answered yet).
+    pub fn clock_unset(&self) -> bool {
+        self.last_wall.is_some_and(|now| now < CLOCK_SET_AFTER_MS)
     }
 
     /// The pairing window.
@@ -599,10 +622,23 @@ impl Home {
         }
     }
 
+    /// Writes in the logs of the recipes the orders they gave that failed.
+    fn log_failed_orders(&mut self, now: u64) {
+        for note in self.orders.take_notes() {
+            let name = self.equipments.get_by_id(&note.equipment).map_or_else(
+                || note.equipment.to_string(),
+                |i| i.equipment.name.to_string(),
+            );
+            self.recipes
+                .log_line(&note.instance, now, Level::Warn, &note.line(&name));
+        }
+    }
+
     /// The periodic check: recomputes when `STATUS_CHECK_MS` passed since the last recompute, so
     /// that what goes stale with time alone is seen. The radio loop calls it on each turn.
     pub fn tick(&mut self, now: u64) {
         self.mark_pressed_gates();
+        self.log_failed_orders(now);
         self.tick_energy(now);
         if now.saturating_sub(self.recomputed_at) >= STATUS_CHECK_MS {
             self.recompute(now);
@@ -620,6 +656,21 @@ impl Home {
                     equipment_name: change.name,
                     old_status: change.old,
                     new_status: change.new,
+                });
+        }
+        // A gate whose contact went silent, or answers again, has a new derived state with no
+        // reading.
+        for id in self.tracker.check_contacts(&self.devices, &self.equipments) {
+            let Some(item) = self.equipments.get_by_id(&id) else {
+                continue;
+            };
+            let state = gate_state(&self.devices, item, self.gate_pending.contains(&id));
+            self.live
+                .emit(Topic::Equipments, || EngineEvent::EquipmentDataChanged {
+                    equipment_id: id,
+                    alias: "state".to_string(),
+                    value: serde_json::Value::String(state.to_string()),
+                    previous: None,
                 });
         }
     }

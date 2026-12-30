@@ -1931,7 +1931,6 @@ fn a_boot_by_day_with_the_installed_file_starts_with_the_daylight_before_any_agg
         let home = world.lock();
         while let Some(queued) = home.orders().take(now) {
             sent.extend(queued.request.commands.iter().map(|c| c.command));
-            home.orders().done();
         }
     }
     assert!(!sent.contains(&Command::On), "{sent:?}");

@@ -6,6 +6,7 @@ import { create } from "zustand";
 import type { Device, DeviceStatus } from "../types";
 import { getDevices, updateDevice, deleteDevice as apiDeleteDevice } from "../api";
 import { apiErrorText } from "../lib/api-error";
+import { liveRead } from "../lib/live-read";
 
 interface DevicesState {
   /** All devices indexed by id, in pairing order (the API's order, then the discoveries). */
@@ -22,6 +23,23 @@ interface DevicesState {
   deleteDevice: (deviceId: string) => Promise<void>;
 }
 
+type Devices = Record<string, Device>;
+
+const reading = liveRead<Devices>();
+
+/** A change told live: applied now, and again to the answer of a read on its way. */
+function apply(key: string, patch: (devices: Devices) => Devices): void {
+  reading.record(key, patch);
+  useDevices.setState((state) => ({ devices: patch(state.devices) }));
+}
+
+/** A change of one device the list holds. */
+function update(key: string, id: string, change: Partial<Device>): void {
+  apply(`${key}:${id}`, (devices) =>
+    devices[id] ? { ...devices, [id]: { ...devices[id], ...change } } : devices,
+  );
+}
+
 export const useDevices = create<DevicesState>((set, get) => ({
   devices: {},
   loading: false,
@@ -29,54 +47,42 @@ export const useDevices = create<DevicesState>((set, get) => ({
 
   fetchDevices: async () => {
     set({ loading: true, error: null });
-    try {
-      const result = await getDevices();
-      const devices: Record<string, Device> = {};
-      for (const d of result) {
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { data: _data, ...device } = d;
-        devices[device.id] = device;
-      }
-      set({ devices, loading: false });
-    } catch (err) {
-      set({ loading: false, error: apiErrorText(err) });
-    }
+    await reading.run(
+      async () => {
+        const devices: Devices = {};
+        for (const d of await getDevices()) {
+          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+          const { data: _data, ...device } = d;
+          devices[device.id] = device;
+        }
+        return devices;
+      },
+      (devices) => set({ devices, loading: false }),
+      (err) => set({ loading: false, error: apiErrorText(err) }),
+    );
   },
 
   addDevice: (device) => {
-    set((state) => ({ devices: { ...state.devices, [device.id]: device } }));
+    apply(`device:${device.id}`, (devices) => ({ ...devices, [device.id]: device }));
   },
 
   removeDevice: (deviceId) => {
-    set((state) => {
+    apply(`device:${deviceId}`, (devices) => {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { [deviceId]: _removed, ...devices } = state.devices;
-      return { devices };
+      const { [deviceId]: _removed, ...rest } = devices;
+      return rest;
     });
   },
 
   updateDeviceStatus: (deviceId, status) => {
-    set((state) => {
-      const device = state.devices[deviceId];
-      if (!device) return state;
-      const now = new Date().toISOString();
-      return {
-        devices: {
-          ...state.devices,
-          [deviceId]: { ...device, status, lastSeen: now, updatedAt: now },
-        },
-      };
-    });
+    const now = new Date().toISOString();
+    // A device that goes offline was not heard: its last seen stays.
+    const seen = status === "offline" ? {} : { lastSeen: now };
+    update("status", deviceId, { status, ...seen, updatedAt: now });
   },
 
   updateDeviceHeartbeat: (deviceId, timestamp) => {
-    set((state) => {
-      const device = state.devices[deviceId];
-      if (!device) return state;
-      return {
-        devices: { ...state.devices, [deviceId]: { ...device, lastSeen: timestamp } },
-      };
-    });
+    update("seen", deviceId, { lastSeen: timestamp });
   },
 
   updateDeviceName: async (deviceId, name) => {

@@ -45,7 +45,6 @@ fn commands(
                 .orders()
                 .take(rig.now)
                 .expect("the order is queued");
-            rig.home.orders().done();
             Ok(queued.request.commands.iter().map(|c| c.command).collect())
         }
         Reply::Whole(response) => {
@@ -465,6 +464,37 @@ fn an_order_goes_to_two_devices_in_parallel_and_succeeds_when_one_answers() {
 }
 
 #[test]
+fn eight_devices_that_answer_at_once_have_each_their_order_once() {
+    // Each says that it took the order and reports its state, and the radio tells something more,
+    // while the next orders are sent: three callbacks an order, more than the radio's queue holds.
+    let devices = 0..8u8;
+    let mut h = paired(
+        devices
+            .clone()
+            .map(|n| relay(0x70 + n, 0x2001 + u16::from(n)))
+            .collect(),
+    );
+    h.ncp.borrow_mut().callback_first = true;
+    let home = Home::new(T0);
+    let queue = home.orders().clone();
+    let mut runner = OrderRunner::new();
+    let commands = devices.map(|n| to(0x70 + n, None, Command::On)).collect();
+    let wait = queue
+        .push_waited(request(commands), T0 + h.clock.get())
+        .unwrap();
+    let start = h.clock.get();
+    while !queue.is_empty() && h.clock.get() < start + 13_000 {
+        run(&mut h.radio, &mut runner, &queue, &h.clock, 1);
+    }
+    assert_eq!(wait.wait(std::time::Duration::from_millis(1)), Ok(()));
+    let took = h.clock.get() - start;
+    assert!(took < 1_000, "{took} ms: an answer was lost");
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 13_000);
+    let sent = command_sends(&h);
+    assert_eq!(sent.len(), 8, "none is sent again");
+}
+
+#[test]
 fn nobody_answering_is_a_502_text_after_one_retry_and_the_last_failure_wins() {
     let mut h = paired(vec![relay(0x7A, 0x2001), relay(0x7B, 0x2002)]);
     h.ncp.borrow_mut().devices[0].silent = true;
@@ -635,7 +665,6 @@ fn a_third_order_over_the_route_is_a_503_busy_and_the_queue_frees_as_orders_are_
     assert_eq!(response.body.as_deref(), Some(r#"{"error":"Busy"}"#));
     // One taken and done: there is room again.
     assert!(rig.home.orders().take(rig.now).is_some());
-    rig.home.orders().done();
     assert!(matches!(ask(&mut rig), Reply::Order(_)));
 }
 
@@ -873,7 +902,6 @@ fn tagged(tag: &str) -> OrderRequest {
 fn drained(queue: &OrderQueue, now: u64) -> Vec<String> {
     std::iter::from_fn(|| {
         let queued = queue.take(now)?;
-        queue.done();
         Some(queued.request.alias)
     })
     .collect()
@@ -913,46 +941,47 @@ fn the_thirty_third_order_of_the_core_is_dropped_and_the_api_is_not_affected() {
     // One taken: the core has room again once it is sent (the API's go first).
     let first = queue.take(T0).unwrap();
     assert_eq!(first.request.alias, "h1");
-    queue.done();
+    drop(first);
     let second = queue.take(T0).unwrap();
     assert_eq!(second.request.alias, "h2");
-    queue.done();
+    drop(second);
     let third = queue.take(T0).unwrap();
     assert_eq!(third.request.alias, "u0");
-    queue.done();
+    drop(third);
     queue.push_unattended(tagged("u32"), T0).unwrap();
 }
 
 #[test]
 fn an_order_of_the_api_arriving_while_a_core_order_is_sent_goes_before_the_next_core_order() {
-    let mut h = paired(vec![relay(0x7A, 0x2001), relay(0x7B, 0x2002)]);
+    let mut h = paired(vec![relay(0x7B, 0x2002)]);
 
     let home = Home::new(T0);
     let queue = home.orders().clone();
     let mut runner = OrderRunner::new();
     let now = || T0 + h.clock.get();
-    // A core order is being sent, another one waits.
+    // A core order is being sent, another one to the same device (its other output) waits.
     queue
-        .push_unattended(request(vec![to(0x7A, None, Command::On)]), now())
+        .push_unattended(request(vec![to(0x7B, None, Command::On)]), now())
         .unwrap();
-    queue
-        .push_unattended(request(vec![to(0x7B, None, Command::Off)]), now())
-        .unwrap();
+    let next = OrderRequest {
+        alias: "other".to_string(),
+        ..request(vec![DeviceCommand {
+            endpoint: 2,
+            ..to(0x7B, None, Command::Off)
+        }])
+    };
+    queue.push_unattended(next, now()).unwrap();
     runner.step(&mut h.radio, &queue, now());
     assert!(runner.busy());
     // An order of the API arrives meanwhile.
     let wait = queue
-        .push_waited(request(vec![to(0x7B, None, Command::On)]), now())
+        .push_waited(request(vec![to(0x7B, None, Command::Toggle)]), now())
         .unwrap();
     run(&mut h.radio, &mut runner, &queue, &h.clock, 13_000);
     assert_eq!(wait.wait(std::time::Duration::from_millis(1)), Ok(()));
-    // The relay B got the API's `On` first, then the core's `Off`.
-    let to_b: Vec<u8> = command_sends(&h)
-        .iter()
-        .filter(|m| m.destination == 0x2002)
-        .map(|m| m.message[2])
-        .collect();
-    assert_eq!(to_b, [0x01, 0x00]);
+    // The relay got the API's `Toggle` first, then the core's `Off`.
+    let to_b: Vec<u8> = command_sends(&h).iter().map(|m| m.message[2]).collect();
+    assert_eq!(to_b, [0x01, 0x02, 0x00]);
     assert!(queue.is_empty());
 }
 
@@ -1364,7 +1393,7 @@ fn a_colour_order_is_sent_to_a_bulb_that_is_off_and_the_simulated_bulb_applies_i
         "{measures:?}"
     );
     assert!(
-        measures.contains(&("light_state", Measured::Bool(false))),
+        measures.contains(&("on_off_state", Measured::Bool(false))),
         "{measures:?}"
     );
 }
@@ -2177,8 +2206,13 @@ fn a_speed_order_is_one_request_against_the_bounds_of_the_api_and_of_the_core() 
         "the third API order is busy"
     );
     assert_eq!(queue.len(), 2, "one request each, not one per step");
-    for _ in 0..solite_core::orders::MAX_UNATTENDED {
-        queue.push_unattended(ordered(), T0).unwrap();
+    // One per ventilation: a second order of the same one replaces the first.
+    let of = |n: usize| OrderRequest {
+        equipment: solite_core::devices::Id::from_random([u8::try_from(n).unwrap(); 16]),
+        ..ordered()
+    };
+    for n in 0..solite_core::orders::MAX_UNATTENDED {
+        queue.push_unattended(of(n), T0).unwrap();
     }
     assert!(queue.push_unattended(ordered(), T0).is_err());
 }
@@ -2233,7 +2267,8 @@ fn the_api_order_overtakes_a_waiting_order_of_the_core_and_two_speed_orders_neve
     v.run(3_000);
     assert_eq!(first.wait(WAIT), Ok(()));
     assert_eq!(second.wait(WAIT), Ok(()));
-    // Order 1's steps, order 2's steps (`high` off, `low` off), then the mode's `low` on.
+    // Order 1's steps, then order 2's (`high` off, `low` off). The mode's `low` on came before the
+    // second `off` of a person, which goes first: it is not sent, it would undo it.
     assert_eq!(
         v.sends(),
         [
@@ -2241,7 +2276,6 @@ fn the_api_order_overtakes_a_waiting_order_of_the_core_and_two_speed_orders_neve
             (0x2002, true),
             (0x2002, false),
             (0x2001, false),
-            (0x2001, true)
         ]
     );
 }
@@ -2362,7 +2396,6 @@ fn targets(rig: &mut Rig, equipment: &str, body: &str) -> Vec<(u8, Command)> {
     );
     assert!(matches!(reply, Reply::Order(_)), "{reply:?}");
     let queued = rig.home.orders().take(rig.now).expect("queued");
-    rig.home.orders().done();
     queued
         .request
         .commands
@@ -2523,4 +2556,321 @@ fn switching_the_second_output_of_a_simulated_duo_through_the_api_changes_state_
     let sent = command_sends(&h);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].destination_endpoint, 2);
+}
+
+// ---- One silent device and the others (audit 2026-12-29) ----
+
+/// How many commands went to this node address.
+fn sends_to(h: &Harness, nwk: u16) -> usize {
+    command_sends(h)
+        .iter()
+        .filter(|m| m.destination == nwk)
+        .count()
+}
+
+/// The commands sent to this node address, in order (0 off, 1 on).
+fn commands_to(h: &Harness, nwk: u16) -> Vec<u8> {
+    command_sends(h)
+        .iter()
+        .filter(|m| m.destination == nwk)
+        .map(|m| m.message[2])
+        .collect()
+}
+
+/// `count` paired relays 0x10, 0x11... at the addresses 0x2010, 0x2011...
+fn many(count: u8) -> Harness {
+    paired(
+        (0..count)
+            .map(|n| relay(0x10 + n, 0x2010 + u16::from(n)))
+            .collect(),
+    )
+}
+
+fn alias(n: u8) -> String {
+    format!("state_{n}")
+}
+
+/// An order of its own alias for the relay `0x10 + n` of `many`.
+fn order_for(n: u8, command: Command) -> OrderRequest {
+    OrderRequest {
+        alias: alias(n),
+        ..request(vec![to(0x10 + n, None, command)])
+    }
+}
+
+#[test]
+fn a_silent_device_loses_and_delays_no_order_to_the_devices_behind_it() {
+    let mut h = many(3);
+    h.ncp.borrow_mut().devices[0].silent = true;
+    let queue = Home::new(T0).orders().clone();
+    let mut runner = OrderRunner::new();
+    for n in 0..3 {
+        queue
+            .push_unattended(order_for(n, Command::Off), T0 + h.clock.get())
+            .unwrap();
+    }
+    // The two others are served at once, the silent one still waited for.
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 1_000);
+    assert_eq!((sends_to(&h, 0x2011), sends_to(&h, 0x2012)), (1, 1));
+    assert!(runner.busy(), "the silent one is still waited for");
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 30_000);
+    assert_eq!(sends_to(&h, 0x2010), 2, "one retry, no more");
+    assert_eq!((sends_to(&h, 0x2011), sends_to(&h, 0x2012)), (1, 1));
+    assert!(queue.is_empty() && !runner.busy());
+}
+
+#[test]
+fn thirty_two_orders_with_fifteen_silent_devices_reach_every_other_device_once() {
+    let mut h = many(32);
+    for n in 0..15 {
+        h.ncp.borrow_mut().devices[n].silent = true;
+    }
+    let queue = Home::new(T0).orders().clone();
+    let mut runner = OrderRunner::new();
+    let start = T0 + h.clock.get();
+    // The silent ones first: the worst order.
+    for n in 0..32 {
+        queue
+            .push_unattended(order_for(n, Command::On), start)
+            .unwrap();
+    }
+    // Six at a time, 12 s each: the seventeen others are done in the third round.
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 40_000);
+    for n in 15..32u16 {
+        assert_eq!(sends_to(&h, 0x2010 + n), 1, "relay {n}");
+    }
+    for n in 0..15u16 {
+        assert_eq!(sends_to(&h, 0x2010 + n), 2, "silent relay {n}");
+    }
+    assert!(queue.is_empty() && !runner.busy());
+}
+
+#[test]
+fn an_order_of_the_api_is_sent_at_once_while_eight_silent_devices_are_waited_for() {
+    let mut h = many(9);
+    for n in 0..8 {
+        h.ncp.borrow_mut().devices[n].silent = true;
+    }
+    let queue = Home::new(T0).orders().clone();
+    let mut runner = OrderRunner::new();
+    for n in 0..8 {
+        queue
+            .push_unattended(order_for(n, Command::On), T0 + h.clock.get())
+            .unwrap();
+    }
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 1_000);
+    let wait = queue
+        .push_waited(order_for(8, Command::On), T0 + h.clock.get())
+        .unwrap();
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 1_000);
+    assert_eq!(wait.wait(WAIT), Ok(()));
+    assert_eq!(sends_to(&h, 0x2018), 1);
+}
+
+#[test]
+fn two_orders_to_one_device_keep_their_order_and_the_second_waits_for_the_first() {
+    let mut h = many(2);
+    h.ncp.borrow_mut().devices[0].silent = true;
+    let queue = Home::new(T0).orders().clone();
+    let mut runner = OrderRunner::new();
+    let now = T0 + h.clock.get();
+    // Two aliases of one device: the second order does not replace the first.
+    let second = OrderRequest {
+        alias: "other".to_string(),
+        ..request(vec![to(0x10, None, Command::Off)])
+    };
+    queue
+        .push_unattended(order_for(0, Command::On), now)
+        .unwrap();
+    queue.push_unattended(second, now).unwrap();
+    queue
+        .push_unattended(order_for(1, Command::On), now)
+        .unwrap();
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 4_000);
+    assert_eq!(commands_to(&h, 0x2010), [1], "the second one waits");
+    assert_eq!(commands_to(&h, 0x2011), [1], "another device does not");
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 30_000);
+    assert_eq!(commands_to(&h, 0x2010), [1, 1, 0, 0]);
+}
+
+#[test]
+fn an_order_nobody_waits_for_has_its_twelve_seconds_from_the_moment_it_is_taken() {
+    let mut h = many(1);
+    let queue = Home::new(T0).orders().clone();
+    let mut runner = OrderRunner::new();
+    let early = T0 + h.clock.get();
+    queue
+        .push_unattended(order_for(0, Command::On), early)
+        .unwrap();
+    // The radio starts a minute after the recipes gave their first orders.
+    h.clock.set(h.clock.get() + 60_000);
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 1_000);
+    assert_eq!(sends_to(&h, 0x2010), 1);
+}
+
+#[test]
+fn an_older_order_of_the_core_never_lands_after_a_newer_one_of_the_same_alias() {
+    let mut h = many(2);
+    h.ncp.borrow_mut().devices[1].silent = true;
+    let queue = Home::new(T0).orders().clone();
+    let mut runner = OrderRunner::new();
+    // The lamp is busy with another order: the recipe's OFF waits behind it.
+    let other = OrderRequest {
+        alias: "other".to_string(),
+        ..request(vec![to(0x11, None, Command::On)])
+    };
+    queue.push_unattended(other, T0 + h.clock.get()).unwrap();
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 1_000);
+    queue
+        .push_unattended(order_for(1, Command::Off), T0 + h.clock.get())
+        .unwrap();
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 1_000);
+    let wait = queue
+        .push_waited(order_for(1, Command::On), T0 + h.clock.get())
+        .unwrap();
+    h.ncp.borrow_mut().devices[1].silent = false;
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 20_000);
+    assert_eq!(wait.wait(WAIT), Ok(()));
+    let sent = commands_to(&h, 0x2011);
+    assert_eq!(sent.last(), Some(&1), "the newest order wins: {sent:?}");
+    assert!(!sent.contains(&0), "the old OFF is not sent: {sent:?}");
+    assert!(queue.is_empty());
+}
+
+/// What the lamp got when an order of a recipe waits behind another one and a person's comes then:
+/// after the first one's `On`.
+fn after_a_persons_order(waiting: Command, person: Command) -> Vec<(u16, u8)> {
+    let mut wire = eui(0x11);
+    wire.reverse();
+    let mut lamp = SimDevice::of_kind(Kind::Dimmer, wire, None, None);
+    lamp.nwk = 0x2011;
+    lamp.auto_join = true;
+    let mut h = paired(vec![lamp]);
+    let queue = Home::new(T0).orders().clone();
+    let mut runner = OrderRunner::new();
+    let on_alias = |alias: &str, command| OrderRequest {
+        alias: alias.to_string(),
+        ..order_for(1, command)
+    };
+    let now = T0 + h.clock.get();
+    queue
+        .push_unattended(on_alias("first", Command::On), now)
+        .unwrap();
+    runner.step(&mut h.radio, &queue, now);
+    queue
+        .push_unattended(on_alias("state", waiting), now)
+        .unwrap();
+    let wait = queue
+        .push_waited(on_alias("brightness", person), now)
+        .unwrap();
+    run(&mut h.radio, &mut runner, &queue, &h.clock, 20_000);
+    assert_eq!(wait.wait(WAIT), Ok(()));
+    assert!(queue.is_empty());
+    let ncp = h.ncp.borrow();
+    let sent = ncp
+        .sent
+        .iter()
+        .filter(|m| m.profile == 0x0104 && m.destination == 0x2011 && m.message[0] & 0x03 == 0x01);
+    sent.map(|m| (m.cluster, m.message[2])).skip(1).collect()
+}
+
+#[test]
+fn a_persons_order_is_not_undone_by_an_older_one_of_a_recipe_on_another_alias() {
+    let level = Command::MoveToLevel(200);
+    let sent = after_a_persons_order(Command::Off, level);
+    assert!(!sent.contains(&(0x0006, 0)), "the old OFF: {sent:?}");
+    assert!(
+        sent.iter().any(|(cluster, _)| *cluster == 0x0008),
+        "{sent:?}"
+    );
+    // One that agrees still goes.
+    let sent = after_a_persons_order(Command::On, level);
+    assert_eq!(sent.last(), Some(&(0x0006, 1)), "{sent:?}");
+}
+
+#[test]
+fn two_waiting_toggles_stay_two() {
+    let queue = OrderQueue::new();
+    let toggle = || request(vec![to(0x7A, None, Command::Toggle)]);
+    queue.push_unattended(toggle(), T0).unwrap();
+    queue.push_unattended(toggle(), T0).unwrap();
+    assert_eq!(queue.unattended_len(), 2);
+    let _wait = queue.push_waited(toggle(), T0).unwrap();
+    assert_eq!(queue.unattended_len(), 2);
+    // A toggle and a state do not replace each other either.
+    let on = request(vec![to(0x7A, None, Command::On)]);
+    queue.push_unattended(on, T0).unwrap();
+    queue.push_unattended(toggle(), T0).unwrap();
+    assert_eq!(queue.unattended_len(), 4);
+}
+
+#[test]
+fn a_direct_order_on_the_other_relay_of_a_ventilation_waits_for_the_first() {
+    let mut v = vent();
+    v.silent(1);
+    // A mode's two orders: `high` off, then `low` on. The relays are never commanded together.
+    for (role, on) in [("high", false), ("low", true)] {
+        let order = on_radio(prepare(&v.rig.home, &v.id, role, &json!(on)).unwrap());
+        v.queue()
+            .push_unattended(order, T0 + v.h.clock.get())
+            .unwrap();
+    }
+    v.run(3_000);
+    assert_eq!(v.sends(), [(0x2002, false)], "`low` waits for `high`");
+    v.answer(0x2002, 0);
+    v.run(1_000);
+    assert_eq!(v.sends(), [(0x2002, false), (0x2001, true)]);
+}
+
+// ---- A radio that fails while the state is read back, or while an order is sent ----
+
+/// A command answered by the relay while the radio is in `mode`: the radio reads the state back in
+/// the same turn.
+fn answered_while(mode: solite_sim::Mode) -> (Harness, OrderRunner, OrderQueue) {
+    let (mut h, mut runner, queue, wait) = silent_relay_with_an_order();
+    run_until(&mut h, &mut runner, &queue, 1_000, |h| {
+        !command_sends(h).is_empty()
+    });
+    let sent = command_sends(&h);
+    h.ncp
+        .borrow_mut()
+        .inject(0x2001, 0x0104, 0x0006, 1, &default_response(&sent[0], 0));
+    h.ncp.borrow_mut().mode = mode;
+    h.radio
+        .poll_pairing()
+        .expect("a state that cannot be read back ends nothing");
+    runner.step(&mut h.radio, &queue, T0 + h.clock.get());
+    assert_eq!(wait.wait(WAIT), Ok(()), "the device took the order");
+    (h, runner, queue)
+}
+
+#[test]
+fn a_state_the_radio_cannot_read_back_after_an_order_does_not_end_the_loop() {
+    let (mut h, _, _) = answered_while(solite_sim::Mode::MuteOnCommands);
+    h.ncp.borrow_mut().mode = solite_sim::Mode::Normal;
+    h.radio.poll_pairing().expect("the link is alive");
+}
+
+#[test]
+fn a_link_lost_while_the_state_is_read_back_is_the_error_of_the_next_poll() {
+    let (mut h, _, _) = answered_while(solite_sim::Mode::DeafToCommands);
+    let error = h.radio.poll_pairing().unwrap_err();
+    assert_eq!(error.to_string(), "link lost");
+}
+
+#[test]
+fn a_link_lost_while_an_order_is_sent_is_the_error_of_the_next_poll() {
+    let mut h = many(1);
+    let queue = Home::new(T0).orders().clone();
+    let mut runner = OrderRunner::new();
+    queue
+        .push_unattended(order_for(0, Command::On), T0 + h.clock.get())
+        .unwrap();
+    h.ncp.borrow_mut().mode = solite_sim::Mode::DeafToCommands;
+    runner.step(&mut h.radio, &queue, T0 + h.clock.get());
+    h.radio.poll_pairing().expect("the order has the failure");
+    assert!(
+        h.radio.poll_pairing().is_err(),
+        "a dead radio is not silent"
+    );
 }

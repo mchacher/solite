@@ -85,7 +85,7 @@ describe("the four types of spec 091 (block A)", () => {
 
   it("fits a device with an energy or a power data to a meter, any device to an appliance", () => {
     const plug = deviceWithData("p", "Plug", [
-      ["state", "light_state", "boolean"],
+      ["state", "on_off_state", "boolean"],
       ["power", "power"],
       ["energy", "energy"],
     ]);
@@ -136,8 +136,8 @@ describe("the ventilation (spec 094)", () => {
       expect(en[`equipments.vmc.${key}`], key).toBeTruthy();
       expect(fr[`equipments.vmc.${key}`], key).toBeTruthy();
     }
-    const relay = deviceWithData("r", "Relay", [["state_l1", "light_state", "boolean"]], {}, [
-      { key: "state_l1", type: "boolean", category: "light_toggle" },
+    const relay = deviceWithData("r", "Relay", [["state_l1", "on_off_state", "boolean"]], {}, [
+      { key: "state_l1", type: "boolean", category: "toggle_power" },
     ]);
     expect(isCompatible("vmc", relay)).toBe(true);
     expect(isCompatible("vmc", fixtures.th01())).toBe(false);

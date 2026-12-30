@@ -31,7 +31,7 @@ use crate::api::{Response, error, failure, json, no_content};
 use crate::devices::Id;
 use crate::engine::LoadMeter;
 use crate::failure::{Failure, Outcome};
-use crate::home::Home;
+use crate::home::{CLOCK_SET_AFTER_MS, Home};
 use crate::orders::Clock as ClockFn;
 
 /// The longest the task sleeps without a doorbell, on the monotonic clock, in milliseconds: a
@@ -307,8 +307,18 @@ impl RecipeTask {
                     },
                 );
                 let result = out.unwrap_or_else(|| Err(RecipeError::recipe("failed")));
+                // Without a clock: whether the instance has a time of day timer, to say so.
+                let unset = wall < CLOCK_SET_AFTER_MS && result.is_ok();
+                let timed = unset && {
+                    let host = LockedHost::new(home, id, &call.names, &ctx, None);
+                    let deadline = self.ask(call.provider, &host, |recipe, host| {
+                        recipe.next_deadline(host, call.handle)
+                    });
+                    matches!(deadline, Some(Deadline::At { wall: Some(_), .. }))
+                };
                 self.locked(home, |h| {
-                    h.engine().apply_start(
+                    let engine = h.engine();
+                    let applied = engine.apply_start(
                         id,
                         Some(&call),
                         result,
@@ -317,7 +327,11 @@ impl RecipeTask {
                         mono,
                         failed,
                         tell_error,
-                    )
+                    );
+                    if unset && applied.is_ok() {
+                        engine.note_no_clock(id, timed, wall);
+                    }
+                    applied
                 })
             }
         }

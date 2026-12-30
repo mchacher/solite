@@ -146,7 +146,7 @@ fn equipments_are_made_from_devices_with_the_keys_as_aliases() {
     );
     assert_eq!(status, 201, "{light}");
     assert_eq!(aliases(&light["dataBindings"]), ["state"]);
-    assert_eq!(light["dataBindings"][0]["category"], "light_state");
+    assert_eq!(light["dataBindings"][0]["category"], "on_off_state");
     assert_eq!(aliases(&light["orderBindings"]), ["state"]);
     let (status, sensor) = rig.post(
         "/api/v1/equipments",

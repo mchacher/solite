@@ -5,7 +5,7 @@
   ],
   "events": [
     { "at": "2s", "device": "plug", "do": "join" },
-    {"at": "30s", "device": "plug", "do": "report", "light_state": "on", "power": 120.5, "current": 0.52, "voltage": 230.4, "power_factor": 0.98, "energy": 12.34},
+    {"at": "30s", "device": "plug", "do": "report", "on_off_state": "on", "power": 120.5, "current": 0.52, "voltage": 230.4, "power_factor": 0.98, "energy": 12.34},
     {"at": "5m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.35},
     {"at": "10m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.36},
     {"at": "15m", "device": "plug", "do": "report", "power": 120.5, "current": 0.52, "energy": 12.37},

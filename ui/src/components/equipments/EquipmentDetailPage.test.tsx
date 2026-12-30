@@ -132,7 +132,7 @@ function boundLight(extra: Partial<EquipmentWithDetails> = {}): EquipmentWithDet
   return {
     ...base,
     dataBindings: [
-      dataBinding("state", "light_state", false, {
+      dataBinding("state", "on_off_state", false, {
         id: "db-state",
         equipmentId: "l",
         deviceId: "zb",
@@ -232,7 +232,7 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     expect(screen.getByRole("heading", { level: 3, name: "Controls" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
     openRow(/Bindings/);
-    expect(screen.getByText("(gate_state)")).toBeTruthy();
+    expect(screen.getByText("(opening_state)")).toBeTruthy();
     // The virtual binding cannot be removed: one remove button for the one real binding at most.
     expect(screen.getAllByTestId("data-binding")[0].querySelector("button")).toBeNull();
   });
@@ -261,7 +261,7 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
     setup([poolCover("pc", "Cover", "garage", 40)]);
     expect(screen.getByTitle("Open")).toBeTruthy();
     openRow(/Bindings/);
-    expect(screen.getByText("(cover_state)")).toBeTruthy();
+    expect(screen.getByText("(opening_state)")).toBeTruthy();
   });
 
   it("shows a sensor's values, also when disabled", () => {
@@ -488,7 +488,7 @@ describe("EquipmentDetailPage (spec 030, R3)", () => {
       openRow(/Bindings/);
       const data = screen.getByTestId("data-binding");
       expect(data.textContent).toContain("state");
-      expect(data.textContent).toContain("(light_state)");
+      expect(data.textContent).toContain("(on_off_state)");
       expect(data.textContent).toContain("ZBMINIR2");
       expect(screen.getByTestId("order-binding").textContent).toContain("(enum)");
       cleanup();

@@ -57,6 +57,17 @@ impl Server {
     }
 
     fn send(&self, method: &str, path: &str, authorization: Option<&str>, body: &[u8]) -> Reply {
+        self.send_at(T0, method, path, authorization, body)
+    }
+
+    fn send_at(
+        &self,
+        now: u64,
+        method: &str,
+        path: &str,
+        authorization: Option<&str>,
+        body: &[u8],
+    ) -> Reply {
         let mut random = |buffer: &mut [u8]| (self.random.lock().unwrap())(buffer);
         handle_guarded(
             &self.home,
@@ -71,7 +82,7 @@ impl Server {
                 content_length: Some(body.len() as u64),
                 body,
             },
-            T0,
+            now,
             &mut random,
         )
     }
@@ -166,6 +177,22 @@ fn with_a_token_the_health_adds_the_integration_the_device_counts_and_the_versio
             "version"
         ]
     );
+}
+
+#[test]
+fn while_the_clock_is_not_set_the_health_says_so_to_a_signed_in_caller_only() {
+    let server = Server::new(true);
+    let (_, body) = server.health(Some(&server.bearer()));
+    assert!(body.get("clockSet").is_none(), "{body}");
+    // The box before any time server answered: 1970. The token is opened then.
+    let body = br#"{"username":"admin","password":"correct horse battery"}"#;
+    let (status, login) = whole(server.send_at(1000, "POST", "/api/v1/auth/login", None, body));
+    assert_eq!(status, 200, "{login}");
+    let bearer = format!("Bearer {}", login["accessToken"].as_str().unwrap());
+    let (_, body) = whole(server.send_at(2000, "GET", HEALTH, Some(&bearer), b""));
+    assert_eq!(body["clockSet"], false, "{body}");
+    let (_, body) = whole(server.send_at(2000, "GET", HEALTH, None, b""));
+    liveness_only(&body);
 }
 
 #[test]

@@ -205,7 +205,7 @@ pub fn read(known: &Known, measures: &[Measure], has_contact: bool) -> Vec<Measu
                 Action::Off => action("long"),
                 _ => *m,
             }),
-            (Reading::LumiContact, "light_state", Value::Bool(on)) if has_contact => {
+            (Reading::LumiContact, "on_off_state", Value::Bool(on)) if has_contact => {
                 out.push(measure("alarm", Value::Bool(on), ""));
             }
             (Reading::LumiMotion, "motion", Value::Bool(false)) => {}
@@ -223,7 +223,7 @@ pub fn read(known: &Known, measures: &[Measure], has_contact: bool) -> Vec<Measu
                     motion_added = true;
                 }
             }
-            (Reading::LumiButton, "light_state", Value::Bool(on)) => {
+            (Reading::LumiButton, "on_off_state", Value::Bool(on)) => {
                 if on {
                     out.push(action("single"));
                 }

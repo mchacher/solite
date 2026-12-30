@@ -889,7 +889,7 @@ PY
 )
 
 # on, off or unknown: the light of an equipment (the file $1 holds its JSON): a data of category
-# `light_state` first, else the alias `state`, as the script reads it.
+# `on_off_state` first, else the alias `state`, as the script reads it.
 LIGHT_PY=$(cat <<'PY'
 import sys, json
 try:
@@ -898,7 +898,7 @@ except (OSError, ValueError):
     print("unknown")
     sys.exit(0)
 bindings = equipment.get("dataBindings") or []
-chosen = [b for b in bindings if b.get("category") == "light_state"] or [b for b in bindings if b.get("alias") == "state"]
+chosen = [b for b in bindings if b.get("category") == "on_off_state"] or [b for b in bindings if b.get("alias") == "state"]
 if not chosen:
     print("unknown")
 else:
@@ -907,7 +907,7 @@ else:
 PY
 )
 
-light_state() {
+on_off_state() {
   http GET "/equipments/$1" -H "@$AUTH_FILE"
   if [ "$CODE" != 200 ]; then printf unknown; return; fi
   python3 -c "$LIGHT_PY" "$TMP/body"
@@ -949,7 +949,7 @@ wait_light() {
   _want=$1 _max=$2
   _t=0
   while :; do
-    [ "$(light_state "$LIGHT")" != "$_want" ] || return 0
+    [ "$(on_off_state "$LIGHT")" != "$_want" ] || return 0
     [ "$_t" -lt "$_max" ] || return 1
     sleep "${SOLITE_SESSION_SCRIPT_POLL:-1}"
     _t=$((_t + ${SOLITE_SESSION_SCRIPT_POLL:-1}))

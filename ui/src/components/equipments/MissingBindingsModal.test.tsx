@@ -34,7 +34,7 @@ function setup(routes: Parameters<typeof mockApi>[0] = {}, bound = true) {
   const onAdded = vi.fn();
   const data = bound
     ? [
-        dataBinding("state", "light_state", true, {
+        dataBinding("state", "on_off_state", true, {
           deviceId: "bulb",
           deviceDataId: "bulb-state",
         }),

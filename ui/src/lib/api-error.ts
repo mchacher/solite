@@ -97,3 +97,11 @@ export function apiErrorText(err: unknown, t: TFunction = i18n.t.bind(i18n)): st
   const { title, message } = apiErrorMessage(err, t);
   return message || title;
 }
+
+/** A refused order, as the box says it (it answers with a reason Sowel's engine has not); the
+ *  translated text of Sowel's helper when no answer came. */
+export function refusalText(err: unknown): string {
+  return err instanceof ApiError && err.fromServer && err.status !== 0 && err.message
+    ? err.message
+    : apiErrorText(err);
+}

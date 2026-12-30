@@ -1,5 +1,5 @@
 //! The box announces itself on the network (spec 102, increment 110b of spec 110): the mDNS
-//! service `_solite._tcp` on port 80 through ESP-IDF's `mdns` managed component, with the box's
+//! service `_solite._tcp` on port 80 through ESP-IDF's `mdns` component (vendored, `vendor/mdns`), with the box's
 //! name as host name (`solite-<6 hex>.local` resolves) and instance, and the TXT Sowel's attach
 //! form reads (`name`, `version`, `attached`). The serving loop (`serving::run`) starts it once
 //! the box has an address and its server, on whichever link is up, and keeps `attached` in step

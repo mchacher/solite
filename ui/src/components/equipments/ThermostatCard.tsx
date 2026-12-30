@@ -1,6 +1,7 @@
 // Ported from Sowel ui/src/components/equipments/ThermostatCard.tsx (Sowel commit 5da84dc1, UI
 // 1.87.0). Cuts (spec 069, decision D96): the full-size card and its mode selector and extras (the
-// box shows the compact row only), and the power button (`toggle_power` is not served, spec 051).
+// box shows the compact row only), and the power button (the card has none; a thermostat's own
+// on/off is switched from its dashboard tile and the room's heating).
 // What is kept: the inside temperature reading, the setpoint stepper and its commit pause.
 import { useTranslation } from "react-i18next";
 import { Thermometer } from "lucide-react";

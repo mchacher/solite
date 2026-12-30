@@ -104,6 +104,13 @@ impl TopicSet {
     }
 }
 
+/// True for Sowel's `{"type":"ping"}`: a page that woke up checking that its socket is alive.
+pub fn is_ping(text: &str) -> bool {
+    !crate::api::json_too_deep(text.as_bytes())
+        && serde_json::from_str::<Value>(text)
+            .is_ok_and(|message| message.get("type").and_then(Value::as_str) == Some("ping"))
+}
+
 /// The topics of a client message: `{"type":"subscribe","topics":[...]}` gives the set (replacing
 /// the client's), `system` always in it, unknown names and entries that are not strings ignored.
 /// Anything else (text that is not JSON, another `type`, `topics` not an array) is `None`: the

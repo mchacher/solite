@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { MobileDrawer, Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
 import { SafeModeBanner } from "./components/layout/SafeModeBanner";
+import { ClockBanner } from "./components/layout/ClockBanner";
+import { OrderNotice } from "./components/layout/OrderNotice";
 import { TopBarFrame } from "./components/layout/TopBarFrame";
 import { NoRoomState, ZoneLoading, ZoneNotFound, ZonePage } from "./components/home/ZonePage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -161,6 +163,7 @@ function Home() {
           <TopBar onMenu={() => setMenuOpen(true)} zoneId={zone?.id ?? null} page={page} />
         </TopBarFrame>
         <SafeModeBanner />
+        <ClockBanner />
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0">
           {error && <p className="text-body text-error">{error}</p>}
           {/* A page that fails to render shows its error here, the navigation stays usable; another
@@ -241,6 +244,7 @@ function Home() {
           </ErrorBoundary>
         </main>
       </div>
+      <OrderNotice />
     </div>
   );
 }

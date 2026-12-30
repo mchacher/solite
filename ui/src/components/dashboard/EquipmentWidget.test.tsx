@@ -572,17 +572,19 @@ describe("a ventilation tile (spec 094)", () => {
     ]);
   });
 
-  it("an offline ventilation keeps its tile and its last speed", () => {
+  it("an offline ventilation shows the offline tile, no speed", () => {
     show(vmc("vm", "Ventilation", "z", true, false, { status: "offline" }));
-    expect(screen.getAllByText("V1").length).toBe(2);
+    expect(screen.queryByText("V1")).toBeNull();
+    expect(screen.getByText("Disconnected")).toBeTruthy();
   });
 });
 
 describe("an offline equipment", () => {
-  it("keeps its tile and its last values, as Sowel's tile (no distinct offline look)", () => {
+  it("shows the badge and no last value, as Sowel's offline tile", () => {
     const { container } = show(sensor("s", "Climate", "z", { status: "offline" }));
     expect(screen.getByText("Climate")).toBeTruthy();
-    expect(flat(container.textContent)).toContain("12.6");
+    expect(screen.getByText("Disconnected")).toBeTruthy();
+    expect(flat(container.textContent)).not.toContain("12.6");
   });
 });
 
@@ -611,5 +613,17 @@ describe("the tile's title", () => {
       />,
     );
     expect(screen.getByText("Kitchen")).toBeTruthy();
+  });
+});
+
+// Spec 126: a thermostat with its own on/off, its order under `power` and its reading under `state`.
+describe("a thermostat that is on", () => {
+  it("offers Turn off and sends the power off", () => {
+    const on = thermostat("th", "Heating", "z");
+    on.dataBindings.push(dataBinding("state", "on_off_state", true, { equipmentId: "th" }));
+    on.orderBindings.push(orderBinding("th", "power", "boolean", { category: "toggle_power" }));
+    const { execute } = show(on);
+    fireEvent.click(screen.getByTitle("Turn off"));
+    expect(execute).toHaveBeenCalledWith("th", "power", false);
   });
 });

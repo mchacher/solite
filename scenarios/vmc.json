@@ -7,7 +7,7 @@
   "events": [
     {"at": "2s", "device": "relay1", "do": "join"},
     {"at": "5s", "device": "relay2", "do": "join"},
-    {"at": "30s", "device": "relay1", "do": "report", "light_state": "off"},
-    {"at": "30s", "device": "relay2", "do": "report", "light_state": "off"}
+    {"at": "30s", "device": "relay1", "do": "report", "on_off_state": "off"},
+    {"at": "30s", "device": "relay2", "do": "report", "on_off_state": "off"}
   ]
 }

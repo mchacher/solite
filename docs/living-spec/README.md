@@ -113,7 +113,9 @@ Each of the three programs starts and says which tool it is, with its version:
   carries the readings of its write, so an older release reads a whole home). A power cut loses at
   most the definitions of those last 2 seconds (and one loop turn), the devices' state changes of
   the last 10 minutes, their measures and last-seen times of the last 60 minutes (they come back
-  with the devices' next reports) and the recipes' state and logs of the last 60 minutes, and moves at most the last 30 minutes of a
+  with the devices' next reports) and the recipes' state and logs of the last 60 minutes (a timer or
+  a running window that started or ended is written within about 2 seconds, see "Its state and log
+  across a restart"), and moves at most the last 30 minutes of a
   meter's Wh into the hour or day current at its next report (never a Wh lost, see "Counts
   energy") (decisions D40, D113, D121). On the box (spec 089, D116), the readings (`device-values.json`) and the
   recipes' state (`recipe-state.json`) are not files of their own: each is kept in two slots of
@@ -151,7 +153,7 @@ Each of the three programs starts and says which tool it is, with its version:
   start from that moment (the saver started in 1970), so a boot writes no `device-values.json` for
   its readings alone.
   Every firmware image logs `flash: <n> writes since boot` after each write to `/data` (a save of a
-  file, whatever its size, a removal, a rename, the boot marker's write and removal; counted once
+  file, whatever its size, a removal, a rename; counted once
   attempted, even when it fails; a 32-bit count that stops at its maximum); after a save of a file
   the line names the file, the save's time and where it went: `flash: <n> writes since boot (<file>,
   <ms> ms: write <a>, sync <b>, names <c>)`, the content written, the file's sync and the renames and
@@ -243,8 +245,8 @@ The box has one network link, Wi-Fi or Ethernet, set by `auto`, `wifi` or `ether
 `{"link": "auto"}`, values in lowercase, other fields ignored). `auto` is the default, and the
 setting a missing, empty, over-long (more than 256 bytes), invalid or unknown one falls back to,
 with a one-line reason for the log, for example `network: setting unknown "WiFi", auto`. With
-`auto`, a cable at boot means Ethernet, else Wi-Fi; `wifi` and `ethernet` hold whatever the
-cable says. The choice is made once and holds until the next start (no switch between links while
+`auto`, a cable at boot means Ethernet, else Wi-Fi, except on an installed box that has only its
+cable (below), always on Ethernet; `wifi` and `ethernet` hold whatever the cable says. The choice is made once and holds until the next start (no switch between links while
 running). The core makes this choice (`solite_core::network`); the other images start no link.
 
 - **The cable test** (radio image, spec 109). With `auto`, the box powers the Ethernet PHY (GPIO5
@@ -258,6 +260,17 @@ running). The core makes this choice (`solite_core::network`); the other images 
   before the Wi-Fi starts: the two links never run together. The line says it: `network: ethernet (setting auto, cable)`, `network: wifi
   (setting auto, no cable)`, `network: wifi (setting wifi)`, `network: ethernet (setting
   ethernet)`. The safe mode keeps the cable test.
+- **An installed box that has only its cable.** On `auto`, a box with an account and no
+  `/data/wifi.json` runs on Ethernet whatever the cable says at boot: the link is started without a
+  wait (`network: ethernet (setting auto, no Wi-Fi settings: the cable is waited for)`), never
+  stopped, DHCP goes on, and the box is back as soon as its router is, however late after a general
+  power cut. It opens no setup hotspot. The account is read before the link is chosen, from
+  `auth.json` alone; a file that cannot be read or understood counts as an account
+  (`engine::home_installed`). Such a box moves to Wi-Fi with the console's `wifi-set`
+  (`sh scripts/box.sh wifi`, over USB). A `wifi.json` that is there but refused or unreadable does
+  not make such a box: it keeps the cable test, then the Wi-Fi with the hotspot of a power-on, from
+  which a phone repairs it. Only an Ethernet driver that cannot start leaves it to the
+  Wi-Fi, with the hotspot of a power-on.
 - **On Ethernet** the box takes its address by DHCP with its name as host name (`solite-<6 hex>`,
   read from the Wi-Fi station's MAC address: the same name on both links), and serves the
   interface, the API, the live seat, mDNS and the update checks over the cable; its clock is set
@@ -266,17 +279,26 @@ running). The core makes this choice (`solite_core::network`); the other images 
 - **A lost cable.** On Ethernet with the choice `auto` and Wi-Fi settings stored, the link down for
   60 s in a row restarts the box (`ethernet: no link for 60 s, restarting on Wi-Fi`, the
   supervisor's reason `cable-lost`, not counted toward the safe mode); a link back within the 60 s
-  restarts nothing. That restart is not a power-on (no hotspot, no first-account window), and it
-  happens at most once per power-on: until the next power-on, `auto` runs no cable test and stays
-  on Wi-Fi (`network: wifi (setting auto, cable lost since the power-on: Wi-Fi until the next
-  power-on)`). Without Wi-Fi settings, or with the choice `ethernet`, the box waits for the cable.
+  restarts nothing. That restart is not a power-on (no hotspot, no first-account window). From then
+  on `auto` runs no cable test and stays on Wi-Fi (`network: wifi (setting auto, cable lost since
+  the power-on)`), until the next power-on or the try below. Without Wi-Fi settings, or with the choice `ethernet`, the box waits for the cable.
   The 60 s count the link, not the address.
+- **The cable tried again.** On `auto`, a box that a lost cable put on Wi-Fi and that has no address
+  there for 10 minutes in a row (its stored network is gone, as when the router is replaced)
+  restarts once with the cable test (`wifi: no address for 10 min since the cable was lost,
+  restarting to try the cable again`; the reason is `cable-lost`, not counted toward the safe mode).
+  The mark of the lost cable goes; the cable found with an address keeps the box on Ethernet, else
+  it is on Wi-Fi again and the next try comes at least 1 hour after the first, 2 hours after the
+  second, 4 hours after each later one (a day without a try starts these waits again). With no
+  network at all the box restarts at most 17 times in 24 hours: once for the lost cable, then 8
+  tries, each followed, when a cable is there but gives no address, by the restart onto Wi-Fi. A
+  box whose cable was not lost since the power-on never restarts for a silent Wi-Fi.
 - **No address.** On `auto` with Wi-Fi settings stored, a cable that gives no first address within
   60 s of the Ethernet's start counts as lost: the box restarts onto Wi-Fi (`ethernet: no address in
-  60 s, restarting on Wi-Fi`, the reason `cable-lost`, with the same once-per-power-on mark), so a
+  60 s, restarting on Wi-Fi`, the reason `cable-lost`, with the same mark), so a
   box whose first install fell back to the hotspot is not trapped on a cable without DHCP at the
   next power-on. Without Wi-Fi settings, at a first install, see "Joins Wi-Fi from a phone";
-  otherwise (the choice `ethernet`, or outside the first install's window) DHCP is retried and the
+  otherwise (the choice `ethernet`, an installed box that has only its cable, or outside the first install's window) DHCP is retried and the
   box says it once: `ethernet: no address yet after 60 s, DHCP retried`.
 - **On Wi-Fi**, with valid settings in `/data/wifi.json` the box joins that network, and at a
   power-on boot without them, or without joining them within 2 minutes, it opens its setup
@@ -289,15 +311,20 @@ running). The core makes this choice (`solite_core::network`); the other images 
 ### Joins Wi-Fi from a phone
 
 A box with no network, or whose network is gone, gives itself one from a phone, with no computer
-(spec 101, decision D127). The radio image, when the network choice is Wi-Fi, opens its own
+(spec 101, decision D127). One box does not: an installed box on `auto` with no `/data/wifi.json`
+has only its cable, waits for it and opens no hotspot, even unplugged from it (see "Chooses its
+network"). To move it from the cable to Wi-Fi, unplug the network cable, connect the box to a
+computer by USB and run `sh scripts/box.sh wifi` (with the cable left in, the settings are saved but
+the box restarts on Ethernet, and the command ends on an error after 60 s). The radio image, when the network choice is Wi-Fi, opens its own
 **setup hotspot**, an open Wi-Fi network named `Solite-<6 hex>` (the digits of the box's name:
 `solite-ab12cd` gives `Solite-ab12cd`), only inside the 10 minutes after a power-on boot (the first
 account's window; a software restart, a crash or a watchdog never opens it, and a box with no
 usable settings then logs `wifi-setup: no hotspot (not a power-on: unplug the box and plug it back
 in)`):
 
-- **When it opens.** At once (within 5 s of the `network:` line) when `/data/wifi.json` is missing,
-  refused or unreadable; 120 s after the station starts when the stored network has not been joined
+- **When it opens.** At once (within 5 s of the `network:` line) when `/data/wifi.json` is
+  refused or unreadable, or missing (with the choice `auto`, missing counts only on a box with no
+  account: an installed one keeps its cable, see "Chooses its network"); 120 s after the station starts when the stored network has not been joined
   (the router changed, or is slow to come back), for the rest of the 10 minutes, the stored network
   being retried meanwhile (its retries pause while a phone is on the hotspot or a join runs). A box
   that joined its stored network since the boot never opens it afterwards. A box on Ethernet opens
@@ -400,7 +427,10 @@ warns `radio: answered at <baud> baud, RADIO_BAUD is 115200`. No answer at any s
 `radio: no answer at any baud rate (115200, 460800, 921600)`; the engine does not start and the
 box restarts (`radio-silent`, see "Supervises its engine").
 
-A radio error while the engine runs (link lost, an ERROR frame, a driver error) restarts the radio:
+A radio error while the engine runs (link lost, an ERROR frame, a driver error) restarts the radio;
+a link lost while an order, a device's state or a ping was being sent counts too. The orders on the
+way end there (`radio error: stopped before the device answered`) and the next ones go once the radio
+is back; a state that cannot be read back after an order is only logged. On a restart
 what is due is saved, an open pairing phase ends, the reset sequence runs, the speed is probed and
 the network is resumed (never formed, no pairing window). At most 3 restarts in 10 minutes; past
 that the image logs `radio: stopped after 3 restarts in 10 min: <last error>` and restarts the
@@ -494,8 +524,14 @@ or formed on channel 15 with the ESP32's hardware random generator) and, when fo
 is written to `/data/zigbee.json` in the host's format before the next step; a `zigbee.json` of
 another network is kept, renamed `zigbee-<PAN id>.json`. A radio with no network forms the network
 of `/data/zigbee.json` when the file holds one (a restored backup). The file holds the network and
-trust-centre keys in plain text, on a flash that is not encrypted. A marker file, `/data/booting`,
-is written at each boot and removed after 10 minutes of running. Pairing opens for 180 seconds at
+trust-centre keys in plain text, on a flash that is not encrypted. A boot marker is set at each
+boot and cleared after 10 minutes of running. It is kept in the NVS partition, not in `/data`, so
+that it never rewrites the directory that names the home's files; the same partition holds the
+witness that a home exists and that one was lost (see "Protects the home with a password"),
+and nothing else. It is erased
+only when ESP-IDF cannot use it as it is (no free page, or a newer format, at a first flash), and
+that boot opens nothing. A `/data/booting` file left by an older release is removed and not read. When
+the partition cannot be read or written, pairing does not open at boot. Pairing opens for 180 seconds at
 boot only when the reset is a power-on (power, or the USB bridge's reset) and no marker was there:
 a crash, a watchdog, a brown-out or a boot loop opens nothing and logs `pairing: not opened at
 boot (<reason>)`. The window is the home's pairing window; the image then only listens, and shows
@@ -535,18 +571,18 @@ Lumi's structure (the battery voltage of Aqara devices, tag 0x01 of Basic 0xFF01
 0xFCC0 0x00F7, with or without Lumi's manufacturer code 0x115F, shown `0x00158D0001234567 voltage
 2.95 V`; any other manufacturer-specific frame is ignored), and named as
 in Sowel: `temperature` (°C), `humidity` (%), `pressure` (hPa), `luminosity` (lx), `motion`,
-`light_state`, `light_brightness` (%), `light_color_temp` (mired), the parts of a colour
+`on_off_state`, `light_brightness` (%), `light_color_temp` (mired), the parts of a colour
 `color_x`, `color_y` (0 to 1, four decimals), `color_hue` (°), `color_saturation` (%), `battery`
 (%), `voltage` (V, a battery's), `mains_voltage` (V, 1 decimal), `power_factor` (−1 to 1, 2
 decimals), `energy_total` (kWh, 3 decimals), and `alarm`, `tamper` (IAS zone notifications, sent by enrolled alarm
-devices), and `action` (a remote's On/Off, Level and Scenes commands, shown `action toggle`; its output clusters are bound and the `reporting:` line lists it as `action`); booleans are shown `motion true`, `light_state on`. A colour bulb's reporting is set up
+devices), and `action` (a remote's On/Off, Level and Scenes commands, shown `action toggle`; its output clusters are bound and the `reporting:` line lists it as `action`); booleans are shown `motion true`, `on_off_state on`. A colour bulb's reporting is set up
 for its colour temperature and X/Y (`light_color` in the `reporting:` line). The banner and the radio's lines come first, as with `--pair`.
 Invalid values and
 implausible ones (temperature outside −50 to 150 °C, humidity outside 0 to 100 %, a colour
 temperature of 0 or above 1000 mireds, X or Y above `0xFEFF`, a hue or saturation of 255, a mains
 voltage of 0xFFFF or above 500 V, a power factor of 0x80 or beyond ±100) are not shown.
 `--listen` shows what the radio reads, before the model's reading: an Aqara door sensor
-shows `light_state on` when it opens, and its device data (below) say `contact false`; the click
+shows `on_off_state on` when it opens, and its device data (below) say `contact false`; the click
 count and the multistate value of an Aqara mini switch and the raw illuminance of an Aqara motion
 sensor are read but not shown.
 A device is shown by its 64-bit address, or by its network address when the radio does not know
@@ -561,7 +597,10 @@ A paired device becomes a Sowel device (`Device` of Sowel's `types.ts`): `id` (U
 `manufacturer` and `model` as sent, without trailing NULs and surrounding spaces, `ieeeAddress` and `sourceDeviceId` (`0x` + 16 lowercase hex
 digits), `source` and `integrationId` `solite`, `zoneId` (`null`; an API client may set it, nothing reads it), `powerSource` (`mains`,
 `battery` or `unknown`, from the device's announce), `status` (`online`; `offline` after 10
-minutes of silence for a mains device, 25 hours otherwise; `unknown` before any message). As
+minutes of silence for a mains device, 25 hours otherwise; `unknown` before any message; in the
+safe mode, where the radio is stopped, every device heard once is `offline`, whatever the time, and
+so are its equipments: nothing of it is written, and the next normal start gives the status of the
+last message). As
 Zigbee2MQTT's availability does, a mains device silent for 9 minutes is pinged (its Basic
 cluster's ZCL version read), again 30 s later, then every 10 minutes while it stays silent: any
 answer is a message, so a relay that keeps its state (it reports it once an hour at most) stays
@@ -575,7 +614,7 @@ equipment's data), so a device heard during the wait shows the real date and sta
 
 Its data (`DeviceData`), one per measure, are named as Sowel's Zigbee2MQTT plugin names them:
 `temperature` (°C), `humidity` (%), `pressure` (hPa), `illuminance` (luminosity, lx), `occupancy`
-(motion), `state` (light_state), `brightness` (0 to 254), `color_temp` (light_color_temp, mired),
+(motion), `state` (on_off_state), `brightness` (0 to 254), `color_temp` (light_color_temp, mired),
 `color` (light_color, type `json`), `battery` (%), `voltage` (mV, a battery's; V, the mains', see
 below), and for a metering plug `power` (W, Electrical Measurement `0x0B04` ActivePower, else
 Metering `0x0702` InstantaneousDemand; one `power` when a device has both), `energy` (Wh used since
@@ -586,7 +625,7 @@ unit); each with its last `value` and `lastUpdated`. Sowel's names (its Zigbee2M
 `energy` has the category `energy`, `energy_total` and `power_factor` `generic`.
 
 A relay with two outputs or more (see "Pairs a device") has, for the output on endpoint
-`n`, the data `state_l<n>` (light_state) and the order `state_l<n>` (light_toggle, `ON` / `OFF`)
+`n`, the data `state_l<n>` (on_off_state) and the order `state_l<n>` (toggle_power, `ON` / `OFF`)
 instead of `state`, as Sowel's Zigbee2MQTT plugin names a Sonoff MINI DUO's two outputs
 (`state_l1`, `state_l2`); they come before its other data under the bound of 8; each output's
 reports set its own data and each order goes to its own endpoint, and the device's kept endpoint
@@ -627,7 +666,9 @@ gets `action` (category `action`, type `text`): the generic name of the command 
 `off`, `toggle`, `brightness_move_up`, `brightness_move_down`, `brightness_step_up`,
 `brightness_step_down`, `brightness_stop` or `recall_<scene>`; every command is a
 `device.data.updated` event, even the same one twice. The names of a model's own buttons
-are known for the models of the table (below); for any other remote they are not. A shutter (Window Covering `0x0102`) gets `position`
+are known for the models of the table (below); for any other remote they are not. A device with no order (a remote, a sensor) is sent nothing: the
+endpoint its messages come from is followed, and written only with the next change of the
+devices' definitions, so buttons on different endpoints rewrite no file. A shutter (Window Covering `0x0102`) gets `position`
 (shutter_position, %, 100 open, 0 closed: `100 - CurrentPositionLiftPercentage`; a lift above 100
 is dropped), reported at most every 1 s, at least every 300 s, on a change of 1. A thermostat
 (Thermostat `0x0201`) gets `local_temperature` (category temperature, °C: LocalTemperature, 0.01 °C
@@ -638,7 +679,7 @@ change of 0.1 °C for the second. `color` is Zigbee2MQTT's colour object, at mos
 and `saturation` (0 to 100): the colour measures of one message replace their fields once (one
 `device.data.updated`), and a message carrying X/Y and no hue/saturation drops hue and saturation
 (and the reverse), so the object never mixes two colours. Its orders (`DeviceOrder`): `state`
-(light_toggle, `ON` / `OFF`) for an on/off device, `brightness` (set_brightness, 0 to 254) for a
+(toggle_power, `ON` / `OFF`) for an on/off device, `brightness` (set_brightness, 0 to 254) for a
 dimmable one, `color_temp` (set_color_temp, 150 to 500) and `color` (set_color, type `json`) for a
 colour one (every device with the colour cluster, a tunable white bulb included), and for a
 shutter `state` (shutter_move, type `text`: `OPEN`, `CLOSE` or `STOP`, any case; anything else is
@@ -666,8 +707,10 @@ it adds the table's data next to the old ones: a door sensor kept as a light the
 `contact`, both following its reports, and is proposed as a switch while its order is there: delete
 it and pair it again).
 
-A `devices.json` that holds Sowel's names of the on/off reading and order (`on_off_state`,
-`toggle_power`) is read with the box's (`light_state`, `light_toggle`), which it writes and serves.
+The on/off reading of a device is `on_off_state` and the order that switches it `toggle_power`,
+Sowel's names since its 1.109.0, for a lamp, a plug, a valve or a pump alike. `devices.json`, and so a
+backup, holds them under their former names (`light_state`, `light_toggle`), the only ones a box that
+goes back to 0.14 reads; a file with either is read (D158).
 
 The host keeps them in `devices.json` in its data folder (owner-only): a device paired, renamed
 or deleted is written within 2 seconds under `--serve` (a burst of changes gives one write) and at
@@ -804,9 +847,10 @@ and a setup cut short at the cap is abandoned. The route needs the token (decisi
 
 #### Live events
 
-`GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token` (the `Host` and `Origin` checks, 4003, come first, the 5th page client's 1013 after); a session that merely expires later does not close an open socket, but the end of its account's sessions does (a role or `enabled` change, a deletion, a password change: closed with 4001 within a second, as a detach closes Sowel's). The first message is `{"type":"connected","message":"Connected to Sowel engine",
+`GET /ws` is Sowel's WebSocket: the token comes in the `Authorization` header or in a `bearer.<token>` subprotocol (the first offered other than `bearer.none`); the first offered `bearer.` subprotocol is echoed back; after the upgrade, no token closes the socket with 4001 `Authentication required`, a token that is not a live access token with 4001 `Invalid token`, or with 1013 `Home not loaded` when the box serves no home of its own (the bare safe mode, or a home that cannot be read: it knows no token, the right one included, and Sowel reads 4001 as a link revoked for good) (the `Host` and `Origin` checks, 4003, come first, the 5th page client's 1013 after); a session that merely expires later does not close an open socket, but the end of its account's sessions does (a role or `enabled` change, a deletion, a password change: closed with 4001 within a second, as a detach closes Sowel's). The first message is `{"type":"connected","message":"Connected to Sowel engine",
 "version":"<the running version, the one /api/v1/health gives>"}`. A client sends `{"type":"subscribe","topics":[...]}`, which replaces its
-topics (`system` always included; unknown names ignored), and then receives, every 200 ms when
+topics (`system` always included; unknown names ignored), or `{"type":"ping"}`, answered by
+`{"type":"pong"}` in the next batch (one waits, however many were sent), and then receives, every 200 ms when
 there is something, one JSON array of Sowel's events in the order they happened, keeping only
 the last event of a device data, an equipment binding, a status or a zone within the 200 ms.
 Fed topics: `devices` (discovered, data updated, status changed, removed), `zones` (created, updated,
@@ -842,12 +886,12 @@ except:
   (decision D49); pairing also opens at a power-on boot or from the serial console's `pair` line,
   over the USB cable (decision D36).
 - On `/ws` the refusals come after the upgrade, as close codes: 4003 for a wrong host, 4003 for an
-  origin not allowed, 1013 for a 5th page client (Sowel's seat is its own, as on the Mac). The development origins (`http://localhost:5173`,
+  origin not allowed, 1013 for a 5th page client (Sowel's seat is its own, as on the Mac) or a home not loaded. The development origins (`http://localhost:5173`,
   `http://127.0.0.1:5173`) are accepted as on the Mac. The subprotocol `bearer.none` is echoed; the token is read from the second subprotocol (or the `Authorization` header), so a client that offers only `bearer.<token>` gets no subprotocol echoed and its browser drops the socket.
   A dead client is found by TCP keep-alive (about 45 s) instead of 60 s of silence.
 - A body sent without a length is answered 411 `Length required` (the update route is the exception: with neither `Content-Length` nor `Transfer-Encoding` its body is empty, which pulls the latest release; a chunked upload to it is 411, and the backup restore keeps its 411); a body over 16 KB, 413 (except
   the update route's, streamed up to 5 MB and a header, see "Updates itself from a signed file", and the backup restore's, streamed up to 2 MiB); a body
-  that stops for 2 s, 408 `Request timeout`, its connection closed; a request head over 4096 bytes,
+  that stops for 2 s, or that is not there whole after 10 s (the update's and the backup restore's have no total), 408 `Request timeout`, its connection closed; a request head over 4096 bytes,
   431 (the backup's password header can need 1536 of them). A method other than GET, POST, PUT, DELETE and PATCH is answered 405 by ESP-IDF itself.
 - A body that nests arrays and objects deeper than 16 levels (`MAX_JSON_DEPTH`) is
   answered 400 `JSON nested too deeply` before any parse, on every route that reads a JSON body, whatever its method or declared type
@@ -860,6 +904,11 @@ except:
 - In safe mode (see "Supervises its engine") every request that is not a `GET` answers 503
   `{"error": "Safe mode: the engine is stopped"}`, except the account's routes (`/auth/*`),
   `POST /api/v1/system/update`, `POST /api/v1/system/version/check`, `POST /api/v1/system/restart`, `POST /api/v1/plugins/:id/uninstall` (the way out of a script that breaks the engine) and the link with Sowel's (`DELETE /api/v1/system/sowel`, `POST /api/v1/system/sowel/pairing-code`, `POST /api/v1/system/sowel/pair`: the link is made and broken from either side in safe mode too, D129); a restore and a factory reset are refused too.
+- A box in safe mode that serves an empty home in place of its own (the bare safe mode, or a home
+  that cannot be read) answers 503 `{"error": "Safe mode: the home is not loaded"}` on every
+  route behind the gate, `GET` included, whatever the token: never a 401, which Sowel reads as a
+  link revoked for good, nor a 403 `Setup required`. `/health`, `/auth/status` and the interface's
+  files answer as usual.
 - At most 12 connections are open; beyond, the least recently used is closed. At most 4 requests
   are answered at once; a 5th gets 503 `{"error":"Busy"}`.
 
@@ -886,6 +935,15 @@ and a person at the box confirms (decisions D47 to D49).
   <reason>`), never read as "no account". A home from before this change has no `auth.json`: setup
   is required and nothing of the home is changed. The password and the tokens are never stored,
   logged, or sent but in the tokens' own answers.
+- **A lost home is said** (on the box). The box keeps outside `/data` a witness that it holds a
+  home (an account or a device), written only when that changes: set by a setup, cleared by a
+  factory reset, brought up to date after a restore. A start that finds the witness set and neither
+  `auth.json` nor `devices.json` logs `storage: the home was lost: ...`, `GET /api/v1/auth/status`
+  answers `{"setupRequired": true, "homeLost": true}` (`homeLost` is absent otherwise) and the
+  first-start screen says that the home's files are gone and advises to restore a backup. The first
+  account can still be made, which ends the warning; until then every start says it, whatever
+  devices joined meanwhile (the box keeps that verdict beside the witness). A box whose
+  whole flash is erased has no witness and says nothing.
 - **Other accounts** (spec 077, Sowel's users): up to 7 more, 8 in all, each `admin` or `standard`
   (Sowel's two roles), with the same bounds as the first. They are in `users.json` (`{"version":1,
   "owner": <the first account's id>, "users": [...]}`, at most 4 KiB, each entry Sowel's `User`
@@ -938,7 +996,8 @@ and a person at the box confirms (decisions D47 to D49).
   so the first account can be made from the home's network right after. The hotspot itself never
   serves `/auth/setup` (403 `Wi-Fi setup only`).
 - **Sowel's routes**, mirrored from `src/api/routes/auth.ts`. `GET /api/v1/auth/status` →
-  `{"setupRequired": <bool>}`. `POST /api/v1/auth/setup` `{username, password, displayName,
+  `{"setupRequired": <bool>}`, plus `homeLost: true` when the home was lost (see "A lost home is
+  said"). `POST /api/v1/auth/setup` `{username, password, displayName,
   language?}` → 201 with Sowel's `AuthTokens` (`accessToken`, `refreshToken`, `expiresIn` 900,
   `user` as Sowel's `User` with `role`, `preferences.language`, `enabled`, `lastLoginAt`,
   `createdAt`: login, setup and refresh answer the session's own account); an account already there is 403 `Setup already completed` (checked before the body),
@@ -991,6 +1050,10 @@ A box becomes an annex of a Sowel: the box stays the owner of its annex and its 
 same attached or not; Sowel shows and operates it (decision D125, which replaces D91's read-only
 part). The box needs to know nothing of Sowel but the pairing.
 
+The box's on/off reading and order are `on_off_state` and `toggle_power`. A Sowel older than 1.109.0
+does not know these names: it does not count the box's lamps as lights and its "all lights" skips
+them (a known limit).
+
 - **The pairing code**: `POST /api/v1/system/sowel/pairing-code` (Solite's, behind the gate, an
   empty body or `{}`) answers 201 `{code, expiresAt}`: 6 digits, valid 5 minutes, one at a time (a
   new code replaces the old one), kept in RAM only. 409 `Already attached to Sowel` while attached.
@@ -1015,6 +1078,8 @@ part). The box needs to know nothing of Sowel but the pairing.
   A device renamed or moved to a zone on the box is the live event `device.updated` `{device}`
   (topic `devices`, the whole device as `device.discovered` carries it; Solite's own, D129), so
   that the Sowel the box is attached to follows the name without reading the lists again.
+  A box whose home is not loaded (the bare safe mode) never says the token is revoked: it closes
+  `/ws` with 1013 and answers 503, so Sowel tries again until the home is back.
   In safe mode the detach, the pairing code and the pairing pass (the link is breakable from
   either side even then, D129). In every mode a pairing and a detach are written to `sowel.json`
   before they answer (through the home's files: the `impacts` thread on the box), not left to the
@@ -1073,9 +1138,13 @@ part). The box needs to know nothing of Sowel but the pairing.
   the box asks for `solite.local` for 2 s and adds it only when nobody answers; when another device
   answers, it keeps its own name only (`mdns: solite.local taken, kept solite-<6 hex>.local`). Two
   boxes starting together may both take it. Added, it logs `mdns: solite.local for <ip>`; in safe mode the announce runs (the server does), in the bare safe mode with
-  `attached=0`. The card shows the box's IPv4 address first: a lookup of
-  the `.local` name by any family waits 5 s on macOS, the box sending no negative answer for `AAAA`
-  (ESP-IDF's `mdns` component sends none), which is longer than Sowel's pairing waits (spec 103).
+  `attached=0`. The box has no IPv6 address and says so (spec 125): the answer to a question
+  about its name or `solite.local`, for either address, holds the IPv4 address and an NSEC record
+  (RFC 6762, section 6.1) saying the name has no other, so that a page opened by the name does not
+  wait for an IPv6 address. Should the box have one, its own name is answered with it and no NSEC,
+  and `solite.local`, announced for the IPv4 address only, still says it has no other; a probe's proposed records and a goodbye carry none. The component is ESP-IDF's `mdns`
+  1.8.2, vendored with this one change (`vendor/mdns`). The card shows the box's IPv4 address
+  first (spec 103).
 
 ### Counts energy
 
@@ -1276,15 +1345,16 @@ enabled and disabled (see "Shows the home in the browser").
   a `contact_door` reading; the `pool_pump` binds its relay (the order `state` and the
   data of the same key). `POST /api/v1/equipments` with `deviceIds` binds a gate's orders under `command` (the
   first; the next keep their key, a key already taken is skipped). A gate's first data binding is
-  a **virtual** `state` (id `virtual:gate_state:<id>`, category `gate_state`, type `enum`, empty
+  a **virtual** `state` (id `virtual:gate_state:<id>`, category `opening_state`, type `enum`, empty
   `deviceId` and `deviceDataId`): `open` as soon as one `contact_door` reading is `false`,
   `closed` only when every `contact_door` reading is `true` (a gate with a contact per leaf),
-  `unknown` otherwise (no contact, or one with no value and none open); after a successful order on `command` it is `unknown`
+  `unknown` otherwise (no contact, or one that says nothing and none open: no value, or a device
+  that is `offline`, whatever it said last); after a successful order on `command` it is `unknown`
   until any data binding of the gate updates (the mark lives in RAM, one per gate, and dies with
   the gate or a restart; a failed order marks nothing). `equipment.data.changed` with alias
-  `state` is sent when the press is marked (`unknown`) and after each update of a data binding of
-  a gate (the derived value, no `previous`). A pool cover's first data binding is a virtual
-  `cover_state` (category `cover_state`): `CLOSED` at a position of 5 or less, `OPEN` at 95 or
+  `state` is sent when the press is marked (`unknown`), after each update of a data binding of
+  a gate, and when a contact's device goes offline or comes back (the derived value, no `previous`). A pool cover's first data binding is a virtual
+  `cover_state` (category `opening_state`): `CLOSED` at a position of 5 or less, `OPEN` at 95 or
   more, `PARTIAL` between (a boolean or an empty reading counts as 0, as Sowel's `Number`), `null` with no position. A gate or a pool cover with no data
   binding is not `offline` for lack of bindings (the virtual binding counts), and adds no device;
   the API, the zone aggregation and the `equipment.status.changed` events agree on it. A `door`
@@ -1293,7 +1363,7 @@ enabled and disabled (see "Shows the home in the browser").
   position above 0), rolled up into the parent zones; its position is not a shutter's, and the
   awnings, the pool covers and the pool pumps are in no shutter or light count. The `water_heater` binds `state` (its relay's), `power`, `energy` (the Wh since the previous report, as in Sowel) and its water temperature, aliased
   `water_temperature` (its category is `temperature_water`, which keeps it out of the room's average); the `heater` binds its relay
-  (data `light_state` and `generic`, the order `state`) and a meter's power and energy, relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
+  (data `on_off_state` and `generic`, the order `state`) and a meter's power and energy, relay wiring only (the pilot wire is not produced); the `water_valve` binds `state`,
   `battery` and `generic` data and the orders `state`, `irrigation_duration`, `irrigation_interval`,
   `irrigation_capacity`, `total_number` and `auto_close_when_water_shortage`, aliased `status`,
   `duration`, `interval`, `capacity`, `cycles` and `autoCloseOnShortage` (no device of the box
@@ -1349,12 +1419,11 @@ enabled and disabled (see "Shows the home in the browser").
   `Equipment fields too large (1024 bytes each, 8192 in all)`; at load, a field of the wrong shape
   or past a bound is dropped with a warning.
 - **A light on several modules is one light** (spec 122, Sowel's rule). A module of a
-  `light_onoff`, `light_dimmable` or `light_color` equipment is a device's `light_toggle` /
-  `toggle_power` order (the button) or its numeric `set_brightness` one (the slider), one per alias.
+  `light_onoff`, `light_dimmable` or `light_color` equipment is a device's `toggle_power` order (the button) or its numeric `set_brightness` one (the slider), one per alias.
   With two modules or more, the light is on when one of them is, on every surface (page, row, tile,
   sheet, phone, the zone's card on the dashboard) and in a recipe's `get(slot, "state")`; a module's
   reading is the data of the same device and key as its order, else that device's only
-  `light_state`; an offline module's reading is left out unless all are offline; when none of those
+  `on_off_state`; an offline module's reading is left out unless all are offline; when none of those
   says on or off the light is unknown (a dash, `null` in a recipe). The room's own count,
   `lightsOn`, also counts a light whose only module on is offline, as in Sowel. One press, or a recipe's
   `order(slot, "state", "ON" | "OFF")`, sends the same target to every module, the first one first
@@ -1362,7 +1431,7 @@ enabled and disabled (see "Shows the home in the browser").
   first dimmer's scale and value and gives each other dimmer the same share of its own scale, never
   its minimum when the share is above 0. The interface sends the orders one after the other. Every
   module is tried: when one refuses, the others have their order and the first failure is the
-  answer (shown by the page and the row, not by the dashboard, as for any order; answered to a
+  answer (shown as any refused order is; answered to a
   recipe). A recipe's `on(slot, "state", fn)` hears the first module only. A mode, a button action
   or an API client that names one alias drives that one. **The plug that meters the light** is not a
   module: when the light's orders come from two devices or more, a device that measures (power,
@@ -1395,7 +1464,11 @@ enabled and disabled (see "Shows the home in the browser").
   ZBMINIR2; nothing says it is a light), `button`, `sensor` (a measure of Sowel's sensor
   categories), or none (battery only). A colour bulb (cluster `0x0300`) is `light_color` with
   `state`, `brightness`, `color_temp` and `color` bound both ways. Bindings are under Sowel's
-  aliases, `state_2` for a second `state`, at most 8 of each kind. A relay with two outputs or more
+  aliases, `state_2` for a second `state`, at most 8 of each kind. On a thermostat, a thermostat
+  device's `toggle_power` order is `power`, and that of a relay (it reads `on_off_state` and has no
+  setpoint: a plug's) `state`. A thermostat's `on_off_state` reading is bound from a thermostat
+  device only, under `state`: its tile, its sheet and the room's heating then offer "Turn off" while
+  it is on. A relay with two outputs or more
   is proposed as one `switch` per output, each bound to its output's `state_l<n>` data and order
   under `state` and named `<device name> L<n>`: the answer is the first one, with a field `more`
   listing the others (absent for any other device); one with a brightness or a colour is proposed
@@ -1455,18 +1528,34 @@ enabled and disabled (see "Shows the home in the browser").
   switches both on, as in Sowel.
   Orders also come from recipes (below): those are never waited for,
   have their own bound (32, one per module of a light; past it an order is dropped and logged), and an order from the API is sent before them.
+  **A device that does not answer holds back the orders to itself only**: up to 8 commands are on the
+  way at once, 6 of them for the orders nobody waits for (recipes, modes), so a person's order finds a
+  place. The orders to one device go one after the other, in their order, and so do the ones to the
+  two relays (`low`, `high`) of one ventilation. The 12 s of an order nobody waits for start when its
+  turn comes, which it waits for 2 minutes at most. A new order removes the waiting one of a recipe or
+  a mode on the same equipment and alias, but for a `toggle`, which neither removes nor is removed. A
+  person's order, which goes first, also removes the waiting ones that would undo it on the same output
+  of the device, under any alias (a `state` OFF when a brightness is asked, a ventilation's `low` when it
+  is turned off): an old order never lands after a person's newer one.
+  When many devices answer together, nothing more is sent until their answers are read.
+  **An order that failed is never sent again**, whoever gave it: when the device is back, the box cannot
+  tell a power cut that ended from somebody who has just used the switch. The log of the recipe that
+  gave it says `Order not confirmed: <equipment> <alias> → <value> (<reason>)`.
 - **Zone orders** (spec 072): `POST /api/v1/zones/:id/orders/:orderKey {"value"?: ...}` sends one
   order to every enabled equipment of the zone and of the zones under it, as Sowel's
   `executeZoneOrder`, and answers 200 `{"executed": n, "errors": n}`. The keys and what they send:
-  `allLightsOn` / `allLightsOff` (lights; `ON` / `OFF` on every `light_toggle` binding),
+  `allLightsOn` / `allLightsOff` (lights; `ON` / `OFF` on every `toggle_power` binding),
   `allLightsBrightness` (dimmable and colour lights; `set_brightness`, the value from the body,
   to every dimmer of a light, each at its share: see "A light on several modules is one light"),
   `allShuttersOpen` / `allShuttersStop` / `allShuttersClose` (shutters; the first `shutter_move`;
   `OPEN`, `STOP`, `CLOSE`), `allAwningsRetract` / `allAwningsStop` / `allAwningsExtend` (awnings; the
   same `shutter_move` and values: an awning is no shutter and a shutter no awning) and
   `allThermostatsSetpoint` (thermostats; `set_setpoint`, the value from
-  the body); `allThermostatsPowerOn|Off` is accepted and reaches nothing (`executed: 0`), the
-  thermostat having no power order; `allHeatersMode` is
+  the body); `allThermostatsPowerOn|Off` (thermostats; `true` / `false`) reaches a thermostat's own
+  on/off only, the `toggle_power` order of a thermostat device (one with a setpoint) bound under
+  `power`: the relay of a plug bound beside it is under `state` and is left alone, and a zone with
+  no such thermostat answers `executed: 0` (none of the models of the table has an on/off; a
+  thermostat with the On/Off cluster has one); `allHeatersMode` is
   accepted and reaches nothing either, though the box has heaters: a heater's order comes from its
   wiring, which the box does not carry for zone orders.
   Checks, in order: 404 `Zone not found`, 400 `Invalid zone order key: <key>`, 400 `Zone order
@@ -1677,8 +1766,7 @@ Sowel does not have; a data or order category of the catalogue whose type, unit,
 or way of counting is not Sowel's (a unit kept apart is listed under **Meaning deviations**); a data
 or order category, data type, status, power source, family, event, settings key, route or JSON
 field of a device, zone, aggregation, equipment, binding or recipe that Sowel does not have and
-that `docs/sowel-subset.md` does not list as a deviation or a former name (`light_state` and
-`light_toggle`, issue #237); a deviation row that is stale or whose
+that `docs/sowel-subset.md` does not list as a deviation or a former name; a deviation row that is stale or whose
 decision does not exist; a table of `docs/sowel-subset.md` that differs from the code. The
 interfaces checked include `ComputedDataEntry` (the energy counters' `computedData`, spec 096). Its last
 line: `sowel contract: OK (...)`, naming what it was checked against.
@@ -1728,15 +1816,26 @@ the wall clock.
   the recipe is installed (or at the next start); an instance with only the legacy `light` setting
   stays stopped with `Failed to restore: At least one light is required`. A `recipes.json` that
   cannot be read stops the host; an entry beyond 16, or with an id already seen, is dropped.
+- **Without a clock** (no Internet): times of day wait for it. An instance with a time of day (a
+  time setting, or a time of day timer) that starts then logs, once, the warning `The clock is not
+  set: times of day wait for it`, and `The clock is set: times of day are followed again` when it
+  comes.
 - **Its state and log across a restart** (spec 066, D93): each instance's state (a JSON object, at
   most 512 bytes) and its last 20 log lines are kept as `recipe-state.json` (on the box in the
   slots of `state.slots`, spec 089; an older release never reads it), an array of `{id, state, log}` with the log entries as the API
   serves them. It is written at most every 60 minutes (1 write an hour), only when a state or a log
-  changed, and at once on a stop or a flush, never with the definitions. At the next start the
+  changed, and at once on a stop or a flush, never with the definitions. A change of what a start
+  acts on, `status` turning to or from `running` or `expiresAt` set, moved or removed, is written
+  about 2 seconds later instead, at most 48 such early writes in 24 hours (past them it waits for
+  the hour). At the next start the
   log is back (its ids go on) and the script finds its state in `api.state` when its `start` runs
   (it rewrites its keys as it likes; Sowel does the same, and neither persists timers: a script
   that wants to resume reads its own expiry key). The state is given once, at the first start
-  after the restart; a stop and start later begins empty. A file that is missing, cannot be read, is over 128 KB or is not an array
+  after the restart; a stop and start later begins empty, but for a state whose `status` is
+  `running` at a change of the settings, an update of the script or its failure: it is given to the
+  next start (the API still shows `{}` while it is stopped). A **disable** (by a person, a mode, or
+  the engine when the settings no longer hold) keeps no state: the instance is out of the game, it
+  sends nothing then, and enabling it later begins empty, whatever was running. A file that is missing, cannot be read, is over 128 KB or is not an array
   is no state, an entry that is not whole or names no instance is dropped, and a state over its
   bound is dropped: the start never stops for it. The file is not in the `/backup` archive.
 - **Validation texts**: a refused setting answers Sowel's 1.1.4 text, the script's own `validate`
@@ -1836,10 +1935,10 @@ dimmable lights (`light_dimmable` or `light_color`), with a brightness.
 
 ### Runs the schedule-on-off recipe
 
-`schedule-on-off` is a script recipe, the port of Sowel's `sowel-recipe-schedule-on-off` 2.0.2
+`schedule-on-off` is a script recipe, the port of Sowel's `sowel-recipe-schedule-on-off` 2.0.3
 (`recipes/scripts/schedule-on-off.js`): Sowel's id, name, icon `CalendarClock`, settings (with their
 `group`s `slot1` to `slot3` and `hiddenWhen`), French texts, validation texts and behaviour, version
-`2.0.2`.
+`2.0.4` (one past Sowel's: the missed end below is Solite's).
 
 - **Settings**: `zone`, `equipments` (on/off equipments: `switch`, `light_onoff`, `light_dimmable`,
   `light_color`, `water_valve`, `pool_pump`, `water_heater`) and, for each of up to 3 windows N, a
@@ -1852,6 +1951,16 @@ dimmable lights (`light_dimmable` or `light_color`), with a brightness.
   the day's sunrise or sunset plus its offset, read again when it fires and at midnight; where the
   sun gives no time that day it is skipped, with a warning logged once. Equipments are named by the
   first 8 characters of their id in the log (a script does not read names).
+- **A missed end**: an instance that starts with `status` `running` (the box was off, or the
+  settings changed, when the window ended) and with no window in progress switches `OFF` once the
+  equipments the window switched on (kept in the state as `switched`, their short ids; a state
+  without it, or more than 32 equipments, means all the listed ones) that are still listed, and
+  logs `Fin de créneau manquée : arrêt (<ids>)`; inside a window nothing is sent. Without a clock
+  the kept state stays as it is and the question is asked when the clock comes. An equipment taken
+  out of the settings meanwhile gets nothing, one added meanwhile neither. A disabled instance is
+  not concerned, nor one whose recipe is installed again or failed beyond its three restarts by
+  itself: its equipments stay as they are. The `OFF` is given once: a device that does not
+  answer then stays as it is, and the log says `Order not confirmed`.
 - **Validation texts** (Sowel's, in its order): `Zone is required`, `At least one equipment is
   required`, `Slot 1 start and end are required (a fixed time, or sunrise/sunset)`, `Slot <n> start
   and end must both be set`.
@@ -1869,7 +1978,9 @@ texts, validation texts and behaviour, version `0.2.3`.
   a re-report of the target does not fire), and it is night (no daylight, or the sun unknown) unless
   `nightOnly` is off, and no light is already on, the lights are switched on for `duration`, then
   off; a light switched off by hand (after the 2 s echo window) cancels the timer; the end time is
-  kept in the state as `expiresAt` and an instance started again resumes it.
+  kept in the state as `expiresAt` and an instance started again resumes it. When that end is already
+  past, only a light whose reading is on is switched off: a crash within about ten minutes of the
+  trigger leaves the reading of before it, and the light then stays on.
 - **Validation texts** (Sowel's, in its order): `Zone is required`, `Zone not found`, `Trigger
   equipment is required`, `Trigger equipment not found`, `Trigger "<name>" has no "state" data
   binding`, `Target state value is required`, `At least one light is required`, `Light <id> not
@@ -1987,7 +2098,7 @@ same routes and from a room's page, with the same log, state and events.
 - **What a script may do**: `on(slot, alias, fn)` when a data of an equipment of a slot is updated;
   `onZone(alias, fn)` at each change of its zone's aggregate (`motion`, `luminosity`,
   `motionSensors`); `onMotionReport(fn)` at each report of a motion sensor of the zone (its
-  value, its equipment's id, whether it said motion before or `null`), which Sowel's draft does not have; `get(slot, alias)`; `order(slot, alias, value)`, to every enabled
+  value, its equipment's id, whether it said motion before or `null`), which Sowel's draft does not have; `get(slot, alias)`; `order(slot, alias, value, only)` (`only`, optional: a list of ids, the slot's among them that the order is for), to every enabled
   equipment of the slot, answering the ones refused (on a light, `state` and `brightness` cover every
   module: "A light on several modules is one light"); timers `after` (at least 100 ms), `every` (at
   least 1 s), `at("HH:MM")` in the home's time zone, `cancel`, at most 16; at most 32 handlers (`on`,
@@ -2191,7 +2302,9 @@ setup: 200 `{"status": "ok", "uptime": {"ms": <n>, "human": "2h 50m"}}`, for an 
 `"integrations": {"solite": {"status": "connected"}}` (`error` while the safe mode holds the engine stopped),
 `"devices": {"total", "online", "offline", "unknown"}`, `"version"` and Solite's own `"mode"`: `"normal"`, or
 `"safe"` while the safe mode holds the engine stopped (D129), so that the Sowel the box is attached to shows it
-before an order fails. A stranger (no token, a wrong one) gets neither `version` nor `mode`. The uptime is the time since the program started
+before an order fails. While the box's clock is not set (no time server answered since it started),
+the signed-in answer also has `"clockSet": false` (Solite's own; absent once it is set). A stranger
+(no token, a wrong one) gets neither `version` nor `mode`. The uptime is the time since the program started
 (the home is built at start; a restart of the box starts it again). Another method: 405. The route is served in safe mode.
 
 ### Keeps a year of history of the numeric data
@@ -2345,7 +2458,7 @@ first sample.
   once the clock is set, each `{"date", "internalMinKb", "psramMinKb", "lockMaxMs", "uptimeMin",
   "restarts": [{"reason", "count"}], "incidents", "flashWrites", "link": {"kind": "wifi" |
   "ethernet", "worstRssi", "downMin"} | null, "today": true}` (`today` only on today;
-  `incidents` the restarts whose reason the supervisor counts toward the safe mode; in `link`,
+  `incidents` the restarts whose reason is a fault, `server-stuck` and `workers-stuck` included; in `link`,
   `kind` is the day's last link, `worstRssi` is there once Wi-Fi was used that day, `null` while
   never joined, `downMin` once Ethernet was); `verdict`
   `{"kind": "empty"}`, `{"kind": "stable", "days"}` or `{"kind": "watch", "signal", "value",
@@ -2374,17 +2487,21 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
 `/assets/<file>`.
 
 - **First start and login**: the interface first reads `GET /auth/status`. With no account it shows
-  the **first-start screen** (Sowel's setup page): the Solite mark, "Create the first administrator account to get started.", user
+  the **first-start screen** (Sowel's setup page): the Solite mark, "Create the first administrator account to get started." (and, when the home was
+  lost, the warning of "A lost home is said"), user
   name, display name, password and confirmation; "Passwords do not match" and "At least 8
   characters" (8 to 128 characters, counted as the host counts them) are checked before sending;
   the host's refusal (for example the confirmation at the box) shows under the form; on success the
   home shows. With an account and no stored token it shows the **login screen** (user name,
   password, "Log in"; "Invalid credentials" or the host's text on a refusal). The tokens are kept in
-  `localStorage` (`sowel_access_token`, `sowel_refresh_token`); every request carries `Authorization:
+  `localStorage` (`sowel_access_token`, `sowel_refresh_token`); a refresh that gets no answer, or a
+  busy one, at the load of a page keeps them and shows "unreachable" with a retry button, the page
+  trying again by itself (after 2 s, 4 s... up to 30 s); every request carries `Authorization:
   Bearer <access>`; a 401 asks `POST /auth/refresh` once (one at a time) and repeats the request, a
   refresh refused clears the tokens and shows the login screen, a 403 `setupRequired` shows the
   first-start screen. `/ws` offers `bearer.none` and `bearer.<access>`; a close 4001 refreshes the
-  token and reconnects.
+  token and reconnects, and a refresh that fails without being refused is tried again after the
+  reconnection's wait.
 - **Sidebar**: on a phone, behind the top bar's menu button, in a drawer that closes when an entry is
   picked; the Solite mark (Sowel's smiling house with an antenna) and the wordmark "solite", then Sowel's **Dashboard** entry
   ("Accueil" in French, the `LayoutDashboard` icon) that opens the dashboard, a line, then the rooms as a tree (Sowel's `SidebarZoneTree`: the root as a Home link, deeper rooms with a chevron that folds and unfolds their children, a `Layers` icon for a room with children and `DoorOpen` for the others; the root open, the others folded, the branch of the room shown unfolded by itself, the folded state kept while the page lives), which scrolls alone, then Modes, then, pinned at the bottom of the column under a line, the Administration section (spec 073, as Sowel's, v1.92.0): its title (a shield; its red dot below), then three captioned groups, **Property** (Property, Home Topology, Equipments, Devices), **Connections** (Plugins with the count of installed recipes the catalogue has newer as a badge, Sowel) and **System** (Users, Version, Resources, Backup), in French Logement, Connexions, Système; Sowel's Energy group and the pages of features the box lacks are not there, and, at the bottom of the column above Log out, Sowel's **Settings** entry, which opens My account (spec 077); open on an administration page (also on an equipment's or a device's page, Equipments or Devices marked), opened or closed by its title (Modes, on top, does not open it); the root of the tree is Sowel's "Home" entry ("Maison", the Home icon), which opens the root zone; under it, **Log out** (`POST /auth/logout`, the tokens cleared, the login screen); the room shown is kept in the address
@@ -2450,15 +2567,22 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   driving it as a pill. A zone tile covers the zone and its sub-zones: lights (how many on, all
   on, all off, the brightness when every light dims), shutters (how many open and their mean
   position, open and close all, stop when every one can), heating (mean temperature, on and off
-  when a thermostat of the zone has an order of category `toggle_power`, the setpoint stepper),
+  when a thermostat of the zone has its own on/off, a `toggle_power` order under `power`, the
+  setpoint stepper),
   sensors (a smoke then a leak alert first, in red, on the tile, the phone's card and its sheet;
   then the mean temperature and humidity; an offline sensor is left out); "No equipment" when the zone has none of
-  the family. An equipment offline keeps its last values, as in Sowel. On a phone, Sowel's cards: a tap
+  the family. On a phone, Sowel's cards: a tap
   acts at once or opens the tile's sheet with its controls. A box with no tile shows Sowel's empty
   state and its "Add a widget" button; a read error shows "Retry"; a spinner while it loads. A
   tile's title opens the equipment's page, whose Back link returns to the dashboard (the address
   carries `?from=dashboard`). The phone's card joins its state lines with " – " and writes an
   unknown value "–", as Sowel.
+  An equipment that is offline (and has data bound) has
+  Sowel's offline tile, whatever its type: its icon at rest and the badge, no value and no control (on a computer, a sensor keeps its low battery sign);
+  on a phone a tap sends nothing, and opens, for the types that have one, a sheet that shows the
+  same. An order that the box refuses, from a tile, a sheet or a room's commands (on the dashboard
+  or a room's page), is said for 5 s in a line at the bottom of the screen (the equipment's name and
+  the box's text; for a room's order, how many failed); a setpoint's refusal is its stepper's.
   **Edit mode** ("Edit", or "Edit the dashboard" under the grid on a phone, then "Done"): drag a tile to
   reorder (or the keyboard), rename it in place, change its icon, choose a sensor's shown values,
   remove it (a refused change is shown above the grid); "Add a widget" opens Sowel's window with two tabs, Equipment (a room, then its
@@ -2859,7 +2983,16 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
 - **Live**: values, motion and lights change as the events arrive (spec 013's `/ws`); when the
   connection is not open for 3 s (also at the first load) the top bar's link indicator says so:
   "Connecting..." while it tries, "Disconnected" between tries; the interface reconnects (1 s, 2 s, 4 s... up to
-  30 s) and reloads everything when it is back.
+  30 s). The link counts as back at the `connected` message (or after 10 s open), and only then does
+  the wait start again at 1 s and everything is read again, three reads at a time; a read that got
+  no answer (network, 429, 503) is tried again after 2, 4, 8, 16 and 30 s. A screen the box has no
+  seat for (closed with 1013 before `connected`, with a reason other than `Home not loaded`) says
+  "Too many screens" in the top bar, on a phone too. A page that comes back to the screen (or gets its network back, or is restored from the
+  browser's cache) sends a `ping` on a socket that says it is open and replaces it after 5 s of
+  silence; hidden for 30 s or more, it also reads everything again. An HTTP answer never undoes a
+  newer live event, nor a newer answer. While `GET /api/v1/health` says `clockSet: false` (read at
+  each opening of the link, then every 30 s), every page says under the top bar that the dongle does
+  not know the time yet and that schedules wait for it.
 - **A light's button** sends the order (`ON` or `OFF`); the button waits, and the light shows its
   new state when the device confirms it; a refusal shows its text for 5 s.
 - **Language**: before any login (the first-start and login screens), French when the browser is in French, English otherwise; after a login, the account's language, kept in the account, applied at login in any browser and kept in the browser's `solite_language`. An account made on the Users page or at setup starts in French (Sowel's default) until its person chooses in My account.
@@ -2883,12 +3016,12 @@ pairing is open) and `report` (measures by Sowel category, allowed per kind), at
 | ---- | ------------- | ----- |
 | `temperature-humidity` | eWeLink TH01 (Sonoff SNZB-02) | temperature, humidity, battery; asleep except 10 s after joining or reporting |
 | `motion` | eWeLink MS01 (Sonoff SNZB-03) | enrolled at pairing; then `alarm true` on motion, and `alarm false` 60 s of scenario time later |
-| `relay` | SONOFF ZBMINIR2 | `light_state on` / `off` after an On, Off or Toggle command |
-| `color-light` | TEST CLR01 (synthetic colour bulb, mains) | `light_state`, `light_brightness`, `light_color_temp`, `color_x`/`color_y` (and `color_hue`/`color_saturation` when read) after its commands (on/off, level, colour temperature, XY, hue and saturation, applied even when off); a report takes `light_state`, `color_temp` (150 to 500) and `color` (`{"x", "y"}`, 0 to 1, one message) |
+| `relay` | SONOFF ZBMINIR2 | `on_off_state on` / `off` after an On, Off or Toggle command |
+| `color-light` | TEST CLR01 (synthetic colour bulb, mains) | `on_off_state`, `light_brightness`, `light_color_temp`, `color_x`/`color_y` (and `color_hue`/`color_saturation` when read) after its commands (on/off, level, colour temperature, XY, hue and saturation, applied even when off); a report takes `on_off_state`, `color_temp` (150 to 500) and `color` (`{"x", "y"}`, 0 to 1, one message) |
 | `button` | TEST BTN01 (synthetic remote, battery, output clusters On/Off and Level) | once bound, the command a report's `action` names (`on`, `off`, `toggle`, `brightness_move_up`, `brightness_move_down`), the same one twice if the scenario says so |
 | `shutter` | TEST SHT01 (synthetic shutter, mains) | answers Up, Down, Stop and Go To Lift Percentage by moving 10 points a second towards its target (1 s of scenario time, shortened by `--speed`), reporting each step; starts closed; a report takes `position` (0 to 100, 100 open) and puts it there at once |
 | `thermostat` | TEST THM01 (synthetic thermostat, mains) | answers the read of its temperature and setpoint and the Write Attributes of the setpoint (the write is answered, then reported); a report takes `temperature` (the measured one) and `setpoint` (5 to 30 °C) |
-| `relay-duo` | SONOFF MINI-ZB2GS (Sonoff MINI DUO, two outputs on endpoints 1 and 2) | light_state on / off of the output an On, Off or Toggle was sent to, from its endpoint; a report takes light_state and endpoint (1 or 2, 1 by default) |
+| `relay-duo` | SONOFF MINI-ZB2GS (Sonoff MINI DUO, two outputs on endpoints 1 and 2) | on_off_state on / off of the output an On, Off or Toggle was sent to, from its endpoint; a report takes on_off_state and endpoint (1 or 2, 1 by default) |
 | `lumi-weather` | LUMI lumi.weather (Aqara WSDCGQ11LM) | temperature, humidity and pressure reports; `battery` is in millivolts and goes as Lumi's structure (Basic 0xFF01, frame control 0x1C, code 0x115F, the tags of a real sensor); refuses a Bind and a Configure Reporting (counted, none is sent by the host) |
 | `lumi-contact` | LUMI lumi.sensor_magnet.aq2 (Aqara MCCGQ11LM) | `contact` as an On/Off report (0 closed, 1 open); `battery` in millivolts as above |
 | `lumi-motion` | LUMI lumi.sensor_motion.aq2 (Aqara RTCGQ11LM) | `motion` as an Occupancy report with the bit set (never "no motion": only `true` is allowed), `illuminance` (lux as it is) as an Illuminance report; `battery` in millivolts |
@@ -2897,7 +3030,7 @@ pairing is open) and `report` (measures by Sowel category, allowed per kind), at
 | `radiator-valve` | Schneider Electric iTRV (Wiser valve, mains) | the thermostat's frames and writes; `battery` in millivolts as a Power Configuration voltage (100 mV), refusing the percentage in its Configure Reporting |
 | `odace-dimmer` | Schneider Electric NHPB/UNIDIM/1 | lists endpoints 21 then 3; the dimmer's answers come from endpoint 3 |
 | `legrand-shutter` | Legrand ` Shutter switch with neutral` and 3 NULs | the shutter's moves; refuses the Window Covering Configure Reporting without Legrand's code 0x1021, accepts it with the code |
-| `plug` | TEST PLG01 (synthetic metering plug, mains) | `light_state` after its commands; answers the reads of the scale (power and voltage divisor 10, current and energy divisor 1000, multipliers 1); a report takes `light_state`, `power` (W), `current` (A), `voltage` (V, 0 to 500), `power_factor` (−1 to 1) and `energy` (kWh, the counter) |
+| `plug` | TEST PLG01 (synthetic metering plug, mains) | `on_off_state` after its commands; answers the reads of the scale (power and voltage divisor 10, current and energy divisor 1000, multipliers 1); a report takes `on_off_state`, `power` (W), `current` (A), `voltage` (V, 0 to 500), `power_factor` (−1 to 1) and `energy` (kWh, the counter) |
 
 The simulated radio keeps its network and its devices in `solite-data/sim/` (or `--data`),
 apart from the real dongle's backup, so a second run resumes. Shipped scenarios:
@@ -3196,24 +3329,30 @@ the flash.
   ended on a panic), `watchdog` (a watchdog reset the chip), `brown-out` (the supply dropped),
   `unexpected` (a software or other reset that nothing of Solite asked for), `asked` (a restart
   asked on purpose: the console's restart, an installed update, a restore, an update's rollback)
-  and `safe-mode-retry`; `cable-lost` (the Ethernet cable lost for 60 s, see "Chooses its
-  network"); and one per watched thread that hung, `script-stuck`, `api-stuck`,
-  `recipe-stuck`, `live-stuck`, `workers-stuck` and `server-stuck` (see "The other threads"), counted like the
-  faults. A power-on (power, reset button, USB reset) is not a restart: its cause
+  and `safe-mode-retry`; `cable-lost` (the Ethernet cable lost for 60 s, or tried again, see
+  "Chooses its network"); and one per watched thread that hung, `script-stuck`, `api-stuck`,
+  `recipe-stuck`, `live-stuck`, `workers-stuck` and `server-stuck` (see "The other threads"); the first four of these are
+  counted like the faults. A power-on (power, reset button, USB reset) is not a restart: its cause
   is `power-on`, and it clears everything the supervisor kept. A brown-out is shown but never
-  counted, nor are `asked`, `safe-mode-retry` and `cable-lost`.
+  counted, nor are `asked`, `safe-mode-retry` and `cable-lost`, nor `workers-stuck` and
+  `server-stuck`: the engine is sound, and any device of the network can cause them without a
+  password, by sending its request a byte at a time.
 - **The last rung.** The radio's ladder runs first (at most 3 restarts of the radio in 10 minutes).
   When it ends (`radio-stopped`, or `radio-silent`), when the loop ends on another error, or when
   the start fails, the engine saves what is due once (an error is logged and does not stop the
   restart), writes the reason, logs `supervisor: restarting the box after <reason>: <detail>`
   and restarts the box one second later. A stop asked by the console or an update is not an error:
   nothing is done, the asked restart wins.
-- **The record.** 24 words (96 bytes) in the ESP32's RTC slow memory, in a section the boot does not
+- **The record.** 32 words (128 bytes) in the ESP32's RTC slow memory, in a section the boot does not
   initialise: it survives a software restart, a panic and a watchdog reset, and is ignored after a
-  power-on or when its magic number, version, checksum, a reason or its count is wrong. It holds
+  power-on or when its magic number, version, checksum, a reason or its count is wrong. Its first 24
+  words are the whole record of 0.14, which reads them as they are; the last 8 have their own
+  checksum and start afresh when 0.14 wrote the record. It holds
   the pending reason, the last incident, the supervisor clock (milliseconds run since the last
   power-on, across restarts, written every 10 s), the start of the safe mode, the times of the last
-  6 counted restarts and two counters. No NVS, no file.
+  6 counted restarts, two counters, the start of the normal running without a counted restart, and
+  the number and the time of the restarts that are spaced out instead of counted (a held server, the
+  cable tried again). No NVS, no file.
 - **The boot-loop guard.** Each boot logs `supervisor: boot after <cause>, <n> restarts in the last
   hour, <m> in the last day` (plus `, safe mode` or `, bare safe mode`). With 3 counted restarts
   within the last 60 minutes of the supervisor clock, or 6 within 24 hours, the box enters the safe
@@ -3222,8 +3361,8 @@ the flash.
   it the **bare safe mode**, where the home's files are not even read.
 - **The safe mode.** The console, the update thread, the Wi-Fi station and the server run as usual;
   the engine thread does not start (no radio reset, no loop, no saver, no boot marker, no pairing,
-  no recipe: the `script` thread is not started, and the `api` thread carries the requests that change something with the safe mode's answers). The home is loaded (on a `safe-home` thread whose 32 KB stack is in internal RAM, as
-  the engine thread's, logged `safe-home: thread stack <n> of 32768 bytes never used` by the job thread) and served, so one can log in, look for a release and install an update; a home that
+  no recipe: the `script` thread is not started, and the `api` thread carries the requests that change something with the safe mode's answers). The home is loaded (on a `safe-home` thread whose 24 KB stack is in internal RAM, as
+  the engine thread's, logged `safe-home: thread stack <n> of 24576 bytes never used` by the job thread) and served, so one can log in, look for a release and install an update; a home that
   cannot be loaded is replaced in RAM by an empty one (logged), and the stored files are never
   touched but `sowel.json` after a detach or a pairing (D129). Every request that is not a `GET` is refused with 503 but the account's, the update's, the release check's (`POST /api/v1/system/version/check`),
   the restart's (`POST /api/v1/system/restart`, D79), a script recipe's uninstall (`POST /api/v1/plugins/:id/uninstall`) and the link with Sowel's (the detach, the pairing code and the pairing, D129; `sowel.json` is written before the answer, as in normal mode);
@@ -3232,8 +3371,9 @@ the flash.
   restart and the update are the ways out over the network (a restart asked for clears the safe
   mode), otherwise a USB flash or a power-on. The first-password
   setup follows the reset reason as always, so a safe mode never opens it. The safe mode is
-  retried: after 1 hour the first time since the power-on, 4 hours the second, 24 hours from the
-  third on, the box restarts once with the cause `safe-mode-retry`, the restart times cleared; a
+  retried: after 1 hour the first time, 4 hours the second, 24 hours from the
+  third on (counted since the power-on, or since the box last ran 24 hours in normal mode with no
+  counted restart, which other restarts do not interrupt), the box restarts once with the cause `safe-mode-retry`, the restart times cleared; a
   fault that persists brings the safe mode back after 3 more restarts. A power-on or a restart
   asked also ends it.
 - **Restarts asked.** Before each restart Solite asks for on purpose, the firmware writes `asked`:
@@ -3266,7 +3406,10 @@ the flash.
   calls failed, <s> s of silence`), the reason in the RTC record, `supervisor: restarting the
   box after <reason>: <detail>`, no save first (the stuck thread may hold the home's lock); a stop
   asked by an update or the console wins, and the watch says nothing more once it has named a
-  thread. The `ota` thread (which hosts the tick), the console, `pair-watch` and the short job
+  thread. The `live` thread sends each frame on the server's task and waits for it, so
+  a held server makes it still too: while the server is stuck by its own rule the server is named,
+  and when a health call only failed since the thread stopped moving, its limit is 420 ticks in
+  place of 120 and the restart's reason is `server-stuck` (the log line names the `live` thread). The `ota` thread (which hosts the tick), the console, `pair-watch` and the short job
   threads are not watched.
 - **The health call** (spec 081). Once the HTTP server runs, in normal and in safe mode, a `health`
   thread calls the box's own `GET /api/v1/health` over `127.0.0.1` every 30 seconds (connect,
@@ -3276,6 +3419,14 @@ the flash.
   declared stuck (`server-stuck`) after 4 consecutive failures (about 2 minutes) or when no call has
   ended for 120 ticks, but only once a call has succeeded since the boot: a loopback that never
   answered logs `health: loopback unreachable` once and restarts nothing.
+- **A server held from the network.** `server-stuck` and `workers-stuck` restart the box, and what
+  bounds them is time, not the safe mode: after the first restart the next one comes at least 10
+  minutes later, then 1 hour, then 4 hours each (the two reasons together; a day without one
+  starts again), 8 restarts in 24 hours of an attack that never ends. While a restart waits the box
+  logs once `supervisor: <what is stuck>; no restart for <n> min, the automations keep running`:
+  the engine, its recipes and the radio run on, only the interface does not answer, and the other
+  threads stay watched. In a safe mode, where no automation runs, every wait is 10 minutes and the
+  line ends at `<n> min`.
 - **The test hooks** (spec 081, a build feature). An image built with the feature `watch-hooks`
   (USB flash only, `box.sh flash --image radio --hooks`, never a release or an update; the release scripts and the CI workflow never name
   it) serves `POST /api/v1/test/hang/<thread>` (`script`, `api`, `recipe`, `live`, `workers` or `server`),
@@ -3536,7 +3687,8 @@ Python environment in `firmware/.embuild/`. The port is `--port`, or the only US
   full backup (see "Backs up and restores the whole box"): never restore one onto a second box
   while the first one still runs.
 - A box can also be given its network from a phone, through its setup hotspot, within 10 minutes of
-  a power-on (see "Joins Wi-Fi from a phone"); `wifi [--forget]` stays.
+  a power-on (see "Joins Wi-Fi from a phone"), except an installed box on `auto` with no stored
+  Wi-Fi, which opens none: `wifi` is its way from the cable to Wi-Fi.
 - `wifi [--forget]` asks on the terminal (`/dev/tty`, never standard input; no terminal: `box: no
   terminal to ask for the Wi-Fi settings, nothing done`, exit 1) for the network's name (shown as
   typed) and its password (echo off, restored on any exit, Ctrl-C included, nothing sent then). It

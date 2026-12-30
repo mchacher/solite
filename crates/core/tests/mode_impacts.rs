@@ -52,7 +52,6 @@ fn off(garage: &Garage) -> Value {
 fn queued(rig: &mut Rig) -> Vec<Command> {
     let mut commands = Vec::new();
     while let Some(order) = rig.home.orders().take(rig.now) {
-        rig.home.orders().done();
         commands.extend(order.request.commands.iter().map(|c| c.command));
     }
     commands
@@ -772,7 +771,6 @@ fn a_mode_whose_impact_orders_speed_v2_goes_through_prepare_break_first() {
     put(&mut rig, &night, &g.zone, json!([action]));
     activate(&mut rig, &night);
     let order = rig.home.orders().take(rig.now).expect("queued");
-    rig.home.orders().done();
     assert_eq!(order.request.alias, "speed");
     assert!(order.request.ordered.is_some(), "ordered");
     assert_eq!(
@@ -800,7 +798,6 @@ fn impacts_on_low_and_high_both_on_are_ordinary_orders_and_energise_both_as_sowe
     activate(&mut rig, &night);
     let mut requests = Vec::new();
     while let Some(order) = rig.home.orders().take(rig.now) {
-        rig.home.orders().done();
         requests.push(order.request);
     }
     assert_eq!(requests.len(), 2);

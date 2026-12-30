@@ -66,7 +66,7 @@ const row = (name: string) => screen.getByText(name).closest("tr")!;
 function lamp(): EquipmentWithDetails {
   const eq = light("l", "Lumière", "garage", false);
   eq.dataBindings = [
-    dataBinding("state", "light_state", false, { equipmentId: "l", deviceId: "relay" }),
+    dataBinding("state", "on_off_state", false, { equipmentId: "l", deviceId: "relay" }),
   ];
   return eq;
 }

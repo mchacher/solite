@@ -4,7 +4,7 @@
 
 use super::contracts::{self, Besides, Contract, Role, USUAL_NAMES};
 use super::{EquipmentType, MAX_ALIAS_CHARS};
-use crate::devices::{DeviceOrder, ValueType};
+use crate::devices::{DeviceData, DeviceOrder, ValueType};
 
 /// Sowel's `THERMOSTAT_STATE_ALIAS`: a thermostat's boolean run state is bound under it.
 pub const THERMOSTAT_STATE_ALIAS: &str = "state";
@@ -39,10 +39,7 @@ pub fn own_reading(kind: EquipmentType, category: &str) -> bool {
 /// speaks for an order without a category, or for an on/off: the `state` of a shutter's module is no
 /// command of a heater, as Sowel.
 pub fn relevant_order(kind: EquipmentType, key: &str, category: Option<&str>) -> bool {
-    let by_key = matches!(
-        category,
-        None | Some("generic" | "light_toggle" | "toggle_power")
-    );
+    let by_key = matches!(category, None | Some("generic" | "toggle_power"));
     takes(kind, |e| e == Besides::All)
         || by_key && roles(kind).iter().any(|r| r.keys.contains(&key))
 }
@@ -112,14 +109,25 @@ pub fn alias_fits(alias: &str) -> bool {
     alias.chars().count() <= MAX_ALIAS_CHARS
 }
 
-/// An on/off command channel (Sowel's `isOnOffOrder`): a boolean order of category `light_toggle`
-/// or `toggle_power`. Solite's orders have no enum type, so the ON/OFF enum form has no case.
+/// An on/off command channel (Sowel's `isOnOffOrder`): a boolean order of category
+/// `toggle_power`. Solite's orders have no enum type, so the ON/OFF enum form has no case.
 pub(crate) fn is_on_off_order(order: &DeviceOrder) -> bool {
-    order.value_type == ValueType::Boolean
-        && matches!(
-            order.category.as_deref(),
-            Some("light_toggle" | "toggle_power")
-        )
+    order.value_type == ValueType::Boolean && order.category.as_deref() == Some("toggle_power")
+}
+
+/// Whether the device is itself a thermostat (Sowel's `isThermostatDevice`): it reads or takes a
+/// setpoint.
+pub fn is_thermostat_device(data: &[DeviceData], orders: &[DeviceOrder]) -> bool {
+    data.iter().any(|d| d.category == "setpoint")
+        || orders
+            .iter()
+            .any(|o| o.category.as_deref() == Some("set_setpoint"))
+}
+
+/// Whether the device is a relay (it reads `on_off_state` and is no thermostat): bound on a
+/// thermostat, its `toggle_power` is the plug's beside it, not the thermostat's on/off.
+pub fn is_plug_relay(data: &[DeviceData], orders: &[DeviceOrder]) -> bool {
+    data.iter().any(|d| d.category == "on_off_state") && !is_thermostat_device(data, orders)
 }
 
 /// A ventilation's roles in one device (Sowel's `vmcAlias` over the `vmc` candidate of

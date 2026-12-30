@@ -7,6 +7,7 @@ import { create } from "zustand";
 import type { DeviceData, DeviceOrder } from "../types";
 import { getDevice } from "../api";
 import { apiErrorStatus, apiErrorText } from "../lib/api-error";
+import { liveRead } from "../lib/live-read";
 
 interface DeviceDetailState {
   /** The device the page shows; `null` when no page is open. */
@@ -45,6 +46,8 @@ const EMPTY = {
   error: null,
 };
 
+const reading = liveRead<DeviceData[]>();
+
 export const useDeviceDetail = create<DeviceDetailState>((set, get) => {
   let silentBusy = false;
   let rereadWanted = false;
@@ -62,20 +65,24 @@ export const useDeviceDetail = create<DeviceDetailState>((set, get) => {
       }
       silentBusy = true;
     }
+    let orders: DeviceOrder[] = [];
     try {
-      const device = await getDevice(id);
-      if (get().deviceId !== id) return;
-      set({
-        data: device.data ?? [],
-        orders: device.orders ?? [],
-        loading: false,
-        notFound: false,
-        error: null,
-      });
-    } catch (err) {
-      if (get().deviceId !== id) return;
-      if (apiErrorStatus(err) === 404) set({ loading: false, notFound: true, error: null });
-      else set({ loading: false, error: apiErrorText(err) });
+      await reading.run(
+        async () => {
+          const device = await getDevice(id);
+          orders = device.orders ?? [];
+          return device.data ?? [];
+        },
+        (data) => {
+          if (get().deviceId !== id) return;
+          set({ data, orders, loading: false, notFound: false, error: null });
+        },
+        (err) => {
+          if (get().deviceId !== id) return;
+          if (apiErrorStatus(err) === 404) set({ loading: false, notFound: true, error: null });
+          else set({ loading: false, error: apiErrorText(err) });
+        },
+      );
     } finally {
       if (!showLoading) {
         silentBusy = false;
@@ -101,17 +108,19 @@ export const useDeviceDetail = create<DeviceDetailState>((set, get) => {
 
     handleDataUpdated: (event) => {
       const state = get();
-      if (state.deviceId !== event.deviceId || state.loading || state.notFound) return;
+      if (state.deviceId !== event.deviceId) return;
+      const patch = (data: DeviceData[]) =>
+        data.map((d) =>
+          d.id === event.dataId ? { ...d, value: event.value, lastUpdated: event.timestamp } : d,
+        );
+      reading.record(event.dataId, patch);
+      if (state.loading || state.notFound) return;
       if (!state.data.some((d) => d.id === event.dataId)) {
         // A data the page does not hold (a device set up after the read): read the device again.
         void read(event.deviceId, false);
         return;
       }
-      set({
-        data: state.data.map((d) =>
-          d.id === event.dataId ? { ...d, value: event.value, lastUpdated: event.timestamp } : d,
-        ),
-      });
+      set({ data: patch(state.data) });
     },
 
     handleRemoved: (deviceId) => {

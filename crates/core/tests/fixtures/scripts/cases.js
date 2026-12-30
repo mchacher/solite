@@ -123,6 +123,12 @@ var CASES = {
   "book-on": function (api) { api.on("lights", "newalias", function () {}); api.log("book ok"); },
   "book-after": function (api) { api.after(60000, function () {}); api.log("book ok"); },
   "book-state": function (api) { api.state.set("k", "v"); api.log("book ok"); },
+  // Says a window runs, and what it found at its start; fails when the zone's motion changes.
+  "kept-loop": function (api) {
+    api.log("found " + (api.state.get("status") || "nothing"));
+    api.state.set("status", "running");
+    api.onZone("motion", function () { for (;;) {} });
+  },
   "listen-motion": function (api) {
     api.onZone("motion", function (v) { api.log("motion " + v); });
   },

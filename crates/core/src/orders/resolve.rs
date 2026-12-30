@@ -203,7 +203,8 @@ pub fn commands_for(
     alias: &str,
     value: &Value,
 ) -> Outcome<Vec<DeviceCommand>> {
-    let mut commands = Vec::new();
+    // Its size at once: up to 32 orders wait in the queue.
+    let mut commands = Vec::with_capacity(bindings.len());
     for binding in bindings {
         let Some((device, order)) = devices.order_of(&binding.device_order_id) else {
             continue;

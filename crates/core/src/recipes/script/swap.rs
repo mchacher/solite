@@ -227,6 +227,7 @@ impl RecipeEngine {
                 reason: reason.to_string(),
             });
         }
+        self.forget_when_no_restart_is_left(provider, mono);
         log::error!("script recipe {id} failed: {reason}");
         let message = format!("Script recipe failed: {reason}");
         for slot in &mut self.slots {
@@ -300,7 +301,11 @@ impl RecipeTask {
         id: &str,
         wall: u64,
     ) -> Option<String> {
-        self.locked(home, |h| h.install_registered(id, wall));
+        self.locked(home, |h| {
+            h.install_registered(id, wall);
+            // The recipe may have been away for days: no window kept from before is ended.
+            h.engine().forget_states_of(id);
+        });
         self.start_recipe_instances(home, id, "Failed to start");
         self.locked(home, |h| h.engine().recipe_info_text(id))
     }

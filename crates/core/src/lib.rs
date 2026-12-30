@@ -31,6 +31,7 @@ pub mod energy;
 pub mod engine;
 pub mod equipments;
 pub mod failure;
+pub mod flags;
 pub mod history;
 pub mod home;
 pub mod live;

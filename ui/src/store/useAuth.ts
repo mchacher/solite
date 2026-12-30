@@ -25,6 +25,8 @@ interface AuthState {
   isAuthenticated: boolean;
   /** `null` until the first answer of `GET /auth/status`. */
   setupRequired: boolean | null;
+  /** The box had a home and its files are gone (the host says so until an account is made). */
+  homeLost: boolean;
   loading: boolean;
   /** The status could not be read (the host is unreachable). */
   unreachable: boolean;
@@ -77,6 +79,21 @@ function applyAccountLanguage(user: User): void {
 
 let inFlight: Promise<boolean> | null = null;
 
+/** The next try of a page load the host could not answer, and how many were made. */
+let statusTimer: ReturnType<typeof setTimeout> | null = null;
+let statusTries = 0;
+
+export function cancelStatusRetry(): void {
+  if (statusTimer) clearTimeout(statusTimer);
+  statusTimer = null;
+  statusTries = 0;
+}
+
+/** True while tokens are kept: a passing failure of a refresh leaves them. */
+export function hasSession(): boolean {
+  return getStoredRefreshToken() !== null;
+}
+
 export const useAuth = create<AuthState>((set, get) => {
   const stored = localStorage.getItem(STORAGE_KEY_ACCESS);
   if (stored) setAccessToken(stored);
@@ -86,32 +103,60 @@ export const useAuth = create<AuthState>((set, get) => {
   // A 403 `setupRequired`: the home was reset from elsewhere.
   setOnSetupRequired(() => {
     clearTokens();
-    set({ user: null, isAuthenticated: false, setupRequired: true, loading: false });
+    set({
+      user: null,
+      isAuthenticated: false,
+      setupRequired: true,
+      homeLost: false,
+      loading: false,
+    });
   });
 
   return {
     user: null,
     isAuthenticated: false,
     setupRequired: null,
+    homeLost: false,
     loading: true,
     unreachable: false,
     languageApplied: false,
 
     checkStatus: async () => {
-      set({ loading: true, unreachable: false });
+      if (statusTimer) clearTimeout(statusTimer);
+      statusTimer = null;
+      // `unreachable` stays while a new try runs: the screen does not blink.
+      set({ loading: true });
+      // Tried again by itself, waiting longer each time, 30 s at most.
+      const unreachable = () => {
+        set({ loading: false, unreachable: true });
+        const wait = Math.min(2000 * 2 ** statusTries++, 30_000);
+        statusTimer = setTimeout(() => void get().checkStatus(), wait);
+      };
+      const answered = (state: Partial<AuthState>) => {
+        statusTries = 0;
+        set({ ...state, loading: false, unreachable: false });
+      };
       try {
-        const { setupRequired } = await getAuthStatus();
+        const { setupRequired, homeLost = false } = await getAuthStatus();
+        set({ homeLost });
         if (setupRequired) {
           clearTokens();
-          set({ setupRequired: true, loading: false, isAuthenticated: false });
+          answered({ setupRequired: true, isAuthenticated: false });
           return;
         }
         set({ setupRequired: false });
-        // Restore the session from the stored tokens.
-        if (getStoredRefreshToken() && (await get().refreshSession())) return;
-        set({ loading: false, isAuthenticated: false });
+        // Restore the session from the stored tokens. A passing refusal keeps them: that is not
+        // the login screen.
+        if (getStoredRefreshToken()) {
+          if (await get().refreshSession()) answered({});
+          else if (hasSession()) unreachable();
+          else answered({ isAuthenticated: false });
+          return;
+        }
+        answered({ isAuthenticated: false });
       } catch {
-        set({ loading: false, setupRequired: null, unreachable: true });
+        set({ setupRequired: null });
+        unreachable();
       }
     },
 
@@ -130,6 +175,7 @@ export const useAuth = create<AuthState>((set, get) => {
         user: tokens.user,
         isAuthenticated: true,
         setupRequired: false,
+        homeLost: false,
         loading: false,
         languageApplied: true,
       });
@@ -203,7 +249,13 @@ export const useAuth = create<AuthState>((set, get) => {
     factoryReset: async () => {
       await factoryReset();
       clearTokens();
-      set({ user: null, isAuthenticated: false, setupRequired: true, loading: false });
+      set({
+        user: null,
+        isAuthenticated: false,
+        setupRequired: true,
+        homeLost: false,
+        loading: false,
+      });
     },
   };
 });

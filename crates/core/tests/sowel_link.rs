@@ -20,6 +20,7 @@ use solite_core::engine::{
     AUTH_FILE, DEFINITION_DELAY_MS, SOWEL_FILE, Saver, load_home, save_sowel_link,
 };
 use solite_core::home::Home;
+use solite_core::live::session::handshake_refusal;
 use solite_core::supervisor::{Mode, Status};
 use support::{HOST, PORT, Random, Rig, T0, counter};
 use sync_storage::SyncStorage;
@@ -1206,4 +1207,76 @@ fn detached_a_sowel_client_still_in_the_hub_is_not_connected() {
     assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 204);
     assert!(hub.sowel_connected(), "the client is still in the hub");
     assert_eq!(server.get(LINK, Some(&admin)).1["connected"], false);
+}
+
+// ---- The bare safe mode: a home that is not loaded is not a token revoked ----
+
+fn supervised(server: &Server, mode: Mode) {
+    lock(&server.home).set_supervision(Status {
+        mode,
+        boot_cause: "panic",
+        last_incident: Some("panic"),
+        restarts_last_hour: 3,
+        restarts_last_day: 3,
+    });
+}
+
+#[test]
+fn a_home_that_is_not_loaded_closes_with_try_again_and_answers_503() {
+    let (_, _, token) = Server::attached();
+    // What `safe_home` serves in the bare safe mode, or when the files cannot be read (`Safe`).
+    for mode in [Mode::SafeBare, Mode::Safe] {
+        let server = Server::with_home(Home::new(T0));
+        supervised(&server, mode);
+        assert_eq!(
+            handshake_refusal(&lock(&server.home), Some(&token), T0),
+            Some((1013, "Home not loaded")),
+            "{mode:?}"
+        );
+        for (method, path) in [
+            ("GET", "/api/v1/devices"),
+            ("GET", "/api/v1/equipments"),
+            ("GET", LINK),
+            ("DELETE", LINK),
+            ("POST", "/api/v1/equipments/x/orders/state"),
+        ] {
+            let (status, body) = server.json(method, path, Some(&token), json!({}));
+            assert_eq!(status, 503, "{mode:?} {method} {path}");
+            assert_eq!(body["error"], "Safe mode: the home is not loaded");
+        }
+        // Never a version: Sowel does not take the box for connected, and tries again.
+        let (status, body) = server.get("/api/v1/health", Some(&token));
+        assert_eq!((status, body.get("version")), (200, None));
+        // Without a token, as ever.
+        assert_eq!(
+            handshake_refusal(&lock(&server.home), None, T0),
+            Some((4001, "Authentication required"))
+        );
+    }
+}
+
+#[test]
+fn a_token_truly_revoked_stays_4001_and_401_in_every_mode() {
+    for mode in [Mode::Normal, Mode::Safe, Mode::SafeBare] {
+        let (server, admin, token) = Server::attached();
+        supervised(&server, mode);
+        assert_eq!(
+            handshake_refusal(&lock(&server.home), Some(&token), T0),
+            None
+        );
+        assert_eq!(server.call("DELETE", LINK, Some(&admin), None, "").0, 204);
+        assert_eq!(
+            handshake_refusal(&lock(&server.home), Some(&token), T0),
+            Some((4001, "Invalid token")),
+            "{mode:?}"
+        );
+        assert_eq!(server.get("/api/v1/zones", Some(&token)).0, 401, "{mode:?}");
+    }
+    // A blank box, or one reset, in normal mode: nothing to come back to.
+    let blank = Server::with_home(Home::new(T0));
+    assert_eq!(
+        handshake_refusal(&lock(&blank.home), Some("swl_00"), T0),
+        Some((4001, "Invalid token"))
+    );
+    assert_eq!(blank.get("/api/v1/zones", Some("swl_00")).0, 403);
 }

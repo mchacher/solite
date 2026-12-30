@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { ZoneAggregatedData } from "../types";
 import { getZoneAggregation } from "../api";
 import { apiErrorText } from "../lib/api-error";
+import { liveRead } from "../lib/live-read";
 
 interface ZoneAggregationState {
   data: Record<string, ZoneAggregatedData>;
@@ -13,6 +14,8 @@ interface ZoneAggregationState {
   handleZoneDataChanged: (zoneId: string, aggregatedData: ZoneAggregatedData) => void;
 }
 
+const reading = liveRead<Record<string, ZoneAggregatedData>>();
+
 export const useZoneAggregation = create<ZoneAggregationState>((set) => ({
   data: {},
   loading: false,
@@ -20,20 +23,19 @@ export const useZoneAggregation = create<ZoneAggregationState>((set) => ({
 
   fetchAggregation: async () => {
     set({ loading: true, error: null });
-    try {
-      const data = await getZoneAggregation();
-      set({ data, loading: false });
-    } catch (err) {
-      set({
-        loading: false,
-        error: apiErrorText(err),
-      });
-    }
+    await reading.run(
+      getZoneAggregation,
+      (data) => set({ data, loading: false }),
+      (err) => set({ loading: false, error: apiErrorText(err) }),
+    );
   },
 
   handleZoneDataChanged: (zoneId, aggregatedData) => {
-    set((state) => ({
-      data: { ...state.data, [zoneId]: aggregatedData },
-    }));
+    const patch = (data: Record<string, ZoneAggregatedData>) => ({
+      ...data,
+      [zoneId]: aggregatedData,
+    });
+    reading.record(zoneId, patch);
+    set((state) => ({ data: patch(state.data) }));
   },
 }));

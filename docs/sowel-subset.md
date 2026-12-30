@@ -41,7 +41,7 @@ The categories the device catalog gives a device's data (Sowel's `DataCategory`)
 | `contact_door` | IAS contact zones, and the On/Off attribute of an Aqara door sensor (table of known models) (Sowel's Zigbee2MQTT plugin gives `contact` this category) |
 | `water_leak` | IAS water leak zones |
 | `smoke` | IAS fire zones |
-| `light_state` | On/off cluster (0x0006) |
+| `on_off_state` | On/off cluster (0x0006) |
 | `light_brightness` | Level cluster (0x0008) |
 | `light_color_temp` | Color Control cluster (0x0300), colour temperature in mireds |
 | `light_color` | Color Control cluster (0x0300), the `color` object (type `json`) |
@@ -54,8 +54,7 @@ The categories the device catalog gives a device's data (Sowel's `DataCategory`)
 | `shutter_position` | Window Covering cluster (0x0102) CurrentPositionLiftPercentage, as `100 - lift` (100 open), in % |
 | `setpoint` | Thermostat cluster (0x0201) OccupiedHeatingSetpoint, in °C |
 | `generic` | IAS zone flags (`tamper`, `battery_low`), `energy_total` (the Metering counter, kWh) and `power_factor` (PowerFactor `0x0510`, 0 to 1) |
-| `gate_state` | Virtual: a gate's `state` binding, derived on read (see "Virtual data bindings") |
-| `cover_state` | Virtual: a pool cover's `cover_state` binding, derived on read (see "Virtual data bindings") |
+| `opening_state` | Virtual: a gate's `state` binding and a pool cover's `cover_state`, derived on read (see "Virtual data bindings") |
 
 A data binding also takes, without any device of the box declaring them, `temperature_water`,
 `temperature_soil`, `temperature_other`, `humidity_soil`, `humidity_other`, `temperature_outdoor`,
@@ -77,7 +76,7 @@ The categories of a device's orders (Sowel's `OrderCategory`).
 
 | Category | Why |
 | -------- | --- |
-| `light_toggle` | On/off cluster: on, off, toggle |
+| `toggle_power` | On/off cluster: on, off, toggle |
 | `set_brightness` | Level cluster: move to level |
 | `set_color_temp` | Color Control cluster: move to color temperature |
 | `set_color` | Color Control cluster: move to color, move to hue and saturation |
@@ -111,7 +110,7 @@ The events Solite sends on `/ws` (Sowel's `EngineEvent`); the others are not sen
 | `equipment.data.changed` | A bound measure |
 | `equipment.status.changed` | Equipment status |
 | `equipment.order.executed` | An order answered; the steps of a ventilation's `speed` carry `partOf`, a summary `composite` (spec 094) |
-| `equipment.order.failed` | An order failed |
+| `equipment.order.failed` | An order failed (never sent again, see "Deviations") |
 | `recipe.instance.created` | Recipe routes |
 | `recipe.instance.removed` | Recipe routes |
 | `recipe.instance.started` | Recipe routes |
@@ -202,7 +201,7 @@ interface's files).
 | `GET /api/v1/system/timezone` | The home's time zone |
 | `GET /api/v1/integrations/solite/permit-join` | Pairing window (deviation, D28; behind the token, D49) |
 | `POST /api/v1/integrations/solite/permit-join` | Pairing window (deviation, D28; behind the token, D49) |
-| `GET /api/v1/auth/status` | First start or login (Sowel's, D47) |
+| `GET /api/v1/auth/status` | First start or login (Sowel's, D47); `homeLost: true`, not Sowel's, when the box had a home and its files are gone |
 | `POST /api/v1/auth/setup` | The first account, confirmed at the box (Sowel's, D47, D48) |
 | `POST /api/v1/auth/login` | Tokens (Sowel's, D47) |
 | `POST /api/v1/auth/refresh` | New tokens (Sowel's, D47) |
@@ -282,12 +281,15 @@ A gate and a pool cover have, first in `dataBindings`, a binding that no device 
 built on read, never stored, saved, historised or counted in the bound of 8 data bindings. Its JSON
 is Sowel's: `id` `virtual:gate_state:<equipmentId>` or `virtual:cover_state:<equipmentId>`,
 `deviceDataId`, `deviceId` and `deviceName` empty strings, `alias` `state` (gate) or `cover_state`,
-`key` and `category` `gate_state` or `cover_state`, `type` `enum`, `value`, no `unit`, `lastUpdated`
+`key` `gate_state` or `cover_state`, `category` `opening_state`, `type` `enum`, `value`, no `unit`, `lastUpdated`
 and `lastChanged` the read's time, `stale` `false`. A data binding's `type` may be `enum` and its
-`deviceId` and `deviceDataId` empty for these two categories only; the contract test checks it.
+`deviceId` and `deviceDataId` empty for this category only; the contract test checks it.
 
 - **Gate** (`deriveGateState`): `open` when one `contact_door` binding is `false`, `closed` when all
-  of them are `true`, else `unknown` (no contact, or a null or non-boolean value and none open;
+  of them are `true`, else `unknown` (no contact, or a null or non-boolean value and none open; a
+  contact whose device is `offline` counts as null, where Sowel reads its last value whatever the
+  status, so that a dead sensor never says `closed`, and the event is also sent when its device goes
+  offline or comes back;
   Sowel also reads LoRa `RS` keys and the values `0` and `1`, which no device of the box gives). After a successful order on the alias `command` the state is
   `unknown` until any data binding of the gate updates (Sowel's `trackGatePending`; the mark is kept
   in RAM, not saved). The engine sends `equipment.data.changed` with alias `state` after each
@@ -369,18 +371,14 @@ set to "Measures only" (its spec 263), a setting the box does not have.
 ## Former names
 
 Names Solite has that Sowel renamed, until Solite follows. The new name gives the meaning the
-catalog is held to.
+catalog is held to. There is none.
 
 | Kind | Name | Sowel's name | Issue |
 | ---- | ---- | ------------ | ----- |
-| union DataCategory | `light_state` | `on_off_state` | #237 |
-| union OrderCategory | `light_toggle` | `toggle_power` | #237 |
-| union DataCategory | `gate_state` | `opening_state` | #237 |
-| union DataCategory | `cover_state` | `opening_state` | #237 |
 
-The last two are of virtual bindings, which no device holds: Sowel's mirror of a box skips a binding
-without a device and derives its own, so neither name reaches it. The interface reads a gate's state under
-`opening_state` too (spec 127). The other names Sowel's spec 271 merged (`pool_water_temperature`,
+A gate's state was sent as `gate_state` and a pool cover's as `cover_state` before spec 128: the interface
+still reads the first. Neither reached a Sowel, whose mirror of a box skips a binding without a device and
+derives its own. The other names Sowel's spec 271 merged (`pool_water_temperature`,
 `home_battery_level`, `cycle_energy`, `display_wake`...) are given by no device of the box and written in no
 file.
 
@@ -394,7 +392,6 @@ row must differ for each of its types and roles.
 | ----- | ----- | --- |
 | `light_onoff`, `light_dimmable`, `light_color`, `switch`, `thermostat`, `heater`, `water_heater`, `water_valve`, `pool_pump`, `vmc`, `energy_meter`, `appliance` | `voltage`, `current` | By hand here: each takes one of the 32 series of the history (D145, D161). The main and the production meters have them |
 | `switch`, `water_heater` | `solar`, `solar_state` | The second relay that the solar surplus drives, bound by hand in Sowel: the box has no such recipe |
-| `thermostat` | `state` | Here too: a boolean `power` reading takes it (`THERMOSTAT_STATE_ALIAS`), told by its type and not by a category |
 | `sensor` | `sensitivity` | No device of the box gives this setting |
 | `heater` | `pilot_wire_mode` | The pilot wire is not ported (D112) |
 | `water_valve` | `flow` | No device of the box gives this category |
@@ -454,6 +451,15 @@ one output of such a relay, with the same picker, where Sowel's heater takes eve
 device and its valve is key-driven (D148); a `water_heater` binds one output and its data alone,
 as Sowel's (D155).
 
+Differences of behaviour in the orders that fail (Sowel's `order-confirmation-tracker.ts` and
+`order-repeat.ts`), none a new name: an order counts as failed when the device does not acknowledge it
+(Sowel: when the bound reading does not take the ordered value within 30 s), with
+`equipment.order.failed` and a line in the recipe's log, no `equipment.order.unconfirmed`,
+`equipment.order.outcome` nor alarm; it is never sent again (Sowel sends it once more when the device
+goes from offline to online within the hour, but for the equipments of a linked box): a lamp put back on
+at its wall switch comes back exactly as after a power cut, and would be switched off at the person who
+has just turned it on.
+
 Differences of value in the authentication (D47 to D49, D105), none a new name: up to 8 accounts
 (see **Users**; no API token, no MFA: `trustedDeviceToken` is accepted and ignored); `preferences`
 has `language` only; opaque tokens (32 hex characters), not
@@ -496,7 +502,12 @@ stopped, every request that is not a `GET` answers 503 `{"error": "Safe mode: th
 stopped"}`, except the account's routes (`/auth/*`), `POST /api/v1/system/update` and `POST
 /api/v1/system/version/check`, `POST /api/v1/system/restart` (D79) and `POST
 /api/v1/plugins/:id/uninstall` (D78, D89, the way out of a script that breaks the engine). Sowel has no
-such mode.
+such mode. In that mode the radio is stopped and every device heard once reads `"status": "offline"`
+(its equipments with it), whatever its last message: the Sowel the box is attached to must not take
+values that no longer move for live ones. When the box serves no home of its own (the bare safe mode,
+or a home that cannot be read), every route behind the gate answers 503 `{"error": "Safe mode: the
+home is not loaded"}` and `/ws` closes with 1013, where Sowel's server would say 401 and 4001: Sowel's
+annex client reads these two as a link revoked for good.
 
 ## Users
 
@@ -573,6 +584,10 @@ widgets are read from `dashboard-widgets.json` when a request needs them, never 
 the file is in the archive of `/backup`; deleting an equipment or a zone drops its widgets (Sowel's
 `ON DELETE CASCADE`).
 
+The offline tile is Sowel's (`OfflineTile.tsx`) without the solar panel's and the annex's cases. A refused order is said in one line
+at the bottom of the screen (Sowel writes an outcome line on the tile). A screen refused for want of
+a seat says "Too many screens" (the box's own bound, four screens).
+
 ## Script recipes
 
 Script recipes (spec 041, D73 to D76) follow Sowel's script-recipe draft (`roadmap/ai-script-recipes/spec.md`
@@ -617,10 +632,19 @@ test reads), each kept by D75 or D74:
   generic slot validation: each of its recipes checks itself), then the script's `validate`.
 - **`onZone(alias, fn)`** is called on every `zone.data.changed` of the instance's zone with the
   aggregate's current value, for `motion`, `luminosity` and `motionSensors`; **`get` and `order`**
-  take a slot name only (never an id), read the data of category `light_state` first for the alias
-  `state`, and send through a `light_toggle` or `toggle_power` binding first, as Sowel's helpers do;
+  take a slot name only (never an id; `order`'s fourth argument, Solite's own, narrows the slot to
+  some of its ids), read the data of category `on_off_state` first for the alias
+  `state`, and send through a `toggle_power` binding first, as Sowel's helpers do;
   the `state` and `brightness` of a light on several modules cover them all, as Sowel's (D154), and
   an unknown light reads `null`, where Sowel's `isAnyLightOn` says off.
+
+- **What a restart keeps**: as in Sowel, a script reads `state` back after a restart. Unlike
+  Sowel, which keeps every state while an instance is stopped, Solite keeps it across a stop only
+  when its `status` is `running` and the stop is a change of the settings, an update or a failure
+  of the script, never a disable. `schedule-on-off` 2.0.4 then switches off a window whose end was
+  missed, where Sowel's 2.0.3 writes `idle` at each start (and at a stop) and sends nothing.
+- **Without a clock**: an instance with times of day says so in its log, and `GET /api/v1/health`
+  gives `"clockSet": false` to a signed-in caller (Solite's own; a Sowel server always has a clock).
 
 ## Installed script recipes
 

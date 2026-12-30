@@ -5,7 +5,7 @@
   ],
   "events": [
     { "at": "2s", "device": "duo", "do": "join" },
-    { "at": "30s", "device": "duo", "do": "report", "endpoint": 1, "light_state": "on" },
-    { "at": "40s", "device": "duo", "do": "report", "endpoint": 2, "light_state": "off" }
+    { "at": "30s", "device": "duo", "do": "report", "endpoint": 1, "on_off_state": "on" },
+    { "at": "40s", "device": "duo", "do": "report", "endpoint": 2, "on_off_state": "off" }
   ]
 }

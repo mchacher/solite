@@ -3,6 +3,8 @@
 //! played by a thread that takes the queue as the box's does (a recorder, and one test against the
 //! simulated radio).
 
+mod former_home;
+mod ring_mem;
 mod support;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -10,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use former_home::{From, former_home};
 use serde_json::{Value, json};
 use solite_core::api::{Reach, Reply, Request, handle_stream, zone_order_response};
 use solite_core::home::Home;
@@ -107,7 +110,6 @@ impl Loop {
                                 Ok(())
                             });
                         }
-                        queue.done();
                     }
                 }
             }
@@ -729,4 +731,153 @@ fn a_rooms_brightness_reaches_every_dimmer_of_a_light_once() {
             (0x72, Command::MoveToLevel(127))
         ]
     );
+}
+
+// ---- A room with every kind of relay (spec 126) ----
+
+/// A light, a plug, a valve and a thermostat that also has a relay bound: the room's id.
+fn mixed_room(rig: &mut Rig) -> String {
+    let zone = rig.zone("Salon");
+    light(rig, &zone, 0x71);
+    let plug = rig.relay(0x72);
+    rig.equipment("Pump", "switch", &zone, &[&plug]);
+    let valve = rig.relay(0x73);
+    rig.equipment("Valve", "water_valve", &zone, &[&valve]);
+    let thm = cluster_device(rig, 0x74, "THM01", 0x0201);
+    let relay = rig.relay(0x75);
+    rig.equipment("Heating", "thermostat", &zone, &[&thm, &relay]);
+    zone
+}
+
+#[test]
+fn the_rooms_orders_reach_what_they_did_with_every_kind_of_relay() {
+    for (key, body, reached) in [
+        ("allLightsOn", "", vec![0x71]),
+        ("allLightsOff", "", vec![0x71]),
+        ("allThermostatsPowerOn", "", vec![]),
+        ("allThermostatsPowerOff", "", vec![]),
+        ("allThermostatsSetpoint", r#"{"value":20}"#, vec![0x74]),
+    ] {
+        let mut rig = Rig::new();
+        let zone = mixed_room(&mut rig);
+        let (answer, sent) = send(rig, &zone, key, body, Radio4::Answers);
+        assert_eq!(answer, counts(reached.len(), 0), "{key}");
+        assert_eq!(
+            sent.iter().map(|(d, _)| *d).collect::<Vec<u8>>(),
+            reached,
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn the_room_counts_one_light_and_one_valve_among_its_relays() {
+    let mut rig = Rig::new();
+    let zone = mixed_room(&mut rig);
+    let room = rig.get("/api/v1/zones/aggregation").1[&zone].clone();
+    assert_eq!(room["lightsTotal"], json!(1), "{room}");
+    assert_eq!(room["waterValvesTotal"], json!(1), "{room}");
+}
+
+/// Spec 126: a thermostat with an on/off of its own (both clusters), bound by the form under
+/// `power` as Sowel names it, is reached by the room's heating; one bound under `state`, as an
+/// equipment made before, is not.
+#[test]
+fn the_rooms_heating_switches_a_thermostats_own_on_off_bound_under_power() {
+    for (alias, reached) in [("power", 1), ("state", 0)] {
+        let mut rig = Rig::new();
+        let zone = rig.zone("Salon");
+        let e = eui(0x76);
+        rig.home.devices.announced(e, 0x8C, rig.now);
+        rig.home
+            .devices
+            .identified(e, Some("TEST"), Some("THM02"), rig.now, &mut *rig.random)
+            .unwrap();
+        rig.home
+            .devices
+            .reporting_configured(e, &[0x0006, 0x0201], rig.now, &mut *rig.random)
+            .unwrap();
+        let device = rig.device(0x76);
+        let equipment = rig.equipment("Heating", "thermostat", &zone, &[]);
+        let order = rig
+            .home
+            .devices
+            .list()
+            .iter()
+            .find(|d| *d.device.id.to_string() == device)
+            .and_then(|d| {
+                d.orders
+                    .iter()
+                    .find(|o| o.category.as_deref() == Some("toggle_power"))
+            })
+            .unwrap()
+            .id
+            .to_string();
+        let (status, body) = rig.post(
+            &format!("/api/v1/equipments/{equipment}/order-bindings"),
+            json!({ "deviceOrderId": order, "alias": alias }),
+        );
+        assert_eq!(status, 201, "{body}");
+        let (answer, _) = send(rig, &zone, "allThermostatsPowerOn", "", Radio4::Answers);
+        assert_eq!(answer, counts(reached, 0), "{alias}");
+    }
+}
+
+/// Spec 126: the relay of a plug bound by hand under `power` beside a thermostat is the plug's: the
+/// room's heating never cuts it.
+#[test]
+fn the_rooms_heating_leaves_a_plugs_relay_bound_under_power_alone() {
+    for key in ["allThermostatsPowerOn", "allThermostatsPowerOff"] {
+        let mut rig = Rig::new();
+        let zone = rig.zone("Salon");
+        let thm = cluster_device(&mut rig, 0x74, "THM01", 0x0201);
+        let equipment = rig.equipment("Heating", "thermostat", &zone, &[&thm]);
+        let relay = rig.relay(0x75);
+        let (_, body) = rig.get(&format!("/api/v1/devices/{relay}"));
+        let order = body["orders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["category"] == "toggle_power")
+            .unwrap();
+        let (status, body) = rig.post(
+            &format!("/api/v1/equipments/{equipment}/order-bindings"),
+            json!({ "deviceOrderId": order["id"], "alias": "power" }),
+        );
+        assert_eq!(status, 201, "{body}");
+        let (answer, sent) = send(rig, &zone, key, "", Radio4::Answers);
+        assert_eq!(answer, counts(0, 0), "{key}");
+        assert!(sent.is_empty(), "{key}");
+    }
+}
+
+/// Spec 126: the same orders on a home written before it, from its files and from its backup.
+#[test]
+fn the_rooms_orders_reach_the_same_equipments_in_a_home_stored_before() {
+    for from in [From::Files, From::Backup] {
+        for (key, body, reached) in [
+            ("allLightsOn", "", vec![support::RELAY]),
+            ("allLightsOff", "", vec![support::RELAY]),
+            ("allThermostatsPowerOn", "", vec![]),
+            ("allThermostatsPowerOff", "", vec![]),
+            ("allThermostatsSetpoint", r#"{"value":20}"#, vec![0x74]),
+        ] {
+            let mut rig = former_home(from);
+            let zones = rig.get("/api/v1/zones").1.to_string();
+            let zone = rig
+                .home
+                .zones()
+                .list()
+                .iter()
+                .find(|z| *z.name == *"Garage");
+            let zone = zone.unwrap_or_else(|| panic!("{zones}")).id.to_string();
+            let (answer, sent) = send(rig, &zone, key, body, Radio4::Answers);
+            assert_eq!(answer, counts(reached.len(), 0), "{from:?} {key}");
+            assert_eq!(
+                sent.iter().map(|(d, _)| *d).collect::<Vec<u8>>(),
+                reached,
+                "{from:?} {key}"
+            );
+        }
+    }
 }

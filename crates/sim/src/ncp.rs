@@ -494,7 +494,7 @@ impl Ncp {
                 let tsn = device.next_tsn();
                 frames.push((0x0403, pressure_report(tsn, hectopascals as i16)));
             }
-            if let Some(on) = report.light_state {
+            if let Some(on) = report.on_off_state {
                 let extra = report
                     .endpoint
                     .filter(|e| device.extra_endpoints.iter().any(|x| x.endpoint == *e));

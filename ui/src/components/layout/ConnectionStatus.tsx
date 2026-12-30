@@ -3,6 +3,7 @@
 import { useLinkDegraded } from "../../hooks/useTopBarState";
 import { Wifi, WifiOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useLive } from "../../store/useLive";
 
 /**
  * WebSocket link indicator, shown only when the link is degraded (spec 196,
@@ -14,10 +15,16 @@ import { useTranslation } from "react-i18next";
 export function ConnectionStatus() {
   const { t } = useTranslation();
   const { shown, disconnected } = useLinkDegraded();
+  const busy = useLive((s) => s.busy);
 
   if (!shown) return null;
 
-  const label = disconnected ? t("status.disconnected") : t("status.connecting");
+  // Solite's: the box has four seats, and says so (the word then shows on a phone too).
+  const label = busy
+    ? t("status.tooManyScreens")
+    : disconnected
+      ? t("status.disconnected")
+      : t("status.connecting");
   const Icon = disconnected ? WifiOff : Wifi;
 
   // Icon only below md, in a 44 px box; icon and word on desktop.
@@ -27,11 +34,11 @@ export function ConnectionStatus() {
       aria-label={label}
       title={label}
       className={`flex items-center justify-center gap-1.5 min-h-11 min-w-11 md:min-h-0 md:min-w-0 text-caption font-medium ${
-        disconnected ? "text-error" : "text-warning-ink"
+        disconnected || busy ? "text-error" : "text-warning-ink"
       }`}
     >
       <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
-      <span className="hidden md:inline" aria-hidden="true">
+      <span className={busy ? "" : "hidden md:inline"} aria-hidden="true">
         {label}
       </span>
     </div>

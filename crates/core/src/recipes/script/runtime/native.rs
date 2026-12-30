@@ -385,7 +385,8 @@ fn get<'js>(ctx: &Ctx<'js>, cx: &CallCx<'_>, a: &Args<'_, 'js>) -> rquickjs::Res
     Ok(array.into_value())
 }
 
-/// `order(slot, alias, json)`: the answer is the equipments that did not take it, as
+/// `order(slot, alias, json, only)`, `only` the JSON list of the ids of the slot the order is
+/// for (`""`: all of them): the answer is the equipments that did not take it, as
 /// `[{id, reason}]`.
 #[inline(never)]
 fn order<'js>(ctx: &Ctx<'js>, cx: &CallCx<'_>, a: &Args<'_, 'js>) -> rquickjs::Result<Value<'js>> {
@@ -395,6 +396,13 @@ fn order<'js>(ctx: &Ctx<'js>, cx: &CallCx<'_>, a: &Args<'_, 'js>) -> rquickjs::R
     let value = String::from_js(ctx, a.user(2))?;
     let value: serde_json::Value =
         serde_json::from_str(&value).map_err(|_| throw(ctx, "order: the value cannot be sent"))?;
+    let only = String::from_js(ctx, a.user(4))?;
+    let only: Option<Vec<String>> = match only.as_str() {
+        "" => None,
+        text => Some(
+            serde_json::from_str(text).map_err(|_| throw(ctx, "order: the ids are not a list"))?,
+        ),
+    };
     let instance = cx
         .instance(a.handle())
         .map_err(|message| throw(ctx, &message))?;
@@ -405,6 +413,9 @@ fn order<'js>(ctx: &Ctx<'js>, cx: &CallCx<'_>, a: &Args<'_, 'js>) -> rquickjs::R
     let list = Array::new(ctx.clone())?;
     let mut n = 0;
     for id in ids {
+        if only.as_ref().is_some_and(|only| !only.contains(id)) {
+            continue;
+        }
         let reason = match order_one(cx.host, id, &alias, &value) {
             OrderStatus::Sent | OrderStatus::Disabled => continue,
             OrderStatus::NoBinding => format!("no order {alias}"),

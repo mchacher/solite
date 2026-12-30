@@ -13,6 +13,7 @@ import {
   type ModeInput,
 } from "../api";
 import { apiErrorText } from "../lib/api-error";
+import { liveRead } from "../lib/live-read";
 
 interface ModesState {
   modes: ModeWithDetails[];
@@ -30,6 +31,8 @@ interface ModesState {
   handleModeEvent: () => void;
 }
 
+const reading = liveRead<ModeWithDetails[]>();
+
 export const useModes = create<ModesState>((set, get) => ({
   modes: [],
   loading: false,
@@ -38,12 +41,11 @@ export const useModes = create<ModesState>((set, get) => ({
 
   fetchModes: async () => {
     set({ loading: true, error: null });
-    try {
-      const modes = await getModes();
-      set({ modes, loading: false, loaded: true });
-    } catch (err) {
-      set({ loading: false, error: apiErrorText(err) });
-    }
+    await reading.run(
+      getModes,
+      (modes) => set({ modes, loading: false, loaded: true }),
+      (err) => set({ loading: false, error: apiErrorText(err) }),
+    );
   },
 
   createMode: async (data) => {

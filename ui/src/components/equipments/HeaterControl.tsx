@@ -54,7 +54,7 @@ export function HeaterControl({
   const isOn = mode === "eco";
   const isComfort = mode === "comfort";
 
-  // Category-first resolver: heater toggle is `toggle_power` / `light_toggle`
+  // Category-first resolver: heater toggle is `toggle_power`
   // depending on the underlying device, with alias fallback for older
   // bindings (spec 110).
   const toggleBinding = relayOrder(equipment.orderBindings);

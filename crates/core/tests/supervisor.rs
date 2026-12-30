@@ -7,9 +7,9 @@ use std::sync::atomic::AtomicBool;
 use solite_core::radio::READ_SLICE_MS;
 use solite_core::radio::serial::ResetReason;
 use solite_core::supervisor::{
-    DAY_MS, HOUR_MS, LONGEST_STALL_MS, MAX_KEPT, Mode, RECORD_WORDS, Reason, Record,
-    SAFE_RETRIES_MS, Status, Supervisor, SupervisorAdapter, TICK_STORE_MS, WATCHDOG_TIMEOUT_MS,
-    last_rung,
+    DAY_MS, HOUR_MS, LONGEST_STALL_MS, MAX_KEPT, Mode, Paced, RECORD_WORDS, Reason, Record,
+    SAFE_RETRIES_MS, STUCK_WAITS_MS, Status, Supervisor, SupervisorAdapter, TICK_STORE_MS,
+    WATCHDOG_TIMEOUT_MS, last_rung,
 };
 
 const MINUTE: u64 = 60_000;
@@ -376,6 +376,16 @@ fn the_record_round_trips_with_every_field_set() {
         boots: 4_000_000_000,
         safe_entries: 7,
         cable_lost: true,
+        calm_since: 0x0100_0000_0001,
+        stuck: Paced {
+            count: 3,
+            at: 0x0100_0000_0002,
+        },
+        cable_retries: Paced {
+            count: 4,
+            at: 0x0100_0000_0003,
+        },
+        cable_retry: true,
     };
     assert_eq!(Record::decode(&record.encode()), Some(record));
     let fresh = Record::default();
@@ -624,12 +634,13 @@ const STUCK: [(Reason, u32, &str); 6] = [
 ];
 
 #[test]
-fn the_stuck_reasons_have_codes_11_to_16_texts_and_count_toward_the_safe_mode() {
+fn the_stuck_reasons_have_codes_11_to_16_and_texts_and_only_the_two_of_the_network_do_not_count() {
     for (reason, code, text) in STUCK {
         assert_eq!(reason.code(), code, "{text}");
         assert_eq!(Reason::from_code(code), Some(reason), "{text}");
         assert_eq!(reason.text(), text);
-        assert!(reason.counts(), "{text}");
+        let network = matches!(reason, Reason::WorkersStuck | Reason::ServerStuck);
+        assert_eq!(reason.counts(), !network, "{text}");
     }
     assert_eq!(Reason::from_code(18), None);
     // The old ones are unchanged.
@@ -696,7 +707,7 @@ fn the_lost_cable_mark_lasts_until_the_next_power_on_at_most_one_restart_per_pow
     sup = restart_for(&mut fake, &mut sup, MINUTE, Reason::Asked);
     assert!(sup.cable_lost_earlier());
     assert_eq!(
-        solite_core::network::cable_test(solite_core::network::NetworkSetting::Auto, true),
+        solite_core::network::cable_test(solite_core::network::NetworkSetting::Auto, true, false),
         solite_core::network::CableTest::Off
     );
     // A power-on clears it.
@@ -726,4 +737,212 @@ fn a_record_written_before_the_mark_reads_without_it() {
     let record = Record::decode(&words).expect("a valid record");
     assert!(!record.cable_lost);
     assert_eq!(record.restarts.len(), 2);
+}
+
+// ---- The safe mode's waits after a long normal run ----
+
+/// Out of a safe mode by its retry, on a normal run.
+fn out_of_safe_mode(fake: &mut Fake, sup: &mut Supervisor, wait_ms: u64) -> Supervisor {
+    assert!(sup.tick(fake, wait_ms, &mut nothing));
+    let sup = Supervisor::boot(fake, ResetReason::Software);
+    assert_eq!(sup.mode(), Mode::Normal);
+    sup
+}
+
+/// Three panics, the first after `ran_ms`: the safe mode, and the wait its line gives.
+fn three_panics(fake: &mut Fake, sup: &mut Supervisor, ran_ms: u64) -> (Supervisor, String) {
+    let mut sup = crash(fake, sup, ran_ms, ResetReason::Panic);
+    for _ in 0..2 {
+        sup = crash(fake, &mut sup, MINUTE, ResetReason::Panic);
+    }
+    assert_eq!(sup.mode(), Mode::Safe);
+    let wait = sup.lines()[1].rsplit("retried in ").next().unwrap().into();
+    (sup, wait)
+}
+
+#[test]
+fn safe_modes_months_apart_each_last_one_hour() {
+    let mut fake = Fake::default();
+    let mut sup = into_safe_mode(&mut fake);
+    for month in 1..=4 {
+        sup = out_of_safe_mode(&mut fake, &mut sup, HOUR_MS);
+        let (next, wait) = three_panics(&mut fake, &mut sup, 30 * DAY_MS);
+        assert_eq!(wait, "1 h", "month {month}");
+        sup = next;
+    }
+}
+
+#[test]
+fn less_than_a_day_of_normal_running_keeps_the_longer_waits() {
+    let mut fake = Fake::default();
+    let mut sup = into_safe_mode(&mut fake);
+    sup = out_of_safe_mode(&mut fake, &mut sup, HOUR_MS);
+    let (mut sup, wait) = three_panics(&mut fake, &mut sup, DAY_MS - MINUTE);
+    assert_eq!(wait, "4 h");
+    // The time spent in the safe mode is not normal running.
+    sup = out_of_safe_mode(&mut fake, &mut sup, 4 * HOUR_MS);
+    let (mut sup, wait) = three_panics(&mut fake, &mut sup, MINUTE);
+    assert_eq!(wait, "24 h");
+    sup = out_of_safe_mode(&mut fake, &mut sup, DAY_MS);
+    assert_eq!(record(&fake).safe_entries, 3);
+    // A counted restart starts the day again: 20 h, a panic, 20 h.
+    sup = crash(&mut fake, &mut sup, 20 * HOUR_MS, ResetReason::Panic);
+    sup.tick(&mut fake, 20 * HOUR_MS, &mut nothing);
+    assert_eq!(record(&fake).safe_entries, 3);
+    sup.tick(&mut fake, DAY_MS + TICK_STORE_MS, &mut nothing);
+    assert_eq!(record(&fake).safe_entries, 0);
+}
+
+#[test]
+fn a_restart_that_is_not_counted_does_not_start_the_day_again() {
+    let mut fake = Fake::default();
+    let mut sup = into_safe_mode(&mut fake);
+    sup = out_of_safe_mode(&mut fake, &mut sup, HOUR_MS);
+    sup = restart_for(&mut fake, &mut sup, 13 * HOUR_MS, Reason::Asked);
+    sup = crash(&mut fake, &mut sup, 6 * HOUR_MS, ResetReason::BrownOut);
+    assert_eq!(record(&fake).safe_entries, 1);
+    sup.tick(&mut fake, 5 * HOUR_MS + MINUTE, &mut nothing);
+    assert_eq!(record(&fake).safe_entries, 0);
+}
+
+// ---- The record, and the versions around ----
+
+/// The record as 0.14 reads it: 24 words, the checksum over the first 23, the count of the
+/// restart times under the lost cable's bit, the reasons 1 to 17.
+fn read_by_0_14(words: &[u32]) -> bool {
+    let mut hash: u32 = 0x811c_9dc5;
+    for word in &words[..23] {
+        for byte in word.to_le_bytes() {
+            hash ^= u32::from(byte);
+            hash = hash.wrapping_mul(0x0100_0193);
+        }
+    }
+    words[0] == 0x5353_5631
+        && words[1] == 1
+        && words[23] == hash
+        && words[2] <= 17
+        && words[3] <= 17
+        && words[8] & 0x7FFF_FFFF <= 6
+}
+
+#[test]
+fn the_record_stays_readable_by_0_14_and_a_record_of_0_14_is_read() {
+    let mut fake = Fake::default();
+    let mut sup = into_safe_mode(&mut fake);
+    assert!(read_by_0_14(&fake.words));
+    sup.cable_retry(&mut fake, "test", &mut nothing);
+    assert!(read_by_0_14(&fake.words), "a retry pending");
+    sup = Supervisor::boot(&mut fake, ResetReason::Software);
+    sup.incident(&mut fake, Reason::ServerStuck, "test", &mut nothing);
+    assert!(read_by_0_14(&fake.words));
+    let sup = Supervisor::boot(&mut fake, ResetReason::Software);
+    assert_eq!(sup.mode(), Mode::Safe);
+    assert!(read_by_0_14(&fake.words));
+    // What 0.14 leaves: its 24 words, garbage after them. Everything it kept is read, the rest
+    // starts afresh, at the record's clock and not at 0 (a day of normal running is not made up).
+    for word in &mut fake.words[24..] {
+        *word = 0xDEAD_BEEF;
+    }
+    let before = record(&fake);
+    assert_eq!(before.safe_entries, 1);
+    assert_eq!(before.restarts.len(), 3);
+    let mut sup = Supervisor::boot(&mut fake, ResetReason::BrownOut);
+    assert_eq!(sup.mode(), Mode::Safe);
+    assert_eq!(sup.cable_retry_wait(), None);
+    assert_eq!(sup.stuck_wait(Reason::ServerStuck), None);
+    sup = out_of_safe_mode(&mut fake, &mut sup, HOUR_MS);
+    sup.tick(&mut fake, MINUTE, &mut nothing);
+    assert_eq!(record(&fake).safe_entries, 1);
+}
+
+#[test]
+fn a_time_of_the_record_ahead_of_its_clock_is_not_believed() {
+    // 0.15, then 0.14 through a power-on that leaves the RTC memory (the reset button): the clock
+    // starts again at 0, the words 0.14 does not know are still there.
+    let mut fake = Fake::default();
+    let mut sup = power_on(&mut fake);
+    sup = restart_for(&mut fake, &mut sup, 5 * DAY_MS, Reason::ServerStuck);
+    assert!(sup.stuck_wait(Reason::ServerStuck).is_some());
+    let kept = fake.words;
+    let mut fresh = Fake::default();
+    power_on(&mut fresh);
+    fake.words[..24].copy_from_slice(&fresh.words[..24]);
+    assert_eq!(&fake.words[24..], &kept[24..]);
+    let sup = Supervisor::boot(&mut fake, ResetReason::BrownOut);
+    assert_eq!(sup.stuck_wait(Reason::ServerStuck), None);
+}
+
+// ---- The threads a client of the network can hold ----
+
+#[test]
+fn a_box_whose_server_is_held_from_the_network_never_enters_the_safe_mode() {
+    let mut fake = Fake::default();
+    let mut sup = power_on(&mut fake);
+    for (n, reason) in [Reason::ServerStuck, Reason::WorkersStuck]
+        .into_iter()
+        .cycle()
+        .take(12)
+        .enumerate()
+    {
+        sup = restart_for(&mut fake, &mut sup, MINUTE, reason);
+        assert_eq!(sup.mode(), Mode::Normal, "restart {}", n + 1);
+        assert_eq!(sup.status().boot_cause, reason.text());
+        assert_eq!(sup.status().last_incident, Some(reason.text()));
+        assert_eq!(sup.status().restarts_last_day, 0);
+    }
+    // They are still incidents for the health's days, as before.
+    for reason in [Reason::ServerStuck, Reason::WorkersStuck, Reason::Panic] {
+        assert!(solite_core::trends::is_incident(reason.text()));
+    }
+    for reason in [Reason::Asked, Reason::BrownOut, Reason::CableLost] {
+        assert!(!solite_core::trends::is_incident(reason.text()));
+    }
+}
+
+#[test]
+fn the_restarts_for_a_held_server_wait_longer_and_longer() {
+    assert_eq!(
+        STUCK_WAITS_MS,
+        [10 * MINUTE, HOUR_MS, 4 * HOUR_MS],
+        "after the first, the second, each later one"
+    );
+    let mut fake = Fake::default();
+    let mut sup = power_on(&mut fake);
+    assert_eq!(sup.stuck_wait(Reason::ServerStuck), None, "the first one");
+    for wait in [10 * MINUTE, HOUR_MS, 4 * HOUR_MS, 4 * HOUR_MS] {
+        sup = restart_for(&mut fake, &mut sup, MINUTE, Reason::ServerStuck);
+        // The two reasons share the wait: one attack can cause either.
+        for reason in [Reason::ServerStuck, Reason::WorkersStuck] {
+            assert_eq!(sup.stuck_wait(reason), Some(wait), "{reason:?}");
+        }
+        // A fault of the box itself never waits.
+        for reason in [Reason::ScriptStuck, Reason::ApiStuck, Reason::LiveStuck] {
+            assert_eq!(sup.stuck_wait(reason), None, "{reason:?}");
+        }
+        sup.tick(&mut fake, wait - 1, &mut nothing);
+        assert_eq!(sup.stuck_wait(Reason::ServerStuck), Some(1));
+        sup.tick(&mut fake, wait, &mut nothing);
+        assert_eq!(sup.stuck_wait(Reason::ServerStuck), None);
+    }
+    // A day without one: the waits start again.
+    sup.tick(&mut fake, DAY_MS, &mut nothing);
+    sup = restart_for(&mut fake, &mut sup, DAY_MS, Reason::ServerStuck);
+    assert_eq!(sup.stuck_wait(Reason::ServerStuck), Some(10 * MINUTE));
+}
+
+#[test]
+fn in_the_safe_mode_a_held_server_never_waits_more_than_10_minutes() {
+    // Nothing runs there but the interface: a long wait would protect nothing.
+    let mut fake = Fake::default();
+    let mut sup = into_safe_mode(&mut fake);
+    assert_eq!(sup.stuck_wait(Reason::ServerStuck), None, "the first one");
+    for turn in 0..5 {
+        sup = restart_for(&mut fake, &mut sup, 10 * MINUTE, Reason::ServerStuck);
+        assert_eq!(sup.mode(), Mode::Safe, "{turn}");
+        for reason in [Reason::ServerStuck, Reason::WorkersStuck] {
+            assert_eq!(sup.stuck_wait(reason), Some(10 * MINUTE), "{turn}");
+        }
+        sup.tick(&mut fake, 10 * MINUTE, &mut nothing);
+        assert_eq!(sup.stuck_wait(Reason::ServerStuck), None, "{turn}");
+    }
 }

@@ -10,6 +10,7 @@ import { relayStateBinding } from "../../lib/binding-lookup";
 import { lightRelay, sendAll, switchSends } from "../../lib/light-modules";
 import { needsDetailSheet } from "./widget-utils";
 import { gateCommandOf } from "./gate-state";
+import { hasData } from "./offline-tile";
 import { findToggleBinding, toggleValues } from "./presentation/resolve-helpers";
 import { resolveWidgetPresentation } from "./presentation/resolveWidgetPresentation";
 
@@ -52,6 +53,11 @@ export function getMobileClickAction(
   onOpenDetail?: () => void,
 ): MobileClickAction | undefined {
   const type = equipment.type;
+
+  // Offline: no order from a tap; the sheet, for the types that have one, says so.
+  if (equipment.status === "offline" && hasData(equipment)) {
+    return needsDetailSheet(type) || type === "sensor" ? sheet(onOpenDetail) : undefined;
+  }
 
   // Complex widgets: open the detail sheet
   if (needsDetailSheet(type)) return sheet(onOpenDetail);

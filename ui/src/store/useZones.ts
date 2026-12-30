@@ -10,6 +10,7 @@ import {
   type ZoneInput,
 } from "../api";
 import { apiErrorText } from "../lib/api-error";
+import { liveRead } from "../lib/live-read";
 
 interface ZonesState {
   tree: ZoneWithChildren[];
@@ -28,6 +29,8 @@ interface ZonesState {
   handleZoneRemoved: (zoneId: string) => void;
 }
 
+const reading = liveRead<ZoneWithChildren[]>();
+
 export const useZones = create<ZonesState>((set, get) => ({
   tree: [],
   loading: false,
@@ -35,15 +38,11 @@ export const useZones = create<ZonesState>((set, get) => ({
 
   fetchZones: async () => {
     set({ loading: true, error: null });
-    try {
-      const tree = await getZones();
-      set({ tree, loading: false });
-    } catch (err) {
-      set({
-        loading: false,
-        error: apiErrorText(err),
-      });
-    }
+    await reading.run(
+      getZones,
+      (tree) => set({ tree, loading: false }),
+      (err) => set({ loading: false, error: apiErrorText(err) }),
+    );
   },
 
   // The page reads the tree again at once after its own request, it does not wait for the event.

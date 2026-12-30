@@ -1243,9 +1243,14 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
         self.pairing.ignored.clear();
     }
 
-    /// Reads the radio for a moment, follows the devices and returns what happened.
+    /// Reads the radio for a moment, follows the devices and returns what happened. A link that
+    /// failed since the last poll (while an order, a state read or a ping was sent, whose error was
+    /// its own) is an error here: nothing would be heard any more.
     pub fn poll_pairing(&mut self) -> Result<Vec<PairingEvent>, RadioError> {
         let wide = self.wide()?;
+        if let Some(failure) = self.session.failure() {
+            return Err(RadioError::Ash(failure.clone()));
+        }
         self.step()?;
         self.drain_payloads();
         let mut events = Vec::new();
@@ -1253,7 +1258,7 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
             self.on_callback(wide, callback, &mut events)?;
         }
         self.drive_devices(wide, &mut events)?;
-        self.drive_commands(wide)?;
+        self.drive_commands(wide);
         Ok(events)
     }
 
@@ -1298,8 +1303,6 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
                     self.on_incoming(wide, message, events)?;
                 }
             }
-            // What became of a message is not needed: the answer, or its absence, tells.
-            ezsp::ID_MESSAGE_SENT_HANDLER => {}
             _ => {}
         }
         Ok(())

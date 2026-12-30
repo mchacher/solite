@@ -63,7 +63,7 @@ const BATTERY_LOW: DataSpec = flag("battery_low", "generic");
 const STATE: DataSpec = DataSpec {
     key: "state",
     value_type: ValueType::Boolean,
-    category: "light_state",
+    category: "on_off_state",
     unit: None,
 };
 const BRIGHTNESS: DataSpec = number("brightness", "light_brightness", None);
@@ -98,7 +98,7 @@ const CURRENT: DataSpec = number("current", "current", Some("A"));
 const STATE_ORDER: OrderSpec = OrderSpec {
     key: "state",
     value_type: ValueType::Boolean,
-    category: "light_toggle",
+    category: "toggle_power",
     min: None,
     max: None,
     value_on: Some("ON"),
@@ -182,7 +182,7 @@ const fn output_data_spec(key: &'static str) -> DataSpec {
     DataSpec {
         key,
         value_type: ValueType::Boolean,
-        category: "light_state",
+        category: "on_off_state",
         unit: None,
     }
 }
@@ -191,7 +191,7 @@ const fn output_order_spec(key: &'static str) -> OrderSpec {
     OrderSpec {
         key,
         value_type: ValueType::Boolean,
-        category: "light_toggle",
+        category: "toggle_power",
         min: None,
         max: None,
         value_on: Some("ON"),
@@ -333,7 +333,7 @@ pub fn orders_for_cluster(cluster: u16) -> &'static [OrderSpec] {
     }
 }
 
-/// The data key of a measure of the radio (its `kind`): `light_state` is `state`, `motion` is
+/// The data key of a measure of the radio (its `kind`): `on_off_state` is `state`, `motion` is
 /// `occupancy`... `None` for a measure that is no data of its own (`alarm`: the registry gives it
 /// to the zone's data, see `ZONE_KEYS`).
 pub fn key_for_measure(kind: &str) -> Option<&'static str> {
@@ -343,7 +343,7 @@ pub fn key_for_measure(kind: &str) -> Option<&'static str> {
         "pressure" => "pressure",
         "luminosity" => "illuminance",
         "motion" => "occupancy",
-        "light_state" => "state",
+        "on_off_state" => "state",
         "light_brightness" => "brightness",
         "action" => "action",
         "shutter_position" => "position",
@@ -459,7 +459,7 @@ static WORDS: &[&str] = &[
     "motion",
     "contact_door",
     "generic",
-    "light_state",
+    "on_off_state",
     "light_brightness",
     "light_color_temp",
     "light_color",
@@ -477,7 +477,7 @@ static WORDS: &[&str] = &[
     "V",
     "A",
     // Order categories.
-    "light_toggle",
+    "toggle_power",
     "set_brightness",
     "set_color_temp",
     "set_color",

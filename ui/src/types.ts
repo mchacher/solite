@@ -19,7 +19,7 @@ export type DataCategory =
   | "luminosity"
   | "contact_door"
   | "contact_window"
-  | "light_state"
+  | "on_off_state"
   | "light_brightness"
   | "light_color_temp"
   | "light_color"
@@ -109,7 +109,6 @@ export type DataCategory =
   | "generic";
 
 export type OrderCategory =
-  | "light_toggle"
   | "set_brightness"
   | "set_color_temp"
   | "set_color"

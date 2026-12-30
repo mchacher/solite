@@ -12,9 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::de::{SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::model::{
-    Device, DeviceData, DeviceOrder, DeviceWithDetails, Id, OrderList, Route, iso_option,
-};
+use super::model::{Device, DeviceData, DeviceOrder, DeviceWithDetails, Id, Route, iso_option};
 use super::registry::Devices;
 use crate::home::{Home, ListCursor};
 
@@ -171,7 +169,7 @@ pub fn stored_item(item: &DeviceWithDetails) -> impl Serialize + '_ {
     StoredOut {
         device: &item.device,
         data: StoredDataList(item.device.id, &item.data),
-        orders: OrderList(item.device.id, &item.orders),
+        orders: StoredOrderList(item.device.id, &item.orders),
         route: item.route,
     }
 }
@@ -210,7 +208,7 @@ impl Serialize for Stored<'_> {
         serializer.collect_seq(self.0.iter().map(|item| StoredOut {
             device: &item.device,
             data: StoredDataList(item.device.id, &item.data),
-            orders: OrderList(item.device.id, &item.orders),
+            orders: StoredOrderList(item.device.id, &item.orders),
             route: item.route,
         }))
     }
@@ -221,7 +219,7 @@ struct StoredOut<'a> {
     #[serde(flatten)]
     device: &'a Device,
     data: StoredDataList<'a>,
-    orders: OrderList<'a>,
+    orders: StoredOrderList<'a>,
     #[serde(flatten)]
     route: Route,
 }
@@ -247,7 +245,13 @@ impl Serialize for StoredDataList<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.1.iter().map(|data| StoredDataOut {
             device_id: self.0,
-            data,
+            data: match former_name(&data.category) {
+                Some(name) => Cow::Owned(DeviceData {
+                    category: Cow::Borrowed(name),
+                    ..data.clone()
+                }),
+                None => Cow::Borrowed(data),
+            },
             last_changed: data.last_changed,
         }))
     }
@@ -258,9 +262,34 @@ impl Serialize for StoredDataList<'_> {
 struct StoredDataOut<'a> {
     device_id: Id,
     #[serde(flatten)]
-    data: &'a DeviceData,
+    data: Cow<'a, DeviceData>,
     #[serde(with = "iso_option")]
     last_changed: Option<u64>,
+}
+
+struct StoredOrderList<'a>(Id, &'a [DeviceOrder]);
+
+impl Serialize for StoredOrderList<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.1.iter().map(|order| StoredOrderOut {
+            device_id: self.0,
+            order: match order.category.as_deref().and_then(former_name) {
+                Some(name) => Cow::Owned(DeviceOrder {
+                    category: Some(Cow::Borrowed(name)),
+                    ..order.clone()
+                }),
+                None => Cow::Borrowed(order),
+            },
+        }))
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredOrderOut<'a> {
+    device_id: Id,
+    #[serde(flatten)]
+    order: Cow<'a, DeviceOrder>,
 }
 
 #[derive(Deserialize)]
@@ -276,16 +305,24 @@ struct StoredIn {
     endpoint: Option<u8>,
 }
 
-/// Sowel's names of the on/off reading and order since its spec 264, and the box's (issue #237). A
-/// later release of the box stores Sowel's: read back here as the box's, so that going back to
-/// this release loses no relay. The box writes its own.
-const CURRENT_ON_OFF: [(&str, &str); 2] = [
-    ("on_off_state", "light_state"),
-    ("toggle_power", "light_toggle"),
+/// The former names of the on/off reading and order, and those of the box: Sowel's since its spec
+/// 264. `devices.json` alone keeps the former ones (issue #237, D158): a box that goes back to 0.14
+/// knows no other. Both are read.
+const FORMER_ON_OFF: [(&str, &str); 2] = [
+    ("light_state", "on_off_state"),
+    ("light_toggle", "toggle_power"),
 ];
 
-fn boxes_name(category: &mut Cow<'static, str>) {
-    if let Some((_, name)) = CURRENT_ON_OFF.iter().find(|(sowel, _)| sowel == category) {
+/// The name `devices.json` keeps for this category, when it is not its own.
+fn former_name(category: &str) -> Option<&'static str> {
+    FORMER_ON_OFF
+        .iter()
+        .find(|(_, name)| *name == category)
+        .map(|(former, _)| *former)
+}
+
+fn current_name(category: &mut Cow<'static, str>) {
+    if let Some((_, name)) = FORMER_ON_OFF.iter().find(|(former, _)| former == category) {
         *category = Cow::Borrowed(name);
     }
 }
@@ -293,10 +330,10 @@ fn boxes_name(category: &mut Cow<'static, str>) {
 impl From<StoredIn> for DeviceWithDetails {
     fn from(mut item: StoredIn) -> Self {
         for data in &mut item.data {
-            boxes_name(&mut data.category);
+            current_name(&mut data.category);
         }
         for category in item.orders.iter_mut().filter_map(|o| o.category.as_mut()) {
-            boxes_name(category);
+            current_name(category);
         }
         DeviceWithDetails {
             device: item.device,

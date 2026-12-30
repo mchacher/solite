@@ -120,9 +120,9 @@ fn occupancy_1_is_occupied_and_0_is_not() {
 #[test]
 fn on_off_1_and_0_are_on_and_off_and_level_254_and_127_are_100_and_50_percent() {
     let on_off = |value| decode(ON_OFF, 0x0000, 0x10, &[value]);
-    assert_eq!(flag(on_off(1)), ("light_state", true));
-    assert_eq!(flag(on_off(0)), ("light_state", false));
-    assert_eq!(on_off(1).unwrap().to_string(), "light_state on");
+    assert_eq!(flag(on_off(1)), ("on_off_state", true));
+    assert_eq!(flag(on_off(0)), ("on_off_state", false));
+    assert_eq!(on_off(1).unwrap().to_string(), "on_off_state on");
     let level = |value| decode(LEVEL, 0x0000, 0x20, &[value]);
     assert_eq!(number(level(254)), ("light_brightness", 100.0, "%"));
     assert_eq!(number(level(127)), ("light_brightness", 50.0, "%"));

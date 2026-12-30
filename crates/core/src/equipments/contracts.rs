@@ -103,7 +103,7 @@ const fn contract(
 
 const ON_OFF: Role = Role {
     keys: &["state"],
-    ..role("state", &["light_state"], &["light_toggle", "toggle_power"])
+    ..role("state", &["on_off_state"], &["toggle_power"])
 };
 const BRIGHTNESS: Role = role("brightness", &["light_brightness"], &["set_brightness"]);
 const POSITION: Role = role("position", &["shutter_position"], &["set_shutter_position"]);
@@ -196,6 +196,8 @@ pub const CONTRACTS: [Contract; 21] = [
             role("setpoint", &["setpoint"], &["set_setpoint"]),
             role("temperature", &["temperature"], &[]),
             role("outsideTemperature", &["temperature_outdoor"], &[]),
+            // From a thermostat device alone (`propose::plan`), never from a plug's relay.
+            role("state", &["on_off_state"], &[]),
             role("power", &["power"], &["toggle_power"]),
             role(
                 "operationMode",
@@ -285,11 +287,7 @@ pub const CONTRACTS: [Contract; 21] = [
         &[
             Role {
                 keys: &["R1", "R2", "R3", "R4", "command", "gate_trigger"],
-                ..role(
-                    "command",
-                    &[],
-                    &["gate_trigger", "light_toggle", "toggle_power"],
-                )
+                ..role("command", &[], &["gate_trigger", "toggle_power"])
             },
             reading("contact", &["contact_door"]),
         ],
@@ -323,9 +321,8 @@ pub fn of(kind: EquipmentType) -> Option<&'static Contract> {
 
 /// The alias a category gives on a type whose contract does not have it: what the "Add" dialog
 /// suggests, and the orders a thermostat takes beside its own.
-pub const USUAL_NAMES: [(&str, &str); 14] = [
-    ("light_state", "state"),
-    ("light_toggle", "state"),
+pub const USUAL_NAMES: [(&str, &str); 13] = [
+    ("on_off_state", "state"),
     ("toggle_power", "state"),
     ("shutter_move", "state"),
     ("shutter_position", "position"),

@@ -56,3 +56,7 @@ CONFIG_SPIRAM_SPEED_80M=y
 # assertion still stops the chip (it prints `assert failed: 0x<PC>`, then the restart: the scripts see
 # it through the reset count, not `fw_broken`'s patterns); the PC and the build's ELF find the place. Rust's panics and QuickJS's assertions are unchanged.
 CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+
+# The NVS partition holds the box's three flags only (`src/flags.rs`). The radio's calibration is not
+# stored there: it is redone at each start, as before the partition was used.
+CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n

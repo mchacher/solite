@@ -29,6 +29,7 @@ import {
   computeBindingCandidates,
   isDoorEndStateData,
   isOnOffOrder,
+  isThermostatDevice,
 } from "../../lib/binding-candidates";
 import {
   isOwnReading,
@@ -75,12 +76,12 @@ export function findMainOnOffOrder<T extends MinimalOrderBinding & { type?: stri
  * not know). An unknown relay is shown as a dash, never as off.
  */
 export function relayValue(value: unknown): boolean | null {
-  return isBooleanKnown("light_state", value) ? isBooleanActive("light_state", value) : null;
+  return isBooleanKnown("on_off_state", value) ? isBooleanActive("on_off_state", value) : null;
 }
 
 /**
  * Whether a relay-style equipment (light, heater, plug, valve, pump) is on: the
- * first binding of category `light_state`, else of alias `state`, read by
+ * first binding of category `on_off_state`, else of alias `state`, read by
  * `relayValue`. The controls and the row's tile (spec 208) read it here, so they
  * never disagree. False when there is no such binding.
  */
@@ -178,6 +179,34 @@ export function readingsOfOthers(
   );
 }
 
+/**
+ * Whether the device is a relay: it reads `on_off_state` and is no thermostat. Bound on a
+ * thermostat, its `toggle_power` is the plug's beside it, not the thermostat's on/off.
+ */
+function isPlugRelay(device: DeviceWithData): boolean {
+  const data = device.data ?? [];
+  return (
+    data.some((d) => d.category === "on_off_state") &&
+    !isThermostatDevice(data, device.orders ?? [])
+  );
+}
+
+/**
+ * The alias of a device's order on an equipment of this type, for the plan and the "Add order"
+ * dialog alike: Sowel's `resolveAlias`, but a plug's relay beside a thermostat takes `state`
+ * (Sowel's `plugRelayAlias`), never the alias of the thermostat's own on/off.
+ */
+export function orderAlias(
+  order: { key: string; category?: string },
+  device: DeviceWithData,
+  equipmentType: string,
+): string {
+  if (equipmentType === "thermostat" && order.category === "toggle_power" && isPlugRelay(device)) {
+    return "state";
+  }
+  return resolveAlias(order.key, equipmentType, "orders", order.category);
+}
+
 /** The bindings of these devices, in the order given, before the 8 and 8 cut. */
 function planAll(
   devices: readonly DeviceWithData[],
@@ -262,12 +291,7 @@ function planAll(
       }
       for (const o of orders) {
         if (!allowedOrders.has(o.key)) continue;
-        push(
-          "order",
-          device.id,
-          o,
-          vmcAlias?.[o.key] ?? resolveAlias(o.key, equipmentType, "orders", o.category),
-        );
+        push("order", device.id, o, vmcAlias?.[o.key] ?? orderAlias(o, device, equipmentType));
       }
       continue;
     }
@@ -283,10 +307,13 @@ function planAll(
     const otherOrders = new Set(others.flatMap((c) => c.orderKeys));
     // The module counts both outputs: a water heater on one of them takes no shared reading.
     const alone = equipmentType === "water_heater" ? output : undefined;
+    // Sowel's `bindsOnOffOf` (spec 264): a thermostat reads its own on/off, never a plug's.
+    const foreignOnOff = equipmentType === "thermostat" && !isThermostatDevice(data, orders);
     // What a heater's relay measures is not the radiator: it only drives the pilot wire.
     const shared = others.length > 0 || (equipmentType === "heater" && orders.some(isOnOffOrder));
     for (const d of data) {
       if (otherData.has(d.key) || !isRelevantData(d.category, equipmentType)) continue;
+      if (foreignOnOff && d.category === "on_off_state") continue;
       if (alone && !alone.dataKeys.includes(d.key)) continue;
       if (shared && isOwnReading(d.category, equipmentType)) continue;
       push("data", device.id, d, resolveAlias(d.key, equipmentType, "data", d.category, d.type));
@@ -296,7 +323,7 @@ function planAll(
       if (alone && !alone.orderKeys.includes(o.key)) continue;
       if (!output?.orderKeys.includes(o.key) && !isRelevantOrder(o.key, equipmentType, o.category))
         continue;
-      push("order", device.id, o, resolveAlias(o.key, equipmentType, "orders", o.category));
+      push("order", device.id, o, orderAlias(o, device, equipmentType));
     }
   }
   return plan;
