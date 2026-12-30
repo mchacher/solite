@@ -4145,3 +4145,27 @@ states and no order (issue 234).
 - **Alternatives**: a fresh pair, dropping the unused one (two requests in flight would revoke each
   other); keeping the old session open (it takes one of the 8 places).
 - **Checked by**: `crates/core/tests/auth.rs`, `ui/src/store/useAuth.test.ts`.
+
+## D177: A release needs a green run of the CI on its commit
+
+- **Date**: 2026-12-30.
+- **Decided**: the jobs `firmware` and `sign` refuse a tag unless the newest run of `ci.yml` on its commit
+  that gave a verdict (a pull request's aside) is a success (`scripts/release-verdict.sh`).
+- **Why**: only the ancestry on `main` was checked: a red `main` could be signed and offered to the boxes.
+- **Consequences**: the tag waits for the run of the merge. A push to `main` runs neither the slow tests nor
+  QEMU (the night does): the release skill's full check still covers them. A new advisory also blocks.
+- **Alternatives**: the checks again inside the release (20 to 40 minutes, a second copy of the CI's
+  setup); a full run required before every tag.
+- **Checked by**: `crates/host/tests/release_workflow.rs`.
+
+## D178: The checks say what they skip
+
+- **Date**: 2026-12-30.
+- **Decided**: the core's tests always run with the script recipes' feature. `engine/` and `history/` are
+  critical paths of `scope.sh`, whose paths must exist. The 195 KB budget of the whole packed interface is
+  checked with the first load's. `#[ignore]` means slow only; the test that calls GitHub runs by hand. The
+  core and the recipe SDK refuse `unwrap`, `expect` and `panic!` outside tests at the lint.
+- **Why**: each was a rule written down and checked by nothing: 37 test files were skipped in silence.
+- **Alternatives**: a second kind of ignored test, which every verdict would have to filter.
+- **Checked by**: `crates/host/tests/{rust_tests_script,scope_script,ignored_tests,repo_security}.rs`,
+  `ui/src/bundle-budget.test.ts`.

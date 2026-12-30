@@ -5,6 +5,7 @@
 # SOLITE_UPDATE_KEY of the GitHub environment `release` (deployment rule: tags v* only), read by
 # the `sign` job only. A bridging release (release/update-key.bridge in the tagged tree, spec 040)
 # also reads SOLITE_UPDATE_KEY_PREVIOUS, the old private key, in the same two steps of the same job.
+# A tag is refused unless the CI passed on its commit (scripts/release-verdict.sh).
 name: Release
 
 on:
@@ -28,6 +29,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,6 +51,12 @@ jobs:
             echo "::error::the tag $GITHUB_REF_NAME is not on main: a release is tagged on the merge commit of main (see docs/release.md)"
             exit 1
           fi
+
+      # The commit's checks passed (scripts/release-verdict.sh says which runs count).
+      - name: The CI's verdict of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/release-verdict.sh "$GITHUB_SHA"
 
       - uses: ./.github/actions/firmware-toolchain
 
@@ -73,6 +81,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
     environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,6 +116,12 @@ jobs:
             echo "::error::the tag $GITHUB_REF_NAME is not on main: a release is tagged on the merge commit of main (see docs/release.md)"
             exit 1
           fi
+
+      # The commit's checks passed (scripts/release-verdict.sh says which runs count).
+      - name: The CI's verdict of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/release-verdict.sh "$GITHUB_SHA"
 
       # The host program is the only thing built here: rustup and cargo, no ESP32 toolchain, no npm.
       - name: Rust, at the version pinned in rust-toolchain.toml

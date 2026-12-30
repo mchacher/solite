@@ -48,6 +48,12 @@ if [ -n "$packages" ]; then
       *) select="$select -p $p" ;;
     esac
   done
+  # The core's test files of the script recipes (`required-features`) are skipped in silence
+  # without their feature: the workspace gets it from the host, a lone core does not. Named only
+  # with the core (cargo refuses the feature of a package that is not selected).
+  case " $select " in
+    *" -p solite-core "*) select="$select --features solite-core/script-recipes" ;;
+  esac
 else
   select="--workspace"
 fi

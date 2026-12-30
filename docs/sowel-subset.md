@@ -401,6 +401,10 @@ row must differ for each of its types and roles.
 | `pool_pump` | `runtime_daily` | Computed by Sowel from its history: not ported |
 | `door` | `state` | Its word is also read from a `generic` reading, Sowel's name of before |
 | `appliance` | `state`, `on`, `phase`, `progress`, `remaining_time`, `cycle_energy`, `cycle_water`, `door` | A connected machine's cycle: no Zigbee device of the box reports one, an appliance is a machine on a plug |
+| `sensor` | `temperature`, `humidity` | Sowel's role also reads the other measures (`temperature_water`, `temperature_soil`, `temperature_other`, `humidity_soil`, `humidity_other`): no device of the box declares them. They are a binding's category, worked out on each read (`equipments::measure`) |
+| `water_heater` | `water_temperature` | As above for `temperature_water`: the device declares `temperature`, and the water heater's binding reads it as its water's |
+| `gate` | `contact` | Sowel's role also reads `contact_window`: no device of the box declares it |
+| `pool_cover` | `position`, `state` | Sowel's role also accepts `pool_cover_position` and `pool_cover_move`: no device of the box declares them, a cover's relay gives the shutter's orders |
 
 ## Meaning deviations
 

@@ -3461,12 +3461,15 @@ The steps a maintainer follows are in `docs/release.md` (the `/solite-release` s
    `SOLITE_UPDATE_KEY` of the GitHub environment `release` (deployment rule: tags `v*` only).
 2. **Tag.** A tag `vX.Y.Z` on the merge commit of `main` starts `.github/workflows/release.yml`.
    Its `firmware` job (no environment, no secret, `contents: read`) refuses a missing
-   `release/update-key.pub` and a tagged commit that is not on `main` before its build, then runs
+   `release/update-key.pub`, a tagged commit that is not on `main` and one whose CI did not pass
+   (`scripts/release-verdict.sh`, with `actions: read`: of the runs of `ci.yml` on the commit, a
+   pull request's aside, the newest that ended in success or failure must be a success; none is a
+   refusal too) before its build, then runs
    `sh scripts/release.sh X.Y.Z --build-only` and uploads `app.bin` and `flash.bin`. Its `sign` job
    (the environment `release`, `needs: firmware`) refuses (before the host is built, an
    `::error::`) an empty secret (`SOLITE_UPDATE_KEY_PREVIOUS` too when `release/update-key.bridge`
-   is in the tagged tree, point 7), a missing `release/update-key.pub` and a tagged commit that is not
-   on `main`; it builds the host program only (no ESP32 toolchain, no npm), downloads the artifact
+   is in the tagged tree, point 7), a missing `release/update-key.pub`, a tagged commit that is not
+   on `main` and, with the same script, one whose CI did not pass; it builds the host program only (no ESP32 toolchain, no npm), downloads the artifact
    and runs `sh scripts/release.sh X.Y.Z --key-env SOLITE_UPDATE_KEY --prebuilt <folder>`. Its
    `publish` job (`needs: sign`), the only one with
    `contents: write`, makes the GitHub release (not a draft, not a pre-release; an existing release

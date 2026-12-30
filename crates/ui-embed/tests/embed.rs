@@ -181,8 +181,23 @@ fn two_runs_on_the_same_folder_give_the_same_bytes() {
     }
 }
 
+/// The budget of the whole packed interface, read where it is written: the CI holds `ui/dist` to it
+/// after its build (`ui/scripts/check-bundle-budget.mjs`), where this test would find no `dist/`.
+fn total_budget_bytes() -> usize {
+    let script =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/scripts/check-bundle-budget.mjs");
+    let text = fs::read_to_string(&script).unwrap();
+    let kb = text
+        .lines()
+        .find_map(|l| l.strip_prefix("const TOTAL_BUDGET_BYTES = "))
+        .and_then(|v| v.strip_suffix(" * 1024;"))
+        .expect("`const TOTAL_BUDGET_BYTES = <KB> * 1024;` in check-bundle-budget.mjs");
+    kb.parse::<usize>().unwrap() * 1024
+}
+
 #[test]
-fn the_real_interface_packs_under_195_kb_of_gzip() {
+fn the_real_interface_packs_under_its_budget_of_gzip() {
+    let budget = total_budget_bytes();
     let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
     if !real.join("index.html").is_file() {
         eprintln!("ui/dist is not built: skipped");
@@ -190,15 +205,7 @@ fn the_real_interface_packs_under_195_kb_of_gzip() {
     }
     let out = folder("real");
     let summary = generate(&collect(&real).unwrap(), &out).unwrap();
-    // The application's 200 KB (170 before D140, spec 112), and what the setup hotspot's page adds
-    // (spec 101): `wifi.html`, its script and its stylesheet, about 10 KB gzip (its shared chunk was
-    // split out of the application's bundle, not added). 195 KB leaves room for that and little
-    // else: the lazy chunks, which only this bound counts, cannot grow unseen.
-    assert!(
-        summary.gzip_bytes < 195 * 1024,
-        "{} bytes",
-        summary.gzip_bytes
-    );
+    assert!(summary.gzip_bytes < budget, "{} bytes", summary.gzip_bytes);
 }
 
 #[test]

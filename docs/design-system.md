@@ -96,7 +96,7 @@ repeated here: read them in Sowel's `design-system/` folder.
 | [`ui/src/styles/utilities.css`](../ui/src/styles/utilities.css) | Sowel's utility classes the ported components use (`card`, `panel-lid`, `slices`, `slice-rows`) |
 | [`ui/src/index.css`](../ui/src/index.css) | Loads Tailwind, then `tokens.css`, `embedded.css`, `theme.css` and `utilities.css` in this order |
 | [`ui/eslint/design-classes.js`](../ui/eslint/design-classes.js) | Sowel's design rules, run by ESLint |
-| [`ui/scripts/check-bundle-budget.mjs`](../ui/scripts/check-bundle-budget.mjs) | The first-load budget |
+| [`ui/scripts/check-bundle-budget.mjs`](../ui/scripts/check-bundle-budget.mjs) | The budgets of the two first loads and of the whole packed interface |
 
 The theme is chosen by `data-theme="hybrid"` or `data-theme="dark"` on `<html>`, set by the
 ported `theme.ts` from the setting kept in the browser (`sowel_theme`: Light, System or Dark; the
@@ -110,7 +110,7 @@ system's `prefers-color-scheme` and its changes when it is System or missing); `
 | Inter (variable) and JetBrains Mono, served from `@fontsource` | System fonts: `system-ui` for text, `ui-monospace` for code (`embedded.css`) | The box serves its pages from its flash: no room for web fonts |
 | React 19 | Preact, with `preact/compat`: Sowel's React components work unchanged | About 4 KB instead of about 45 KB gzip |
 | Lucide icons by name, one rule against the whole set | The same rule; icons by name only | Every icon counts in the budget |
-| First load under 1.4 MB raw | First load under **200 KB gzip**, checked by `npm run check:bundle` in the validate command | The framing note: 100 to 170 KB gzip, served from flash; 200 KB since the 5 MB slots of spec 107 left the image room (D140) |
+| First load under 1.4 MB raw | First load under **200 KB gzip**, checked by `npm run check:bundle` in the validate command | The framing note: 100 to 170 KB gzip, served from flash; 200 KB since the 5 MB slots of spec 107 left the image room (D140). The same command holds the whole packed interface, lazy chunks included, under **195 KB gzip** |
 | One page | A second page, `wifi.html` (the setup hotspot's, spec 101): its own Vite entry and stylesheet (Tailwind reads only `ui/src/wifi/`), first load under **25 KB gzip**, checked by the same command; the main page's first load is unchanged | A phone's sign-in sheet loads it from the box's flash; the application would cost it 145 KB |
 | Sidebar: logo and "sowel" in Nunito (web font) | Mark and "solite" in Nunito Bold, lowercase, outlined into an SVG path | No web font: the outlined word costs about 3 KB |
 | i18next with its locale files | A `t()` with Sowel's keys, French and English, `react-i18next` aliased to it | About 21 KB of library and 67 KB of locales |

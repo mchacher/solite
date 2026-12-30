@@ -106,10 +106,20 @@ the merge commit of `main`, the CI. By hand, the same steps:
 1. A branch `chore/release-vX.Y.Z`: the `version` of `Cargo.toml` (`[workspace.package]`),
    `firmware/Cargo.toml` and `ui/package.json`, `cargo check` for `Cargo.lock`, a section
    `## X.Y.Z (date)` at the top of `release-notes.md`. A pull request, CI green, merged.
-2. On `main` at the merge commit: `git tag -a vX.Y.Z -m "<the notes>"`, then `git push origin
+2. On `main` at the merge commit, once the CI's run of that commit has succeeded (`gh run list
+   --workflow ci.yml --commit <sha>`): `git tag -a vX.Y.Z -m "<the notes>"`, then `git push origin
    vX.Y.Z`. The workflow refuses a tag that is not on `main`, an empty secret and a missing
    `release/update-key.pub` or `release/recipe-key.pub`; the tag and the public keys are checked before the build, the secret
    (the two secrets of a bridging release) by the `sign` job, after it.
+   The `firmware` and `sign` jobs also refuse a commit whose CI did not pass
+   (`scripts/release-verdict.sh`): of the runs of `ci.yml` on it, the newest with a verdict (a push
+   to `main`, the night's run or a run by hand) must be a success. When the run is still going,
+   wait and re-run the failed job (`gh run rerun <run> --failed`); when there is none (a commit
+   that changed only the roadmap page) or it was cancelled, `gh workflow run ci.yml` while the
+   commit is still the head of `main`, or `gh run rerun <run>` of the cancelled one. A run also
+   holds the dependency audit: a new advisory refuses the release until it is answered. **What
+   this does not cover**: a push to `main` runs neither the slow Rust tests nor QEMU; only the
+   night's run and a run by hand do, so a tag set before them is released without them.
 3. `gh run watch`; the release is at `https://github.com/<owner>/<repo>/releases/tag/vX.Y.Z`, and
    `releases/latest/download/manifest.json` points at it.
 

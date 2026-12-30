@@ -1,6 +1,12 @@
 //! The Sowel core of Solite. It never touches hardware: the host program (Mac) and the
 //! firmware (ESP32) give it their adapters.
 
+// A panic reboots the box (`panic = abort`): outside tests, clippy refuses the calls that panic.
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
 /// The tool's name, as shown on screen and in the logs.
 pub const NAME: &str = "solite";
 

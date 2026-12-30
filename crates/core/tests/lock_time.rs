@@ -44,6 +44,13 @@ struct Figures {
     recipes: (f64, f64),
 }
 
+/// What the host's thread does for a page: the batch of what waits, taken event by event.
+fn drain(hub: &solite_core::live::LiveHub, client: solite_core::live::ClientId) {
+    for _ in 0..hub.begin_batch(client) {
+        assert!(hub.pop(client).is_some());
+    }
+}
+
 fn time_turns(
     built: &mut realistic::Realistic,
     client: solite_core::live::ClientId,
@@ -64,13 +71,21 @@ fn time_turns(
         let spent = start.elapsed().as_secs_f64() * 1e6;
         total += spent;
         longest = longest.max(spent);
+        // The page's thread writes what waits (outside the lock, outside the measure).
+        drain(&hub, client);
         let start = Instant::now();
         realistic::run_recipes(&mut built.task, &built.clock, &mut built.home, *now);
         let spent = start.elapsed().as_secs_f64() * 1e6;
         recipes_total += spent;
         recipes_longest = recipes_longest.max(spent);
-        // The client reads its queue (outside the lock in the engine), so it never overflows.
-        while hub.pop(client).is_some() {}
+        drain(&hub, client);
+        // A page closed for being slow costs no event any more: the figures would be of a home
+        // nobody watches.
+        assert_eq!(
+            hub.close_request(client),
+            None,
+            "the page was closed, turn {turn}"
+        );
     }
     Figures {
         engine: (total / TURNS as f64, longest),

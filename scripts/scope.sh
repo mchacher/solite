@@ -120,7 +120,8 @@ rule() {
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   case "$f" in
-    docs/sowel-subset.md) rule "rust" none normal no ;;
+    # Both read by the core's sowel_contract.rs.
+    docs/sowel-subset.md | docs/decisions.md) rule "rust" none normal no ;;
     docs/living-spec/*) rule "rust" none docs no ;;
     # Read by repo_security.rs (spec 079): the security policy and the review's security list.
     SECURITY.md | .claude/agents/code-reviewer.md) rule "rust" none normal no ;;
@@ -135,7 +136,7 @@ while IFS= read -r f; do
     crates/core/tests/* | crates/sim/tests/*) rule "rust" none normal no ;;
     crates/core/src/update/* | crates/core/src/backup/* | crates/core/src/radio/* \
       | crates/core/src/recipes/script/* | crates/core/src/recipes/install/* \
-      | crates/core/src/storage* | crates/core/src/home/save*)
+      | crates/core/src/engine/* | crates/core/src/history/* | crates/core/src/storage_mount.rs)
       rule "rust firmware qemu" code critical no ;;
     crates/core/* | crates/sim/* | crates/recipe-sdk/* | Cargo.toml) rule "rust firmware qemu" code normal no ;;
     recipes/scripts/*) rule "rust firmware qemu" code critical no ;;
@@ -145,13 +146,13 @@ while IFS= read -r f; do
       | crates/host/tests/demo_script.rs | crates/host/tests/measure_script.rs)
       rule "rust" none normal yes ;;
     crates/*) rule "rust" none normal no ;;
-    ui/*.test.ts | ui/*.test.tsx | ui/src/test/* | ui/vitest.config.* | ui/eslint.config.*) rule "ui" none normal no ;;
+    ui/*.test.ts | ui/*.test.tsx | ui/src/test-setup.ts | ui/src/test-utils.ts | ui/vitest.config.* | ui/eslint.config.*) rule "ui" none normal no ;;
     # Written by the core's binding_plans.rs, which holds it to its table (spec 127).
     ui/src/lib/equipment-contracts.json) rule "rust ui firmware" radio normal no ;;
     ui/*) rule "ui firmware" radio normal no ;;
     tools/*) rule "ui" none normal no ;;
     scripts/box.sh | scripts/box-session.sh | scripts/demo-garage.sh | scripts/measure-api.sh) rule "rust" none normal yes ;;
-    scripts/release.sh | release/* | .github/workflows/release.yml) rule "rust" none critical no ;;
+    scripts/release.sh | scripts/release-verdict.sh | release/* | .github/workflows/release.yml) rule "rust" none critical no ;;
     scripts/* | .github/workflows/ci.yml | .github/actions/*) rule "rust ui firmware qemu" all critical yes ;;
     # The audit's policy (spec 079): the audit job runs on every pull request whatever its files.
     deny.toml) rule "rust" none normal no ;;

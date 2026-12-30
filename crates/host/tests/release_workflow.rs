@@ -3,6 +3,8 @@
 //! secret is read, which job may write, when a job runs, and that no cache is saved.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
 
 const WORKFLOW: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -511,5 +513,122 @@ fn the_watch_hooks_feature_is_in_no_release_build() {
                 .any(|l| l.trim_start().starts_with("default") && l.contains("watch-hooks")),
             "{path}: watch-hooks is in a default feature"
         );
+    }
+}
+
+const VERDICT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../scripts/release-verdict.sh"
+);
+
+/// A release is signed from a commit whose checks passed: both tag jobs ask `release-verdict.sh`
+/// before they build anything, and the sign job asks it again (a run can turn red during the
+/// build, and a re-run of the sign job alone must not skip it).
+#[test]
+fn the_firmware_and_sign_jobs_refuse_a_commit_without_a_green_ci_run() {
+    let text = read(WORKFLOW);
+    for (name, build) in [("firmware", "firmware-toolchain"), ("sign", "rustup")] {
+        let lines = job(&text, name);
+        assert!(lines.iter().any(|l| l.trim() == "actions: read"), "{name}");
+        let body = lines.join("\n");
+        let step = body
+            .find("run: sh scripts/release-verdict.sh \"$GITHUB_SHA\"")
+            .unwrap_or_else(|| panic!("{name} does not ask for the CI's verdict"));
+        assert!(
+            body[..step].contains("GH_TOKEN: ${{ github.token }}"),
+            "{name}"
+        );
+        assert!(step < body.find(build).unwrap(), "{name}");
+        // Nothing that would let the job go on after a refusal.
+        assert!(!body.contains("continue-on-error"), "{name}");
+    }
+}
+
+/// Runs `release-verdict.sh` with a fake `gh` that answers this JSON (or fails), and gives whether
+/// it accepted the commit, its messages and what it asked `gh`.
+fn verdict(label: &str, gh: &str) -> (bool, String, String) {
+    let dir = std::env::temp_dir().join(format!("solite-verdict-{label}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("folder");
+    let fake = dir.join("gh");
+    fs::write(
+        &fake,
+        format!("#!/bin/sh\necho \"$@\" >\"$(dirname \"$0\")/asked\"\n{gh}\n"),
+    )
+    .expect("write");
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).expect("executable");
+    let path = format!(
+        "{}:{}",
+        dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let out = Command::new("sh")
+        .args([VERDICT, "abc123"])
+        .env("PATH", path)
+        .output()
+        .expect("sh runs");
+    let asked = fs::read_to_string(dir.join("asked")).unwrap_or_default();
+    let _ = fs::remove_dir_all(&dir);
+    let said =
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    (out.status.success(), said, asked)
+}
+
+/// What `gh run list --json event,status,conclusion` prints: the newest run first.
+fn runs(list: &[(&str, &str, &str)]) -> String {
+    let items: Vec<String> = list
+        .iter()
+        .map(|(event, status, conclusion)| {
+            format!(r#"{{"event":"{event}","status":"{status}","conclusion":"{conclusion}"}}"#)
+        })
+        .collect();
+    format!("cat <<'JSON'\n[{}]\nJSON", items.join(","))
+}
+
+#[test]
+fn a_green_run_on_the_commit_is_accepted() {
+    for (n, event) in ["push", "schedule", "workflow_dispatch"].iter().enumerate() {
+        let (ok, said, asked) = verdict(
+            &format!("green{n}"),
+            &runs(&[(event, "completed", "success")]),
+        );
+        assert!(ok, "{event}: {said}");
+        assert!(asked.contains("run list"), "{asked}");
+        assert!(asked.contains("--workflow ci.yml"), "{asked}");
+        assert!(asked.contains("--commit abc123"), "{asked}");
+    }
+}
+
+#[test]
+fn a_commit_without_a_green_run_is_refused() {
+    let cases: [(&str, String); 6] = [
+        ("none", runs(&[])),
+        ("red", runs(&[("push", "completed", "failure")])),
+        ("running", runs(&[("push", "in_progress", "")])),
+        ("cancelled", runs(&[("push", "completed", "cancelled")])),
+        // A pull request's run is scaled to its files: not a verdict of the commit.
+        ("pr", runs(&[("pull_request", "completed", "success")])),
+        // The night found it red after its push had passed.
+        (
+            "later",
+            runs(&[
+                ("schedule", "completed", "failure"),
+                ("push", "completed", "success"),
+            ]),
+        ),
+    ];
+    for (label, gh) in cases {
+        let (ok, said, _) = verdict(label, &gh);
+        assert!(!ok, "{label}: {said}");
+        assert!(said.contains("::error::"), "{label}: {said}");
+    }
+}
+
+#[test]
+fn an_answer_that_cannot_be_read_is_a_refusal() {
+    for (label, gh) in [("fails", "exit 1"), ("garbage", "echo not-json")] {
+        let (ok, said, _) = verdict(label, gh);
+        assert!(!ok, "{label}: {said}");
+        assert!(said.contains("::error::"), "{label}: {said}");
     }
 }
