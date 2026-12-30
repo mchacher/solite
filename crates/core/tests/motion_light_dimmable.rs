@@ -1,4 +1,4 @@
-//! `motion-light-dimmable`, Sowel's recipe 1.0.4 as the script `recipes/scripts/motion-light-dimmable.js`
+//! `motion-light-dimmable`, Sowel's recipe 1.0.5 as the script `recipes/scripts/motion-light-dimmable.js`
 //! (spec 054): its info (pinned from Sowel's source), Sowel's validation texts, the brightness
 //! of the time slot (read in the home's time zone, `api.now().localTime`), the off timer, the
 //! manual brightness override, the recipe's own orders and the safety auto-off (issue 257), and

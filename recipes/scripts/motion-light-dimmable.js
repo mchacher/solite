@@ -1,4 +1,4 @@
-// motion-light-dimmable: the port of Sowel's `sowel-recipe-motion-light-dimmable` 1.0.4 to the
+// motion-light-dimmable: the port of Sowel's `sowel-recipe-motion-light-dimmable` 1.0.5 to the
 // script API (spec 054): Sowel's id, slots, info, texts and behaviour, adapted for Solite where
 // its engine differs (a deleted equipment leaves the settings by the generic settle, a button that
 // loses its `action` binding disables the instance, the legacy `light` key is not read, a refused
@@ -443,36 +443,37 @@ var FR = {
   zone: { name: "Zone", description: "Zone à surveiller" },
   lights: { name: "Lumières", description: "Lumières dimmables à contrôler (doivent appartenir à la zone)" },
   timeout: { name: "Délai", description: "Délai sans mouvement avant extinction" },
-  brightness: { name: "Luminosité", description: "Luminosité par défaut hors plages horaires (1-254)" }
+  brightness: { name: "Luminosité", description: "Luminosité par défaut hors créneaux horaires (1-254)" }
 };
-var GROUPS = {};
+var GROUPS = {}, GROUPS_EN = {};
 for (var n = 1; n <= 3; n++) {
   SLOTS["slot" + n + "Start"] = {
     type: "time",
-    name: "Slot " + n + " Start",
-    description: "Start time for brightness slot " + n + " (HH:MM)",
+    name: "Start",
+    description: "When the time slot starts",
     required: false,
     group: "slot" + n
   };
   SLOTS["slot" + n + "End"] = {
     type: "time",
-    name: "Slot " + n + " End",
-    description: "End time for brightness slot " + n + " (HH:MM)",
+    name: "End",
+    description: "When the time slot ends",
     required: false,
     group: "slot" + n
   };
   SLOTS["slot" + n + "Brightness"] = {
     type: "number",
-    name: "Slot " + n + " Brightness",
-    description: "Brightness level during slot " + n + " (1-254)",
+    name: "Brightness",
+    description: "Replaces the default brightness during this time slot (1-254)",
     required: false,
     constraints: { min: 1, max: 254 },
     group: "slot" + n
   };
-  FR["slot" + n + "Start"] = { name: "Début", description: "Heure de début de la plage " + n };
-  FR["slot" + n + "End"] = { name: "Fin", description: "Heure de fin de la plage " + n };
-  FR["slot" + n + "Brightness"] = { name: "Luminosité", description: "Luminosité pendant la plage " + n + " (1-254)" };
-  GROUPS["slot" + n] = "Plage " + n;
+  FR["slot" + n + "Start"] = { name: "Début", description: "Heure de début du créneau" };
+  FR["slot" + n + "End"] = { name: "Fin", description: "Heure de fin du créneau" };
+  FR["slot" + n + "Brightness"] = { name: "Luminosité", description: "Remplace la luminosité par défaut pendant ce créneau (1-254)" };
+  GROUPS["slot" + n] = "Créneau horaire " + n;
+  GROUPS_EN["slot" + n] = "Time slot " + n;
 }
 FR.luxThreshold = { name: "Seuil lux (max)", description: "Au-dessus de ce seuil, les lumières ne s'allument pas" };
 FR.maxOnDuration = {
@@ -484,23 +485,28 @@ FR.disableWhenDaylight = {
   name: "Inactif le jour",
   description: "Ne pas allumer pendant la journée (basé sur lever/coucher du soleil)"
 };
-return { slots: SLOTS, fr: FR, groups: GROUPS };
+return {
+  name: "Motion Light (Dimmable)",
+  description:
+    "Turns on dimmable lights when motion is detected with brightness control. Supports up to 3 brightness time slots, manual brightness override detection, lux threshold, and button toggle.",
+  slots: SLOTS, fr: FR, groups: GROUPS, groupsEn: GROUPS_EN };
 }
 
 function define(T) {
 return {
   api: 1,
   id: "motion-light-dimmable",
-  version: "1.0.4",
-  name: "Motion Light (Dimmable)",
-  description:
-    "Turns on dimmable lights when motion is detected with brightness control. Supports up to 3 brightness time slots, manual brightness override detection, lux threshold, and button toggle.",
+  version: "1.0.5",
+  name: T.name,
+  description: T.description,
   icon: "SunDim",
   i18n: {
+    // Only the section titles need English: without them the interface shows the raw key ("slot1").
+    en: { name: T.name, description: T.description, groups: T.groupsEn },
     fr: {
       name: "Lumière dimmable sur mouvement",
       description:
-        "Allume les lumières dimmables quand un mouvement est détecté avec contrôle de luminosité. Supporte jusqu'à 3 plages horaires de luminosité, détection de changement manuel, seuil de luminosité et boutons.",
+        "Allume les lumières dimmables quand un mouvement est détecté avec contrôle de luminosité. Supporte jusqu'à 3 créneaux horaires de luminosité, détection de changement manuel, seuil de luminosité et boutons.",
       slots: T.fr,
       groups: T.groups
     }

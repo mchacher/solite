@@ -1905,9 +1905,9 @@ texts and behaviour, version `1.0.0`, from the catalogue (or a signed file), or 
 ### Runs the motion-light-dimmable recipe
 
 `motion-light-dimmable` is a script recipe, the port of Sowel's `sowel-recipe-motion-light-dimmable`
-1.0.4 (`recipes/scripts/motion-light-dimmable.js`): Sowel's id, name, icon, settings (a slot may
-carry Sowel's `group`, served in the info, with the French `groups`), French texts, validation
-texts and behaviour, version `1.0.4`, from the catalogue (or a signed file), or on the Mac through
+1.0.5 (`recipes/scripts/motion-light-dimmable.js`): Sowel's id, name, icon, settings (a slot may
+carry Sowel's `group`, served in the info, with the English and French `groups`), French texts, validation
+texts and behaviour, version `1.0.5`, from the catalogue (or a signed file), or on the Mac through
 `--recipe-script recipes/scripts/motion-light-dimmable.js`. It is `motion-light`'s behaviour for
 dimmable lights (`light_dimmable` or `light_color`), with a brightness.
 
