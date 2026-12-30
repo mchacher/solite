@@ -6,12 +6,15 @@
 //! These tests need the `script-recipes` feature (the host program turns it on, so
 //! `cargo test --workspace` runs them).
 
+mod mem_storage;
 mod support;
 
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 use solite_core::devices::Id;
+use solite_core::engine::{RECIPE_STATE_FILE, Saver, load_home};
+use solite_core::home::Home;
 use solite_core::radio::zcl::Command;
 use solite_core::recipes::native::{NativeHost, RecipeName};
 use solite_core::recipes::script::{
@@ -284,6 +287,127 @@ fn a_lamp_switched_off_by_hand_cancels_the_timer() {
     );
     w.rig.advance(30 * SECOND);
     assert_eq!(w.sent(), vec![], "no second off order");
+}
+
+// ---- a power cut ----
+
+/// A turn of the saver at `at`, a plain one (no stop).
+fn save(w: &mut World, saver: &mut Saver<&mem_storage::MemStorage>, at: u64) {
+    let home = std::sync::Mutex::new(std::mem::replace(&mut w.rig.home, Home::new(T0)));
+    saver.tick(&home, at, false).unwrap();
+    w.rig.home = home.into_inner().unwrap();
+}
+
+/// The saver ticked every second for `seconds` from the rig's time.
+fn saving(w: &mut World, saver: &mut Saver<&mem_storage::MemStorage>, seconds: u64) {
+    let from = w.rig.now;
+    for s in 0..seconds {
+        save(w, saver, from + s * SECOND);
+    }
+}
+
+#[test]
+fn a_power_cut_after_the_trigger_still_switches_the_light_off() {
+    let storage = mem_storage::MemStorage::default();
+    let mut w = World::new(MIDNIGHT + 20 * HOUR);
+    w.start(json!({"duration": "5m"}));
+    let mut saver = Saver::new(&storage, w.rig.now);
+    saving(&mut w, &mut saver, 5);
+    w.rig.advance(20 * MINUTE);
+    w.gate(true);
+    assert_eq!(w.sent(), vec![Command::On]);
+    w.lamp(true);
+    saving(&mut w, &mut saver, 5);
+    // The cut, then back a minute later.
+    let back = w.rig.now + MINUTE;
+    let mut rig = Rig::new();
+    rig.now = back;
+    rig.home = load_home(&&storage, back).unwrap();
+    let clock: ScriptClock = Arc::new(|| 0);
+    rig.load_script(SCRIPT, Arc::new(SystemRuntimes), clock)
+        .unwrap();
+    rig.start_recipes();
+    rig.report(&state(RELAY, true));
+    let mut after = rig.sent();
+    for _ in 0..10 {
+        rig.advance(MINUTE);
+        after.extend(rig.sent());
+    }
+    assert_eq!(after, vec![Command::Off]);
+}
+
+#[test]
+fn a_timer_dropped_by_a_disable_does_not_come_back_from_the_file() {
+    let storage = mem_storage::MemStorage::default();
+    let mut w = World::new(MIDNIGHT + 20 * HOUR);
+    let id = w.start(json!({"duration": "5m"}));
+    let mut saver = Saver::new(&storage, w.rig.now);
+    saving(&mut w, &mut saver, 5);
+    w.gate(true);
+    w.sent();
+    w.lamp(true);
+    saving(&mut w, &mut saver, 5);
+    w.rig.advance(MINUTE);
+    let (status, _) = w.rig.post(&format!("{BASE}/{id}/disable"), json!({}));
+    assert_eq!(status, 200);
+    saving(&mut w, &mut saver, 5);
+    // A power cut hours later, then a person lights the lamp and enables the instance.
+    let back = w.rig.now + 200 * MINUTE;
+    let mut rig = Rig::new();
+    rig.now = back;
+    rig.home = load_home(&&storage, back).unwrap();
+    let clock: ScriptClock = Arc::new(|| 0);
+    rig.load_script(SCRIPT, Arc::new(SystemRuntimes), clock)
+        .unwrap();
+    rig.start_recipes();
+    rig.report(&state(RELAY, true));
+    let (status, _) = rig.post(&format!("{BASE}/{id}/enable"), json!({}));
+    assert_eq!(status, 200);
+    assert_eq!(rig.sent(), vec![]);
+}
+
+#[test]
+fn a_timer_is_written_within_seconds_at_most_48_times_a_day_and_a_log_line_alone_is_not() {
+    let storage = mem_storage::MemStorage::default();
+    let mut w = World::new(MIDNIGHT + 20 * HOUR);
+    let id = w.start(json!({"duration": "1s", "nightOnly": false}));
+    let mut saver = Saver::new(&storage, w.rig.now);
+    saving(&mut w, &mut saver, 5);
+    assert_eq!(storage.writes(RECIPE_STATE_FILE), 0, "a start is no timer");
+    // A log line alone waits for the hour.
+    w.lamp(true);
+    w.gate(true);
+    assert!(w.log(&id).contains("already on"));
+    saving(&mut w, &mut saver, 5);
+    assert_eq!(storage.writes(RECIPE_STATE_FILE), 0);
+    w.lamp(false);
+    w.gate(false);
+    // Armed: written after about 2 s, not at once.
+    w.rig.advance(MINUTE);
+    w.gate(true);
+    saving(&mut w, &mut saver, 2);
+    assert_eq!(storage.writes(RECIPE_STATE_FILE), 0);
+    let at = w.rig.now + 2 * SECOND;
+    save(&mut w, &mut saver, at);
+    assert_eq!(storage.writes(RECIPE_STATE_FILE), 1);
+    // A hundred more timers in less than an hour: the early writes stop at the day's bound.
+    for _ in 0..100 {
+        w.rig.advance(5 * SECOND);
+        w.gate(false);
+        w.lamp(false);
+        w.gate(true);
+        saving(&mut w, &mut saver, 3);
+    }
+    assert_eq!(storage.writes(RECIPE_STATE_FILE), 48);
+}
+
+// ---- no clock ----
+
+#[test]
+fn an_instance_with_no_time_of_day_says_nothing_of_the_clock() {
+    let mut w = World::new(1000);
+    let id = w.start(json!({"nightOnly": false}));
+    assert!(!w.log(&id).contains("clock"), "{}", w.log(&id));
 }
 
 // ---- limits ----

@@ -152,13 +152,13 @@ fn text_of(code: u8) -> &'static str {
     Reason::from_code(u32::from(code)).map_or(OTHER_REASON, Reason::text)
 }
 
-/// True when a restart of this reason is an incident: one the supervisor counts toward the safe
-/// mode (not a power-on, an asked restart, the safe mode's retry, a brown-out or a lost cable).
+/// True when a restart of this reason is an incident: a fault, counted toward the safe mode or not
+/// (not a power-on, an asked restart, the safe mode's retry, a brown-out or a lost cable).
 pub fn is_incident(reason: &str) -> bool {
     code_of(reason)
         .filter(|code| *code != POWER_ON_CODE)
         .and_then(|code| Reason::from_code(u32::from(code)))
-        .is_some_and(Reason::counts)
+        .is_some_and(|reason| reason.counts() || reason.from_the_network())
 }
 
 impl DaySummary {

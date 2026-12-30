@@ -15,7 +15,7 @@ import { ZoneHeroLead } from "./ZoneHeroLead";
 import { ZoneEquipmentsView } from "./ZoneEquipmentsView";
 import { NewEquipmentForm } from "../equipments/NewEquipmentForm";
 import { ZoneCommands, type ZoneOrder } from "./ZoneCommands";
-import { executeZoneOrder } from "../../api/zones";
+import { zoneCommand } from "../../lib/zone-command";
 import { allSupportStop } from "../equipments/bindingUtils";
 import { ZoneRecipesSection } from "../recipes/ZoneRecipesSection";
 import { HashLink } from "../ui/HashLink";
@@ -113,14 +113,11 @@ export function ZonePage({
     return allSupportStop(scope.filter((e) => e.type === "shutter" && ids.has(e.zoneId)));
   }, [zone, scope]);
 
-  // A failure is silent, as Sowel's: the devices' states show what happened.
   const handleCommand = useCallback(
     async (order: ZoneOrder) => {
       setCommandLoading(order);
       try {
-        await executeZoneOrder(zone.id, order);
-      } catch {
-        // Silently handle: the user sees the result through the live updates.
+        await zoneCommand(zone.id, order);
       } finally {
         setCommandLoading(null);
       }

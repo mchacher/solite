@@ -554,7 +554,7 @@ pub fn rename(from: &str, to: &str) -> Result<(), String> {
     )
 }
 
-/// Removes a file of the data partition (the console's `wifi-forget`, the boot marker); a file
+/// Removes a file of the data partition (the console's `wifi-forget`); a file
 /// already absent is removed too, and that is not counted as a write.
 #[cfg(feature = "radio")]
 pub fn remove(name: &str) -> Result<(), String> {
@@ -565,14 +565,6 @@ pub fn remove(name: &str) -> Result<(), String> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => counted(Err(format!("{}: cannot remove: {e}", path.display()))),
     }
-}
-
-/// Writes an empty file in the data partition (the boot marker), counted.
-#[cfg(feature = "radio")]
-pub fn touch(name: &str) -> Result<(), String> {
-    flash_allowed()?;
-    let path = Path::new(BASE).join(name);
-    counted(fs::write(&path, b"").map_err(|e| format!("{}: cannot write: {e}", path.display())))
 }
 
 /// The stack of the `impacts` thread (spec 071): the worker's size, for the same code

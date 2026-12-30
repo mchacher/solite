@@ -102,10 +102,11 @@
     n(@ON_ZONE@, z, fn);
   }
   function get(n, name, alias) { return n(@GET@, sl(n, name, 0), String(alias), name); }
-  function order(n, name, alias, value) {
+  // `only` (Solite's own): the ids, among the slot's, that the order is for.
+  function order(n, name, alias, value, only) {
     var i = sl(n, name, 1), json = J(value);
     if (json === undefined) throw new TypeError("order: the value cannot be sent");
-    return n(@ORDER@, i, String(alias), json, name);
+    return n(@ORDER@, i, String(alias), json, name, only === undefined ? "" : J(only));
   }
   function at(n, time, fn) {
     if (typeof fn !== "function") throw new TypeError("at: a function is expected");

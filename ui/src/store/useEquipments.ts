@@ -19,6 +19,7 @@ import {
 import { applyBindingPlan, type PlannedBinding } from "../components/equipments/bindingUtils";
 import { coalesceCalls } from "../lib/coalesce-calls";
 import { apiErrorText } from "../lib/api-error";
+import { liveRead } from "../lib/live-read";
 
 interface EquipmentsState {
   equipments: EquipmentWithDetails[];
@@ -62,6 +63,57 @@ const refetchEquipments = coalesceCalls(() => {
   void useEquipments.getState().fetchEquipments();
 }, 1000);
 
+/** The list with one reading changed, as `equipment.data.changed` says it. */
+function withData(
+  list: EquipmentWithDetails[],
+  equipmentId: string,
+  alias: string,
+  value: unknown,
+  now: string,
+): EquipmentWithDetails[] {
+  return list.map((eq) => {
+    if (eq.id !== equipmentId) return eq;
+
+    // Check if alias matches a data binding
+    const hasBinding = eq.dataBindings.some((db) => db.alias === alias);
+
+    if (hasBinding) {
+      return {
+        ...eq,
+        dataBindings: eq.dataBindings.map((db) => {
+          if (db.alias !== alias) return db;
+          const valueChanged =
+            JSON.stringify(db.value) !== JSON.stringify(value) || db.category === "action";
+          return {
+            ...db,
+            value,
+            lastUpdated: now,
+            lastChanged: valueChanged ? now : db.lastChanged,
+          };
+        }),
+      };
+    }
+
+    // No binding found — update computedData (e.g. energy cumuls from EnergyAggregator)
+    const existing = eq.computedData ?? [];
+    const idx = existing.findIndex((c) => c.alias === alias);
+    const entry = {
+      alias,
+      value,
+      lastUpdated: now,
+      unit: idx >= 0 ? existing[idx].unit : undefined,
+      category: idx >= 0 ? existing[idx].category : undefined,
+    };
+    const updated =
+      idx >= 0
+        ? existing.map((c, i) => (i === idx ? { ...c, value, lastUpdated: now } : c))
+        : [...existing, entry];
+    return { ...eq, computedData: updated };
+  });
+}
+
+const reading = liveRead<EquipmentWithDetails[]>();
+
 export const useEquipments = create<EquipmentsState>((set, get) => ({
   equipments: [],
   loading: false,
@@ -70,15 +122,11 @@ export const useEquipments = create<EquipmentsState>((set, get) => ({
 
   fetchEquipments: async () => {
     set({ loading: true, error: null });
-    try {
-      const equipments = await getEquipments();
-      set({ equipments, loading: false, loaded: true });
-    } catch (err) {
-      set({
-        loading: false,
-        error: apiErrorText(err),
-      });
-    }
+    await reading.run(
+      getEquipments,
+      (equipments) => set({ equipments, loading: false, loaded: true }),
+      (err) => set({ loading: false, error: apiErrorText(err) }),
+    );
   },
 
   // The page reads the list again at once after its own request, it does not wait for the event.
@@ -151,47 +199,9 @@ export const useEquipments = create<EquipmentsState>((set, get) => ({
   },
   handleEquipmentDataChanged: (equipmentId, alias, value) => {
     const now = new Date().toISOString();
-    set((state) => ({
-      equipments: state.equipments.map((eq) => {
-        if (eq.id !== equipmentId) return eq;
-
-        // Check if alias matches a data binding
-        const hasBinding = eq.dataBindings.some((db) => db.alias === alias);
-
-        if (hasBinding) {
-          return {
-            ...eq,
-            dataBindings: eq.dataBindings.map((db) => {
-              if (db.alias !== alias) return db;
-              const valueChanged =
-                JSON.stringify(db.value) !== JSON.stringify(value) || db.category === "action";
-              return {
-                ...db,
-                value,
-                lastUpdated: now,
-                lastChanged: valueChanged ? now : db.lastChanged,
-              };
-            }),
-          };
-        }
-
-        // No binding found — update computedData (e.g. energy cumuls from EnergyAggregator)
-        const existing = eq.computedData ?? [];
-        const idx = existing.findIndex((c) => c.alias === alias);
-        const entry = {
-          alias,
-          value,
-          lastUpdated: now,
-          unit: idx >= 0 ? existing[idx].unit : undefined,
-          category: idx >= 0 ? existing[idx].category : undefined,
-        };
-        const updated =
-          idx >= 0
-            ? existing.map((c, i) => (i === idx ? { ...c, value, lastUpdated: now } : c))
-            : [...existing, entry];
-        return { ...eq, computedData: updated };
-      }),
-    }));
+    const patch = (list: EquipmentWithDetails[]) => withData(list, equipmentId, alias, value, now);
+    reading.record(`data:${equipmentId}:${alias}`, patch);
+    set((state) => ({ equipments: patch(state.equipments) }));
   },
   handleEquipmentStatusChanged: (equipmentId, newStatus) => {
     // Spec 116: refetch when status changes — statusReason needs the full
@@ -200,10 +210,9 @@ export const useEquipments = create<EquipmentsState>((set, get) => ({
     refetchEquipments();
     // Optimistic local update for instant badge feedback while the fetch
     // is in flight (~100ms RTT on LAN).
-    set((state) => ({
-      equipments: state.equipments.map((eq) =>
-        eq.id === equipmentId ? { ...eq, status: newStatus } : eq,
-      ),
-    }));
+    const patch = (list: EquipmentWithDetails[]) =>
+      list.map((eq) => (eq.id === equipmentId ? { ...eq, status: newStatus } : eq));
+    reading.record(`status:${equipmentId}`, patch);
+    set((state) => ({ equipments: patch(state.equipments) }));
   },
 }));

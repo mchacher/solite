@@ -16,6 +16,10 @@ mod console;
 mod ethernet;
 #[cfg(feature = "radio")]
 mod fetch;
+#[cfg(any(feature = "radio", feature = "sim"))]
+mod flags;
+#[cfg(feature = "sim")]
+mod flags_check;
 #[cfg(feature = "radio")]
 mod health;
 #[cfg(feature = "radio")]
@@ -145,6 +149,7 @@ fn log_network() {
 fn run_engine() {
     update_check::run();
     impacts_check::run();
+    flags_check::run();
     if let Err(e) = simulated::seed() {
         log::error!("{e}");
         return;
@@ -172,8 +177,8 @@ fn run_engine() {
 }
 
 /// The Wi-Fi settings to start the station with, or `None` with the line that says why not
-/// (spec 023 R1.1, R1.3). On Ethernet (`lines` false) they are only looked at, for the lost cable
-/// and the first install's rules (spec 109), and nothing is logged.
+/// (spec 023 R1.1, R1.3). Before the link is chosen and on Ethernet (`lines` false) they are only
+/// looked at, for the cable's rules (spec 109), and nothing is logged.
 #[cfg(feature = "radio")]
 fn wifi_settings(lines: bool) -> Option<solite_core::network::WifiSettings> {
     use solite_core::network::{loaded_line, no_settings_line, refused_line, wifi_settings};
@@ -216,8 +221,8 @@ fn run_radio() {
     use esp_idf_svc::eventloop::EspSystemEventLoop;
     use esp_idf_svc::hal::peripherals::Peripherals;
     use solite_core::network::{
-        Cable, CableTest, EthernetWatch, Link, boot_lines_radio, cable_test, choose,
-        clock_set_at_once, parse,
+        Cable, CableTest, EthernetWatch, Link, WifiWatch, boot_lines_radio, cable_only, cable_test,
+        choose, clock_set_at_once, parse,
     };
     use solite_core::portal::{self, Opening, Portal};
     use solite_core::radio::serial::ResetReason;
@@ -230,6 +235,14 @@ fn run_radio() {
     let boot = std::time::Instant::now();
     let text = network_setting();
     let setting = parse(text.as_deref()).0;
+    // Read before the link is chosen: a box with an account and no `wifi.json` has only its cable,
+    // and never leaves it (its router may start long after it).
+    let installed = solite_core::engine::home_installed(&storage::FatStorage::new());
+    let only_cable = cable_only(
+        setting,
+        installed,
+        &storage::FatStorage::new().read(console::WIFI_FILE),
+    );
     // The peripherals and the system event loop, taken once and handed to the links.
     let peripherals = match Peripherals::take() {
         Ok(peripherals) => Some(peripherals),
@@ -275,9 +288,10 @@ fn run_radio() {
         Ok(()) => serving::ntp_from_dhcp(),
         Err(e) => log::error!("{e}"),
     }
-    // The cable test (spec 109 R1): `auto` waits for the link, `ethernet` starts it, `wifi` (and
-    // `auto` after a lost-cable restart) never powers the PHY. The safe mode keeps it.
-    let test = cable_test(setting, supervisor::cable_lost_earlier());
+    // The cable test (spec 109 R1): `auto` waits for the link, `ethernet` (and `auto` with only the
+    // cable) starts it, `wifi` (and `auto` after a lost-cable restart) never powers the PHY. The
+    // safe mode keeps it.
+    let test = cable_test(setting, supervisor::cable_lost_earlier(), only_cable);
     let mut wired = None;
     // A boot that does not use the Ethernet drives GPIO5 low (the PHY off) for the run;
     // `ethernet::start` does it itself on any error.
@@ -301,6 +315,7 @@ fn run_radio() {
                     let cable = match test {
                         CableTest::Wait if eth.wait_link() => Cable::Present,
                         CableTest::Wait => Cable::Absent,
+                        _ if only_cable => Cable::Only,
                         _ => Cable::Untested,
                     };
                     wired = Some(eth);
@@ -350,6 +365,7 @@ fn run_radio() {
         name,
         portal: Arc::new(Mutex::new(Portal::new(name, opening, 0))),
         boot,
+        wifi_watch: WifiWatch::new(setting, supervisor::cable_retry_wait(), 0),
     };
     let mut later = None;
     let active = match link {
@@ -361,6 +377,7 @@ fn run_radio() {
                 eth.arm(EthernetWatch::new(
                     setting,
                     settings.is_some(),
+                    only_cable,
                     power_on,
                     since_boot,
                 ));
@@ -477,7 +494,14 @@ fn safe_home(bare: bool) -> Option<std::sync::Arc<std::sync::Mutex<solite_core::
                 Home::new(wall)
             } else {
                 match load_home(&storage::FatStorage::new(), wall) {
-                    Ok(home) => home,
+                    Ok(mut home) => {
+                        solite_core::flags::check_home(
+                            &storage::FatStorage::new(),
+                            &mut home,
+                            flags::flags(),
+                        );
+                        home
+                    }
                     Err(e) => {
                         log::error!(
                             "safe mode: the home cannot be read ({e}), serving an empty one"

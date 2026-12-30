@@ -572,17 +572,19 @@ describe("a ventilation tile (spec 094)", () => {
     ]);
   });
 
-  it("an offline ventilation keeps its tile and its last speed", () => {
+  it("an offline ventilation shows the offline tile, no speed", () => {
     show(vmc("vm", "Ventilation", "z", true, false, { status: "offline" }));
-    expect(screen.getAllByText("V1").length).toBe(2);
+    expect(screen.queryByText("V1")).toBeNull();
+    expect(screen.getByText("Disconnected")).toBeTruthy();
   });
 });
 
 describe("an offline equipment", () => {
-  it("keeps its tile and its last values, as Sowel's tile (no distinct offline look)", () => {
+  it("shows the badge and no last value, as Sowel's offline tile", () => {
     const { container } = show(sensor("s", "Climate", "z", { status: "offline" }));
     expect(screen.getByText("Climate")).toBeTruthy();
-    expect(flat(container.textContent)).toContain("12.6");
+    expect(screen.getByText("Disconnected")).toBeTruthy();
+    expect(flat(container.textContent)).not.toContain("12.6");
   });
 });
 

@@ -7,7 +7,9 @@ import { setAccessToken } from "./api/client";
 import { useSowel } from "./store/useSowel";
 import { useSupervisor } from "./store/useSupervisor";
 import { useUpdateEvents } from "./store/useUpdateEvents";
-import { useAuth } from "./store/useAuth";
+import { cancelStatusRetry, useAuth } from "./store/useAuth";
+import { useOrderNotice } from "./store/useOrderNotice";
+import { useClock } from "./store/useClock";
 import { setLanguage } from "./i18n";
 import { useEquipments } from "./store/useEquipments";
 import { useZoneAggregation } from "./store/useZoneAggregation";
@@ -48,7 +50,7 @@ export class FakeWebSocket {
   sent: string[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((message: { data: string }) => void) | null = null;
-  onclose: ((event: { code: number }) => void) | null = null;
+  onclose: ((event: { code: number; reason: string }) => void) | null = null;
   onerror: (() => void) | null = null;
 
   url: string;
@@ -68,10 +70,14 @@ export class FakeWebSocket {
     this.readyState = 3;
   }
 
-  /** The server accepts the connection. */
-  open(): void {
+  /**
+   * The server accepts the connection: the handshake, then its `connected` message. With
+   * `welcome` false, the handshake only (the box refuses a 5th page after it, with 1013).
+   */
+  open(welcome = true): void {
     this.readyState = 1;
     this.onopen?.();
+    if (welcome) this.receive({ type: "connected" });
   }
 
   /** The server sends a text frame. */
@@ -80,9 +86,9 @@ export class FakeWebSocket {
   }
 
   /** The connection ends (the server stops, or refuses it with a 503). */
-  drop(code = 1006): void {
+  drop(code = 1006, reason = ""): void {
     this.readyState = 3;
-    this.onclose?.({ code });
+    this.onclose?.({ code, reason });
   }
 
   static get last(): FakeWebSocket {
@@ -280,12 +286,15 @@ export function sensor(
 /** Every store and the live connection back to their start state, between two tests. */
 export function resetStores(): void {
   disconnect();
+  cancelStatusRetry();
+  useOrderNotice.getState().clear();
+  useClock.getState().clear();
   useZones.setState({ tree: [], loading: false, error: null });
   useModes.setState({ modes: [], loading: false, error: null, loaded: false });
   useDashboard.setState({ widgets: [], loading: false, loaded: false, error: null });
   useEquipments.setState({ equipments: [], loading: false, error: null, loaded: false });
   useZoneAggregation.setState({ data: {}, loading: false, error: null });
-  useLive.setState({ status: "connecting" });
+  useLive.setState({ status: "connecting", busy: false });
   resetPairingTimers();
   useHomeSettings.setState({ name: null, hasLocation: null });
   useTimezone.setState({ tz: "UTC", source: "unknown", offsetHours: 0, loaded: false });
@@ -308,6 +317,7 @@ export function resetStores(): void {
     user: authTokens().user,
     isAuthenticated: false,
     setupRequired: null,
+    homeLost: false,
     loading: true,
     unreachable: false,
     languageApplied: false,

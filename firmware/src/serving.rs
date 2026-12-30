@@ -20,7 +20,7 @@ use solite_core::NetworkResources;
 use solite_core::devices::lock;
 use solite_core::home::Home;
 use solite_core::network::{
-    Alias, AliasAnswer, AliasStep, EthernetStep, Link, NO_ADDRESS_LINE, host_name,
+    Alias, AliasAnswer, AliasStep, EthernetStep, Link, NO_ADDRESS_LINE, WifiWatch, host_name,
 };
 use solite_core::portal::{Opening, Portal};
 
@@ -111,8 +111,28 @@ pub struct Base {
     /// The setup hotspot's state, shared with the HTTP server (never behind the home's lock):
     /// the Wi-Fi's while it runs, a closed one on Ethernet.
     pub portal: Arc<Mutex<Portal>>,
-    /// The boot, the origin of the first account's window.
+    /// The boot, the origin of the first account's window and of `wifi_watch`'s milliseconds.
     pub boot: Instant,
+    /// The way back to the cable for a box a lost cable put on Wi-Fi (the core's rule).
+    pub wifi_watch: WifiWatch,
+}
+
+impl Base {
+    /// On Wi-Fi, what a turn says of the address goes to the watch of the lost cable; the box
+    /// restarts when it asks to try the cable again.
+    fn wifi_turn(&mut self, change: &Change, now: Instant) {
+        let since_boot = now.saturating_duration_since(self.boot).as_millis();
+        let ms = u64::try_from(since_boot).unwrap_or(u64::MAX);
+        match change {
+            Change::Same => {}
+            Change::Up(_) => self.wifi_watch.address(),
+            Change::Down => self.wifi_watch.lost(ms),
+        }
+        if self.wifi_watch.step(ms) {
+            log::warn!("{}", solite_core::network::WIFI_ALONE_LINE);
+            crate::supervisor::cable_retry_restart("no Wi-Fi address for 10 min, the cable tried");
+        }
+    }
 }
 
 /// The box's name, `solite-<6 hex>`, from the Wi-Fi station's MAC address read from the eFuse,
@@ -220,7 +240,14 @@ pub fn run(active: Active, later: Option<WifiLater>, base: Base, events: &Receiv
         let now = Instant::now();
         let mut next = now + Duration::from_secs(60);
         let link_at = match &serving.active {
-            Active::Wifi(wifi) => wifi.next_at(now),
+            Active::Wifi(wifi) => {
+                let base = &serving.base;
+                let retry = base
+                    .wifi_watch
+                    .next_at()
+                    .map(|at| base.boot + Duration::from_millis(at));
+                [wifi.next_at(now), retry].into_iter().flatten().min()
+            }
             Active::Ethernet(eth) => eth.next_at(),
             Active::Idle => None,
         };
@@ -285,7 +312,11 @@ impl Serving {
     /// The active link's turn, and what its watch asks for (Ethernet).
     fn link_turn(&mut self, event: Option<&Event>, now: Instant) -> Change {
         let (change, step) = match &mut self.active {
-            Active::Wifi(wifi) => (wifi.turn(event, now), EthernetStep::Stay),
+            Active::Wifi(wifi) => {
+                let change = wifi.turn(event, now);
+                self.base.wifi_turn(&change, now);
+                (change, EthernetStep::Stay)
+            }
             Active::Ethernet(eth) => {
                 let (change, step) = eth.turn(event, now);
                 if matches!(event, Some(Event::EthUp | Event::EthDown)) {

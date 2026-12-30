@@ -373,6 +373,13 @@ pub fn load_auth(storage: &dyn Storage) -> Result<Option<Account>, String> {
     crate::auth::parse_file(&text).map_err(|e| cannot_read(storage, "auth", AUTH_FILE, e))
 }
 
+/// Whether the box is already installed: `auth.json` holds an account. Read before the network's
+/// link is chosen, long before the home is loaded. A doubt (a file that cannot be read or
+/// understood) counts as installed: the box then keeps its link, and never opens a first install.
+pub fn home_installed(storage: &dyn Storage) -> bool {
+    !matches!(load_auth(storage), Ok(None))
+}
+
 /// The text of `energy.json` (spec 096); none when there is no file, and none, logged, when it
 /// cannot be read or is over its cap: every meter starts at 0, the box is never stopped by it.
 pub fn load_energy(storage: &dyn Storage) -> Option<String> {

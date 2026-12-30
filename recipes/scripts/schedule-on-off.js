@@ -1,4 +1,4 @@
-// schedule-on-off: the port of Sowel's `sowel-recipe-schedule-on-off` 2.0.2 to the script API
+// schedule-on-off: the port of Sowel's `sowel-recipe-schedule-on-off` 2.0.3 to the script API
 // (spec 055): Sowel's id, slots, info, texts and behaviour, adapted for Solite where its engine
 // differs: the boundaries are `api.at("HH:MM")` timers (the home's time zone), a boundary that
 // follows the sun is re-armed when it fires and at midnight (Solite has no `sunlight.changed`
@@ -6,6 +6,8 @@
 // read names), a refused order's reason is logged, and a stopped instance leaves no line (a script
 // has no stop hook). The top level is shared by the instances, so it holds functions only: each
 // takes the instance's data `c` (made in `start`).
+// Solite's 2.0.4 goes further than Sowel's 2.0.3: a window left running (the box off, or the
+// instance stopped, when it ended) is switched off once at the next start, see `catchUp`.
 var UNSET = "??:??";
 
 // ---- Time ----
@@ -82,8 +84,8 @@ function toIdList(value) {
 function shortId(id) {
   return id.slice(0, 8);
 }
-function dispatch(c, value) {
-  var refused = c.api.order("equipments", "state", value);
+function dispatch(c, value, only) {
+  var refused = c.api.order("equipments", "state", value, only);
   for (var i = 0; i < refused.length; i++) {
     c.api.log.error("Erreur " + value + " " + shortId(refused[i].id) + " : " + refused[i].reason);
   }
@@ -91,17 +93,76 @@ function dispatch(c, value) {
 function names(c) {
   return c.ids.map(shortId).join(", ");
 }
+// The state says which equipments the running window switched on, as their short ids: at most 32,
+// which fit the state's 512 bytes; a longer list is not said, and the listed ones stand for it.
+function keepSwitched(c) {
+  if (c.ids.length <= 32) c.api.state.set("switched", c.ids.map(shortId).join(","));
+  else c.api.state.delete("switched");
+}
+function setIdle(c) {
+  c.api.state.set("status", "idle");
+  c.api.state.set("currentSlot", null);
+  c.api.state.delete("switched");
+}
 function fireOn(c, w) {
+  clockCame(c);
   dispatch(c, "ON");
+  keepSwitched(c);
   c.api.state.set("status", "running");
   c.api.state.set("currentSlot", windowLabel(w));
   c.api.log("Marche créneau " + windowLabel(w) + " (" + names(c) + ")");
 }
 function fireOff(c, w) {
+  clockCame(c);
   dispatch(c, "OFF");
-  c.api.state.set("status", "idle");
-  c.api.state.set("currentSlot", null);
+  setIdle(c);
   c.api.log("Arrêt créneau " + windowLabel(w) + " (" + names(c) + ")");
+}
+
+// ---- After an absence ----
+function inProgress(now, w) {
+  var s = resolve(now, w.start), e = resolve(now, w.end);
+  if (s === null || e === null) return false;
+  var from = minutesOf(s), to = minutesOf(e), at = minutesOf(now.localTime);
+  return from < to ? from <= at && at < to : from > to && (at >= from || at < to);
+}
+// The kept state says a window is running: it goes on if one is in progress now; else its end was
+// missed, and the equipments are switched off once. The clock is set.
+function catchUp(c, now) {
+  for (var i = 0; i < c.windows.length; i++) {
+    if (inProgress(now, c.windows[i])) {
+      c.api.state.set("currentSlot", windowLabel(c.windows[i]));
+      return;
+    }
+  }
+  // Only what the window switched on and is still listed (a state of 2.0.2 does not say).
+  var switched = c.api.state.get("switched"), ids = c.ids;
+  if (typeof switched === "string") {
+    var short = switched.split(",");
+    ids = c.ids.filter(function (id) { return short.indexOf(shortId(id)) >= 0; });
+  }
+  setIdle(c);
+  if (ids.length === 0) return;
+  dispatch(c, "OFF", ids);
+  c.api.log("Fin de créneau manquée : arrêt (" + ids.map(shortId).join(", ") + ")");
+}
+// The clock is set: the wait ends, and the sun boundaries, unknown without it, are resolved. A
+// boundary that fires first does it too.
+function clockCame(c) {
+  if (c.wait === null) return;
+  c.api.cancel(c.wait);
+  c.wait = null;
+  rearmSun(c);
+}
+// Without a clock nothing is judged and the kept state stays as it is. Once it comes, the sun
+// boundaries are resolved and the missed end is looked for.
+function waitForClock(c, running) {
+  c.wait = c.api.every(5000, function () {
+    var now = c.api.now();
+    if (now.localTime === null) return;
+    clockCame(c);
+    if (running) catchUp(c, now);
+  });
 }
 
 // ---- The timers ----
@@ -115,7 +176,7 @@ function schedule(c, now, b) {
   var hhmm = resolve(now, b);
   if (hhmm === null) {
     // Sun time unavailable today: armed again at midnight.
-    if (!b.warned) {
+    if (!b.warned && now.localTime !== null) {
       c.api.log.warn("Créneau " + b.w.index + " : " + boundaryLabel(b) + " indisponible aujourd'hui, borne ignorée");
       b.warned = true;
     }
@@ -246,7 +307,7 @@ function define(T) {
   return {
     api: 1,
     id: "schedule-on-off",
-    version: "2.0.2",
+    version: "2.0.4",
     name: "Schedule On/Off",
     description:
       "Scheduled on/off for any on/off equipment: fixed time, sunrise or sunset, up to 3 daily windows",
@@ -262,7 +323,7 @@ function define(T) {
     },
     slots: T.slots,
 
-    // Sowel's 2.0.2 `validate`, with its texts and in its order (the host's own checks of the
+    // Sowel's 2.0.3 `validate`, with its texts and in its order (the host's own checks of the
     // slots follow, and can only refuse more).
     validate: function (params) {
       if (!params.zone) return "Zone is required";
@@ -284,7 +345,8 @@ function define(T) {
       var c = {
         api: api,
         ids: toIdList(p.equipments),
-        windows: []
+        windows: [],
+        wait: null // the timer that waits for the clock
       };
       for (n = 1; n <= 3; n++) {
         var start = readBoundary(p, "slot" + n + "_start"), end = readBoundary(p, "slot" + n + "_end");
@@ -298,8 +360,11 @@ function define(T) {
           if (start.kind !== "time" || end.kind !== "time") hasSun = true;
         }
       }
-      api.state.set("status", "idle");
-      api.state.set("currentSlot", null);
+      var running = api.state.get("status") === "running";
+      if (!running) {
+        api.state.set("status", "idle");
+        api.state.set("currentSlot", null);
+      }
       armAll(c);
       if (hasSun) {
         api.at("00:00", function () {
@@ -311,6 +376,12 @@ function define(T) {
       api.log(
         "Recette démarrée : " + c.ids.length + " équipement(s), " + c.windows.length + " créneau(x) [" + labels.join(", ") + "]"
       );
+      var now = api.now();
+      if (now.localTime === null) {
+        if (running || hasSun) waitForClock(c, running);
+      } else if (running) {
+        catchUp(c, now);
+      }
     }
   };
 }

@@ -252,6 +252,17 @@ fw_check_impacts_leak() {
   return 0
 }
 
+# The NVS flags' check of the sim image (`firmware/src/flags_check.rs`), $1 the log: the
+# `flags check: ok` line is there. Prints the reason and returns 1 otherwise.
+fw_check_flags() {
+  line=$(grep -a 'flags check: ' "$1" | tail -n 1)
+  [ -n "$line" ] || { echo "the flags check's line (flags check: ...) is missing."; return 1; }
+  case "$line" in
+    *'flags check: ok'*) return 0 ;;
+    *) echo "the flags check went wrong: ${line#*flags check: }"; return 1 ;;
+  esac
+}
+
 # QuickJS in an image (spec 041): true when the ELF $1 holds it (`JS_NewRuntime`, which the linker
 # keeps only when something calls it). The symbol table first (ESP-IDF's own `nm`, found beside its
 # compiler); the bytes of the file when no `nm` is there.

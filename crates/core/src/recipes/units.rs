@@ -17,8 +17,8 @@ use super::{
     Carried, Failed, MAX_CARRIED_EVENTS, MAX_INSTANCES, MAX_INSTANCES_PER_SCRIPT, MAX_PARAMS_BYTES,
     MAX_PENDING_SETTLES, NO_STATE, Pending, Provider, RecipeEngine, RecipeInstance, RunnerCmd,
     Running, SCRIPT_MAX_AUTO_RESTARTS, SCRIPT_RESTART_DELAY_MS, SCRIPT_RESTART_WINDOW_MS, Settle,
-    Slot, announce, check_depth, not_found, params_text, provider_of, prune_equipment, sdk_event,
-    stop_running,
+    Slot, announce, check_depth, forget_state, keep_running, not_found, params_text, provider_of,
+    prune_equipment, sdk_event, stop_running, watched,
 };
 use crate::devices::Id;
 use crate::failure::{Failure, Outcome};
@@ -283,6 +283,13 @@ impl RecipeEngine {
                 slot.restored = None;
                 slot.unsaved = true;
                 let started = update.state.as_deref().is_some_and(|s| s != NO_STATE);
+                if let Some(state) = update.state.as_deref() {
+                    let mark = watched(state);
+                    if mark != slot.watched {
+                        slot.watched = mark;
+                        slot.urgent = true;
+                    }
+                }
                 if update.listen.is_none() {
                     // The SDK's contract: a start gives its listen set. Without one the instance
                     // listens to nothing; said, not hidden.
@@ -503,7 +510,9 @@ impl RecipeEngine {
                 continue;
             }
             // The recipe is gone: there is nothing to tell it.
-            slot.running = None;
+            if let Some(running) = slot.running.take() {
+                keep_running(slot, &running);
+            }
             RecipeEngine::push_log(slot, &mut self.next_log_id, wall, Level::Error, &message);
             RecipeEngine::announce_stopped(&self.live, slot);
             let (id, recipe) = (slot.instance.id, &slot.instance.recipe_id);
@@ -513,7 +522,31 @@ impl RecipeEngine {
                 error: message.clone(),
             });
         }
+        self.forget_when_no_restart_is_left(provider, mono);
         self.compact_listens();
+    }
+
+    /// A failed script with no restart by itself left: only a person, or a day, brings it back.
+    pub(crate) fn forget_when_no_restart_is_left(&mut self, provider: usize, mono: u64) {
+        let Some(native) = self.natives.get(provider) else {
+            return;
+        };
+        let recent = |meta: &super::ScriptMeta| {
+            let ages = meta.restarts.iter().map(|at| mono.saturating_sub(*at));
+            ages.filter(|age| *age < SCRIPT_RESTART_WINDOW_MS).count()
+        };
+        if native.script.as_ref().map_or(0, recent) >= SCRIPT_MAX_AUTO_RESTARTS {
+            let id = native.names.id.to_string();
+            self.forget_states_of(&id);
+        }
+    }
+
+    /// The instances of a recipe start from nothing the next time, as after a disable.
+    pub(crate) fn forget_states_of(&mut self, id: &str) {
+        let slots = self.slots.iter_mut();
+        slots
+            .filter(|slot| slot.instance.recipe_id == id)
+            .for_each(forget_state);
     }
 
     /// A script that failed and may come back by itself: a minute after the failure, at most
@@ -616,6 +649,7 @@ impl RecipeEngine {
                     );
                 }
             }
+            self.forget_when_no_restart_is_left(provider, mono);
             return Err(reason);
         }
         meta.failed = None;
@@ -741,6 +775,9 @@ impl RecipeEngine {
             running: None,
             log: VecDeque::new(),
             restored: None,
+            watched: 0,
+            urgent: false,
+            waits_clock: false,
             unsaved: true,
         };
         RecipeEngine::push_log(
@@ -863,6 +900,7 @@ impl RecipeEngine {
             } else {
                 RecipeEngine::announce_state_changed(&self.live, slot);
             }
+            forget_state(slot);
             self.compact_listens();
         }
     }
@@ -893,6 +931,7 @@ impl RecipeEngine {
             RecipeEngine::announce_stopped(&self.live, slot);
         }
         slot.instance.enabled = false;
+        forget_state(slot);
         let message = format!("Disabled: {reason}");
         RecipeEngine::push_log(slot, &mut self.next_log_id, wall, Level::Error, &message);
         let (id, recipe) = (slot.instance.id, &slot.instance.recipe_id);
@@ -1329,7 +1368,12 @@ impl RecipeEngine {
         let error = match result {
             Ok(Some(update)) => {
                 // A write of a state key is `recipe.instance.state.changed`.
-                if update.state.is_some() {
+                if let Some(state) = update.state.as_deref() {
+                    let mark = watched(state);
+                    if mark != slot.watched {
+                        slot.watched = mark;
+                        slot.urgent = true;
+                    }
                     let (id, recipe) = (slot.instance.id, &slot.instance.recipe_id);
                     announce(&self.live, || EngineEvent::RecipeInstanceStateChanged {
                         instance_id: id,

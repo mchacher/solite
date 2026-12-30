@@ -280,3 +280,68 @@ describe("useSupervisor (spec 092)", () => {
     expect(useSupervisor.getState().status).toBeNull();
   });
 });
+
+describe("an HTTP answer older than a live event", () => {
+  /** A `fetch` whose answers the test gives, in the order it wants. */
+  function heldFetch() {
+    const waiting: ((body: unknown) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((resolve) => {
+          waiting.push((body) => resolve(new Response(JSON.stringify(body), { status: 200 })));
+        }),
+    );
+    return waiting;
+  }
+  const value = () => useEquipments.getState().equipments[0].dataBindings[0].value;
+
+  it("does not undo an equipment's value and status", async () => {
+    const off = light("l", "Lamp", "z", false);
+    useEquipments.setState({ equipments: [off] });
+    const answers = heldFetch();
+    const read = useEquipments.getState().fetchEquipments();
+    useEquipments.getState().handleEquipmentDataChanged("l", "state", true);
+    answers[0]([off]);
+    await read;
+    expect(value()).toBe(true);
+  });
+
+  it("does not overwrite a newer read", async () => {
+    const answers = heldFetch();
+    const older = useEquipments.getState().fetchEquipments();
+    const newer = useEquipments.getState().fetchEquipments();
+    answers[1]([light("l", "Lamp", "z", true)]);
+    await newer;
+    answers[0]([light("l", "Lamp", "z", false)]);
+    await older;
+    expect(value()).toBe(true);
+    expect(useEquipments.getState().loading).toBe(false);
+  });
+
+  it("does not undo a room's aggregate", async () => {
+    const answers = heldFetch();
+    const read = useZoneAggregation.getState().fetchAggregation();
+    useZoneAggregation.getState().handleZoneDataChanged("z", aggregate({ lightsOn: 1 }));
+    answers[0]({ z: aggregate({ lightsOn: 0 }) });
+    await read;
+    expect(useZoneAggregation.getState().data.z.lightsOn).toBe(1);
+  });
+
+  it("does not bring a removed device back, nor lose a discovered one", async () => {
+    useDevices.setState({ devices: { a: device("a", "A") } });
+    const answers = heldFetch();
+    const read = useDevices.getState().fetchDevices();
+    useDevices.getState().removeDevice("a");
+    useDevices.getState().addDevice(device("b", "B"));
+    answers[0]([device("a", "A")]);
+    await read;
+    expect(Object.keys(useDevices.getState().devices)).toEqual(["b"]);
+  });
+
+  it("a device that goes offline keeps the time it was last heard", () => {
+    useDevices.setState({ devices: { a: device("a", "A", { lastSeen: "2026-12-01T00:00:00Z" }) } });
+    useDevices.getState().updateDeviceStatus("a", "offline");
+    expect(useDevices.getState().devices.a.lastSeen).toBe("2026-12-01T00:00:00Z");
+  });
+});

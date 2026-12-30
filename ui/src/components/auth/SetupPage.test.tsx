@@ -23,6 +23,20 @@ function fill(password = PASSWORD, confirm = password) {
 }
 
 describe("SetupPage", () => {
+  it("says the home was lost when the status says so, and stays usable", async () => {
+    mockApi({ "GET /api/v1/auth/status": { body: { setupRequired: true, homeLost: true } } });
+    await useAuth.getState().checkStatus();
+    render(<SetupPage />);
+    expect(screen.getByRole("alert").textContent).toContain("restore a backup");
+    expect(screen.getByRole("button", { name: "Create account" })).toBeTruthy();
+  });
+
+  it("says nothing of a lost home on a blank box", () => {
+    mockApi({});
+    render(<SetupPage />);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("says the passwords do not match, without sending", async () => {
     const api = mockApi({});
     render(<SetupPage />);

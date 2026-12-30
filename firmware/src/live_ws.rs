@@ -31,8 +31,8 @@ use solite_core::api::{Reach, host_allowed};
 use solite_core::devices::lock;
 use solite_core::home::Home;
 use solite_core::live::session::{
-    CLOSE_UNAUTHENTICATED, MAX_INCOMING_BYTES, PING_SECONDS, REASON_AUTHENTICATION_REQUIRED,
-    REASON_INVALID_TOKEN, TICK_MS, bearer_token, close_reason, origin_allowed, welcome,
+    MAX_INCOMING_BYTES, PING_SECONDS, TICK_MS, bearer_token, close_reason, handshake_refusal,
+    origin_allowed, welcome,
 };
 use solite_core::live::{ClientId, LiveHandle, MAX_CLIENTS, SOWEL_SEATS};
 use solite_core::supervisor::Watched;
@@ -148,26 +148,19 @@ fn handshake_headers(request: *mut httpd_req_t) -> Handshake {
     }
 }
 
-/// The close to send when the handshake carries no live access token: `None` when it does. The
-/// wall clock is observed first, as every request does. Checked once, here: a session that
-/// merely expires later does not close the socket; the end of the account's sessions does
-/// (`mark_account`).
-fn token_refusal(live: &Live, handshake: &Handshake) -> Option<&'static str> {
+/// The close to send (code and reason) when the handshake carries no live access token: `None`
+/// when it does. The core decides (`handshake_refusal`); the wall clock is observed first, as every
+/// request does. Checked once, here: a session that merely expires later does not close the
+/// socket; the end of the account's sessions does (`mark_account`).
+fn token_refusal(live: &Live, handshake: &Handshake) -> Option<(u16, &'static str)> {
     let token = bearer_token(
         handshake.protocols.iter().map(String::as_str),
         handshake.authorization.as_deref(),
     );
-    let Some(token) = token else {
-        return Some(REASON_AUTHENTICATION_REQUIRED);
-    };
     let now = crate::radio_engine::wall_ms();
     let mut home = lock(&live.home);
     home.observe_wall(now);
-    if home.access_valid(&token, now) {
-        None
-    } else {
-        Some(REASON_INVALID_TOKEN)
-    }
+    handshake_refusal(&home, token.as_deref(), now)
 }
 
 /// The payload of a close frame: the code, then its reason.
@@ -288,9 +281,9 @@ extern "C" fn after_handshake(request: *mut httpd_req_t) -> esp_err_t {
     if let Some(account) = account {
         live.hub.mark_account(client, account);
     }
-    if let Some(reason) = token_refusal(live, &handshake) {
+    if let Some((code, reason)) = token_refusal(live, &handshake) {
         live.hub.disconnect(client);
-        refuse(request, live.server, fd, CLOSE_UNAUTHENTICATED, reason);
+        refuse(request, live.server, fd, code, reason);
         return ESP_OK;
     }
     let closed = Arc::new(AtomicBool::new(false));

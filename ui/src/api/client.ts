@@ -5,6 +5,14 @@
 
 export const API_BASE = "/api/v1";
 
+/** The reads that got no answer (network, 429, 503) since the page loaded: the live connection
+ *  reads those again after a reconnection. */
+let unanswered = 0;
+
+export function unansweredReads(): number {
+  return unanswered;
+}
+
 // Token state, set by the auth store.
 let accessToken: string | null = null;
 let onUnauthorized: (() => Promise<boolean>) | null = null;
@@ -131,6 +139,9 @@ async function request<T>(
   const response = await send(url, {
     ...options,
     headers: { ...headers, ...(options?.headers as Record<string, string> | undefined) },
+  }).catch((err: unknown) => {
+    if (asked === "GET" && err instanceof ApiError) unanswered++;
+    throw err;
   });
 
   // Rate limited (429) or busy (503): retry reads once after the advertised delay (1 s when none).
@@ -153,6 +164,11 @@ async function request<T>(
     // Another request may have refreshed the token while this one was on its way.
     const success = accessToken !== used && accessToken !== null ? true : await onUnauthorized();
     if (success) return request<T>(url, options, mode, retried, true);
+    if (accessToken !== null) {
+      // The tokens are kept: the refresh met a passing refusal, the session has not ended.
+      if (method === "GET") unanswered++;
+      throw new ApiError(503, "Session not refreshed yet", { fromServer: false });
+    }
     throw new ApiError(401, "Session expired", { fromServer: false });
   }
 
@@ -164,6 +180,7 @@ async function request<T>(
     if ((body as { setupRequired?: unknown }).setupRequired === true) onSetupRequired();
   }
 
+  if (method === "GET" && (response.status === 429 || response.status === 503)) unanswered++;
   if (!response.ok) throw await failure(response);
 
   if (response.status === 204) return undefined as T;

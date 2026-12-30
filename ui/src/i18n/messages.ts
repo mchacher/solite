@@ -449,6 +449,10 @@ export const en: Messages = {
   "header.setLocation": "Set the location",
   "status.connecting": "Connecting...",
   "status.disconnected": "Disconnected",
+  "status.tooManyScreens": "Too many screens",
+  "orders.failed_one": "1 order failed",
+  "orders.failed_other": "{{count}} orders failed",
+  "clock.notSet": "The dongle does not know the time yet: schedules wait for it.",
   "settings.home": "Name and location",
   "settings.homeName": "Home name",
   "settings.homeNamePlaceholder": "My Home",
@@ -514,6 +518,8 @@ export const en: Messages = {
   "auth.displayName": "Display name",
   "auth.loginFailed": "Login failed",
   "auth.setupTitle": "Create the first administrator account to get started.",
+  "auth.homeLost":
+    "This dongle had a home, but its files are gone. Create an account again, then restore a backup (Backup page).",
   "auth.setupHint":
     "Choose the user name and the password of Solite. There is no default password.",
   "auth.setupFailed": "Setup failed",
@@ -1261,6 +1267,10 @@ export const fr: Messages = {
   "header.setLocation": "Définir la position",
   "status.connecting": "Connexion…",
   "status.disconnected": "Déconnecté",
+  "status.tooManyScreens": "Trop d’écrans",
+  "orders.failed_one": "1 ordre a échoué",
+  "orders.failed_other": "{{count}} ordres ont échoué",
+  "clock.notSet": "Le dongle n’a pas encore l’heure : les programmations l’attendent.",
   "settings.home": "Nom et position",
   "settings.homeName": "Nom de la maison",
   "settings.homeNamePlaceholder": "Ma maison",
@@ -1326,6 +1336,8 @@ export const fr: Messages = {
   "auth.displayName": "Nom affiché",
   "auth.loginFailed": "Échec de connexion",
   "auth.setupTitle": "Créez le premier compte administrateur pour commencer.",
+  "auth.homeLost":
+    "Ce dongle avait une maison, mais ses fichiers ont disparu. Recréez un compte, puis restaurez une sauvegarde (page Sauvegarde).",
   "auth.setupHint":
     "Choisissez l'identifiant et le mot de passe de Solite. Il n'y a pas de mot de passe par défaut.",
   "auth.setupFailed": "Échec de la configuration",

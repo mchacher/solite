@@ -2030,6 +2030,70 @@ fn a_failed_recipe_comes_back_after_a_minute_three_times_in_24_hours_and_then_wa
 }
 
 #[test]
+fn a_recipe_that_waits_for_a_person_after_its_last_restart_forgets_what_it_kept() {
+    let (mut rig, g) = loaded(CASES);
+    let id = case(&mut rig, &g, "kept-loop");
+    let mut on = false;
+    let found = |rig: &mut Rig, what: &str| {
+        let line = format!("found {what}");
+        rig.messages(&id).iter().filter(|m| **m == line).count()
+    };
+    assert_eq!(
+        (found(&mut rig, "nothing"), found(&mut rig, "running")),
+        (1, 0)
+    );
+    // A restart by itself, a minute later, goes on from what the instance kept.
+    for n in 1..=3 {
+        toggle_until_failed(&mut rig, &id, &mut on);
+        rig.advance(MINUTE);
+        assert!(running(&rig, &id));
+        assert_eq!(
+            (found(&mut rig, "nothing"), found(&mut rig, "running")),
+            (1, n)
+        );
+    }
+    // The fourth failure: only a person, or a day, brings it back. It starts from nothing.
+    toggle_until_failed(&mut rig, &id, &mut on);
+    rig.advance(25 * HOUR);
+    assert!(running(&rig, &id));
+    assert_eq!(
+        (found(&mut rig, "nothing"), found(&mut rig, "running")),
+        (2, 3)
+    );
+}
+
+#[test]
+fn a_recipe_whose_three_restarts_could_not_make_it_again_forgets_what_it_kept() {
+    let mut rig = Rig::new();
+    let g = rig.garage();
+    // A clock that turns too fast: whatever runs, the load of the script too, takes too long.
+    let (step, time) = (Arc::new(AtomicU64::new(1)), AtomicU64::new(0));
+    let by = Arc::clone(&step);
+    let clock: ScriptClock =
+        Arc::new(move || time.fetch_add(by.load(Ordering::SeqCst), Ordering::SeqCst));
+    rig.load_script(CASES, Arc::new(SystemRuntimes), clock)
+        .unwrap();
+    let id = case(&mut rig, &g, "kept-loop");
+    let mut on = false;
+    toggle_until_failed(&mut rig, &id, &mut on);
+    step.store(1_000, Ordering::SeqCst);
+    for _ in 0..4 {
+        rig.advance(MINUTE);
+        assert!(!running(&rig, &id));
+    }
+    step.store(1, Ordering::SeqCst);
+    rig.advance(10 * MINUTE);
+    assert!(!running(&rig, &id), "its three restarts are used up");
+    // The first restart counted is a day old: the recipe comes back by itself.
+    rig.advance(25 * HOUR);
+    assert!(running(&rig, &id));
+    let found = |what: &str, all: &[String]| all.iter().filter(|m| **m == what).count();
+    let messages = rig.messages(&id);
+    assert_eq!(found("found running", &messages), 0, "{messages:?}");
+    assert_eq!(found("found nothing", &messages), 2, "{messages:?}");
+}
+
+#[test]
 fn a_create_or_a_change_while_failed_restarts_the_recipe_and_a_recipe_that_fails_at_once_is_500() {
     let (mut rig, g) = loaded(CASES);
     let first = case(&mut rig, &g, "on-loop");
@@ -2125,14 +2189,15 @@ fn eight_instances_of_a_script_recipe_stay_within_its_memory() {
 #[test]
 fn three_instances_starting_send_48_orders_and_the_queue_keeps_32() {
     let (mut rig, g) = loaded(CASES);
-    let lights: Vec<String> = (0..16)
+    let lights: Vec<String> = (0..48)
         .map(|n| {
             let relay = rig.relay(0x80 + n);
             rig.equipment(&format!("Light {n}"), "light_onoff", &g.zone, &[&relay])
         })
         .collect();
-    let ids: Vec<String> = (0..3)
-        .map(|_| {
+    let ids: Vec<String> = lights
+        .chunks(16)
+        .map(|lights| {
             created(
                 &mut rig,
                 "cases",
@@ -2146,6 +2211,23 @@ fn three_instances_starting_send_48_orders_and_the_queue_keeps_32() {
     assert!(refused[2].starts_with("refused 16"), "{refused:?}");
     assert!(refused[2].contains("queue full"));
     assert_eq!(rig.sent().len(), 32);
+}
+
+#[test]
+fn three_instances_starting_on_the_same_lights_leave_one_order_per_light() {
+    let (mut rig, g) = loaded(CASES);
+    let lights: Vec<String> = (0..16)
+        .map(|n| {
+            let relay = rig.relay(0x80 + n);
+            rig.equipment(&format!("Light {n}"), "light_onoff", &g.zone, &[&relay])
+        })
+        .collect();
+    for _ in 0..3 {
+        let params = json!({"zone": g.zone, "lights": lights, "case": "orders"});
+        let id = created(&mut rig, "cases", params);
+        assert!(rig.messages(&id)[1].starts_with("refused 0"));
+    }
+    assert_eq!(rig.sent().len(), 16, "the newest order of each light");
 }
 
 #[test]

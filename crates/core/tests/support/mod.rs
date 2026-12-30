@@ -107,6 +107,12 @@ impl Rig {
         self.task = task_for(&self.home, &self.clock, &self.wall);
     }
 
+    /// The home and the recipes' task apart, for a test that runs the radio loop on the home: with
+    /// the monotonic and the wall clocks the task reads.
+    pub fn into_parts(self) -> (Home, RecipeTask, [Arc<AtomicU64>; 2]) {
+        (self.home, self.task, [self.clock, self.wall])
+    }
+
     /// Runs the recipes' units until the task is idle (the same thread as the test).
     pub fn step_all(&mut self) {
         self.step_all_at(self.now, self.now);
@@ -553,7 +559,6 @@ impl Rig {
                     .iter()
                     .map(|c: &DeviceCommand| c.command),
             );
-            self.home.orders().done();
         }
         commands
     }

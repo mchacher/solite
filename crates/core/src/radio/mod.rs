@@ -34,6 +34,9 @@ pub const READ_SLICE_MS: u64 = 50;
 const RESPONSE_TIMEOUT_MS: u64 = 5000;
 /// Callbacks kept while a command waits for its response: the oldest is dropped past this.
 const MAX_QUEUED_CALLBACKS: usize = 16;
+/// With this many callbacks waiting, no more command goes to a device before they are read: each one
+/// sent can bring an answer and a report, and a lost answer is an order said to have failed.
+const CALLBACKS_BEFORE_A_PAUSE: usize = MAX_QUEUED_CALLBACKS / 2;
 /// Bytes given to the ASH session at a time: a burst of frames read at once is handed over in
 /// small parts, so that the session's own bound on unread payloads is never reached.
 const FEED_CHUNK: usize = 16;
@@ -173,15 +176,14 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
         }
     }
 
-    /// Keeps a callback for later if it is one of the four the coordinator uses; the others
-    /// are ignored.
+    /// Keeps a callback for later if it is one of the three the coordinator uses; the others are
+    /// ignored (what became of a message sent too: the answer, or its absence, tells).
     fn queue_callback(&mut self, callback: Callback) {
         if !matches!(
             callback.id,
             ezsp::ID_STACK_STATUS_HANDLER
                 | ezsp::ID_TRUST_CENTER_JOIN_HANDLER
                 | ezsp::ID_INCOMING_MESSAGE_HANDLER
-                | ezsp::ID_MESSAGE_SENT_HANDLER
         ) {
             return;
         }
@@ -190,6 +192,11 @@ impl<T: RadioTransport, C: FnMut() -> u64> Radio<T, C> {
             log::warn!("callback queue full: the oldest callback was dropped");
         }
         self.callbacks.push_back(callback);
+    }
+
+    /// True when the callbacks that wait are to be read before anything more is sent.
+    fn callbacks_first(&self) -> bool {
+        self.callbacks.len() + self.inbox.len() >= CALLBACKS_BEFORE_A_PAUSE
     }
 
     /// Logs the overflow flag if a frame carried it: the radio is short of buffers.

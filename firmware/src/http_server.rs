@@ -33,7 +33,7 @@ use esp_idf_svc::sys::{
     lwip_getpeername, lwip_getsockname, sockaddr, sockaddr_in, sockaddr_in6, sockaddr_storage,
     socklen_t,
 };
-use solite_core::api::drain::{DRAIN_LIMIT_MS, drain_body};
+use solite_core::api::drain::{BODY_LIMIT_MS, BodyFailure, DRAIN_LIMIT_MS, drain_body, read_body};
 use solite_core::api::static_files::{STATIC_HEADERS, cache_control, find};
 use solite_core::api::{
     HTTPD_RECV_WAIT_SECS, MAX_BODY_BYTES, MAX_WORKERS, Reach, Reply, Request, Response, SetupReply,
@@ -879,7 +879,13 @@ extern "C" fn api_entry(request: *mut httpd_req_t) -> esp_err_t {
     ESP_OK
 }
 
-/// The update's body as a `Read`: the bytes of the request, ending at its `Content-Length` (so that
+/// A monotonic clock, in milliseconds.
+fn mono_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    u64::try_from(START.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// A request's body as a `Read`: the bytes of the request, ending at its `Content-Length` (so that
 /// "one more byte than declared" never waits on the socket). A socket error or timeout is an
 /// error, the installation then aborts.
 struct BodyReader<'a> {
@@ -895,7 +901,13 @@ impl Read for BodyReader<'_> {
         }
         let count = self.raw.receive(&mut buffer[..want]);
         if count < 0 {
-            return Err(std::io::Error::other(format!("socket error {count}")));
+            // The server's silence is told apart from a client that left (`read_body`).
+            let kind = if count == HTTPD_SOCK_ERR_TIMEOUT {
+                std::io::ErrorKind::TimedOut
+            } else {
+                std::io::ErrorKind::Other
+            };
+            return Err(std::io::Error::new(kind, format!("socket error {count}")));
         }
         let count = count as usize;
         self.remaining -= count;
@@ -911,13 +923,9 @@ impl BodyReader<'_> {
     /// the jobs' threads (10 KB for the backup, 16 KB for the update). Not used on the 413 of a
     /// declared length over the limit: the client must not be made to send 2 MB.
     fn drain(&mut self) {
-        static START: OnceLock<Instant> = OnceLock::new();
         let remaining = self.remaining;
-        let mut clock = || {
-            u64::try_from(START.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
-        };
         let began = Instant::now();
-        let dropped = drain_body(self, remaining, &mut clock, DRAIN_LIMIT_MS);
+        let dropped = drain_body(self, remaining, &mut mono_ms, DRAIN_LIMIT_MS);
         log::info!(
             "http: refused body drained: {dropped} bytes dropped, {} left, {} ms",
             remaining.saturating_sub(dropped),
@@ -1167,17 +1175,24 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
         raw.close_after();
         return raw.complete();
     }
-    let mut received = 0;
-    while !streaming && received < head.length {
-        let count = raw.receive(&mut buffer[received..head.length]);
-        if count <= 0 {
-            if count == HTTPD_SOCK_ERR_TIMEOUT {
-                raw.answer(&error_body(408, "Request timeout"), &[]);
-            }
-            raw.close_after();
-            return raw.complete();
+    // The body whole, within the core's total time: this worker reads it before any password is
+    // looked at, and a client that sends a byte a second must not keep its slot.
+    let received = if streaming { 0 } else { head.length };
+    let mut source = BodyReader {
+        raw: &raw,
+        remaining: received,
+    };
+    if let Err(failure) = read_body(
+        &mut source,
+        &mut buffer[..received],
+        &mut mono_ms,
+        BODY_LIMIT_MS,
+    ) {
+        if failure == BodyFailure::TimedOut {
+            raw.answer(&error_body(408, "Request timeout"), &[]);
         }
-        received += count as usize;
+        raw.close_after();
+        return raw.complete();
     }
     // The core takes and lets go of the home itself: a password hash runs without it.
     let request = Request {

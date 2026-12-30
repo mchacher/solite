@@ -152,14 +152,18 @@ pub enum Cable {
     Present,
     /// `auto`: no link within `CABLE_WAIT_MS` (a link up later is taken at the next start).
     Absent,
+    /// `auto` on an installed box with no Wi-Fi settings (`cable_only`): the Ethernet is started
+    /// and waits for the cable and its address, however late they come.
+    Only,
     /// `auto` after a lost-cable restart since the power-on: no test, Wi-Fi until the next
-    /// power-on.
+    /// power-on, or the next try of the cable (`WifiWatch`).
     LostEarlier,
 }
 
 impl Cable {
+    /// True when `auto` runs on the Ethernet.
     pub fn present(self) -> bool {
-        self == Cable::Present
+        matches!(self, Cable::Present | Cable::Only)
     }
 }
 
@@ -170,20 +174,41 @@ pub enum CableTest {
     Off,
     /// `auto`: the PHY powered, the EMAC started, the link waited for up to `CABLE_WAIT_MS`.
     Wait,
-    /// `ethernet`: the PHY powered and the link started without waiting.
+    /// `ethernet`, or `auto` with only the cable (`cable_only`): the PHY powered and the link
+    /// started without waiting.
     Start,
 }
 
 /// The longest wait for the link at boot, for the choice `auto`, in milliseconds.
 pub const CABLE_WAIT_MS: u64 = 5_000;
 
+/// True for the box that has only the cable: the choice `auto`, an account (`installed`) and no
+/// `wifi.json` (`wifi_file`, as the storage read it). A file that is there but damaged or
+/// unreadable says that the box lived on Wi-Fi: it keeps the cable test, then the Wi-Fi with the
+/// hotspot of a power-on, which repairs it. The box that has only the cable never leaves the Ethernet: after a general power cut the router is
+/// often slower than the box, and the Wi-Fi has nothing to join. The first install (no account)
+/// keeps the cable test and its hotspot.
+pub fn cable_only(
+    setting: NetworkSetting,
+    installed: bool,
+    wifi_file: &Result<Option<String>, String>,
+) -> bool {
+    setting == NetworkSetting::Auto && installed && matches!(wifi_file, Ok(None))
+}
+
 /// The cable test for the setting: only `auto` waits for the link, and not after a lost-cable
-/// restart since the power-on (`cable_lost_earlier`, the supervisor's mark). The engine's mode is
-/// not an input: the safe mode keeps the cable test.
-pub fn cable_test(setting: NetworkSetting, cable_lost_earlier: bool) -> CableTest {
+/// restart since the power-on (`cable_lost_earlier`, the supervisor's mark). With only the cable
+/// (`cable_only`), `auto` starts the Ethernet as `ethernet` does. The engine's mode is not an
+/// input: the safe mode keeps the cable test.
+pub fn cable_test(
+    setting: NetworkSetting,
+    cable_lost_earlier: bool,
+    cable_only: bool,
+) -> CableTest {
     match setting {
         NetworkSetting::Wifi => CableTest::Off,
         NetworkSetting::Ethernet => CableTest::Start,
+        NetworkSetting::Auto if cable_only => CableTest::Start,
         NetworkSetting::Auto if cable_lost_earlier => CableTest::Off,
         NetworkSetting::Auto => CableTest::Wait,
     }
@@ -202,9 +227,8 @@ pub fn boot_lines_radio(text: Option<&str>, cable: Cable) -> Vec<String> {
     let link = choose(setting, cable.present());
     let why = match (setting, cable) {
         (NetworkSetting::Auto, Cable::Present) => ", cable",
-        (NetworkSetting::Auto, Cable::LostEarlier) => {
-            ", cable lost since the power-on: Wi-Fi until the next power-on"
-        }
+        (NetworkSetting::Auto, Cable::Only) => ", no Wi-Fi settings: the cable is waited for",
+        (NetworkSetting::Auto, Cable::LostEarlier) => ", cable lost since the power-on",
         (NetworkSetting::Auto, _) => ", no cable",
         _ => "",
     };
@@ -263,13 +287,13 @@ pub enum EthernetStep {
 
 /// The Ethernet's rules, fed with the link's state, the address and the monotonic time
 /// (milliseconds since the boot). On `auto` with Wi-Fi settings stored, the box restarts onto
-/// Wi-Fi, once (the caller's mark caps it per power-on), when the link is down for
+/// Wi-Fi, once (the caller's mark, which only a new try of the cable clears), when the link is down for
 /// `CABLE_LOST_MS` in a row (R4; a link back before that resets the count; the count is the
 /// link's, not the address's) or when no first address came `NO_ADDRESS_MS` after the start. On
-/// `auto`, at a power-on, with no Wi-Fi settings, no first address after `NO_ADDRESS_MS` and inside
-/// the first account's window opens the Wi-Fi setup, once (R8). Otherwise (the choice `ethernet`,
-/// or no settings outside that window) the box waits for the cable and DHCP, and says once that
-/// no address came.
+/// `auto`, at a power-on, with no usable Wi-Fi settings on a box not known to have only its cable
+/// (`cable_only`: a first install, a damaged file), no first address after
+/// `NO_ADDRESS_MS` and inside the first account's window opens the Wi-Fi setup, once (R8).
+/// Otherwise (the choice `ethernet`, a box that has only its cable, or outside that window) the box waits for the cable and DHCP, and says once that no address came.
 #[derive(Debug, Clone)]
 pub struct EthernetWatch {
     may_restart: bool,
@@ -282,17 +306,19 @@ pub struct EthernetWatch {
 }
 
 impl EthernetWatch {
-    /// The watch of an Ethernet started at `now_ms` (since the boot).
+    /// The watch of an Ethernet started at `now_ms` (since the boot). `cable_only`: the box has only
+    /// its cable (the function of that name).
     pub fn new(
         setting: NetworkSetting,
         wifi_settings: bool,
+        cable_only: bool,
         power_on: bool,
         now_ms: u64,
     ) -> EthernetWatch {
         let auto = setting == NetworkSetting::Auto;
         EthernetWatch {
             may_restart: auto && wifi_settings,
-            may_open_setup: auto && power_on && !wifi_settings,
+            may_open_setup: auto && power_on && !wifi_settings && !cable_only,
             started_ms: now_ms,
             down_since: None,
             had_address: false,
@@ -363,6 +389,63 @@ impl EthernetWatch {
     }
 }
 
+/// On Wi-Fi after a lost cable, no address this long restarts the box to try the cable again, in
+/// milliseconds.
+pub const WIFI_ALONE_MS: u64 = 600_000;
+
+/// The way back to the cable: on `auto`, a box that a lost cable put on Wi-Fi and that has no
+/// address there for `WIFI_ALONE_MS` in a row (its stored network is gone, as when the router is
+/// replaced) restarts once with the cable test. A box whose cable was not lost since the power-on
+/// is left alone: a router switched off must not restart a box that lives on Wi-Fi. The waits
+/// between two of these restarts are the supervisor's (`CABLE_RETRY_WAITS_MS`). Times are in
+/// milliseconds since the boot.
+#[derive(Debug, Clone)]
+pub struct WifiWatch {
+    armed: bool,
+    /// Since when the box has no address; `None` while it has one.
+    alone_since: Option<u64>,
+    not_before: u64,
+}
+
+impl WifiWatch {
+    /// The watch of a Wi-Fi started at `now_ms`; `retry_wait` is the supervisor's
+    /// `cable_retry_wait`: `None` when the cable was not lost since the power-on.
+    pub fn new(setting: NetworkSetting, retry_wait: Option<u64>, now_ms: u64) -> WifiWatch {
+        WifiWatch {
+            armed: setting == NetworkSetting::Auto && retry_wait.is_some(),
+            alone_since: Some(now_ms),
+            not_before: now_ms.saturating_add(retry_wait.unwrap_or(0)),
+        }
+    }
+
+    /// The box has an address.
+    pub fn address(&mut self) {
+        self.alone_since = None;
+    }
+
+    /// The link is down: the count starts, unless it runs already.
+    pub fn lost(&mut self, now_ms: u64) {
+        if self.alone_since.is_none() {
+            self.alone_since = Some(now_ms);
+        }
+    }
+
+    /// When `step` asks for the restart, if nothing changes (for the loop's wait).
+    pub fn next_at(&self) -> Option<u64> {
+        let since = self.alone_since.filter(|_| self.armed)?;
+        Some(since.saturating_add(WIFI_ALONE_MS).max(self.not_before))
+    }
+
+    /// True when the box must restart to try its cable again (`WIFI_ALONE_LINE`): given once.
+    pub fn step(&mut self, now_ms: u64) -> bool {
+        let due = self.next_at().is_some_and(|at| now_ms >= at);
+        if due {
+            self.armed = false;
+        }
+        due
+    }
+}
+
 /// The Ethernet's link speed, as the driver reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Speed {
@@ -400,6 +483,8 @@ pub const CABLE_LOST_LINE: &str = "ethernet: no link for 60 s, restarting on Wi-
 pub const NO_ADDRESS_LINE: &str = "ethernet: no address in 60 s, opening the Wi-Fi setup";
 pub const NO_ADDRESS_RESTART_LINE: &str = "ethernet: no address in 60 s, restarting on Wi-Fi";
 pub const NO_ADDRESS_YET_LINE: &str = "ethernet: no address yet after 60 s, DHCP retried";
+pub const WIFI_ALONE_LINE: &str =
+    "wifi: no address for 10 min since the cable was lost, restarting to try the cable again";
 
 // ---------------------------------------------------------------------------------------------
 // The `solite.local` alias (spec 109 R3)

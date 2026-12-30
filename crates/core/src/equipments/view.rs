@@ -9,7 +9,7 @@ use serde::{Serialize, Serializer};
 use super::status::{self, EquipmentStatus, Reading, StatusReason};
 use super::{DataBinding, Equipment, EquipmentType, OrderBinding, StoredEquipment, light_modules};
 use crate::devices::{
-    Device, DeviceData, DeviceOrder, Devices, Id, ValueType, format_iso, iso_option,
+    Device, DeviceData, DeviceOrder, DeviceStatus, Devices, Id, ValueType, format_iso, iso_option,
 };
 
 /// The device and the data behind a binding (`None` when the data is gone: the binding is then
@@ -142,20 +142,25 @@ struct OrderValue<'a> {
 
 /// The gate's state (Sowel's `deriveGateState`), from every `contact_door` binding (`true` is
 /// closed, `false` is open): `open` when one of them is open, `closed` only when all of them say
-/// closed, else `unknown` (no contact, or one with no boolean value and none open); always
-/// `unknown` while a press is pending (`pending`).
+/// closed, else `unknown` (no contact, or one that says nothing and none open); always
+/// `unknown` while a press is pending (`pending`). A contact whose device is offline says
+/// nothing, whatever its last value (Solite, unlike Sowel).
 pub fn gate_state(devices: &Devices, item: &StoredEquipment, pending: bool) -> &'static str {
     if pending {
         return "unknown";
     }
     let (mut closed, mut silent) = (false, false);
-    for (_, data) in item
+    for (device, data) in item
         .data_bindings
         .iter()
         .filter_map(|binding| resolve(devices, binding))
         .filter(|(_, data)| data.category == "contact_door")
     {
-        match data.value.as_bool() {
+        match data
+            .value
+            .as_bool()
+            .filter(|_| device.status != DeviceStatus::Offline)
+        {
             Some(false) => return "open",
             Some(true) => closed = true,
             None => silent = true,
