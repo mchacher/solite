@@ -40,7 +40,7 @@ crc32fast = "1"
 # QuickJS-ng (about 60 KB per recipe in PSRAM). `parallel`: a runtime that can move between threads
 # and resets its stack limit at each call. The version is pinned: the vendored rquickjs-sys (root
 # Cargo.toml's [patch.crates-io]) is a copy of this very release.
-rquickjs = { version = "=0.14.0", default-features = false, features = ["parallel"], optional = true }
+rquickjs = { version = "=0.15.0", default-features = false, features = ["parallel"], optional = true }
 
 # A borrowed value (the host of one call) reachable from the functions QuickJS calls back, for the
 # time of that call and on that thread: a scoped thread-local, with no `unsafe` of ours (the crate
