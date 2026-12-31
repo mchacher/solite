@@ -7,6 +7,15 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.15.1 (2026-12-31)
+
+A box that carries on after a damaged file, and screens that stay logged in.
+
+- **A screen stays logged in**: an answer lost on the network, or Solite open in two tabs, no longer sends you back to the login page.
+- **A damaged file no longer keeps the home from starting**: when the file of the recipes, the modes or the settings cannot be read, the box sets it aside and starts with everything else. Settings > Resources names it. If the recipes' file is lost, set your recipes up again or restore a backup.
+- **A save that fails is told**: Settings > Resources says which file the box can no longer write, and since when.
+- **A backup is read whole before anything changes**: a backup file with an unreadable part is refused, and the home stays as it is.
+
 ## 0.15.0 (2026-12-30)
 
 A year of curves on the box, equipments that say the truth, and a box that comes back right after a power cut.
