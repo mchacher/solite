@@ -7,6 +7,12 @@ alone or `## <version>` followed by a space and more text (`## 0.2.0` and `## 0.
 `## 0.2.01`) as the text of the GitHub release and of `manifest.json`. A release with no section here is
 refused before anything is built.
 
+## 0.15.2 (2026-12-31)
+
+Two people can log in at once, even right after a power cut.
+
+- **A screen that has just logged in stays logged in**: when two screens logged in within the same few seconds, or while the box was getting the time after a power cut, one of them could be sent back to the login page.
+
 ## 0.15.1 (2026-12-31)
 
 A box that carries on after a damaged file, and screens that stay logged in.
