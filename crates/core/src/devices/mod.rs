@@ -19,6 +19,7 @@ pub use model::{
     PowerSource, Route, ValueType,
 };
 pub(crate) use model::{iso, iso_option};
+pub(crate) use persist::check_list;
 pub(crate) use persist::parse_values;
 pub use persist::{
     DeviceStore, MEASURE_WRITE_INTERVAL_MS, STATE_WRITE_INTERVAL_MS, VALUES_VERSION, WritePolicy,

@@ -23,13 +23,14 @@ pub use saver::{
     RECIPE_STATE_INTERVAL_MS, RETRY_MS, SaveControl, Saver, flushed_line,
 };
 pub use storage::{
-    AUTH_FILE, DASHBOARD_FILE, DEVICE_VALUES_FILE, DEVICES_FILE, ENERGY_FILE, EQUIPMENTS_FILE,
-    HEALTH_FILE, HISTORY_RING_FILE, MAX_VALUES_FILE_BYTES, MODE_IMPACTS_FILE, MODES_FILE,
-    RECIPE_STATE_FILE, RECIPES_FILE, RING_MISSING, SCRIPT_EXTENSION, SCRIPTS_DIR, SETTINGS_FILE,
-    SOWEL_FILE, Storage, USERS_FILE, WriteCounter, ZONES_FILE, complete_name, drop_foreign_users,
-    flash_line, home_installed, load_auth, load_devices, load_energy, load_equipments, load_health,
-    load_home, load_modes, load_recipe_state, load_recipes, load_settings, load_sowel_link,
-    load_zones, recover_interrupted_save, save_sowel_link, script_file, temporary_name,
+    AUTH_FILE, DASHBOARD_FILE, DEVICE_VALUES_FILE, DEVICES_FILE, Damaged, ENERGY_FILE,
+    EQUIPMENTS_FILE, HEALTH_FILE, HISTORY_RING_FILE, MAX_VALUES_FILE_BYTES, MODE_IMPACTS_FILE,
+    MODES_FILE, RECIPE_STATE_FILE, RECIPES_FILE, RING_MISSING, SCRIPT_EXTENSION, SCRIPTS_DIR,
+    SET_ASIDE_FILES, SETTINGS_FILE, SOWEL_FILE, Storage, USERS_FILE, WriteCounter, ZONES_FILE,
+    complete_name, drop_foreign_users, flash_line, home_installed, load_auth, load_devices,
+    load_energy, load_equipments, load_health, load_home, load_home_as, load_modes,
+    load_recipe_state, load_recipes, load_settings, load_sowel_link, load_zones,
+    recover_interrupted_save, save_sowel_link, script_file, set_aside_name, temporary_name,
     warn_over_cap_once,
 };
 

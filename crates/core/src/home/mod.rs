@@ -10,6 +10,7 @@ mod dashboard_ops;
 mod energy_ops;
 mod equipment_ops;
 pub mod events;
+mod fault_ops;
 mod history_ops;
 mod impact_ops;
 mod install_ops;
@@ -117,6 +118,8 @@ fn fingerprint(data: &ZoneAggregatedData) -> u64 {
 pub struct Home {
     /// Public: the radio loop feeds it, and it keeps its own change flags.
     pub devices: Devices,
+    /// Failed saves and files set aside (bounds in `fault_ops.rs`).
+    faults: fault_ops::Faults,
     zones: Zones,
     equipments: Equipments,
     /// The last motion state of each zone, at most one per zone (so at most `MAX_ZONES`).
@@ -339,6 +342,7 @@ impl Home {
             interest: Interest::new(),
             events: EventQueue::default(),
             history: History::new(),
+            faults: Default::default(),
             started: std::time::Instant::now(),
             live,
             tracker: StatusTracker::new(),

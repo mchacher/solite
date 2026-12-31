@@ -10,11 +10,11 @@ use std::sync::{Arc, Mutex};
 
 use mem_storage::MemStorage;
 use serde_json::json;
-use solite_core::devices::{MEASURE_WRITE_INTERVAL_MS, STATE_WRITE_INTERVAL_MS, lock};
+use solite_core::devices::{MEASURE_WRITE_INTERVAL_MS, STATE_WRITE_INTERVAL_MS, format_iso, lock};
 use solite_core::engine::{
-    DEFINITION_DELAY_MS, DEVICE_VALUES_FILE, DEVICES_FILE, EQUIPMENTS_FILE, RECIPE_STATE_FILE,
-    RECIPES_FILE, RETRY_MS, SETTINGS_FILE, SaveControl, Saver, WriteCounter, ZONES_FILE,
-    flash_line, flushed_line,
+    DEFINITION_DELAY_MS, DEVICE_VALUES_FILE, DEVICES_FILE, Damaged, EQUIPMENTS_FILE, MODES_FILE,
+    RECIPE_STATE_FILE, RECIPES_FILE, RETRY_MS, SETTINGS_FILE, SaveControl, Saver, WriteCounter,
+    ZONES_FILE, flash_line, flushed_line, load_home, load_home_as,
 };
 use solite_core::home::Home;
 use solite_core::radio::measures::{Measure, Value};
@@ -1024,4 +1024,169 @@ fn the_recipe_state_is_written_at_60_minutes_not_at_59() {
     assert_eq!(storage.writes(RECIPE_STATE_FILE), 0);
     saver.tick(&bench.home, T0 + 60 * MINUTE, false).unwrap();
     assert_eq!(storage.writes(RECIPE_STATE_FILE), 1);
+}
+
+// ---- A damaged secondary file is set aside, not a reason to stop ----
+
+/// The bench's files, one of them cut short.
+fn saved_with(bench: &Bench, name: &str, text: &str) -> MemStorage {
+    let files = bench.storage.files.borrow().clone();
+    let storage = MemStorage::default();
+    *storage.files.borrow_mut() = files;
+    storage
+        .files
+        .borrow_mut()
+        .insert(name.to_string(), text.to_string());
+    storage
+}
+
+fn resources(home: &Home) -> serde_json::Value {
+    serde_json::to_value(home.resources(T)).unwrap()
+}
+
+#[test]
+fn a_damaged_modes_settings_or_recipes_file_is_set_aside_and_the_home_loads() {
+    let bench = Bench::new();
+    for (name, bad) in [
+        (MODES_FILE, "modes.json.bad"),
+        (SETTINGS_FILE, "settings.json.bad"),
+        (RECIPES_FILE, "recipes.json.bad"),
+    ] {
+        let storage = saved_with(&bench, name, "[{\"id\":");
+        // An older copy of the same name is replaced.
+        storage
+            .files
+            .borrow_mut()
+            .insert(bad.to_string(), "older".to_string());
+        let home = load_home(&&storage, T).expect(name);
+        assert_eq!(home.devices.list().len(), 3, "{name}");
+        assert_eq!(storage.text(bad).as_deref(), Some("[{\"id\":"), "{name}");
+        assert_eq!(storage.text(name), None, "{name}");
+        assert_eq!(resources(&home)["setAside"], json!([name]));
+        // The next start renames nothing, and still says it.
+        storage.per_file.borrow_mut().clear();
+        let again = load_home(&&storage, T).expect(name);
+        assert_eq!(storage.writes(bad), 0, "{name}");
+        assert_eq!(resources(&again)["setAside"], json!([name]));
+    }
+}
+
+#[test]
+fn a_new_file_written_ends_the_line_of_the_one_set_aside() {
+    let mut bench = Bench::new();
+    let storage = saved_with(&bench, MODES_FILE, "[{\"id\":");
+    *lock(&bench.home) = load_home(&&storage, T).expect("loads");
+    let aside = |bench: &Bench| resources(&lock(&bench.home))["setAside"].clone();
+    assert_eq!(aside(&bench), json!([MODES_FILE]));
+    let (status, body) = bench.with_rig(T + 10, |rig| {
+        rig.post("/api/v1/modes", json!({ "name": "Night" }))
+    });
+    assert_eq!(status, 201, "{body}");
+    Saver::new(&storage, T)
+        .tick(&bench.home, T + 20_000, true)
+        .unwrap();
+    assert!(storage.text(MODES_FILE).is_some());
+    assert!(aside(&bench).is_null());
+}
+
+/// An update on probation whose reader is at fault must be rolled back, not confirmed on a home
+/// without its recipes.
+#[test]
+fn a_damaged_file_stops_an_update_on_probation_and_nothing_is_touched() {
+    let bench = Bench::new();
+    for name in [MODES_FILE, SETTINGS_FILE, RECIPES_FILE] {
+        let storage = saved_with(&bench, name, "[{\"id\":");
+        assert!(load_home_as(&&storage, T, Damaged::Stop).is_err(), "{name}");
+        assert_eq!(storage.text(name).as_deref(), Some("[{\"id\":"), "{name}");
+        assert_eq!(storage.text(&format!("{name}.bad")), None, "{name}");
+        storage.files.borrow_mut().remove(name);
+        storage.put(name, &[0xff, 0xfe]);
+        *storage.unreadable.borrow_mut() = Some(name.to_string());
+        assert!(load_home_as(&&storage, T, Damaged::Stop).is_err(), "{name}");
+        assert_eq!(storage.file(name), Some(vec![0xff, 0xfe]), "{name}");
+    }
+}
+
+#[test]
+fn a_secondary_file_that_is_not_text_is_set_aside_too() {
+    let bench = Bench::new();
+    let storage = saved_with(&bench, MODES_FILE, "");
+    storage.files.borrow_mut().remove(MODES_FILE);
+    storage.put(MODES_FILE, &[0xff, 0xfe, 0x00]);
+    *storage.unreadable.borrow_mut() = Some(MODES_FILE.to_string());
+    load_home(&&storage, T).expect("loads");
+    assert_eq!(storage.file("modes.json.bad"), Some(vec![0xff, 0xfe, 0x00]));
+    assert_eq!(storage.file(MODES_FILE), None);
+}
+
+#[test]
+fn a_read_error_a_failed_copy_and_a_damaged_devices_file_still_stop_the_start() {
+    let bench = Bench::new();
+    for name in [MODES_FILE, SETTINGS_FILE, RECIPES_FILE] {
+        let storage = saved_with(&bench, name, "[]");
+        *storage.unreadable.borrow_mut() = Some(name.to_string());
+        assert!(load_home(&&storage, T).is_err(), "{name}");
+        // The copy cannot be made: the damaged file stays, nothing may write over it.
+        let storage = saved_with(&bench, name, "[{");
+        storage.fail_writes.set(true);
+        assert!(load_home(&&storage, T).is_err(), "{name}");
+        assert_eq!(storage.text(name).as_deref(), Some("[{"), "{name}");
+    }
+    for name in [DEVICES_FILE, ZONES_FILE, EQUIPMENTS_FILE] {
+        let storage = saved_with(&bench, name, "[{");
+        assert!(load_home(&&storage, T).is_err(), "{name}");
+        assert_eq!(storage.text(name).as_deref(), Some("[{"), "{name}");
+    }
+}
+
+#[test]
+fn a_factory_reset_removes_the_files_set_aside() {
+    let mut bench = Bench::new();
+    for name in ["modes.json.bad", "settings.json.bad", "recipes.json.bad"] {
+        bench
+            .storage
+            .files
+            .borrow_mut()
+            .insert(name.to_string(), "x".to_string());
+    }
+    bench.with_rig(T, |rig| rig.home.factory_reset(T).unwrap());
+    Saver::new(&bench.storage, T)
+        .tick(&bench.home, T, true)
+        .unwrap();
+    Saver::new(&bench.storage, T)
+        .tick(&bench.home, T, false)
+        .unwrap();
+    for name in ["modes.json.bad", "settings.json.bad", "recipes.json.bad"] {
+        assert_eq!(bench.storage.text(name), None, "{name}");
+    }
+}
+
+// ---- A save that fails is told by the API, until it succeeds ----
+
+#[test]
+fn a_save_that_fails_is_told_by_the_resources_until_that_file_is_written() {
+    let mut bench = Bench::new();
+    let storage = std::mem::take(&mut bench.storage);
+    let mut saver = Saver::new(&storage, T);
+    let failure = |bench: &Bench| resources(&lock(&bench.home))["saveFailure"].clone();
+    assert!(failure(&bench).is_null());
+    *storage.fail_file.borrow_mut() = Some(ZONES_FILE.to_string());
+    bench.rename_zone(T + 10, "Cellar");
+    saver.tick(&bench.home, T + 20, false).unwrap();
+    assert_eq!(
+        failure(&bench),
+        json!({ "file": ZONES_FILE, "at": format_iso(T + 20) })
+    );
+    // Another file written meanwhile says nothing about this one.
+    bench.rename_light(T + 30, "Lamp");
+    saver.tick(&bench.home, T + 40, false).unwrap();
+    assert_eq!(failure(&bench)["file"], ZONES_FILE);
+    // Tried again and failed again: it says since when, not the last try.
+    saver.tick(&bench.home, T + 20 + RETRY_MS, false).unwrap();
+    assert_eq!(failure(&bench)["at"], format_iso(T + 20));
+    *storage.fail_file.borrow_mut() = None;
+    saver
+        .tick(&bench.home, T + 20 + 5 * RETRY_MS, false)
+        .unwrap();
+    assert!(failure(&bench).is_null());
 }

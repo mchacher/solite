@@ -23,7 +23,7 @@ pub use presence::{
     AlwaysConfirmed, BOOT_CONFIRM_MS, BootPresence, ButtonPresence, CONFIRM_WINDOW_MS,
     NeverConfirmed, Presence,
 };
-pub use sessions::{Attempts, Identity, Session, Sessions, token_hex};
+pub use sessions::{Attempts, Identity, Replay, Session, Sessions, token_hex};
 pub use sowel::{
     CODE_DIGITS, CODE_TTL_MS, MAX_LINK_NAME_CHARS, MAX_LINK_URL_CHARS, PairingCode, SowelLink,
     TOKEN_PREFIX, hash_token, link_file_json, link_text_ok, parse_link_file, token_text,
@@ -41,6 +41,9 @@ pub const MAX_ITERATIONS: u32 = 1_000_000;
 pub const ACCESS_TTL_S: u64 = 900;
 /// Lifetime of a refresh token, in seconds: 30 days (Sowel's default).
 pub const REFRESH_TTL_S: u64 = 2_592_000;
+/// How long after a renewal the replaced refresh token still gets the new pair, while that pair
+/// is not used (an answer lost on the way). Sowel has none.
+pub const REFRESH_GRACE_MS: u64 = 60_000;
 /// Sessions kept in RAM; a ninth drops the one opened first.
 pub const MAX_SESSIONS: usize = 8;
 /// Attempts (setup and login together) accepted per `ATTEMPT_WINDOW_MS`.

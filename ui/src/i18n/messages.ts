@@ -651,6 +651,8 @@ export const en: Messages = {
   "resources.zigbee.last": "Zigbee: last message {{age}}, {{n}} in the last hour",
   "resources.zigbee.none": "Zigbee: no message since the start",
   "resources.zigbee.noDevice": "Zigbee: no device paired",
+  "resources.saveFailure": "Saving {{file}} fails since {{date}}: a power cut loses what changed",
+  "resources.setAside": "Damaged and set aside, started empty: {{files}}",
   "resources.fastUse": "Fast memory, highest use",
   "resources.memoryUse": "Memory, highest use",
   "resources.worst": "worst: {{value}}",
@@ -1468,6 +1470,9 @@ export const fr: Messages = {
   "resources.zigbee.last": "Zigbee : dernier message {{age}}, {{n}} sur la dernière heure",
   "resources.zigbee.none": "Zigbee : aucun message depuis le démarrage",
   "resources.zigbee.noDevice": "Zigbee : aucun appareil appairé",
+  "resources.saveFailure":
+    "L'enregistrement de {{file}} échoue depuis {{date}} : une coupure de courant perdrait les changements",
+  "resources.setAside": "Abîmés et mis de côté, repartis à vide : {{files}}",
   "resources.fastUse": "Mémoire rapide, au plus haut",
   "resources.memoryUse": "Mémoire, au plus haut",
   "resources.worst": "pire : {{value}}",

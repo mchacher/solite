@@ -7,13 +7,24 @@
 // 25 KB gzip: a phone's sign-in sheet loads it, and the box serves it from its flash.
 // D140 (spec 112): the main budget is 200 KB gzip (170 before), the 5 MB application slots of
 // spec 107 (D136) having left the image room.
+// The whole packed interface has a budget too, the only one that counts the lazy chunks: every file
+// the box's image embeds (index.html, wifi.html and all of assets/), each gzipped at level 9, as
+// `crates/ui-embed` packs them. Its number is here alone: `crates/ui-embed/tests/embed.rs` reads it.
+// Another folder than ui/dist can be given as the argument (the tests of this script).
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const BUDGET_BYTES = 200 * 1024;
 const WIFI_BUDGET_BYTES = 25 * 1024;
-const dist = new URL("../dist/", import.meta.url).pathname;
+// The application's 200 KB (170 before D140, spec 112), and what the setup hotspot's page adds
+// (spec 101): `wifi.html`, its script and its stylesheet, about 10 KB gzip (its shared chunk was
+// split out of the application's bundle, not added). It leaves room for that and little else: the
+// lazy chunks cannot grow unseen.
+const TOTAL_BUDGET_BYTES = 195 * 1024;
+const dist = process.argv[2]
+  ? resolve(process.argv[2])
+  : new URL("../dist/", import.meta.url).pathname;
 
 // Strings of dnd-kit's own code (its accessibility announcer and instructions), which a minifier
 // keeps: a chunk holding one of them holds dnd-kit.
@@ -84,6 +95,24 @@ if (wifiTotal > WIFI_BUDGET_BYTES) {
   failed = true;
 }
 
+// Every file the image embeds, lazy chunks included.
+const embedded = ["index.html", "wifi.html"].filter((f) => existsSync(join(dist, f)));
+embedded.push(...readdirSync(join(dist, "assets")).map((f) => `assets/${f}`));
+let packed = 0;
+for (const file of embedded) {
+  packed += gzipSync(readFileSync(join(dist, file)), { level: 9 }).length;
+}
+const packedKb = (packed / 1024).toFixed(1);
+if (packed >= TOTAL_BUDGET_BYTES) {
+  console.error(
+    `Whole interface ${packedKb} KB gzip: over the budget of ${TOTAL_BUDGET_BYTES / 1024} KB.`,
+  );
+  failed = true;
+}
+
 if (failed) process.exit(1);
 console.log(`First load ${kb} KB gzip, budget ${BUDGET_BYTES / 1024} KB: OK.`);
 console.log(`wifi.html first load ${wifiKb} KB gzip, budget ${WIFI_BUDGET_BYTES / 1024} KB: OK.`);
+console.log(
+  `Whole interface ${packedKb} KB gzip (${embedded.length} files), budget ${TOTAL_BUDGET_BYTES / 1024} KB: OK.`,
+);

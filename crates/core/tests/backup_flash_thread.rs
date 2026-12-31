@@ -183,8 +183,8 @@ fn box_files(flash: &FlashFiles) -> Guarded<FlashFiles> {
 
 fn a_box() -> FlashFiles {
     let files = MemFiles::with(&[
-        ("devices.json", "[{\"id\":\"d\"}]"),
-        ("zones.json", "[{\"id\":\"z\"}]"),
+        ("devices.json", "[  ]"),
+        ("zones.json", "[ ]"),
         ("settings.json", "{\"home.name\":\"Annex\"}"),
         (
             "wifi.json",
@@ -290,10 +290,7 @@ fn on_a_stack_in_internal_ram_the_export_and_the_restore_work_through_the_guard(
     let target = FlashFiles::new(MemFiles::new());
     assert_eq!(restore(&target, &Home::new(0), &archive), 200);
     apply_pending(&mut box_files(&target)).unwrap();
-    assert_eq!(
-        target.inner.text("zones.json").as_deref(),
-        Some("[{\"id\":\"z\"}]")
-    );
+    assert_eq!(target.inner.text("zones.json").as_deref(), Some("[ ]"));
     assert_eq!(
         target.inner.text("wifi.json"),
         flash.inner.text("wifi.json"),

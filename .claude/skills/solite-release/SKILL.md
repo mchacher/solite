@@ -29,10 +29,13 @@ rotation is a bridging release with a second secret, set just before its tag: `d
 3. Read the radio image's size from the validate's size line (`radio: <n> KB, ...`). When it is over
    4,194,304 bytes (4096 KB), the release notes of phase 2 must say: "boxes on the old 4 MB table
    must be moved first (docs/release.md)" (spec 107: such boxes cannot take the update).
-4. List what changed since the last tag (`git log <last-tag>..HEAD --oneline`), grouped as new
+4. Compare each copy of `vendor/*` with the latest upstream version of its component (the version
+   and origin are in its `SOLITE.md`: no tool watches them); say what is newer and whether it fixes
+   a flaw.
+5. List what changed since the last tag (`git log <last-tag>..HEAD --oneline`), grouped as new
    features, fixes and other, in plain words.
 
-> **GATE 1**: clean `main`, checks green, image size read, change list ready.
+> **GATE 1**: clean `main`, checks green, image size read, vendored copies compared, change list ready.
 
 ## Phase 2: Version and Notes
 
@@ -54,7 +57,11 @@ Present the version and the notes.
 1. Commit (`chore(release): vX.Y.Z`, no AI attribution line), push the branch, open a pull request
    (`gh pr create`); wait for its CI to be green; merge with the user's explicit yes.
 2. On `main` at the merge commit (`git pull`): an annotated tag `vX.Y.Z` whose message is the notes
-   (`git tag -a vX.Y.Z -F <notes file>`). The CI refuses a tag that is not on `main`.
+   (`git tag -a vX.Y.Z -F <notes file>`). The CI refuses a tag that is not on `main`, and a
+   commit whose own CI run has not succeeded: wait for that run on `main` first
+   (`gh run list --workflow ci.yml --commit <sha>`; `docs/release.md`, "A release"). It runs
+   neither the slow tests nor QEMU: `gh workflow run ci.yml` runs them while the commit is the head
+   of `main`, and phase 1's `validate.sh` ran them before the version bump.
 3. **The user's explicit yes**, then `git push origin vX.Y.Z`: the tag starts
    `.github/workflows/release.yml`, which builds (job `firmware`), signs (job `sign`, the environment secret) and publishes the
    GitHub release. Never make the signed file by hand for a release, never publish an unsigned one,

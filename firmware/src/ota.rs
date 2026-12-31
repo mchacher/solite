@@ -120,6 +120,31 @@ impl RemoteAdapter {
     }
 }
 
+/// What a start does with a damaged file of the home: an update on probation stops, and is rolled
+/// back.
+pub fn damaged() -> solite_core::engine::Damaged {
+    if on_probation() {
+        solite_core::engine::Damaged::Stop
+    } else {
+        solite_core::engine::Damaged::SetAside
+    }
+}
+
+/// Whether the running image waits for its confirmation (see `UpdateAdapter::pending` below).
+#[allow(unsafe_code)]
+fn on_probation() -> bool {
+    let mut state: esp_ota_img_states_t = 0;
+    // SAFETY: the running partition is a static table entry; ESP-IDF writes the state.
+    let code = unsafe {
+        let running: *const esp_partition_t = esp_ota_get_running_partition();
+        if running.is_null() {
+            return false;
+        }
+        esp_ota_get_state_partition(running, &mut state)
+    };
+    code == 0 && state == esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY
+}
+
 impl UpdateAdapter for RemoteAdapter {
     fn capacity(&self) -> u64 {
         self.call(Call::Capacity).unwrap_or(0)
@@ -230,18 +255,8 @@ impl Flash {
     /// True when the running image waits for its confirmation (state `PENDING_VERIFY`: only a
     /// bootloader with the app rollback sets it). The state `NEW` of an image booted by a
     /// bootloader without it is not pending: nothing would roll back.
-    #[allow(unsafe_code)]
     fn pending(&self) -> bool {
-        let mut state: esp_ota_img_states_t = 0;
-        // SAFETY: the running partition is a static table entry; ESP-IDF writes the state.
-        let code = unsafe {
-            let running: *const esp_partition_t = esp_ota_get_running_partition();
-            if running.is_null() {
-                return false;
-            }
-            esp_ota_get_state_partition(running, &mut state)
-        };
-        code == 0 && state == esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY
+        on_probation()
     }
 
     fn confirm(&mut self) -> Result<(), String> {

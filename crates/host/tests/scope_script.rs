@@ -191,14 +191,82 @@ fn a_test_of_the_simulator_runs_the_rust_group_only() {
     );
 }
 
+/// The repository's own files, as git tracks them (and the new ones it does not ignore).
+fn repository_files() -> Vec<String> {
+    let out = Command::new("git")
+        .args(["ls-files", "--cached", "--others", "--exclude-standard"])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .output()
+        .expect("git runs");
+    assert!(out.status.success());
+    String::from_utf8(out.stdout)
+        .expect("utf-8")
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// A `case` pattern of the shell: `*` is any text, `/` included; the rest is literal.
+fn matches(pattern: &str, file: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == file,
+        Some((head, rest)) => file.strip_prefix(head).is_some_and(|tail| {
+            (0..=tail.len())
+                .filter(|i| tail.is_char_boundary(*i))
+                .any(|i| matches(rest, &tail[i..]))
+        }),
+    }
+}
+
+/// A rule that names a path the repository does not have protects nothing (audit of 2026-12-29:
+/// `crates/core/src/storage*` and `home/save*` matched no file).
+#[test]
+fn every_path_the_table_names_exists() {
+    let script = fs::read_to_string(SCRIPT)
+        .expect("scope.sh")
+        .replace("\\\n", " ");
+    let files = repository_files();
+    let mut inside = false;
+    let mut patterns = 0;
+    let mut missing = Vec::new();
+    for line in script.lines().map(str::trim) {
+        if line == "case \"$f\" in" {
+            inside = true;
+        } else if line == "esac" {
+            inside = false;
+        } else if inside && !line.starts_with('#') && !line.starts_with("rule ") {
+            let Some((names, _)) = line.split_once(')') else {
+                continue;
+            };
+            for pattern in names.split('|').map(str::trim) {
+                patterns += 1;
+                if !files.iter().any(|f| matches(pattern, f)) {
+                    missing.push(pattern.to_string());
+                }
+            }
+        }
+    }
+    assert!(patterns > 30, "the table was not read: {patterns} patterns");
+    assert!(
+        missing.is_empty(),
+        "scope.sh names no file with {missing:?}"
+    );
+}
+
 #[test]
 fn the_cores_critical_paths_run_qemu_at_the_critical_level() {
+    let files = repository_files();
     for file in [
-        "crates/core/src/storage.rs",
+        "crates/core/src/engine/mod.rs",
+        "crates/core/src/engine/slots.rs",
+        "crates/core/src/engine/saver.rs",
+        "crates/core/src/history/ring.rs",
+        "crates/core/src/storage_mount.rs",
         "crates/core/src/update/mod.rs",
-        "crates/core/src/home/save.rs",
+        "crates/core/src/backup/mod.rs",
         "crates/core/src/recipes/script/mod.rs",
     ] {
+        assert!(files.iter().any(|f| f == file), "{file} does not exist");
         assert_eq!(
             scope(&[file]),
             expect("rust firmware qemu", "critical", "code", "no"),
@@ -207,10 +275,19 @@ fn the_cores_critical_paths_run_qemu_at_the_critical_level() {
     }
 }
 
+/// `sowel_contract.rs` reads it: a change that touches only it can turn that test red.
 #[test]
-fn the_engine_runs_qemu_at_the_normal_level() {
+fn the_decisions_run_the_rust_group() {
     assert_eq!(
-        scope(&["crates/core/src/engine/mod.rs"]),
+        scope(&["docs/decisions.md"]),
+        expect("rust", "normal", "none", "no")
+    );
+}
+
+#[test]
+fn the_core_runs_qemu_at_the_normal_level() {
+    assert_eq!(
+        scope(&["crates/core/src/orders/queue.rs"]),
         expect("rust firmware qemu", "normal", "code", "no")
     );
 }
@@ -284,7 +361,8 @@ fn the_interfaces_tests_build_no_image() {
     for file in [
         "ui/src/App.test.tsx",
         "ui/src/lib/x.test.ts",
-        "ui/src/test/setup.ts",
+        "ui/src/test-setup.ts",
+        "ui/src/test-utils.ts",
         "ui/vitest.config.ts",
         "ui/eslint.config.js",
     ] {
@@ -332,6 +410,7 @@ fn the_boxs_scripts_run_their_tests_only() {
 fn the_release_files_run_the_slow_rust_tests_without_qemu() {
     for file in [
         "scripts/release.sh",
+        "scripts/release-verdict.sh",
         "release/recipe-key.pub",
         ".github/workflows/release.yml",
     ] {
@@ -401,7 +480,7 @@ fn an_unknown_file_runs_every_build_group() {
 #[test]
 fn the_interface_and_the_core_build_the_cores_images() {
     assert_eq!(
-        scope(&["ui/src/App.tsx", "crates/core/src/engine/mod.rs"]),
+        scope(&["ui/src/App.tsx", "crates/core/src/orders/queue.rs"]),
         expect("rust ui firmware qemu", "normal", "code", "no")
     );
 }
@@ -430,8 +509,8 @@ fn no_change_runs_nothing() {
 
 #[test]
 fn a_deleted_file_counts_by_its_path() {
-    let dir = repo(&[("crates/core/src/engine/mod.rs", "x\n")]);
-    git(&dir, &["rm", "-q", "crates/core/src/engine/mod.rs"]);
+    let dir = repo(&[("crates/core/src/orders/queue.rs", "x\n")]);
+    git(&dir, &["rm", "-q", "crates/core/src/orders/queue.rs"]);
     git(&dir, &["commit", "-q", "-m", "delete"]);
     assert_eq!(
         run(&dir, &["main"]),

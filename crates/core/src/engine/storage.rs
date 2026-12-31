@@ -490,7 +490,10 @@ pub fn save_sowel_link(
         cursor.next_chunk(&crate::devices::lock(home))
     });
     match written {
-        Ok(()) => Ok(true),
+        Ok(()) => {
+            crate::devices::lock(home).save_succeeded(SOWEL_FILE);
+            Ok(true)
+        }
         Err(e) => {
             crate::devices::lock(home).mark_sowel_changed();
             Err(e)
@@ -524,9 +527,84 @@ pub fn drop_foreign_users(storage: &dyn Storage, first: Option<&crate::devices::
     }
 }
 
-/// The whole home, made consistent; a file that cannot be read stops everything. The recipe
-/// instances are loaded, not started: the caller starts them (`Home::start_recipes`).
+/// The files a start sets aside, when damaged, instead of stopping: the home runs without them.
+pub const SET_ASIDE_FILES: [&str; 3] = [MODES_FILE, SETTINGS_FILE, RECIPES_FILE];
+
+/// What a start does with a damaged file of `SET_ASIDE_FILES`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Damaged {
+    /// Kept as `<name>.bad`, and the home runs without it.
+    SetAside,
+    /// The error stops the start: an update on probation. The file may be sound and this version
+    /// at fault; the update is then rolled back and the former version finds the home whole.
+    Stop,
+}
+
+/// The name a damaged file is kept under, one per name: a later one replaces it.
+pub fn set_aside_name(name: &str) -> String {
+    format!("{name}.bad")
+}
+
+/// One of `SET_ASIDE_FILES`, read by `parse`. A content that cannot be read (not text, or not
+/// what `parse` expects) is copied to `<name>.bad`, then the file removed, and the list starts
+/// empty; `aside` gets the name, as long as the copy is there and no new file is. A read error of
+/// the medium, or a copy that cannot be made, is the error: nothing may write over the file.
+/// With `Damaged::Stop` the content that cannot be read is the error too, and nothing is touched.
+fn load_or_set_aside<T>(
+    storage: &dyn Storage,
+    name: &'static str,
+    damaged: Damaged,
+    aside: &mut Vec<&'static str>,
+    parse: impl Fn(&str) -> Result<T, String>,
+    empty: impl Fn() -> T,
+) -> Result<T, String> {
+    let bad = set_aside_name(name);
+    let reason = match storage.read(name) {
+        Ok(Some(text)) => match parse(&text) {
+            Ok(value) => return Ok(value),
+            Err(reason) if damaged == Damaged::Stop => {
+                return Err(format!("{}: cannot read: {reason}", storage.locate(name)));
+            }
+            Err(reason) => {
+                let mut once = Some(text);
+                storage.write(&bad, &mut || Ok(once.take()))?;
+                reason
+            }
+        },
+        Ok(None) => {
+            if !matches!(storage.read(&bad), Ok(None)) {
+                aside.push(name);
+            }
+            return Ok(empty());
+        }
+        Err(e) => match storage.read_bytes(name) {
+            Ok(Some(bytes))
+                if damaged == Damaged::SetAside && std::str::from_utf8(&bytes).is_err() =>
+            {
+                storage.write_bytes(&bad, &bytes)?;
+                "not text".to_string()
+            }
+            _ => return Err(e),
+        },
+    };
+    storage.remove(name)?;
+    log::error!(
+        "storage: {name} cannot be read ({reason}): set aside as {}, starting without it",
+        storage.locate(&bad)
+    );
+    aside.push(name);
+    Ok(empty())
+}
+
+/// The whole home, made consistent; a file that cannot be read stops everything, but the modes,
+/// the settings and the recipes, set aside when damaged. The recipe instances are loaded, not
+/// started: the caller starts them (`Home::start_recipes`).
 pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
+    load_home_as(storage, now, Damaged::SetAside)
+}
+
+/// As `load_home`, `damaged` saying what a damaged file of `SET_ASIDE_FILES` does.
+pub fn load_home_as(storage: &dyn Storage, now: u64, damaged: Damaged) -> Result<Home, String> {
     let mut devices = Devices::from_list(load_devices(storage)?);
     apply_device_values(storage, &mut devices);
     let mut home = Home::from_parts(
@@ -535,18 +613,41 @@ pub fn load_home(storage: &dyn Storage, now: u64) -> Result<Home, String> {
         load_equipments(storage)?,
         now,
     );
-    home.load_recipes(load_recipes(storage)?);
+    let mut aside = Vec::new();
+    home.load_recipes(load_or_set_aside(
+        storage,
+        RECIPES_FILE,
+        damaged,
+        &mut aside,
+        |text| serde_json::from_str(text).map_err(|e| e.to_string()),
+        Vec::new,
+    )?);
     if let Some(text) = load_recipe_state(storage) {
         home.restore_recipe_state(&text);
     }
-    let (modes, repaired) = load_modes(storage)?;
+    let (modes, repaired) = load_or_set_aside(
+        storage,
+        MODES_FILE,
+        damaged,
+        &mut aside,
+        |text| modes::parse_list(text).map(Modes::from_list),
+        || (Modes::new(), false),
+    )?;
     home.load_modes(modes, repaired);
-    let (settings, repaired) = load_settings(storage)?;
+    let (settings, repaired) = load_or_set_aside(
+        storage,
+        SETTINGS_FILE,
+        damaged,
+        &mut aside,
+        Settings::parse_file,
+        || (Settings::default(), false),
+    )?;
     home.load_settings(settings, repaired);
     home.load_auth(load_auth(storage)?);
     home.load_sowel_link(load_sowel_link(storage));
     home.load_energy(load_energy(storage).as_deref(), now);
     home.load_health(load_health(storage).as_deref());
     drop_foreign_users(storage, home.account().map(|a| &a.id));
+    home.note_set_aside(aside);
     Ok(home)
 }

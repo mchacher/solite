@@ -204,7 +204,7 @@ interface's files).
 | `GET /api/v1/auth/status` | First start or login (Sowel's, D47); `homeLost: true`, not Sowel's, when the box had a home and its files are gone |
 | `POST /api/v1/auth/setup` | The first account, confirmed at the box (Sowel's, D47, D48) |
 | `POST /api/v1/auth/login` | Tokens (Sowel's, D47) |
-| `POST /api/v1/auth/refresh` | New tokens (Sowel's, D47) |
+| `POST /api/v1/auth/refresh` | New tokens (Sowel's, D47); the replaced refresh token gets them again for 60 s while they are unused (Sowel refuses it at once) |
 | `POST /api/v1/auth/logout` | Closes the session (Sowel's, D47) |
 | `POST /api/v1/system/factory-reset` | Erases the home and the account (deviation, D48) |
 | `GET /api/v1/system/sowel` | Whether the box is attached to a Sowel, and which (deviation, D91) |
@@ -222,7 +222,7 @@ interface's files).
 | `POST /api/v1/system/update` | Installs the signed update file in its body, or, with no body, pulls the latest release (Sowel's route takes no body, D53, D65) |
 | `POST /api/v1/system/restart` | Restarts the box (Sowel's route, Solite's answer, D79) |
 | `GET /api/v1/system/supervisor` | The supervisor's status: mode, boot cause, last incident, restarts (deviation, D58) |
-| `GET /api/v1/system/resources` | The memories, the storage and the script recipes' rows (deviation, D78; `internal.total` and `runtime.recipes`, D95; `network`, the active link, spec 109) |
+| `GET /api/v1/system/resources` | The memories, the storage and the script recipes' rows (deviation, D78; `internal.total` and `runtime.recipes`, D95; `network`, the active link, spec 109; `saveFailure` and `setAside`, the home's files) |
 | `GET /api/v1/system/health` | The box's health over time: 48 half hours and the last 30 days, with the colour limits and the verdict (deviation, D140) |
 | `GET /api/v1/system/wifi` | The setup hotspot's status (deviation, D127; `portal::ROUTES`, served only through the hotspot, 404 elsewhere) |
 | `GET /api/v1/system/wifi/networks` | The networks the box hears (deviation, D127; same reach) |
@@ -401,6 +401,10 @@ row must differ for each of its types and roles.
 | `pool_pump` | `runtime_daily` | Computed by Sowel from its history: not ported |
 | `door` | `state` | Its word is also read from a `generic` reading, Sowel's name of before |
 | `appliance` | `state`, `on`, `phase`, `progress`, `remaining_time`, `cycle_energy`, `cycle_water`, `door` | A connected machine's cycle: no Zigbee device of the box reports one, an appliance is a machine on a plug |
+| `sensor` | `temperature`, `humidity` | Sowel's role also reads the other measures (`temperature_water`, `temperature_soil`, `temperature_other`, `humidity_soil`, `humidity_other`): no device of the box declares them. They are a binding's category, worked out on each read (`equipments::measure`) |
+| `water_heater` | `water_temperature` | As above for `temperature_water`: the device declares `temperature`, and the water heater's binding reads it as its water's |
+| `gate` | `contact` | Sowel's role also reads `contact_window`: no device of the box declares it |
+| `pool_cover` | `position`, `state` | Sowel's role also accepts `pool_cover_position` and `pool_cover_move`: no device of the box declares them, a cover's relay gives the shutter's orders |
 
 ## Meaning deviations
 

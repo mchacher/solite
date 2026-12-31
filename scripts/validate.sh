@@ -198,7 +198,8 @@ if want rust; then
     step "Rust: tests of the changed crates ($crates), without the slow ones${leave_out:+, nor $leave_out}"
     [ -z "$crates" ] || sh scripts/lib/rust-tests.sh --packages "$crates" --leave-out "$leave_out"
   elif $slow; then
-    # The slow tests are the ignored ones: no test is ignored for any other reason.
+    # The slow tests are the ignored ones: a test ignored for another reason is named, with why it
+    # is safe here, in crates/host/tests/ignored_tests.rs, which refuses any other.
     step "Rust: tests (core, host), the slow ones included${leave_out:+, not $leave_out}"
     sh scripts/lib/rust-tests.sh --include-ignored --leave-out "$leave_out"
   else

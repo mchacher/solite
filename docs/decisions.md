@@ -4130,3 +4130,69 @@ states and no order (issue 234).
 - **Why**: a sensor with a dead battery left the gate `closed` for ever.
 - **Alternatives**: unknown as soon as one contact is offline (it would hide a leaf known to be open).
 - **Checked by**: `crates/core/tests/gate.rs`.
+
+## D176: A replaced refresh token gets the same pair again for 60 s (differs from Sowel)
+
+- **Date**: 2026-12-30.
+- **Decided**: while neither token of a renewed pair was used, the refresh token it replaced answers that
+  same pair, for 60 s. A logout (with either token), a password change, a change of role or `enabled`, a
+  deletion, a reset or a restart ends it with its session. One per session, in RAM only, never logged. In
+  the interface, a page refused a renewal takes the tokens another tab wrote meanwhile.
+- **Why**: a wall tablet on a weak Wi-Fi that lost one answer was logged out, and so were two tabs that
+  renewed at once.
+- **Consequences**: a refresh token stolen and replayed within 60 s, before the owner's next request,
+  gets the pair.
+- **Alternatives**: a fresh pair, dropping the unused one (two requests in flight would revoke each
+  other); keeping the old session open (it takes one of the 8 places).
+- **Checked by**: `crates/core/tests/auth.rs`, `ui/src/store/useAuth.test.ts`.
+
+## D177: A release needs a green run of the CI on its commit
+
+- **Date**: 2026-12-30.
+- **Decided**: the jobs `firmware` and `sign` refuse a tag unless the newest run of `ci.yml` on its commit
+  that gave a verdict (a pull request's aside) is a success (`scripts/release-verdict.sh`).
+- **Why**: only the ancestry on `main` was checked: a red `main` could be signed and offered to the boxes.
+- **Consequences**: the tag waits for the run of the merge. A push to `main` runs neither the slow tests nor
+  QEMU (the night does): the release skill's full check still covers them. A new advisory also blocks.
+- **Alternatives**: the checks again inside the release (20 to 40 minutes, a second copy of the CI's
+  setup); a full run required before every tag.
+- **Checked by**: `crates/host/tests/release_workflow.rs`.
+
+## D178: The checks say what they skip
+
+- **Date**: 2026-12-30.
+- **Decided**: the core's tests always run with the script recipes' feature. `engine/` and `history/` are
+  critical paths of `scope.sh`, whose paths must exist. The 195 KB budget of the whole packed interface is
+  checked with the first load's. `#[ignore]` means slow only; the test that calls GitHub runs by hand. The
+  core and the recipe SDK refuse `unwrap`, `expect` and `panic!` outside tests at the lint.
+- **Why**: each was a rule written down and checked by nothing: 37 test files were skipped in silence.
+- **Alternatives**: a second kind of ignored test, which every verdict would have to filter.
+- **Checked by**: `crates/host/tests/{rust_tests_script,scope_script,ignored_tests,repo_security}.rs`,
+  `ui/src/bundle-budget.test.ts`.
+
+## D179: A restore reads the home's files before it replaces them
+
+- **Date**: 2026-12-30.
+- **Decided**: the staged devices, zones, equipments, modes, recipes and settings are read with the types a
+  start uses, one element at a time; one this version cannot read answers 400 and changes nothing. The
+  thread of a restore has 16 KB of stack (10 KB for an export).
+- **Why**: a box one version back accepted an archive it could not start on, then refused a new restore in
+  safe mode.
+- **Alternatives**: loading the staged home whole (over the restore's 32 KB bound).
+- **Checked by**: `crates/core/tests/{full_backup,full_backup_memory}.rs`.
+
+## D180: A damaged modes, settings or recipes file is set aside (amends the stop at the first unreadable file)
+
+- **Date**: 2026-12-30.
+- **Decided**: such a file is copied to `<name>.bad`, then removed, and the home starts without it.
+  `GET /system/resources` names it, and also the file whose saves fail and since when; the Resources card
+  shows both. Devices, zones, equipments and accounts still stop the start, and so do a read error and a
+  copy that cannot be made. **An update on probation stops on any damaged file**: its reader may be the one
+  at fault, and the rollback finds the home whole.
+- **Why**: lights, buttons and the link with Sowel stopped for a file the devices do not need. A failed
+  save was told on the serial console only.
+- **Consequences**: two writes and a removal of the FAT directory, once per damage. The copy survives a
+  restore; a factory reset removes it.
+- **Alternatives**: a rename (one more call in the four storages); a health incident (they count restarts);
+  setting aside during the probation too (a reader's bug would be confirmed on a home without its recipes).
+- **Checked by**: `crates/core/tests/saves.rs`, `ui/src/components/resources/ResourcesCard.test.tsx`.

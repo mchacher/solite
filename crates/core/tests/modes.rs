@@ -244,8 +244,9 @@ fn a_file_with_a_duplicate_or_too_many_modes_is_repaired_and_written_again() {
     assert!(home.take_modes_cursor().is_some());
 
     let broken = MemStorage::with(&[(MODES_FILE, "{not json")]);
-    let error = load_home(&&broken, T0).expect_err("an unreadable file stops the start");
-    assert!(error.contains("modes.json"), "{error}");
+    let home = load_home(&&broken, T0).expect("a damaged file is set aside");
+    assert!(home.modes().is_empty());
+    assert_eq!(broken.text("modes.json.bad").as_deref(), Some("{not json"));
 }
 
 #[test]

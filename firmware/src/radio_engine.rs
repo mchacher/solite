@@ -36,7 +36,7 @@ use solite_core::backup::{BackupFiles, Pacing};
 use solite_core::devices::lock;
 use solite_core::engine::{
     self, Clocks, DEFINITION_DELAY_MS, Doorbell, LoadMeter, LoopSaves, RunError, SaveControl,
-    Saver, Storage, load_home, load_line,
+    Saver, Storage, load_home_as, load_line,
 };
 use solite_core::flags::{Flag, boot_pairing, check_home, put};
 use solite_core::heap_line;
@@ -416,7 +416,7 @@ fn run(events: Option<&Sender<Event>>, home_sent: &mut bool) -> Result<(), Failu
         start,
     };
     let home = Arc::new(Mutex::new(
-        load_home(&FatStorage::new(), wall_ms())
+        load_home_as(&FatStorage::new(), wall_ms(), crate::ota::damaged())
             .map_err(|e| Failure::new(Reason::EngineError, e))?,
     ));
     let runners = {

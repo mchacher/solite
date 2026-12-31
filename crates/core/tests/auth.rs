@@ -933,6 +933,100 @@ fn a_refresh_rotates_the_session() {
     assert_eq!((status, error(&body)), (400, "Missing field: refreshToken"));
 }
 
+// ---- A lost answer at the renewal ----
+
+/// `POST /auth/refresh` with this token.
+fn renew(server: &Server, refresh: &Value) -> (u16, Value) {
+    server.json(
+        "POST",
+        "/api/v1/auth/refresh",
+        None,
+        json!({"refreshToken": refresh}),
+    )
+}
+
+/// A login, then a renewal: (the first tokens, the new ones, not used yet).
+fn renewed(server: &Server) -> (Value, Value) {
+    let (status, first) = server.login("admin", PASSWORD);
+    assert_eq!(status, 200, "{first}");
+    let (status, second) = renew(server, &first["refreshToken"]);
+    assert_eq!(status, 200, "{second}");
+    (first, second)
+}
+
+/// The previous refresh token is refused.
+fn refused(server: &Server, first: &Value) {
+    let (status, body) = renew(server, &first["refreshToken"]);
+    assert_eq!((status, error(&body)), (401, "Invalid refresh token"));
+}
+
+#[test]
+fn a_renewal_whose_answer_was_lost_is_answered_again_for_a_minute() {
+    let server = Server::with_account();
+    let (first, second) = renewed(&server);
+    server.now.set(T0 + 60_000);
+    let (status, again) = renew(&server, &first["refreshToken"]);
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(again["accessToken"], second["accessToken"]);
+    assert_eq!(again["refreshToken"], second["refreshToken"]);
+    assert_eq!(again["expiresIn"], 840);
+    assert_eq!(again["user"]["username"], "admin");
+    assert!(!lock(&server.home).auth_changed(), "nothing to write");
+    // The previous access token stays closed.
+    let old = first["accessToken"].as_str().unwrap();
+    assert_eq!(server.get("/api/v1/zones", Some(old)).0, 401);
+    server.now.set(T0 + 60_001);
+    refused(&server, &first);
+    // The new pair is untouched.
+    assert_eq!(renew(&server, &second["refreshToken"]).0, 200);
+}
+
+#[test]
+fn the_previous_refresh_token_ends_once_the_new_pair_is_used() {
+    // The new access token used.
+    let server = Server::with_account();
+    let (first, second) = renewed(&server);
+    let access = second["accessToken"].as_str().unwrap();
+    assert_eq!(server.get("/api/v1/zones", Some(access)).0, 200);
+    refused(&server, &first);
+    // The new refresh token used: two renewals back is refused, one back is not.
+    let (first, second) = renewed(&server);
+    assert_eq!(renew(&server, &second["refreshToken"]).0, 200);
+    refused(&server, &first);
+    assert_eq!(renew(&server, &second["refreshToken"]).0, 200);
+}
+
+#[test]
+fn a_logout_or_a_password_change_ends_the_previous_refresh_token_too() {
+    // A logout of the session, asked from another one, so that its own tokens stay unused.
+    for of_previous in [false, true] {
+        let server = Server::with_account();
+        let other = server.access();
+        let (first, second) = renewed(&server);
+        let closed = if of_previous { &first } else { &second };
+        let (status, _) = server.json(
+            "POST",
+            "/api/v1/auth/logout",
+            Some(&other),
+            json!({"refreshToken": closed["refreshToken"]}),
+        );
+        assert_eq!(status, 204);
+        refused(&server, &first);
+        assert_eq!(renew(&server, &second["refreshToken"]).0, 401);
+    }
+    let server = Server::with_account();
+    let other = server.access();
+    let (first, _) = renewed(&server);
+    let (status, body) = server.json(
+        "PUT",
+        "/api/v1/me/password",
+        Some(&other),
+        json!({"currentPassword": PASSWORD, "newPassword": "another long secret"}),
+    );
+    assert_eq!(status, 200, "{body}");
+    refused(&server, &first);
+}
+
 #[test]
 fn a_refresh_token_sent_as_a_bearer_is_401() {
     let server = Server::with_account();

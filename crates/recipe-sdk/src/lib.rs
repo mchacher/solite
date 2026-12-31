@@ -5,6 +5,12 @@
 //! holds the bounds both sides share. No dependency on the core: a recipe is a script the core runs through this trait (no recipe is
 //! built in, spec 046), or any recipe written against it.
 
+// A panic reboots the box (`panic = abort`): outside tests, clippy refuses the calls that panic.
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
 pub mod bounds;
 pub mod duration;
 pub mod event;

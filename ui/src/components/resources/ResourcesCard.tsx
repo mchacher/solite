@@ -2,7 +2,7 @@
 // health over time. `GET /system/resources`, `GET /system/health` and `GET /plugins` are read once
 // when the page opens. From top to bottom: the title and one badge (the worst of the verdict, the
 // last value of each line over 24 h, the two bars and the radio's silence), the error line, the
-// network line (spec 109), the Zigbee line (spec 114),
+// network line (spec 109), the Zigbee line (spec 114), the failed save and the files set aside,
 // the verdict and the "24 h | 30 days" toggle, the lines (the memories in % used from their totals,
 // in KB free without a total; they wait for the resources route so they never change unit), two
 // small bars (Recipes, Storage: the box keeps no history of them) and the foot: "Daily details" and
@@ -197,11 +197,16 @@ export function ResourcesCard() {
   const measured = rows.filter((row) => row.values.some((v) => v !== null));
   // The badge counts the last value of each line over 24 h, whatever the toggle shows.
   const dayRows = healthReady ? buildRows(health, totals, "day", t, places) : [];
+  const saveFailure = resources?.saveFailure;
+  const setAside = resources?.setAside ?? [];
   const barTones = [recipes, disk].filter((v): v is number => v !== null).map(toneOf);
   const worst = worstTone([
     ...barTones,
     // The radio's silence (spec 114): orange only; no device or no message yet add nothing.
     ...(radio?.silent ? (["warning"] as Tone[]) : []),
+    // What is not saved is lost at the next power cut; a file set aside is something to redo.
+    ...(saveFailure ? (["error"] as Tone[]) : []),
+    ...(setAside.length > 0 ? (["warning"] as Tone[]) : []),
     ...(healthReady ? [verdictTone(health.verdict, health.days), ...lastTones(dayRows)] : []),
   ]);
 
@@ -269,6 +274,20 @@ export function ResourcesCard() {
           ) : (
             <ZigbeeLast iso={radio.lastMessageAt} perHour={radio.perHour} />
           )}
+        </p>
+      )}
+      {saveFailure && (
+        <p data-testid="resources-save-failure" className="text-small text-error mb-3">
+          {t("resources.saveFailure", {
+            file: saveFailure.file,
+            date: new Date(saveFailure.at).toLocaleString(),
+            interpolation: { escapeValue: false },
+          })}
+        </p>
+      )}
+      {setAside.length > 0 && (
+        <p data-testid="resources-set-aside" className="text-small text-warning-ink mb-3">
+          {t("resources.setAside", { files: setAside.join(", ") })}
         </p>
       )}
       {healthReady && (

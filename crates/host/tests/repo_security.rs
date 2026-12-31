@@ -391,3 +391,20 @@ fn the_security_policy_and_the_reviews_list_exist() {
         fs::read_to_string(root().join(".claude/agents/code-reviewer.md")).expect("code-reviewer");
     assert!(reviewer.contains("**Security** (spec 079)"));
 }
+
+/// "Never a panic outside tests" (CLAUDE.md): on the box a panic is a reboot (`panic = abort`), so
+/// the two crates that read what devices, files and requests send have clippy refuse the calls that
+/// panic. The lint itself runs in the validate command's clippy.
+#[test]
+fn the_core_and_the_recipe_sdk_refuse_a_panic_outside_tests() {
+    for file in ["crates/core/src/lib.rs", "crates/recipe-sdk/src/lib.rs"] {
+        let text = fs::read_to_string(root().join(file)).expect("lib.rs");
+        let code: String = text.split_whitespace().collect();
+        assert!(
+            code.contains(
+                "#![cfg_attr(not(test),deny(clippy::unwrap_used,clippy::expect_used,clippy::panic))]"
+            ),
+            "{file} does not deny unwrap, expect and panic outside tests"
+        );
+    }
+}

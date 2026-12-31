@@ -8,6 +8,7 @@ use hmac::Mac;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use super::check::{check, is_checked};
 use super::crypto::{HmacSha256, Keys, apply, derive_master, hmac};
 use super::export::log_derivation;
 use super::format::{
@@ -434,6 +435,26 @@ fn run(
             .is_some_and(|text| matches!(crate::auth::parse_file(text), Ok(Some(_))));
         if !(has(AUTH_FILE) && account) {
             return Err(Refusal::new(400, "Backup holds no account to restore"));
+        }
+    }
+
+    // What the next start parses is read now, one file at a time: a home this version cannot
+    // read is refused while the box's own is whole.
+    for name in staged.iter().filter(|name| is_checked(name)) {
+        let Some(copy) = files.open_staged(name).map_err(failed)? else {
+            return Err(failed(format!("{name}: the staged copy is missing")));
+        };
+        if let Err(e) = check(name, copy) {
+            if e.is_io() {
+                return Err(failed(format!("{name}: {e}")));
+            }
+            log::warn!("backup: {name} of the archive cannot be read: {e}");
+            return Err(Refusal::new(
+                400,
+                format!(
+                    "This version of Solite cannot read {name} of the backup: it is damaged, or made by a newer Solite (update, then restore)"
+                ),
+            ));
         }
     }
 

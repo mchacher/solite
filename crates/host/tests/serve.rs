@@ -1241,7 +1241,7 @@ fn a_relay_not_heard_since_the_start_is_reached_at_the_address_devices_json_keep
 }
 
 #[test]
-#[ignore = "slow (12 s, the production deadline of an order): sh scripts/validate.sh runs it"]
+#[ignore = "slow: 12 s, the production deadline of an order: sh scripts/validate.sh runs it"]
 fn a_silenced_relay_is_a_502_device_did_not_answer_after_the_retry() {
     let dir = data_dir();
     pair(&dir);
@@ -1295,7 +1295,7 @@ fn a_post_that_is_not_json_is_a_415_and_an_order_of_that_kind_sends_nothing() {
 }
 
 #[test]
-#[ignore = "slow (12 s, the production deadline of an order): sh scripts/validate.sh runs it"]
+#[ignore = "slow: 12 s, the production deadline of an order: sh scripts/validate.sh runs it"]
 fn a_third_order_is_busy_and_reads_are_still_served_while_two_wait_on_a_silenced_relay() {
     let dir = data_dir();
     pair(&dir);

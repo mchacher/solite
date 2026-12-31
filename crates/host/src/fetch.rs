@@ -829,10 +829,14 @@ mod tests {
     }
 
     /// Needs the network and `curl`: the real address answers a redirect (a release exists) or a
-    /// 404 (none yet), after a TLS handshake.
+    /// 404 (none yet), after a TLS handshake. Run by hand, with `SOLITE_NETWORK_TESTS=1`: a
+    /// verdict never calls GitHub.
     #[test]
-    #[ignore = "network"]
     fn the_real_github_address_answers_over_tls() {
+        if std::env::var_os("SOLITE_NETWORK_TESTS").is_none() {
+            eprintln!("SOLITE_NETWORK_TESTS is not set: skipped");
+            return;
+        }
         match HttpFetcher::new()
             .get(DEFAULT_MANIFEST_URL, 15_000)
             .unwrap()

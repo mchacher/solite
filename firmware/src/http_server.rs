@@ -55,8 +55,8 @@ use crate::backup_files::{BoxPacing, data_files};
 use crate::fetch::EspFetcher;
 use crate::health;
 use crate::job_thread::{
-    self, BACKUP_STACK_BYTES, FETCH_STACK_BYTES, Placement, StackPlace, UPDATE_STACK_BYTES,
-    stack_unused,
+    self, BACKUP_STACK_BYTES, FETCH_STACK_BYTES, Placement, RESTORE_STACK_BYTES, StackPlace,
+    UPDATE_STACK_BYTES, stack_unused,
 };
 use crate::live_ws;
 use crate::liveness;
@@ -920,7 +920,7 @@ impl BodyReader<'_> {
     /// socket closed with unread bytes ends with a reset and the client loses the answer. Bounded
     /// by the declared length and `DRAIN_LIMIT_MS`, checked between two reads (a read may wait its
     /// receive timeout, 5 s, past it); the 1 KB buffer is on the stack, which fits
-    /// the jobs' threads (10 KB for the backup, 16 KB for the update). Not used on the 413 of a
+    /// the jobs' threads (16 KB for a restore and for the update). Not used on the 413 of a
     /// declared length over the limit: the client must not be made to send 2 MB.
     fn drain(&mut self) {
         let remaining = self.remaining;
@@ -1336,7 +1336,7 @@ fn answer(job: Job, buffer: &mut [u8], api: &Api) {
             let lent = Lent(&raw);
             let ran = job_thread::run(
                 c"backup",
-                BACKUP_STACK_BYTES,
+                RESTORE_STACK_BYTES,
                 StackPlace::Internal,
                 move || {
                     answer_restore(

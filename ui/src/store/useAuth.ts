@@ -3,7 +3,9 @@
 // device. Spec 077 (Sowel commit e706a146): `updatePreferences`, `fetchMe` and `changePassword`;
 // the `User` comes with every login, setup and refresh answer, so the role is known after a reload.
 // Spec 078: the account's language is applied at login, setup and the first refresh of a page load.
-// Added: one refresh in flight at a time (the live connection and the client share it), and `setupRequired`, set again when the host says the home was reset.
+// Added: one refresh in flight at a time (the live connection and the client share it), a refused
+// refresh that adopts the tokens another tab wrote meanwhile, and `setupRequired`, set again when
+// the host says the home was reset.
 import { create } from "zustand";
 import type { User, UserPreferences } from "../types";
 import {
@@ -202,29 +204,48 @@ export const useAuth = create<AuthState>((set, get) => {
         set({ user: null, isAuthenticated: false, loading: false });
         return Promise.resolve(false);
       }
-      inFlight = authRefresh(refreshToken)
-        .then((tokens) => {
-          saveTokens(tokens.accessToken, tokens.refreshToken);
-          // Only the first refresh of a page load: a later one must not revert a choice whose
-          // request failed.
-          if (!get().languageApplied) applyAccountLanguage(tokens.user);
-          set({ user: tokens.user, isAuthenticated: true, loading: false, languageApplied: true });
-          return true;
-        })
-        .catch((err: unknown) => {
-          // Only the host's refusal ends the session; a busy host or a lost connection keeps the
-          // tokens (the 30-day refresh token may still be good).
-          if (err instanceof ApiError && err.status === 401) {
-            clearTokens();
-            set({ user: null, isAuthenticated: false, loading: false });
-          } else {
+      const renew = (token: string, again: boolean): Promise<boolean> =>
+        authRefresh(token)
+          .then((tokens) => {
+            saveTokens(tokens.accessToken, tokens.refreshToken);
+            // Only the first refresh of a page load: a later one must not revert a choice whose
+            // request failed.
+            if (!get().languageApplied) applyAccountLanguage(tokens.user);
+            set({
+              user: tokens.user,
+              isAuthenticated: true,
+              loading: false,
+              languageApplied: true,
+            });
+            return true;
+          })
+          .catch((err: unknown) => {
+            // Only the host's refusal ends the session; a busy host or a lost connection keeps
+            // the tokens (the 30-day refresh token may still be good).
+            if (!(err instanceof ApiError && err.status === 401)) {
+              set({ loading: false });
+              return false;
+            }
+            const stored = getStoredRefreshToken();
+            if (!stored || stored === token) {
+              clearTokens();
+              set({ user: null, isAuthenticated: false, loading: false });
+              return false;
+            }
+            // Another tab renewed first: its tokens are the session's now, never cleared here.
+            setAccessToken(localStorage.getItem(STORAGE_KEY_ACCESS));
+            if (get().isAuthenticated) {
+              set({ loading: false });
+              return true;
+            }
+            // A page still loading has no user yet: one renewal with the other tab's token.
+            if (!again) return renew(stored, true);
             set({ loading: false });
-          }
-          return false;
-        })
-        .finally(() => {
-          inFlight = null;
-        });
+            return false;
+          });
+      inFlight = renew(refreshToken, false).finally(() => {
+        inFlight = null;
+      });
       return inFlight;
     },
 

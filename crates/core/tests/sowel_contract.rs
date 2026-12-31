@@ -1501,8 +1501,8 @@ fn check_meaning(
 }
 
 /// The failures of the box's contracts against Sowel's (spec 127). A role the box has must read and
-/// accept what Sowel's role of the same name does, the former names translated; a role of Sowel's the
-/// box does not have, or one that differs, is in a row of **Contract differences** (types, roles,
+/// accept what Sowel's role of the same name does, no less and no more, the former names translated; a
+/// role of Sowel's the box does not have, or one that differs, is in a row of **Contract differences** (types, roles,
 /// why), which must differ for each of its types and roles.
 fn check_contracts(sowel: &Snapshot, doc: &str) -> Vec<String> {
     if sowel.contracts.is_empty() {
@@ -1538,10 +1538,8 @@ fn check_contracts(sowel: &Snapshot, doc: &str) -> Vec<String> {
                 data: now("union DataCategory", role.data),
                 orders: now("union OrderCategory", role.orders),
             };
-            let fits = theirs.get(role.role).is_some_and(|points| {
-                mine.data.is_subset(&points.data) && mine.orders.is_subset(&points.orders)
-            });
-            if !fits {
+            // Both ways: a category one side alone reads or accepts is a difference.
+            if theirs.get(role.role) != Some(&mine) {
                 found.insert(
                     (kind.clone(), role.role.to_string()),
                     format!("{mine:?}, Sowel has {:?}", theirs.get(role.role)),
@@ -2309,6 +2307,27 @@ fn a_contract_that_differs_from_sowels_fails_unless_its_row_says_why() {
         failures.len() == 1 && failures[0].starts_with("contract switch.state:"),
         "{failures:?}"
     );
+
+    // And the other way: Sowel's role reads or accepts more than Solite's of the same name.
+    for orders in [false, true] {
+        let mut wider = sowel.clone();
+        let state = wider
+            .contracts
+            .get_mut("switch")
+            .and_then(|roles| roles.get_mut("state"))
+            .expect("Sowel's switch has a state");
+        let points = if orders {
+            &mut state.orders
+        } else {
+            &mut state.data
+        };
+        points.insert("made_up".into());
+        let failures = check_contracts(&wider, &doc);
+        assert!(
+            failures.len() == 1 && failures[0].starts_with("contract switch.state:"),
+            "{failures:?}"
+        );
+    }
 
     // A role Sowel adds is told too.
     let mut richer = sowel.clone();

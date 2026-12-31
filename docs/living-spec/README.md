@@ -1005,7 +1005,10 @@ and a person at the box confirms (decisions D47 to D49).
   `AuthTokens`, else 401 `Invalid credentials` (no account included; a wrong user name costs the
   same hash as a wrong password); a disabled account with the right password is 403 `Account
   disabled` (decided after the password, so a stranger does not learn the name exists). `POST /api/v1/auth/refresh` `{refreshToken}` → 200 a new
-  `AuthTokens` (the old session is closed), else 401 `Invalid refresh token`. `POST
+  `AuthTokens` (the old session is closed), else 401 `Invalid refresh token`. A renewal whose
+  answer was lost can be asked again: the replaced refresh token gets the same new tokens
+  (`expiresIn` then what is left) for 60 seconds, while neither of them was used; a logout, a
+  password change, a change of role or `enabled` and a deletion end it with its session. `POST
   /api/v1/auth/logout` `{refreshToken?}`, behind the gate → 204; the session of that refresh token
   is closed, its access token too. Bodies are checked as the other routes (`Invalid JSON`,
   `Unknown field: <f>`, `Invalid field: <f>`, `Missing field: <f>`, 415 without `Content-Type:
@@ -1577,8 +1580,13 @@ enabled and disabled (see "Shows the home in the browser").
 
 Zones, equipments, modes and the home's settings are kept in `zones.json`, `equipments.json`, `modes.json` and `settings.json` beside `devices.json`, written
 within 2 seconds of a change (one write for a burst of changes; at once on stop); on load, references to things that no longer exist are dropped or moved
-under the root. A `zones.json`, `equipments.json`, `modes.json` or `settings.json` that cannot be read stops the host, like
-`devices.json`.
+under the root. A `zones.json` or `equipments.json` that cannot be read stops the host, like
+`devices.json` and `auth.json`. A damaged `modes.json`, `settings.json` or `recipes.json` (cut short, not text, or not
+what this version reads) does not: the file is kept as `<name>.bad` (one per name, a later one replaces it), removed, the
+list starts empty, an error is logged (`storage: <name> cannot be read (...): set aside as ...`) and
+`GET /api/v1/system/resources` names it until a new file of that name is written; a factory reset removes the copies. A
+file the storage cannot read at all, or a copy that cannot be made, still stops the start. So does a damaged one while
+an update is on probation: the update is rolled back, and the former version finds the home whole.
 
 ### Keeps the home's settings
 
@@ -1694,13 +1702,17 @@ token:
   a second on the Mac); the secrets are encrypted with ChaCha20 and the whole
   file authenticated (decision D56). The password is used as the UTF-8 bytes received, with no
   Unicode normalisation. A file made by a newer format is refused.
+- **What a restore reads first**: before anything is replaced, the staged `devices.json`, `zones.json`,
+  `equipments.json`, `modes.json`, `recipes.json` and `settings.json` are read as a start reads them,
+  one element at a time. One this version cannot read (an equipment type it does not know): 400 `This
+  version of Solite cannot read <name> of the backup: it is damaged, or made by a newer Solite (update, then restore)`, the box unchanged.
 - **On the box, off the workers**: an export or a restore runs on a `backup` thread started for
-  the job, its 10 KB stack in internal RAM, while the API worker that took the request waits: a
+  the job, its stack (10 KB for an export, 16 KB for a restore) in internal RAM, while the API worker that took the request waits: a
   flash access, a read too, is refused by ESP-IDF from a stack in PSRAM (the chip stops and
   restarts). The box's files reach the core only behind a guard that turns a call from a PSRAM
   stack into an error (the export's stream ends without its end, the restore answers 500), never
   a flash access. When the thread cannot start, the answer is 503 `Busy, try again`. The thread
-  logs `backup: thread stack <n> of 10240 bytes never used` at its end (D59).
+  logs `backup: thread stack <n> of <size> bytes never used` at its end (D59).
 - **Streamed, never held whole**: both ways use one 4 KB buffer on the Mac host; the box's export holds two (the archive reader's and the HTTP server's send buffer), so a 1 MB file peaks under 32 KB
   of heap (measured by a test). An export is read from the files as last saved (at most 2 seconds
   behind the home in memory) and makes the Saver write nothing while it runs; if the Saver is
@@ -1814,8 +1826,9 @@ the wall clock.
   <reason>` and stays stopped). An instance whose recipe is not installed stays stopped with
   `Failed to restore: Recipe not found: motion-light`, keeps its settings, and starts as soon as
   the recipe is installed (or at the next start); an instance with only the legacy `light` setting
-  stays stopped with `Failed to restore: At least one light is required`. A `recipes.json` that
-  cannot be read stops the host; an entry beyond 16, or with an id already seen, is dropped.
+  stays stopped with `Failed to restore: At least one light is required`. A damaged
+  `recipes.json` is set aside and the home starts without it (see "Works out of the box with these
+  devices"); an entry beyond 16, or with an id already seen, is dropped.
 - **Without a clock** (no Internet): times of day wait for it. An instance with a time of day (a
   time setting, or a time of day timer) that starts then logs, once, the warning `The clock is not
   set: times of day wait for it`, and `The clock is set: times of day are followed again` when it
@@ -1905,9 +1918,9 @@ texts and behaviour, version `1.0.0`, from the catalogue (or a signed file), or 
 ### Runs the motion-light-dimmable recipe
 
 `motion-light-dimmable` is a script recipe, the port of Sowel's `sowel-recipe-motion-light-dimmable`
-1.0.4 (`recipes/scripts/motion-light-dimmable.js`): Sowel's id, name, icon, settings (a slot may
-carry Sowel's `group`, served in the info, with the French `groups`), French texts, validation
-texts and behaviour, version `1.0.4`, from the catalogue (or a signed file), or on the Mac through
+1.0.5 (`recipes/scripts/motion-light-dimmable.js`): Sowel's id, name, icon, settings (a slot may
+carry Sowel's `group`, served in the info, with the English and French `groups`), French texts, validation
+texts and behaviour, version `1.0.5`, from the catalogue (or a signed file), or on the Mac through
 `--recipe-script recipes/scripts/motion-light-dimmable.js`. It is `motion-light`'s behaviour for
 dimmable lights (`light_dimmable` or `light_color`), with a brightness.
 
@@ -2285,7 +2298,7 @@ same routes and from a room's page, with the same log, state and events.
   `Script recipe failed: <reason>` and the events `recipe.instance.stopped` and
   `recipe.instance.error`; they stay enabled and are not written, the rest runs on, and a settle
   leaves them alone. A minute later the recipe is started again with its enabled instances (`Script
-  recipe restarted (<n> of 3 in 24 h)`), at most 3 times in 24 hours; then it waits for `POST
+  recipe restarted (<n> of 3 in 24 h)`), at most 3 times in 24 hours; then its devices stay as they are, and it comes back by itself once the first of those restarts is 24 hours old, or before that by `POST
   .../enable` on one of its instances, a create or change of one, or a restart, which start all its
   enabled instances (a recipe that fails again at once answers 500 `Script recipe failed:
   <reason>`).
@@ -2390,7 +2403,7 @@ answers served): see "Stays within a memory budget".
 "storage": {"used", "total" | null}, "scripts": [{"id", "version" | null, "source": "builtIn" |
 "installed", "state": "ready" | "failed" | "refused", "reason" | null, "held", "limit",
 "instances", "calls", "averageUs", "maxUs"}], "runtime": {"held", "limit", "recipes"}, "catalogue": {"readAt"
-(ISO 8601) | null, "error" | null}, "recipeQueue": {"waiting", "dropped", "settlesMerged"}, "network": {"link": "wifi" | "ethernet", "speedMbps"}, "radio": {"lastMessageAt" (ISO 8601) | null, "perHour", "devices", "silentAfterMin" | null, "silent"}}`, bytes and microseconds as numbers. `radio` (spec 114, Solite's own field, always sent by the core, Mac and box) is what the radio heard from the paired devices: `lastMessageAt` the last message of a paired device (a measure, a report, an announce or a ping answer; a stranger's frame is not counted; `null` before the first since the start, the box's first engine turn), `perHour` the messages of the last 60 minutes (a count per minute in a ring of 60 slots, saturating at 65,535 a minute; kept in RAM only, lost at a restart), `devices` the paired devices, `silentAfterMin` 10 when a paired device is on mains and 1500 (25 hours) otherwise (battery devices and those of unknown power), `null` with no device, and `silent` true when there is a device and the time since the last message (the start, before any) is strictly more than `silentAfterMin` minutes: the silence of the radio as a whole, decided by the core; one device quiet while others talk is the offline rule's. A clock set late moves the last message and the start with the other dates, and `perHour` counts only the minutes after the jump for the next hour. `network` (spec 109, Solite's own field) is the box's active link, with the Ethernet's speed in Mbit/s once its link is up (left out on Wi-Fi); the Mac host leaves `network` out. `recipeQueue` (spec 099) is the recipes' task's queues: the events waiting for the recipes (128 at most, the oldest dropped first), the events dropped since the boot, and the settle merges since the boot; the counters of `scripts` and `runtime` are the ones the task last published (they do not wait for a call in progress). A script's `held` is its share
+(ISO 8601) | null, "error" | null}, "recipeQueue": {"waiting", "dropped", "settlesMerged"}, "network": {"link": "wifi" | "ethernet", "speedMbps"}, "radio": {"lastMessageAt" (ISO 8601) | null, "perHour", "devices", "silentAfterMin" | null, "silent"}, "saveFailure": {"file", "at" (ISO 8601)}, "setAside": ["<name>"]}`, bytes and microseconds as numbers. `saveFailure` (Solite's own field, left out when nothing fails) is the file whose writes by the saver have failed for the longest, `at` being the first failure in a row (kept in RAM; a failed write of the history's ring or of a file a request writes itself is not in it); `setAside` (left out when empty) names the damaged files a start set aside (see "Works out of the box with these devices"). The "Resources" card shows a line for each. `radio` (spec 114, Solite's own field, always sent by the core, Mac and box) is what the radio heard from the paired devices: `lastMessageAt` the last message of a paired device (a measure, a report, an announce or a ping answer; a stranger's frame is not counted; `null` before the first since the start, the box's first engine turn), `perHour` the messages of the last 60 minutes (a count per minute in a ring of 60 slots, saturating at 65,535 a minute; kept in RAM only, lost at a restart), `devices` the paired devices, `silentAfterMin` 10 when a paired device is on mains and 1500 (25 hours) otherwise (battery devices and those of unknown power), `null` with no device, and `silent` true when there is a device and the time since the last message (the start, before any) is strictly more than `silentAfterMin` minutes: the silence of the radio as a whole, decided by the core; one device quiet while others talk is the offline rule's. A clock set late moves the last message and the start with the other dates, and `perHour` counts only the minutes after the jump for the next hour. `network` (spec 109, Solite's own field) is the box's active link, with the Ethernet's speed in Mbit/s once its link is up (left out on Wi-Fi); the Mac host leaves `network` out. `recipeQueue` (spec 099) is the recipes' task's queues: the events waiting for the recipes (128 at most, the oldest dropped first), the events dropped since the boot, and the settle merges since the boot; the counters of `scripts` and `runtime` are the ones the task last published (they do not wait for a call in progress). A script's `held` is its share
 as counted, its instances' bookkeeping included, and `limit` its share's limit; `runtime` (left out while no script recipe is loaded) is
 what the engine's one runtime holds in all (the instances' bookkeeping included), its limit and `recipes`, the number of script recipes the engine holds at most (8); `catalogue` is when the recipe catalogue
 was last read and why the last read failed (they were in the store's answer before D89). `builtIn` is a
@@ -2498,7 +2511,9 @@ from a phone"); it is served in every reach, and `/wifi.html` is served beside `
   busy one, at the load of a page keeps them and shows "unreachable" with a retry button, the page
   trying again by itself (after 2 s, 4 s... up to 30 s); every request carries `Authorization:
   Bearer <access>`; a 401 asks `POST /auth/refresh` once (one at a time) and repeats the request, a
-  refresh refused clears the tokens and shows the login screen, a 403 `setupRequired` shows the
+  refresh refused clears the tokens and shows the login screen, unless another tab wrote other
+  tokens meanwhile: the page then takes those (and renews once with them if it was still loading);
+  a 403 `setupRequired` shows the
   first-start screen. `/ws` offers `bearer.none` and `bearer.<access>`; a close 4001 refreshes the
   token and reconnects, and a refresh that fails without being refused is tried again after the
   reconnection's wait.
@@ -3456,12 +3471,15 @@ The steps a maintainer follows are in `docs/release.md` (the `/solite-release` s
    `SOLITE_UPDATE_KEY` of the GitHub environment `release` (deployment rule: tags `v*` only).
 2. **Tag.** A tag `vX.Y.Z` on the merge commit of `main` starts `.github/workflows/release.yml`.
    Its `firmware` job (no environment, no secret, `contents: read`) refuses a missing
-   `release/update-key.pub` and a tagged commit that is not on `main` before its build, then runs
+   `release/update-key.pub`, a tagged commit that is not on `main` and one whose CI did not pass
+   (`scripts/release-verdict.sh`, with `actions: read`: of the runs of `ci.yml` on the commit, a
+   pull request's aside, the newest that ended in success or failure must be a success; none is a
+   refusal too) before its build, then runs
    `sh scripts/release.sh X.Y.Z --build-only` and uploads `app.bin` and `flash.bin`. Its `sign` job
    (the environment `release`, `needs: firmware`) refuses (before the host is built, an
    `::error::`) an empty secret (`SOLITE_UPDATE_KEY_PREVIOUS` too when `release/update-key.bridge`
-   is in the tagged tree, point 7), a missing `release/update-key.pub` and a tagged commit that is not
-   on `main`; it builds the host program only (no ESP32 toolchain, no npm), downloads the artifact
+   is in the tagged tree, point 7), a missing `release/update-key.pub`, a tagged commit that is not
+   on `main` and, with the same script, one whose CI did not pass; it builds the host program only (no ESP32 toolchain, no npm), downloads the artifact
    and runs `sh scripts/release.sh X.Y.Z --key-env SOLITE_UPDATE_KEY --prebuilt <folder>`. Its
    `publish` job (`needs: sign`), the only one with
    `contents: write`, makes the GitHub release (not a draft, not a pre-release; an existing release

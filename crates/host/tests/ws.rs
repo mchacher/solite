@@ -653,7 +653,7 @@ fn a_subscribed_client_gets_arrays_of_events_within_a_moment_and_one_that_is_not
 }
 
 #[test]
-#[ignore = "slow (a minute of the garage at speed 10): sh scripts/validate.sh runs it"]
+#[ignore = "slow: a minute of the garage at speed 10: sh scripts/validate.sh runs it"]
 fn the_garage_and_its_motion_light_are_seen_live_as_the_scenario_plays() {
     let dir = data_dir();
     pair(&dir);

@@ -518,14 +518,13 @@ fn a_time_zone_the_list_does_not_have_is_dropped_back_to_utc() {
 }
 
 #[test]
-fn a_file_that_is_not_an_object_of_strings_stops_the_load() {
+fn a_file_that_is_not_an_object_of_strings_is_set_aside() {
     for text in ["[]", "{not json", r#"{"home.latitude":48}"#] {
         let storage = MemStorage::with(&[(SETTINGS_FILE, text)]);
-        let message = load_home(&&storage, T).expect_err("an error");
-        assert!(
-            message.starts_with("settings: memory://settings.json: cannot read: "),
-            "{text}: {message}"
-        );
+        let home = load_home(&&storage, T).expect(text);
+        assert!(home.settings().to_map().is_empty(), "{text}");
+        assert_eq!(storage.text("settings.json.bad").as_deref(), Some(text));
+        assert_eq!(storage.text(SETTINGS_FILE), None, "{text}");
     }
 }
 

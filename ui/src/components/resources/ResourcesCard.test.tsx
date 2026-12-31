@@ -911,3 +911,36 @@ describe("ResourcesCard in French", () => {
     expect(screen.getByText("Aujourd'hui")).toBeTruthy();
   });
 });
+
+describe("ResourcesCard: the home's files", () => {
+  const faults = () => screen.queryByTestId("resources-save-failure");
+  const aside = () => screen.queryByTestId("resources-set-aside");
+
+  it("says nothing while every file is saved and none was set aside", async () => {
+    await show({ health: GREEN_HEALTH });
+    expect(faults()).toBeNull();
+    expect(aside()).toBeNull();
+    expect(badge()).toBe("All good");
+  });
+
+  it("says a save that fails and the files set aside, in both languages", async () => {
+    const resources: Resources = {
+      ...BOX_RES,
+      saveFailure: { file: "zones.json", at: "2026-12-05T10:30:00.000Z" },
+      setAside: ["recipes.json", "modes.json"],
+    };
+    await show({ health: GREEN_HEALTH, resources });
+    expect(faults()?.textContent).toMatch(/^Saving zones\.json fails since /);
+    expect(aside()?.textContent).toBe(
+      "Damaged and set aside, started empty: recipes.json, modes.json",
+    );
+    expect(badge()).toBe("Critical");
+    cleanup();
+    setLanguage("fr");
+    await show({ health: GREEN_HEALTH, resources });
+    expect(faults()?.textContent).toMatch(/^L'enregistrement de zones\.json échoue depuis /);
+    expect(aside()?.textContent).toBe(
+      "Abîmés et mis de côté, repartis à vide : recipes.json, modes.json",
+    );
+  });
+});

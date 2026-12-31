@@ -14,10 +14,15 @@ use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::hal::task::thread::{MallocCap, ThreadSpawnConfiguration};
 use esp_idf_svc::sys::uxTaskGetStackHighWaterMark2;
 
-/// The stack of the thread a backup's export or restore runs on, taken for the job only (spec
+/// The stack of the thread a backup's export runs on, taken for the job only (spec
 /// 035, D59): 10 KB, the worker's size when it was set (12 KB since spec 095), for the same code.
 #[cfg(feature = "radio")]
 pub const BACKUP_STACK_BYTES: usize = 10 * 1024;
+
+/// The stack of a restore's thread: the export's, and room for the check that reads the home's
+/// files with the types a start reads them with (serde's frames), not measured on the box.
+#[cfg(feature = "radio")]
+pub const RESTORE_STACK_BYTES: usize = 16 * 1024;
 
 /// The stack of the thread an update's installation runs on, taken for the job only (spec 032,
 /// D60). The core's whole installation (the header's Ed25519 signature check, which builds two
