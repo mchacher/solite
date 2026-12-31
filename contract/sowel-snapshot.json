@@ -1,14 +1,16 @@
 {
-  "commit": "44e84b02",
+  "commit": "1fe93c13",
   "unions": {
     "DataCategory": [
       "action",
       "appliance_door",
       "appliance_state",
       "battery",
+      "battery_cell_voltage",
       "battery_level",
       "battery_power",
       "battery_runtime",
+      "battery_setpoint",
       "camera_detection",
       "camera_detection_enabled",
       "camera_light_mode",
@@ -164,6 +166,7 @@
       "pool_cover_move",
       "pool_cover_position",
       "save_camera_preset",
+      "set_battery_power",
       "set_brightness",
       "set_camera_detection_enabled",
       "set_camera_light_mode",
@@ -584,6 +587,7 @@
     "device.removed",
     "device.status_changed",
     "energy.arbiter.status",
+    "energy.battery_control.changed",
     "energy.capacity.budget",
     "energy.capacity.denied",
     "energy.capacity.granted",
@@ -714,9 +718,11 @@
     "GET /api/v1/energy/arbiter",
     "GET /api/v1/energy/arbiter/metrics",
     "GET /api/v1/energy/arbiter/timeline",
+    "GET /api/v1/energy/battery-control",
     "GET /api/v1/energy/bilan",
     "GET /api/v1/energy/by-usage",
     "GET /api/v1/energy/history",
+    "GET /api/v1/energy/installation",
     "GET /api/v1/energy/pv-forecast/:",
     "GET /api/v1/energy/pv-health-alerts",
     "GET /api/v1/energy/pv-health/:",
@@ -915,6 +921,12 @@
       ],
       "unit": "%"
     },
+    "battery_cell_voltage": {
+      "types": [
+        "number"
+      ],
+      "unit": "V"
+    },
     "battery_level": {
       "types": [
         "number"
@@ -932,6 +944,12 @@
         "number"
       ],
       "unit": "s"
+    },
+    "battery_setpoint": {
+      "types": [
+        "number"
+      ],
+      "unit": "W"
     },
     "camera_detection": {
       "types": [
@@ -1470,6 +1488,11 @@
     "save_camera_preset": {
       "types": [
         "text"
+      ]
+    },
+    "set_battery_power": {
+      "types": [
+        "number"
       ]
     },
     "set_brightness": {
@@ -2046,6 +2069,24 @@
         "data": [
           "battery_power",
           "power"
+        ]
+      },
+      "battery_setpoint": {
+        "data": [
+          "battery_setpoint"
+        ],
+        "orders": [
+          "set_battery_power"
+        ]
+      },
+      "cell_voltage_max": {
+        "data": [
+          "battery_cell_voltage"
+        ]
+      },
+      "cell_voltage_min": {
+        "data": [
+          "battery_cell_voltage"
         ]
       },
       "temperature": {

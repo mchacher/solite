@@ -1019,7 +1019,10 @@ and a person at the box confirms (decisions D47 to D49).
   restart ends them all (the user logs in again; the account stays). A refresh token sent as a
   bearer is refused. `lastLoginAt` is the last login since the start. A session or an attempt dated
   before the box's clock was set moves with the clock's jump, and the account's creation date too
-  (`auth.json` is written again).
+  (`auth.json` is written again). One dated more than 10 s after a request's time is dropped (the
+  clock went back); up to 10 s it is kept, since a request keeps the time it read on arrival while it
+  hashes a password or waits for its turn, and can pass after another whose time is later. A
+  request that read its time before the clock was set drops none.
 - **The gate.** Every route of `/api/v1`, existing or not, but `/auth/status`, `/auth/setup`,
   `/auth/login` and `/auth/refresh`, goes through Sowel's gate before the 413 and 415 checks (an
   unauthenticated POST is 401, not 415 or 413), in Sowel's order: no account 403 `{"error":"Setup
