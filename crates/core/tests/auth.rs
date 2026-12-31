@@ -421,8 +421,10 @@ fn a_session_taken_before_the_clock_was_set_moves_with_the_jump() {
 #[test]
 fn a_session_opened_after_now_is_expired_and_dropped() {
     let mut sessions = Sessions::new();
-    sessions.open(A, R, 10_000);
+    sessions.open(A, R, 20_000);
     assert!(!sessions.access_valid(&hex16(A), 9_999));
+    sessions.drop_after(10_000);
+    assert_eq!(sessions.len(), 1);
     sessions.drop_after(9_999);
     assert!(sessions.is_empty());
 }
@@ -1337,6 +1339,44 @@ fn attempts_and_sessions_dated_after_now_never_block() {
     server.now.set(T0);
     assert_eq!(server.get("/api/v1/zones", Some(&access)).0, 401);
     assert_eq!(server.login("admin", PASSWORD).0, 200);
+}
+
+#[test]
+fn a_request_that_waited_for_the_lock_closes_no_session_opened_meanwhile() {
+    // Each request reads the time, then waits for the home's lock: one can pass after another
+    // whose time is later.
+    let server = Server::with_account();
+    server.now.set(T0 + 10_000);
+    let (status, tokens) = server.login("admin", PASSWORD);
+    assert_eq!(status, 200, "{tokens}");
+    let access = tokens["accessToken"].as_str().unwrap().to_string();
+    // A request that read the time ten seconds before the login passes after it, with its own
+    // token or without one.
+    server.now.set(T0);
+    assert_eq!(server.get("/api/v1/health", None).0, 200);
+    assert_eq!(server.get("/api/v1/zones", Some(&access)).0, 200);
+    assert_eq!(renew(&server, &tokens["refreshToken"]).0, 200);
+    // One millisecond more is a clock that went back: the session is closed for good.
+    let server = Server::with_account();
+    server.now.set(T0 + 10_001);
+    let (_, tokens) = server.login("admin", PASSWORD);
+    let access = tokens["accessToken"].as_str().unwrap().to_string();
+    server.now.set(T0);
+    assert_eq!(server.get("/api/v1/health", None).0, 200);
+    server.now.set(T0 + 10_001);
+    assert_eq!(server.get("/api/v1/zones", Some(&access)).0, 401);
+}
+
+#[test]
+fn attempts_are_all_counted_whatever_the_order_their_times_were_read_in() {
+    let mut attempts = Attempts::new();
+    for i in 0..MAX_ATTEMPTS as u64 {
+        // Each one read the time a second before the one that passed first.
+        assert!(attempts.allow(T0 + 10_000 - i * 1_000), "{i}");
+    }
+    attempts.drop_after(T0);
+    assert_eq!(attempts.len(), MAX_ATTEMPTS);
+    assert!(!attempts.allow(T0));
 }
 
 // ---- The saver and the loader ----

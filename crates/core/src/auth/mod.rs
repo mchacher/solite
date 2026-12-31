@@ -44,6 +44,10 @@ pub const REFRESH_TTL_S: u64 = 2_592_000;
 /// How long after a renewal the replaced refresh token still gets the new pair, while that pair
 /// is not used (an answer lost on the way). Sowel has none.
 pub const REFRESH_GRACE_MS: u64 = 60_000;
+/// How far after a request's time a session or an attempt may be dated without the clock having
+/// gone back: each request reads the time, then waits for the home's lock (the hash of a password
+/// can hold it 2 to 3 s on the box), so one can pass after another whose time is later.
+pub const CLOCK_ORDER_MS: u64 = 10_000;
 /// Sessions kept in RAM; a ninth drops the one opened first.
 pub const MAX_SESSIONS: usize = 8;
 /// Attempts (setup and login together) accepted per `ATTEMPT_WINDOW_MS`.

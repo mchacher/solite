@@ -3,11 +3,17 @@
 use std::cell::Cell;
 
 use super::{
-    ACCESS_TTL_S, ATTEMPT_WINDOW_MS, MAX_ATTEMPTS, MAX_SESSIONS, REFRESH_GRACE_MS, REFRESH_TTL_S,
-    Role, ct_eq, hex, unhex,
+    ACCESS_TTL_S, ATTEMPT_WINDOW_MS, CLOCK_ORDER_MS, MAX_ATTEMPTS, MAX_SESSIONS, REFRESH_GRACE_MS,
+    REFRESH_TTL_S, Role, ct_eq, hex, unhex,
 };
 use crate::devices::Id;
 use crate::home::CLOCK_SET_AFTER_MS;
+
+/// True when `at` is after `now` by more than two requests' times can be out of order: the clock
+/// went back.
+fn after_clock(at: u64, now: u64) -> bool {
+    at > now.saturating_add(CLOCK_ORDER_MS)
+}
 
 /// A token as the API writes it: 32 lowercase hexadecimal characters.
 pub fn token_hex(bytes: &[u8; 16]) -> String {
@@ -157,7 +163,10 @@ impl Sessions {
     pub fn replay(&self, token: &str, now: u64) -> Option<Replay> {
         let bytes = unhex::<16>(token)?;
         let session = &self.items[find_previous(&self.items, &bytes)?];
-        let age = now.checked_sub(session.opened_at)?;
+        if after_clock(session.opened_at, now) {
+            return None;
+        }
+        let age = now.saturating_sub(session.opened_at);
         (age <= REFRESH_GRACE_MS).then(|| Replay {
             access: session.access,
             refresh: session.refresh,
@@ -167,8 +176,8 @@ impl Sessions {
         })
     }
 
-    /// True when `token` is the access token of a live session: opened by `now` and not past its
-    /// end (the last millisecond of the lifetime is still valid).
+    /// True when `token` is the access token of a live session: not opened after `now` (see
+    /// `CLOCK_ORDER_MS`) and not past its end (the last millisecond of the lifetime is still valid).
     pub fn access_valid(&self, token: &str, now: u64) -> bool {
         self.who(token, now).is_some()
     }
@@ -178,7 +187,7 @@ impl Sessions {
         let bytes = unhex::<16>(token)?;
         find(&self.items, &bytes, |s| &s.access)
             .map(|i| &self.items[i])
-            .filter(|s| s.opened_at <= now && now <= s.access_until())
+            .filter(|s| !after_clock(s.opened_at, now) && now <= s.access_until())
             .map(|s| {
                 // The client has the new pair: the token it replaced is worth nothing anymore.
                 s.previous.set(None);
@@ -186,8 +195,8 @@ impl Sessions {
             })
     }
 
-    /// Closes the session of this refresh token and says whether it was live (opened by `now`,
-    /// not past its end): the caller then opens the next one (rotation). A token that is past its
+    /// Closes the session of this refresh token and says whether it was live (not opened
+    /// after `now`, not past its end): the caller then opens the next one (rotation). A token that is past its
     /// end is closed too.
     pub fn take_refresh(&mut self, token: &str, now: u64) -> bool {
         self.take_refresh_of(token, now).is_some()
@@ -198,7 +207,7 @@ impl Sessions {
         let bytes = unhex::<16>(token)?;
         let index = find(&self.items, &bytes, |s| &s.refresh)?;
         let session = self.items.remove(index);
-        (session.opened_at <= now && now <= session.refresh_until())
+        (!after_clock(session.opened_at, now) && now <= session.refresh_until())
             .then_some((session.account, session.role))
     }
 
@@ -237,7 +246,7 @@ impl Sessions {
 
     /// A session opened after `now` (the clock went back) is expired: dropped.
     pub fn drop_after(&mut self, now: u64) {
-        self.items.retain(|s| s.opened_at <= now);
+        self.items.retain(|s| !after_clock(s.opened_at, now));
     }
 
     /// The sessions whose refresh token ended are dropped (what no token can use anymore).
@@ -271,7 +280,7 @@ impl Attempts {
     /// (the clock went back) is dropped, so it never blocks.
     pub fn allow(&mut self, now: u64) -> bool {
         self.times
-            .retain(|&t| t <= now && now - t < ATTEMPT_WINDOW_MS);
+            .retain(|&t| !after_clock(t, now) && now.saturating_sub(t) < ATTEMPT_WINDOW_MS);
         if self.times.len() >= MAX_ATTEMPTS {
             return false;
         }
@@ -296,6 +305,6 @@ impl Attempts {
     }
 
     pub fn drop_after(&mut self, now: u64) {
-        self.times.retain(|&t| t <= now);
+        self.times.retain(|&t| !after_clock(t, now));
     }
 }
