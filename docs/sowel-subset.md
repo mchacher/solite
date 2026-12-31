@@ -368,7 +368,7 @@ by it is empty; such a field is ignored in a body and never served.
 `DataBindingWithValue.ofMeter` (Sowel's spec 266) is not served either: it marks the on/off of a device
 set to "Measures only" (its spec 263), a setting the box does not have.
 
-What Sowel has for running a home battery (its specs 273 to 275) comes with `home_battery` and is left
+What Sowel has for running a home battery (its specs 273 and 275) comes with `home_battery` and is left
 out with it: the data categories `battery_setpoint` and `battery_cell_voltage`, the order category
 `set_battery_power`, the event `energy.battery_control.changed` and the route `GET
 /api/v1/energy/battery-control`. So is `GET /api/v1/energy/installation` (its spec 274: the

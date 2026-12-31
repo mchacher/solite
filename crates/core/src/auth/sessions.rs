@@ -10,9 +10,11 @@ use crate::devices::Id;
 use crate::home::CLOCK_SET_AFTER_MS;
 
 /// True when `at` is after `now` by more than two requests' times can be out of order: the clock
-/// went back.
+/// went back. A time read before the clock was set (still in 1970) says nothing of a date taken or
+/// moved since.
 fn after_clock(at: u64, now: u64) -> bool {
-    at > now.saturating_add(CLOCK_ORDER_MS)
+    let set_since = now < CLOCK_SET_AFTER_MS && at >= CLOCK_SET_AFTER_MS;
+    !set_since && at > now.saturating_add(CLOCK_ORDER_MS)
 }
 
 /// A token as the API writes it: 32 lowercase hexadecimal characters.
@@ -244,7 +246,8 @@ impl Sessions {
         }
     }
 
-    /// A session opened after `now` (the clock went back) is expired: dropped.
+    /// A session opened more than `CLOCK_ORDER_MS` after `now` (the clock went back) is expired:
+    /// dropped.
     pub fn drop_after(&mut self, now: u64) {
         self.items.retain(|s| !after_clock(s.opened_at, now));
     }
@@ -276,8 +279,8 @@ impl Attempts {
     }
 
     /// Notes an attempt at `now` and says whether it is accepted: false (and nothing noted) when
-    /// `MAX_ATTEMPTS` were made less than `ATTEMPT_WINDOW_MS` ago. An attempt dated after `now`
-    /// (the clock went back) is dropped, so it never blocks.
+    /// `MAX_ATTEMPTS` were made less than `ATTEMPT_WINDOW_MS` ago. An attempt dated more than
+    /// `CLOCK_ORDER_MS` after `now` (the clock went back) is dropped, so it never blocks.
     pub fn allow(&mut self, now: u64) -> bool {
         self.times
             .retain(|&t| !after_clock(t, now) && now.saturating_sub(t) < ATTEMPT_WINDOW_MS);

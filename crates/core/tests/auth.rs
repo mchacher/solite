@@ -1356,6 +1356,16 @@ fn a_request_that_waited_for_the_lock_closes_no_session_opened_meanwhile() {
     assert_eq!(server.get("/api/v1/health", None).0, 200);
     assert_eq!(server.get("/api/v1/zones", Some(&access)).0, 200);
     assert_eq!(renew(&server, &tokens["refreshToken"]).0, 200);
+    // The same with a renewal whose answer was lost: the replaced token gets the same pair again.
+    let server = Server::with_account();
+    let (_, first) = server.login("admin", PASSWORD);
+    server.now.set(T0 + 2_000);
+    let (_, second) = renew(&server, &first["refreshToken"]);
+    server.now.set(T0);
+    let (status, again) = renew(&server, &first["refreshToken"]);
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(again["refreshToken"], second["refreshToken"]);
+    assert_eq!(again["expiresIn"], ACCESS_TTL_S);
     // One millisecond more is a clock that went back: the session is closed for good.
     let server = Server::with_account();
     server.now.set(T0 + 10_001);
@@ -1365,6 +1375,28 @@ fn a_request_that_waited_for_the_lock_closes_no_session_opened_meanwhile() {
     assert_eq!(server.get("/api/v1/health", None).0, 200);
     server.now.set(T0 + 10_001);
     assert_eq!(server.get("/api/v1/zones", Some(&access)).0, 401);
+}
+
+#[test]
+fn a_request_dated_before_the_clock_was_set_closes_no_session_moved_since() {
+    // After a power cut: two screens log in before a time server answers. The second hashes its
+    // password while the clock is set, and passes with the time it read before.
+    let server = Server::with_account();
+    server.now.set(5_000);
+    let (_, first) = server.login("admin", PASSWORD);
+    server.now.set(T0);
+    let access = first["accessToken"].as_str().unwrap().to_string();
+    assert_eq!(server.get("/api/v1/zones", Some(&access)).0, 200);
+    server.now.set(6_000);
+    assert_eq!(server.get("/api/v1/zones", Some(&access)).0, 200);
+    let (status, second) = server.login("admin", PASSWORD);
+    assert_eq!(status, 200, "{second}");
+    server.now.set(T0 + 1_000);
+    for tokens in [&first, &second] {
+        let access = tokens["accessToken"].as_str().unwrap();
+        assert_eq!(server.get("/api/v1/zones", Some(access)).0, 200);
+        assert_eq!(renew(&server, &tokens["refreshToken"]).0, 200);
+    }
 }
 
 #[test]
